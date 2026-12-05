@@ -1,0 +1,9 @@
+{
+  "code": "HBR-0002",
+  "message": "diagnostic code is invalid: HBR-0023",
+  "remediation": "use an HBR-4-digit code that is registered in crates/hbr-diag/registry.toml",
+  "context": {
+    "detail": "HBR-0023 is outside the registered range",
+    "origin": "hbr-diag"
+  }
+}
