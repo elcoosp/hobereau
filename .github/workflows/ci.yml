@@ -1,0 +1,27 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  gates:
+    # T1+T2 run everywhere (docs/ARCHITECTURE.md §10); no macOS required.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy
+      - name: G0 fmt
+        run: cargo fmt --all --check
+      - name: G1 clippy
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings -W clippy::pedantic
+      - name: G2 test
+        run: cargo test --workspace --all-features
+      - name: G3 benches
+        run: cargo test --workspace --benches
+      - name: G6 doc
+        run: cargo doc --workspace --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
