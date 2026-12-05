@@ -1,1 +1,4 @@
-target
+ /target
+ship.toml
+.github/pr-body.md
+.hobereau
