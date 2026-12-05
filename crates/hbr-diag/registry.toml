@@ -1,0 +1,53 @@
+# hobereau diagnostic registry — APPEND-ONLY (docs/ARCHITECTURE.md §8).
+# Codes are never reused or renumbered. Ranges: 00xx diag/fs, 01xx cas,
+# 02xx graph, 03xx toolchain, 04xx model/pbxproj, 05xx swiftpm, 06xx compile,
+# 07xx link, 08xx bundle/sign, 09xx cli.
+schema = 1
+
+[[diag]]
+code = "HBR-0001"
+crate = "hbr-diag"
+message = "diagnostic registry is invalid: {detail}"
+remediation = "fix crates/hbr-diag/registry.toml; entries must be unique, strictly ascending HBR-4-digit codes inside the owning crate's range"
+
+[[diag]]
+code = "HBR-0002"
+crate = "hbr-diag"
+message = "diagnostic code is invalid: {detail}"
+remediation = "use an HBR-4-digit code that is registered in crates/hbr-diag/registry.toml"
+
+[[diag]]
+code = "HBR-0003"
+crate = "hbr-fs"
+message = "path token is not repo-relative: {token}"
+remediation = "use paths that are relative to the worktree root with no '..' or absolute components"
+
+[[diag]]
+code = "HBR-0004"
+crate = "hbr-fs"
+message = "file metadata unavailable: {path}"
+remediation = "check that the input file exists and is readable"
+
+[[diag]]
+code = "HBR-0005"
+crate = "hbr-fs"
+message = "hashing failed: {path}"
+remediation = "check that the file is readable; report a bug if it disappears mid-hash"
+
+[[diag]]
+code = "HBR-0006"
+crate = "hbr-fs"
+message = "atomic write failed: {path}"
+remediation = "check directory permissions and free space for the target path"
+
+[[diag]]
+code = "HBR-0007"
+crate = "hbr-fs"
+message = "sorted walk failed: {root}"
+remediation = "check that the directory exists and is readable"
+
+[[diag]]
+code = "HBR-0008"
+crate = "hbr-fs"
+message = "reflink copy failed: {src} -> {dst}"
+remediation = "the fallback copy also failed; check permissions and free space"
