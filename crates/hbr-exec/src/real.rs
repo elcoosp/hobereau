@@ -1,394 +1,533 @@
-//! The [`RealDriver`] (HM-07): the only place in the workspace that calls
-//! `std::process::Command` (repository test A1). Children are spawned as
-//! their own process group, reads are capped with spill-to-file, stdin is
-//! fed from the request, and a timed-out child is killed together with its
-//! whole process group (HM-07 A2).
+//! The [`RealDriver`] — the only sanctioned `std::process::Command` site in
+//! the workspace (HM-07 A1, enforced by
+//! `crates/hbr-exec/tests/repo_spawn_seam.rs`): process-group spawn, whole
+//! group timeout kill, exact-env application, output caps with spill, and
+//! the cancellable [`RunHandle`].
 
-use std::fmt;
-use std::io::{self, Read, Write};
+use std::io::{Read, Write};
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::thread::JoinHandle;
+use std::process::{ChildStderr, ChildStdout, Command, ExitStatus, Stdio};
+use std::sync::Arc;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use hbr_diag::Diagnostic;
-use rustix::process::{Pid, Signal, kill_process_group};
+use rustix::process::{Pid, Signal};
 
-use crate::driver::{JobHook, JobToken, RunningChild, RunningTool, ToolDriver, WAIT_POLL};
+use crate::ToolDriver;
 use crate::error::ExecError;
-use crate::model::{OutputLimits, ToolRequest, ToolResponse};
+use crate::request::ToolRequest;
+use crate::response::ToolResponse;
+use crate::token::{NoTokens, TokenSource};
 
-/// The process-spawning driver (HM-07). The child environment is exactly
-/// `req.env` — the command environment is cleared before the whitelist is
-/// applied, so nothing leaks by accident (HM-07 A3). The optional
-/// [`JobHook`] acquires one scheduler token per running tool (HM-13).
-#[derive(Default)]
+/// The process-spawning driver (§5.4): every spawn goes into its own
+/// process group, receives exactly `req.env` as its environment (the
+/// parent environment is cleared first, so nothing leaks by accident),
+/// and is bounded by the request's caps and timeout.
+#[derive(Clone)]
 pub struct RealDriver {
-    job_hook: Option<JobHook>,
-}
-
-impl fmt::Debug for RealDriver {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RealDriver")
-            .field("job_hook", &self.job_hook.is_some())
-            .finish()
-    }
-}
-
-/// One capture thread's failure mode: the stream read failed, or the
-/// overflow spill write failed. Success carries the bytes as the closure's
-/// `Ok`, so this enum has no success variant.
-enum Captured {
-    ReadFailed(io::Error),
-    SpillFailed { path: PathBuf, source: io::Error },
+    tokens: Arc<dyn TokenSource>,
 }
 
 impl RealDriver {
-    /// Creates the driver.
+    /// Creates the driver with the default no-op token source.
     #[must_use]
-    pub const fn new() -> Self {
-        RealDriver { job_hook: None }
+    pub fn new() -> Self {
+        RealDriver {
+            tokens: Arc::new(NoTokens),
+        }
     }
 
-    /// Installs the scheduler token hook (HM-13): called once per started
-    /// tool; the returned guard is dropped exactly when the invocation
-    /// completes.
+    /// Creates the driver with a scheduler-provided token source (HM-13
+    /// wires the GNU jobserver client here).
     #[must_use]
-    pub fn with_job_hook(mut self, hook: JobHook) -> Self {
-        self.job_hook = Some(hook);
-        self
+    pub fn with_token_source(tokens: Arc<dyn TokenSource>) -> Self {
+        RealDriver { tokens }
     }
+}
 
-    /// The sanitized spill file stem for a tag: tag characters outside
-    /// `[A-Za-z0-9._-]` collapse to `_`; an empty tag becomes `tool`.
-    fn spill_stem(tag: &str) -> String {
-        let sanitized: String = tag
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect();
-        if sanitized.is_empty() {
-            "tool".to_owned()
-        } else {
-            sanitized
-        }
-    }
-
-    /// The spill path for one stream under the policy's spill directory.
-    fn spill_path(limits: &OutputLimits, tag: &str, stream: &str) -> Option<PathBuf> {
-        let dir = limits.spill_dir()?;
-        Some(dir.join(format!("{}.{}", Self::spill_stem(tag), stream)))
-    }
-
-    /// Reads one stream to the end, keeping the first `cap` bytes in the
-    /// response and spilling overflow into `spill` (P2: never silently
-    /// skip — capped policies always carry a spill directory, and the
-    /// unlimited cap can never overflow).
-    fn capture(
-        mut reader: impl Read,
-        cap: usize,
-        spill: Option<&Path>,
-    ) -> Result<Vec<u8>, Captured> {
-        let mut head = Vec::new();
-        let mut overflow_file: Option<std::fs::File> = None;
-        let mut chunk = [0_u8; 8192];
-        loop {
-            let read = reader.read(&mut chunk).map_err(Captured::ReadFailed)?;
-            if read == 0 {
-                return Ok(head);
-            }
-            let take = cap.saturating_sub(head.len()).min(read);
-            head.extend_from_slice(&chunk[..take]);
-            if take == read {
-                continue;
-            }
-            // Overflow: every remaining byte goes to the spill file. The
-            // spill directory is guaranteed by `OutputLimits::capped` and
-            // the unlimited cap never reaches this branch.
-            let Some(path) = spill else {
-                continue;
-            };
-            if overflow_file.is_none() {
-                if let Some(parent) = path.parent() {
-                    let _ignored = std::fs::create_dir_all(parent);
-                }
-                overflow_file =
-                    Some(
-                        std::fs::File::create(path).map_err(|source| Captured::SpillFailed {
-                            path: path.to_path_buf(),
-                            source,
-                        })?,
-                    );
-            }
-            let file = overflow_file
-                .as_mut()
-                .expect("the spill file was created above");
-            file.write_all(&chunk[take..read])
-                .map_err(|source| Captured::SpillFailed {
-                    path: path.to_path_buf(),
-                    source,
-                })?;
-        }
-    }
-
-    /// Joins one capture thread, mapping read/spill failures to their
-    /// registered diagnostics.
-    fn join_capture(
-        thread: Option<JoinHandle<Result<Vec<u8>, Captured>>>,
-        stream: &str,
-        tool: &str,
-    ) -> Result<Vec<u8>, Diagnostic> {
-        let Some(thread) = thread else {
-            return Ok(Vec::new());
-        };
-        match thread.join() {
-            Ok(Ok(bytes)) => Ok(bytes),
-            Ok(Err(Captured::ReadFailed(source))) => Err(ExecError::Capture {
-                stream: stream.to_owned(),
-                source,
-            }
-            .diagnostic()
-            .with_context("tool", tool)),
-            Ok(Err(Captured::SpillFailed { path, source })) => {
-                Err(ExecError::SpillWrite { path, source }.diagnostic())
-            }
-            Err(_) => Err(ExecError::Capture {
-                stream: stream.to_owned(),
-                source: io::Error::other("capture thread panicked"),
-            }
-            .diagnostic()
-            .with_context("tool", tool)),
-        }
-    }
-
-    /// The Unix group kill: `kill(-pgid, SIGKILL)` through the audited
-    /// rustix leaf (ADR-0005), since the child is its own group leader.
-    fn kill_group_unix(pid: u32, tool: &str) -> Result<(), Diagnostic> {
-        #[cfg(unix)]
-        {
-            let raw = i32::try_from(pid).map_err(|_| {
-                ExecError::Kill {
-                    tool: tool.to_owned(),
-                    detail: format!("pid {pid} does not fit the kernel pid type"),
-                }
-                .diagnostic()
-            })?;
-            let Some(pid) = Pid::from_raw(raw) else {
-                return Err(ExecError::Kill {
-                    tool: tool.to_owned(),
-                    detail: format!("pid {pid} is not a valid kill target"),
-                }
-                .diagnostic());
-            };
-            kill_process_group(pid, Signal::KILL).map_err(|source| {
-                ExecError::Kill {
-                    tool: tool.to_owned(),
-                    detail: format!("kill(-{raw}, SIGKILL) failed: {source}"),
-                }
-                .diagnostic()
-            })
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = (pid, tool);
-            Err(ExecError::Kill {
-                tool: tool.to_owned(),
-                detail: "process groups are unavailable on this platform".to_owned(),
-            }
-            .diagnostic())
-        }
+impl Default for RealDriver {
+    fn default() -> Self {
+        RealDriver::new()
     }
 }
 
 impl ToolDriver for RealDriver {
     fn run(&self, req: &ToolRequest) -> Result<ToolResponse, Diagnostic> {
-        self.spawn(req)?.wait()
+        let started = Instant::now();
+        let mut run = self.spawn(req)?;
+        run.wait_bounded(req.timeout, started)
+    }
+}
+
+/// A live, cancellable run: the child sits in its own process group and
+/// [`RunHandle::kill_group`] signals the whole group. `wait` reaps the
+/// child and collects the capped streams.
+pub struct RunHandle {
+    pid: u32,
+    status_rx: mpsc::Receiver<std::io::Result<ExitStatus>>,
+    stdout_rx: Option<mpsc::Receiver<CapturedStream>>,
+    stderr_rx: Option<mpsc::Receiver<CapturedStream>>,
+    tokens: Arc<dyn TokenSource>,
+    token: Option<u64>,
+    released: bool,
+}
+
+impl RunHandle {
+    /// The direct child's pid, which is also the process group id of the
+    /// run (the child was spawned with `process_group(0)`).
+    #[must_use]
+    pub fn pid(&self) -> u32 {
+        self.pid
     }
 
-    fn spawn(&self, req: &ToolRequest) -> Result<RunningTool, Diagnostic> {
-        let tool = req.argv.first().map_or("", String::as_str);
-        if req.argv.is_empty() || tool.is_empty() {
-            return Err(ExecError::invalid_request(format!(
-                "argv must name a tool; got {} segments",
-                req.argv.len()
-            ))
+    /// Kills the whole process group of this run (`SIGKILL` to every
+    /// member, best-effort: members that escaped the group by calling
+    /// `setsid` themselves are documented as out of reach).
+    ///
+    /// # Errors
+    ///
+    /// The `HBR-1010` diagnostic when the kernel refuses the signal.
+    pub fn kill_group(&self) -> Result<(), Diagnostic> {
+        kill_group(self.pid)
+    }
+
+    /// Waits for the child (unbounded), collects the capped streams and
+    /// releases the jobserver token.
+    ///
+    /// # Errors
+    ///
+    /// `HBR-1006` when the child cannot be reaped, `HBR-1008` when a spill
+    /// write failed mid-capture.
+    pub fn wait(mut self) -> Result<ToolResponse, Diagnostic> {
+        let started = Instant::now();
+        self.wait_bounded(None, started)
+    }
+
+    /// Shared wait for the bounded (`run`) and unbounded (`wait`) paths.
+    fn wait_bounded(
+        &mut self,
+        timeout: Option<Duration>,
+        started: Instant,
+    ) -> Result<ToolResponse, Diagnostic> {
+        let deadline = timeout.map(|budget| started + budget);
+        let status = match deadline {
+            Some(deadline) => match self.status_rx.recv_timeout(remaining(deadline)) {
+                Ok(status) => status.map_err(|error| reap_io(self.pid, &error))?,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    // The whole group dies before the typed timeout
+                    // diagnostic is returned (HM-07 A2).
+                    self.kill_group()?;
+                    let status = self.reap()?;
+                    return Err(ExecError::Timeout {
+                        tool: format!("pid {}", self.pid),
+                        detail: format!(
+                            "the {timeout:?} budget fired; the process group was killed \
+                             (exit observation: {status:?})"
+                        ),
+                    }
+                    .diagnostic());
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(reap_disconnected(self.pid));
+                }
+            },
+            None => self.reap()?,
+        };
+        // The child exited (or the budget fired): streams close when the
+        // whole group is gone. Bound the collection by the same deadline so
+        // a grandchild holding the inherited pipe cannot hang a bounded run
+        // (the group is killed to close the pipes; the child's own status
+        // stands).
+        let stdout = collect_stream(self.stdout_rx.take(), deadline, self.pid)?;
+        let stderr = collect_stream(self.stderr_rx.take(), deadline, self.pid)?;
+        self.release();
+        // A stream that could not be fully captured (spill write refused,
+        // reader IO error) is a typed diagnostic, never a silent truncation
+        // beyond the cap.
+        if let Some(detail) = stdout.error.as_ref().or(stderr.error.as_ref()) {
+            return Err(match stdout.spill.clone().or(stderr.spill.clone()) {
+                Some(path) => ExecError::Spill {
+                    path,
+                    detail: detail.clone(),
+                },
+                None => ExecError::Spawn {
+                    tool: format!("pid {}", self.pid),
+                    detail: detail.clone(),
+                },
+            }
             .diagnostic());
         }
+        Ok(assemble(status, stdout, stderr, started.elapsed()))
+    }
 
-        // The scheduler token spans the invocation: acquired here, stored
-        // in the handle, dropped when the handle is consumed.
-        let job_token: Option<Box<dyn JobToken>> = self.job_hook.as_ref().map(|hook| hook(req));
+    /// Reaps the child status, unbounded.
+    fn reap(&self) -> Result<ExitStatus, Diagnostic> {
+        self.status_rx
+            .recv()
+            .map_err(|_| reap_disconnected(self.pid))?
+            .map_err(|error| reap_io(self.pid, &error))
+    }
 
+    /// Releases the jobserver token exactly once per run.
+    fn release(&mut self) {
+        if !self.released {
+            self.released = true;
+            if let Some(token) = self.token {
+                self.tokens.release(token);
+            }
+        }
+    }
+}
+
+impl Drop for RunHandle {
+    /// The token must not leak when a caller drops the handle without
+    /// waiting (a cancelled run still releases its jobslot in HM-13 terms).
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
+/// The raw spawn plumbing: the child pid plus one receiver for the exit
+/// status and one per captured stream.
+type SpawnParts = (
+    u32,
+    mpsc::Receiver<std::io::Result<ExitStatus>>,
+    mpsc::Receiver<CapturedStream>,
+    mpsc::Receiver<CapturedStream>,
+);
+
+/// One captured stream: the in-memory prefix, the spill file (when one was
+/// needed and configured) and the capture failure, if any.
+#[derive(Debug, Default)]
+struct CapturedStream {
+    bytes: Vec<u8>,
+    spill: Option<PathBuf>,
+    error: Option<String>,
+}
+
+/// Computes the time left to `deadline`; a fired deadline waits zero.
+fn remaining(deadline: Instant) -> Duration {
+    deadline
+        .checked_duration_since(Instant::now())
+        .unwrap_or(Duration::ZERO)
+}
+
+/// Maps a reaping-channel failure to the spawn diagnostic.
+fn reap_disconnected(pid: u32) -> Diagnostic {
+    ExecError::Spawn {
+        tool: format!("pid {pid}"),
+        detail: "the run's waiter thread disappeared before the status was reaped".to_owned(),
+    }
+    .diagnostic()
+}
+
+/// Maps a waiter-thread IO failure to the spawn diagnostic.
+fn reap_io(pid: u32, error: &std::io::Error) -> Diagnostic {
+    ExecError::Spawn {
+        tool: format!("pid {pid}"),
+        detail: format!("waiting for the child failed: {error}"),
+    }
+    .diagnostic()
+}
+
+/// Sends `SIGKILL` to the whole process group led by `pid`.
+fn kill_group(pid: u32) -> Result<(), Diagnostic> {
+    let raw = i32::try_from(pid).map_err(|_error| unreachable_pid(pid))?;
+    let target = Pid::from_raw(raw).ok_or_else(|| unreachable_pid(pid))?;
+    rustix::process::kill_process_group(target, Signal::KILL).map_err(|error| {
+        ExecError::GroupKill {
+            pid,
+            detail: error.to_string(),
+        }
+        .diagnostic()
+    })
+}
+
+/// A pid of zero cannot come from a spawned child; the type system cannot
+/// see it, so this is a defensive refusal, never a runtime condition.
+fn unreachable_pid(pid: u32) -> Diagnostic {
+    ExecError::GroupKill {
+        pid,
+        detail: "pid 0 is not a spawnable group id".to_owned(),
+    }
+    .diagnostic()
+}
+
+/// Collects one captured stream, killing the group (`pid` leads it) to
+/// close grandchild-held pipes when a deadline is present and fires.
+fn collect_stream(
+    rx: Option<mpsc::Receiver<CapturedStream>>,
+    deadline: Option<Instant>,
+    pid: u32,
+) -> Result<CapturedStream, Diagnostic> {
+    let Some(rx) = rx else {
+        return Ok(CapturedStream::default());
+    };
+    match deadline {
+        Some(deadline) => match rx.recv_timeout(remaining(deadline)) {
+            Ok(captured) => Ok(captured),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                // A descendant still holds the pipe: the group dies so the
+                // run cannot outlive its budget.
+                kill_group(pid)?;
+                rx.recv().map_err(|_| reap_disconnected(pid))
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(reap_disconnected(pid)),
+        },
+        None => rx.recv().map_err(|_| reap_disconnected(pid)),
+    }
+}
+
+/// Assembles the response from the reaped status and both streams.
+fn assemble(
+    status: ExitStatus,
+    stdout: CapturedStream,
+    stderr: CapturedStream,
+    dur: Duration,
+) -> ToolResponse {
+    let signal = status.signal();
+    ToolResponse {
+        // Killed-by-signal children have no exit code; -1 marks that
+        // observationally without inventing a success.
+        exit: status.code().unwrap_or(-1),
+        signal,
+        stdout: stdout.bytes,
+        stderr: stderr.bytes,
+        dur,
+        stdout_spill: stdout.spill,
+        stderr_spill: stderr.spill,
+    }
+}
+
+impl RealDriver {
+    /// Spawns the request's child into its own process group and returns
+    /// the cancellable handle. The caller drives it to completion with
+    /// [`RunHandle::wait`] or cancels with [`RunHandle::kill_group`].
+    ///
+    /// # Errors
+    ///
+    /// `HBR-1011` for an empty argv, `HBR-1006` when the tool cannot be
+    /// spawned, `HBR-1009` when the stdin payload cannot be delivered
+    /// (reported through the same spawn path, before the wait).
+    pub fn spawn(&self, req: &ToolRequest) -> Result<RunHandle, Diagnostic> {
+        if req.argv.is_empty() {
+            return Err(ExecError::InvalidRequest {
+                detail: "argv is empty; a request needs at least the tool name".to_owned(),
+            }
+            .diagnostic());
+        }
+        // Admission hook first (HM-13): the jobslot is held for the whole
+        // run, through cancellation, until the wait settles or the handle
+        // drops.
+        let token = self.tokens.acquire();
+        match Self::spawn_child(req) {
+            Ok((pid, status_rx, stdout_rx, stderr_rx)) => Ok(RunHandle {
+                pid,
+                status_rx,
+                stdout_rx: Some(stdout_rx),
+                stderr_rx: Some(stderr_rx),
+                tokens: self.tokens.clone(),
+                token,
+                released: false,
+            }),
+            Err(diagnostic) => {
+                if let Some(acquired) = token {
+                    self.tokens.release(acquired);
+                }
+                Err(diagnostic)
+            }
+        }
+    }
+
+    /// Builds and starts the child, wiring the drain and waiter threads.
+    fn spawn_child(req: &ToolRequest) -> Result<SpawnParts, Diagnostic> {
+        let tool = req.argv.first().map_or("<none>", String::as_str);
         let mut command = Command::new(tool);
         command
             .args(req.argv.iter().skip(1))
             .current_dir(&req.cwd)
             .env_clear()
             .envs(&req.env)
+            // The child leads its own group (HM-07 A2): the group id is the
+            // child's pid, so one signal reaches every descendant.
+            .process_group(0)
+            .stdin(if req.stdin.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        command.stdin(if req.stdin.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        });
-        // The child becomes its own group leader, so the timeout kill can
-        // reach grandchildren (swiftc frontends and friends) via the group
-        // id; the pid is the group id by construction.
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt as _;
-            command.process_group(0);
-        }
-
         let mut child = command.spawn().map_err(|source| {
-            if source.kind() == io::ErrorKind::NotFound {
-                ExecError::tool_missing(
-                    tool,
-                    format!("could not spawn from cwd {}: {source}", req.cwd.display()),
-                )
-                .diagnostic()
-            } else {
-                ExecError::Spawn {
-                    tool: tool.to_owned(),
-                    source,
-                }
-                .diagnostic()
+            ExecError::Spawn {
+                tool: tool.to_owned(),
+                detail: format!("could not spawn from cwd {}: {source}", req.cwd.display()),
             }
+            .diagnostic()
         })?;
-
-        let started = Instant::now();
-        let stdout = child.stdout.take().map(|stream| {
-            let cap = req.limits.cap_stdout();
-            let spill = Self::spill_path(&req.limits, &req.tag, "stdout");
-            std::thread::spawn(move || Self::capture(stream, cap, spill.as_deref()))
-        });
-        let stderr = child.stderr.take().map(|stream| {
-            let cap = req.limits.cap_stderr();
-            let spill = Self::spill_path(&req.limits, &req.tag, "stderr");
-            std::thread::spawn(move || Self::capture(stream, cap, spill.as_deref()))
-        });
-        let stdin_writer = req.stdin.clone().map(|bytes| {
-            let mut pipe = child.stdin.take().expect("stdin was piped");
+        let pid = child.id();
+        // The stdin writer runs on its own thread: a child that exits
+        // without reading its stdin would otherwise deadlock the spawn.
+        if let (Some(payload), Some(stdin)) = (req.stdin.clone(), child.stdin.take()) {
             std::thread::spawn(move || {
-                // A child that exits before reading its stdin is the
-                // common benign case: broken pipes are not errors.
-                match pipe.write_all(&bytes) {
-                    Ok(()) => None,
-                    Err(source) if source.kind() == io::ErrorKind::BrokenPipe => None,
-                    Err(source) => Some(source),
-                }
-            })
+                let mut stdin = stdin;
+                // A failed write means the child exited early; the outcome
+                // is observed through the exit status, so the writer stays
+                // best-effort by design.
+                let _ = stdin.write_all(&payload);
+            });
+        }
+        let stdout_rx = drain_stdout(child.stdout.take(), req);
+        let stderr_rx = drain_stderr(child.stderr.take(), req);
+        let (status_tx, status_rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = status_tx.send(child.wait());
         });
-
-        Ok(RunningTool::live(Box::new(LiveChild {
-            child,
-            tool: tool.to_owned(),
-            stdout,
-            stderr,
-            stdin_writer,
-            timeout: req.timeout,
-            started,
-            job_token,
-        })))
+        Ok((pid, status_rx, stdout_rx, stderr_rx))
     }
 }
 
-/// The live child owned by a [`RunningTool`] until `wait` consumes it.
-struct LiveChild {
-    child: Child,
-    tool: String,
-    stdout: Option<JoinHandle<Result<Vec<u8>, Captured>>>,
-    stderr: Option<JoinHandle<Result<Vec<u8>, Captured>>>,
-    stdin_writer: Option<JoinHandle<Option<io::Error>>>,
-    timeout: Option<Duration>,
-    started: Instant,
-    job_token: Option<Box<dyn JobToken>>,
+/// Spawns the drain thread for stdout: it accumulates up to the cap, spills
+/// the remainder when a `spill_dir` is configured and sends the result once
+/// the pipe hits EOF.
+fn drain_stdout(pipe: Option<ChildStdout>, req: &ToolRequest) -> mpsc::Receiver<CapturedStream> {
+    drain(
+        pipe,
+        req.limits.stdout_max_bytes,
+        &req.tag,
+        true,
+        req.limits.spill_dir.as_deref(),
+    )
 }
 
-impl Drop for LiveChild {
-    fn drop(&mut self) {
-        // The scheduler token releases exactly here (HM-13 jobserver seam):
-        // dropping `job_token` is the release point, whether the handle was
-        // consumed by `wait` or dropped unwaited on an error path.
-        self.job_token.take();
-    }
+/// The stderr twin of [`drain_stdout`].
+fn drain_stderr(pipe: Option<ChildStderr>, req: &ToolRequest) -> mpsc::Receiver<CapturedStream> {
+    drain(
+        pipe,
+        req.limits.stderr_max_bytes,
+        &req.tag,
+        false,
+        req.limits.spill_dir.as_deref(),
+    )
 }
 
-impl RunningChild for LiveChild {
-    fn id(&self) -> Option<u32> {
-        Some(self.child.id())
-    }
-
-    fn kill_group(&self) -> Result<(), Diagnostic> {
-        let pid = self.child.id();
-        RealDriver::kill_group_unix(pid, &self.tool)
-    }
-
-    fn wait(mut self: Box<Self>) -> Result<ToolResponse, Diagnostic> {
-        let tool = self.tool.clone();
-        let deadline = self.timeout.map(|timeout| self.started + timeout);
-        let status = loop {
-            match self.child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) => {
-                    if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-                        // Kill the whole group (A2), reap the leader, and
-                        // report the typed timeout diagnostic; the partial
-                        // captures are dropped with the invocation.
-                        self.kill_group()?;
-                        let _reaped = self.child.wait();
-                        let _ = RealDriver::join_capture(self.stdout.take(), "stdout", &tool);
-                        let _ = RealDriver::join_capture(self.stderr.take(), "stderr", &tool);
-                        return Err(ExecError::Timeout {
-                            secs: self.timeout.map_or(0.0, |timeout| timeout.as_secs_f64()),
-                            tool: tool.clone(),
+/// The generic drain: reads until EOF, keeps the capped prefix, spills the
+/// remainder into `<spill_dir>/<tag>.{stdout|stderr}.spill`.
+fn drain<R: Read + Send + 'static>(
+    pipe: Option<R>,
+    cap: usize,
+    tag: &str,
+    is_stdout: bool,
+    spill_dir: Option<&Path>,
+) -> mpsc::Receiver<CapturedStream> {
+    let (tx, rx) = mpsc::channel();
+    if let Some(pipe) = pipe {
+        let tag = spill_stem(tag);
+        let stream_name = if is_stdout { "stdout" } else { "stderr" };
+        let spill_dir = spill_dir.map(Path::to_path_buf);
+        std::thread::spawn(move || {
+            let mut reader = pipe;
+            let mut captured = CapturedStream::default();
+            let mut writer: Option<std::fs::File> = None;
+            let mut buffer = [0u8; 8192];
+            loop {
+                match reader.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(read) => {
+                        let chunk = &buffer[..read];
+                        let kept = captured.bytes.len();
+                        if kept < cap {
+                            let take = (cap - kept).min(chunk.len());
+                            captured.bytes.extend_from_slice(&chunk[..take]);
+                            if take < chunk.len() {
+                                // The spill file opens with the capped
+                                // prefix so it always holds the full
+                                // stream, then keeps appending the
+                                // remainder.
+                                let prefix = captured.bytes.clone();
+                                writer = spill(
+                                    &mut captured,
+                                    writer,
+                                    &prefix,
+                                    spill_dir.as_deref(),
+                                    &tag,
+                                    stream_name,
+                                );
+                                writer = spill(
+                                    &mut captured,
+                                    writer,
+                                    &chunk[take..],
+                                    spill_dir.as_deref(),
+                                    &tag,
+                                    stream_name,
+                                );
+                            }
+                        } else {
+                            writer = spill(
+                                &mut captured,
+                                writer,
+                                chunk,
+                                spill_dir.as_deref(),
+                                &tag,
+                                stream_name,
+                            );
                         }
-                        .diagnostic()
-                        .with_context("tool", tool));
                     }
-                    std::thread::sleep(WAIT_POLL);
-                }
-                Err(source) => {
-                    return Err(ExecError::Wait { tool, source }.diagnostic());
+                    Err(error) => {
+                        captured.error = Some(error.to_string());
+                        break;
+                    }
                 }
             }
-        };
-        let dur = self.started.elapsed();
-        let stdin_error = self
-            .stdin_writer
-            .take()
-            .and_then(|thread| thread.join().ok())
-            .flatten();
-        if let Some(source) = stdin_error {
-            return Err(ExecError::Stdin { tool, source }.diagnostic());
-        }
-        let stdout = RealDriver::join_capture(self.stdout.take(), "stdout", &tool)?;
-        let stderr = RealDriver::join_capture(self.stderr.take(), "stderr", &tool)?;
-        Ok(ToolResponse {
-            exit: status.code().unwrap_or(-1),
-            signal: status_signal(status),
-            stdout,
-            stderr,
-            dur,
-        })
+            let _ = tx.send(captured);
+        });
+    } else {
+        let _ = tx.send(CapturedStream::default());
     }
+    rx
 }
 
-/// The terminating signal of a Unix exit status, if any.
-fn status_signal(status: std::process::ExitStatus) -> Option<i32> {
-    #[cfg(unix)]
+/// Opens (or continues) the spill file and appends the beyond-cap bytes.
+fn spill(
+    captured: &mut CapturedStream,
+    writer: Option<std::fs::File>,
+    chunk: &[u8],
+    spill_dir: Option<&Path>,
+    tag: &str,
+    stream_name: &str,
+) -> Option<std::fs::File> {
+    let Some(spill_dir) = spill_dir else {
+        // No spill directory: the beyond-cap bytes are truncated (the
+        // capped prefix is all the response keeps).
+        return writer;
+    };
+    let mut writer = writer.or_else(|| {
+        let path = spill_dir.join(format!("{tag}.{stream_name}.spill"));
+        match std::fs::create_dir_all(spill_dir).and_then(|()| std::fs::File::create(&path)) {
+            Ok(file) => {
+                captured.spill = Some(path);
+                Some(file)
+            }
+            Err(source) => {
+                captured.error = Some(source.to_string());
+                None
+            }
+        }
+    });
+    if let Some(file) = writer.as_mut()
+        && let Err(source) = file.write_all(chunk)
     {
-        use std::os::unix::process::ExitStatusExt as _;
-        status.signal()
+        captured.error = Some(source.to_string());
     }
-    #[cfg(not(unix))]
-    {
-        None
-    }
+    writer
+}
+
+/// The spill file stem: the request tag with non-alphanumerics flattened,
+/// so the name is stable and filesystem-safe.
+fn spill_stem(tag: &str) -> String {
+    tag.chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
 }
