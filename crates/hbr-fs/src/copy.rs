@@ -49,7 +49,7 @@ pub enum MaterializePolicy {
 /// How symlinks are treated by [`copy_tree`] and the walk seam
 /// (milestones/HM-05.md scope: "`SymlinkPolicy` {Reject, FollowWithin(root),
 /// Record}").
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum SymlinkPolicy {
     /// Any symlink is a typed error (`HBR-0013`); nothing is followed.
     Reject,
@@ -58,16 +58,11 @@ pub enum SymlinkPolicy {
     /// detected and reported.
     FollowWithin(PathBuf),
     /// Symlinks are recorded as symlinks — recreated at the destination or
-    /// yielded as tokens — and never followed.
+    /// yielded as tokens — and never followed. The default never follows a
+    /// link: the pin says symlinks are never silently followed out of the
+    /// worktree root (HM-05 A4).
+    #[default]
     Record,
-}
-
-impl Default for SymlinkPolicy {
-    fn default() -> Self {
-        // The default never follows a link: the pin says symlinks are never
-        // silently followed out of the worktree root (HM-05 A4).
-        SymlinkPolicy::Record
-    }
 }
 
 /// Copies files, preferring the in-process reflink. The capability probe and
@@ -162,11 +157,13 @@ impl FileCopy {
 
     /// The plain-copy fallback; the error carries the `Copy` diagnostic.
     fn fallback(src: &Path, dst: &Path) -> FsResult<()> {
-        std::fs::copy(src, dst).map(|_| ()).map_err(|source| FsError::Copy {
-            src: src.to_path_buf(),
-            dst: dst.to_path_buf(),
-            source,
-        })
+        std::fs::copy(src, dst)
+            .map(|_| ())
+            .map_err(|source| FsError::Copy {
+                src: src.to_path_buf(),
+                dst: dst.to_path_buf(),
+                source,
+            })
     }
 
     /// Hard-link + read-only mode; never silently downgraded to a copy.
@@ -262,7 +259,15 @@ pub fn copy_tree(
     normalize_dir_mode(dst_root)?;
     let mut stats = TreeStats::default();
     let mut visited = HashSet::new();
-    copy_tree_inner(src_root, dst_root, policy, symlinks, copy, &mut stats, &mut visited)?;
+    copy_tree_inner(
+        src_root,
+        dst_root,
+        policy,
+        symlinks,
+        copy,
+        &mut stats,
+        &mut visited,
+    )?;
     Ok(stats)
 }
 
@@ -337,8 +342,7 @@ fn materialize_symlink(
                     detail: format!("resolves outside the root: {}", resolved.display()),
                 });
             }
-            let meta =
-                std::fs::metadata(&resolved).map_err(|source| io_stat(&resolved, source))?;
+            let meta = std::fs::metadata(&resolved).map_err(|source| io_stat(&resolved, source))?;
             if meta.is_dir() {
                 if !visited.insert(resolved.clone()) {
                     return Err(FsError::SymlinkPolicy {
@@ -389,12 +393,12 @@ fn normalize_file_mode(src: &Path, dst: &Path) -> FsResult<()> {
         .permissions()
         .mode();
     let normalized = if mode & 0o111 == 0 { 0o644 } else { 0o755 };
-    std::fs::set_permissions(dst, std::fs::Permissions::from_mode(normalized)).map_err(
-        |source| FsError::TreeCopy {
+    std::fs::set_permissions(dst, std::fs::Permissions::from_mode(normalized)).map_err(|source| {
+        FsError::TreeCopy {
             root: dst.to_path_buf(),
             source,
-        },
-    )
+        }
+    })
 }
 
 /// The device id of the directory that will receive a copy (the volume the
