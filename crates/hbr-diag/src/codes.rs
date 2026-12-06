@@ -442,53 +442,31 @@ pub const XTASK_FILE_UNREADABLE: u16 = 1005;
 pub const XTASK_FILE_UNREADABLE_MESSAGE: &str = "repository file unreadable: {path}";
 
 /// `HBR-1006` message template.
-pub const EXEC_INVALID_REQUEST: u16 = 1006;
+pub const EXEC_SPAWN: u16 = 1006;
 /// The message template of `HBR-1006` from the registry.
-pub const EXEC_INVALID_REQUEST_MESSAGE: &str = "tool request is invalid: {detail}";
+pub const EXEC_SPAWN_MESSAGE: &str = "required tool failed to spawn: {tool}";
 
 /// `HBR-1007` message template.
-pub const EXEC_SPAWN_FAILED: u16 = 1007;
+pub const EXEC_TIMEOUT: u16 = 1007;
 /// The message template of `HBR-1007` from the registry.
-pub const EXEC_SPAWN_FAILED_MESSAGE: &str = "tool spawn failed: {tool}";
+pub const EXEC_TIMEOUT_MESSAGE: &str = "tool exceeded its timeout: {tool}";
 
 /// `HBR-1008` message template.
-pub const EXEC_TOOL_MISSING: u16 = 1008;
+pub const EXEC_SPILL: u16 = 1008;
 /// The message template of `HBR-1008` from the registry.
-pub const EXEC_TOOL_MISSING_MESSAGE: &str = "required tool not found: {tool}";
+pub const EXEC_SPILL_MESSAGE: &str = "output spill write failed: {path}";
 
 /// `HBR-1009` message template.
-pub const EXEC_TIMEOUT_GROUP_KILLED: u16 = 1009;
+pub const EXEC_STDIN: u16 = 1009;
 /// The message template of `HBR-1009` from the registry.
-pub const EXEC_TIMEOUT_GROUP_KILLED_MESSAGE: &str =
-    "tool exceeded its timeout and was killed with its process group: {tool} after {secs}s";
+pub const EXEC_STDIN_MESSAGE: &str = "tool stdin write failed: {tool}";
 
 /// `HBR-1010` message template.
-pub const EXEC_ENV_POLICY_VIOLATION: u16 = 1010;
+pub const EXEC_GROUP_KILL: u16 = 1010;
 /// The message template of `HBR-1010` from the registry.
-pub const EXEC_ENV_POLICY_VIOLATION_MESSAGE: &str =
-    "environment variable is refused by the policy: {key}";
+pub const EXEC_GROUP_KILL_MESSAGE: &str = "process group kill failed for pid {pid}";
 
 /// `HBR-1011` message template.
-pub const EXEC_SPILL_WRITE_FAILED: u16 = 1011;
+pub const EXEC_INVALID_REQUEST: u16 = 1011;
 /// The message template of `HBR-1011` from the registry.
-pub const EXEC_SPILL_WRITE_FAILED_MESSAGE: &str = "output spill write failed: {path}";
-
-/// `HBR-1012` message template.
-pub const EXEC_STDIN_FAILED: u16 = 1012;
-/// The message template of `HBR-1012` from the registry.
-pub const EXEC_STDIN_FAILED_MESSAGE: &str = "writing the request stdin failed: {tool}";
-
-/// `HBR-1013` message template.
-pub const EXEC_CAPTURE_FAILED: u16 = 1013;
-/// The message template of `HBR-1013` from the registry.
-pub const EXEC_CAPTURE_FAILED_MESSAGE: &str = "capturing tool output failed: {stream}";
-
-/// `HBR-1014` message template.
-pub const EXEC_KILL_FAILED: u16 = 1014;
-/// The message template of `HBR-1014` from the registry.
-pub const EXEC_KILL_FAILED_MESSAGE: &str = "killing the tool process group failed: {tool}";
-
-/// `HBR-1015` message template.
-pub const EXEC_WAIT_FAILED: u16 = 1015;
-/// The message template of `HBR-1015` from the registry.
-pub const EXEC_WAIT_FAILED_MESSAGE: &str = "waiting for the tool child failed: {tool}";
+pub const EXEC_INVALID_REQUEST_MESSAGE: &str = "tool request is invalid: {detail}";
