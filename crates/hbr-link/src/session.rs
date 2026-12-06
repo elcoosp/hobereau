@@ -8,8 +8,8 @@ use std::path::Path;
 use std::str::FromStr;
 
 use hbr_diag::Diagnostic;
+use hbr_fixtures::FixtureSet;
 use hbr_graph::{Journal, JournalEvent};
-use hbr_toolchain::FixtureSet;
 
 use crate::error::LinkError;
 use crate::ld64::Ld64Linker;
