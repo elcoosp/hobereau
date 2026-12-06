@@ -5,14 +5,30 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  # Cancel superseded runs on the same ref (HM-03).
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   gates:
-    # T1+T2 run everywhere (docs/ARCHITECTURE.md §10); no macOS required.
+    # T1+T2 run everywhere (docs/ARCHITECTURE.md A.12); no macOS required.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Install pinned toolchain (rust-toolchain.toml)
         run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/index
+            target
+          key: gates-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
       - name: G0 fmt
         run: cargo fmt --all --check
       - name: G1 clippy
@@ -21,7 +37,40 @@ jobs:
         run: cargo test --workspace --all-features
       - name: G3 benches
         run: cargo test --workspace --benches
+      - name: G5 reproducibility r0
+        run: cargo test --workspace --all-features r0
       - name: G6 doc
         run: cargo doc --workspace --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
+
+  deny:
+    # G4: licenses and bans (HM-03). cargo-deny is the gate tool.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: G4 deny
+        run: cargo deny check licenses bans
+
+  msrv:
+    # G7: the workspace rust-version claim must compile (ADR-0015).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MSRV toolchain
+        run: rustup toolchain install 1.90 --profile minimal
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/index
+          key: msrv-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: G7 msrv check
+        run: cargo +1.90 check --workspace --all-targets
