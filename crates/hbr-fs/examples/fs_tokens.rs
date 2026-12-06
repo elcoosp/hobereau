@@ -33,14 +33,16 @@ fn main() {
         println!("{token} -> {}", &digest.to_hex()[..16]);
     }
 
-    // Reflink copy with copy fallback: `cp -c` when the probe succeeds,
-    // `std::fs::copy` otherwise (§4: probed once).
+    // Reflink copy with copy fallback: in-process clonefile/FICLONE when
+    // the volume supports it, `std::fs::copy` otherwise (HM-05: zero
+    // process spawns on the reflink path).
     let file_copy = FileCopy::new();
     let src = root.join("src/app/main.swift");
     let dst = root.join("src/app/main.swift.copy");
     let mechanism = file_copy.copy_file(&src, &dst).expect("copy");
     match mechanism {
-        CopyMechanism::Reflink => println!("copied via cp -c reflink"),
+        CopyMechanism::Reflink => println!("copied via in-process reflink"),
+        CopyMechanism::Hardlink => println!("copied via hard link"),
         CopyMechanism::Fallback => println!("copied via std::fs::copy fallback"),
     }
 
