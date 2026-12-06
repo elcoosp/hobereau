@@ -1,6 +1,9 @@
-//! The script-driven [`FakeDriver`] for T2 fake-tool integration tests,
-//! over the [`ToolDriver`] seam that moved to hbr-exec in HM-07 (the
-//! single production spawn crate; docs/ARCHITECTURE.md A.6 Tools).
+//! The script-driven [`FakeDriver`] for T2 fake-tool integration tests
+//! (§10): it implements the [`ToolDriver`] seam that lives in the
+//! production crate `hbr-exec` (HM-07, ADR-0001) — the trait, the request
+//! and the response types were torn out of this crate and re-pointed, so
+//! no production crate ever depends on this test-support crate for the
+//! seam.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -8,13 +11,9 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use hbr_diag::Diagnostic;
+use hbr_exec::{ToolDriver, ToolRequest, ToolResponse};
 
 use crate::error::FixturesError;
-
-// The seam types are the hbr-exec ones (HM-07): one trait, one request and
-// one response shape for the whole workspace. This module re-exports them
-// so the existing fixture-facing import paths keep compiling.
-pub use hbr_exec::{ToolDriver, ToolRequest, ToolResponse};
 
 /// One scripted response: an argv prefix pattern, the recorded
 /// response and the files the step creates under the request's cwd.
@@ -53,7 +52,7 @@ impl ScriptStep {
     }
 }
 
-/// The recorded-script driver: matches argv patterns against a
+/// The recorded-script driver (§5.4): matches argv patterns against a
 /// script in script order, emits the recorded stdout/stderr/exit and writes
 /// the step's created files relative to the request cwd. Nothing spawns a
 /// process; T2 tests run with zero real tool invocations. An unmatched argv
