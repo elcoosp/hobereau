@@ -1,5 +1,5 @@
 //! Deterministic ``OpenStep``-plist fixture builder for `.pbxproj` documents
-//! (§12 HM-05). Documents serialize with sorted keys, fixed indentation and
+//! (§12 HM-08). Documents serialize with sorted keys, fixed indentation and
 //! quoted strings, so two runs are byte-identical (A1) and HM-07's parser
 //! has a stable corpus to pin against.
 
