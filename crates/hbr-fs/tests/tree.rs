@@ -1,4 +1,4 @@
-//! HM-05 copy_tree contract tests: deterministic materialization, normalized
+//! HM-05 `copy_tree` contract tests: deterministic materialization, normalized
 //! modes, symlink policies.
 //!
 //! Plan pin (milestones/HM-05.md, quoted verbatim):
@@ -32,7 +32,7 @@ fn build_source(root: &Path) {
     symlink("main.swift", root.join("src/link.swift")).expect("link");
 }
 
-/// copy_tree materializes every file, preserves the executable bit and
+/// `copy_tree` materializes every file, preserves the executable bit and
 /// normalizes modes deterministically (dirs 0o755, files 0o644/0o755).
 #[test]
 fn copy_tree_materializes_files_and_normalizes_modes() {
@@ -78,7 +78,11 @@ fn copy_tree_materializes_files_and_normalizes_modes() {
     assert_eq!(stats.symlinks, 1, "the in-root link is recorded");
     let link_target =
         std::fs::read_link(dst_root.join("src/link.swift")).expect("symlink recreated");
-    assert_eq!(link_target, Path::new("main.swift"), "recorded as a symlink");
+    assert_eq!(
+        link_target,
+        Path::new("main.swift"),
+        "recorded as a symlink"
+    );
 }
 
 /// A4: `SymlinkPolicy::Record` copies symlinks as symlinks — an out-of-root
@@ -102,7 +106,10 @@ fn a4_record_policy_never_follows_links() {
     )
     .expect("tree copies with recorded links");
 
-    assert_eq!(stats.symlinks, 2, "in-root and escaping links both recorded");
+    assert_eq!(
+        stats.symlinks, 2,
+        "in-root and escaping links both recorded"
+    );
     let recreated = std::fs::read_link(dst_root.join("escape.lnk")).expect("escape link recorded");
     assert_eq!(recreated, outside, "link target recorded verbatim");
     assert!(
@@ -173,7 +180,7 @@ fn a4_follow_within_follows_inside_and_refuses_outside() {
     );
 }
 
-/// FollowWithin with only in-root links completes and materializes the
+/// `FollowWithin` with only in-root links completes and materializes the
 /// target content.
 #[test]
 fn follow_within_materializes_in_root_link_targets() {
