@@ -10,9 +10,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use hbr_diag::Diagnostic;
+use hbr_exec::{ToolDriver, ToolRequest, ToolResponse};
 use hbr_model::{Manifest, Platform, Target};
 use hbr_swiftpm::{PackageManifest, PackageResolved, load_package, lower_package, parse_manifest};
-use hbr_toolchain::{ToolDriver, ToolRequest, ToolResponse};
 
 use crate::error::{CliError, CliResult};
 
