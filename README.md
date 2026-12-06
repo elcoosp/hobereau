@@ -35,6 +35,8 @@ cargo run -p hbr-cas --example cas_roundtrip
 cargo run -p hbr-graph --example graph_diamond
 cargo run -p hbr-fixtures --example fake_compile
 cargo run -p hbr-toolchain --example doctor_fake
+cargo run -p hbr-pbxproj --example pbxproj_dump
+cargo run -p hbr-swiftpm --example spm_lower
 ```
 
 ## License
