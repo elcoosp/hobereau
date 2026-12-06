@@ -1,0 +1,28 @@
+[package]
+name = "hbr-swiftpm"
+description = "SwiftPM package manifests: declarative Package.swift subset parser, dump-package fallback via the ToolDriver seam, Package.resolved pins and lowering to hbr-model (hobereau)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+blake3 = { workspace = true }
+hbr-diag = { path = "../hbr-diag" }
+hbr-model = { path = "../hbr-model" }
+hbr-toolchain = { path = "../hbr-toolchain" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "swiftpm"
+harness = false
