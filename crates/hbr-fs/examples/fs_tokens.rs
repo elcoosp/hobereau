@@ -21,11 +21,16 @@ fn main() {
         println!("  {token}");
     }
 
-    // StatCache: BLAKE3 digest, re-hashed only when (mtime,size,inode) moves.
-    let mut cache = StatCache::new();
+    // StatCache: BLAKE3 Digest, re-hashed only when the stat tuple moves or
+    // the entry is inside the racy window (HM-04). Files only: directories
+    // contribute no content bytes.
+    let cache = StatCache::new();
     for token in &tokens {
+        if !root.join(token.as_path()).is_file() {
+            continue;
+        }
         let digest = cache.digest(&root, token).expect("digest");
-        println!("{token} -> {}", &digest[..16]);
+        println!("{token} -> {}", &digest.to_hex()[..16]);
     }
 
     // Reflink copy with copy fallback: `cp -c` when the probe succeeds,
