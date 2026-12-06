@@ -7,7 +7,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hbr_fixtures::{FakeDriver, ScriptStep, ToolResponse, macho_object};
+use hbr_exec::ToolResponse;
+use hbr_fixtures::{FakeDriver, ScriptStep, macho_object};
 
 /// A fresh scratch worktree rooted at `std::env::temp_dir()`.
 pub fn scratch(label: &str) -> PathBuf {
@@ -98,26 +99,14 @@ pub fn driver(ld: &Path) -> Arc<FakeDriver> {
     Arc::new(FakeDriver::new(vec![
         ScriptStep::new(
             &["swiftc", "-module-name"],
-            ToolResponse {
-                exit: 0,
-                stdout: Vec::new(),
-                stderr: Vec::new(),
-
-                ..Default::default()
-            },
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
         )
         // Relative to the request cwd: the deterministic
         // `build/<module>/<stem>.o` layout hbr-compile emits.
         .creates("build/HelloApp/Sources/HelloApp/Hello.o", object),
         ScriptStep::new(
             &[ld_display.as_str(), "-o"],
-            ToolResponse {
-                exit: 0,
-                stdout: Vec::new(),
-                stderr: Vec::new(),
-
-                ..Default::default()
-            },
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
         )
         .creates("build/bin/HelloApp", binary),
     ]))
