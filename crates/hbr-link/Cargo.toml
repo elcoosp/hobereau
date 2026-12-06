@@ -1,0 +1,30 @@
+[package]
+name = "hbr-link"
+description = "The Linker seam for hobereau: Ld64Linker, PeregrineLinker (pgr subprocess), backend policy with journaled fallbacks and double-link verify"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+blake3 = { workspace = true }
+hbr-diag = { path = "../hbr-diag" }
+hbr-fs = { path = "../hbr-fs" }
+hbr-graph = { path = "../hbr-graph" }
+hbr-toolchain = { path = "../hbr-toolchain" }
+object = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+hbr-fixtures = { path = "../hbr-fixtures" }
+serde_json = { workspace = true }
+
+[[bench]]
+name = "link"
+harness = false
