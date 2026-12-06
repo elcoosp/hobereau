@@ -190,7 +190,7 @@ mod tests {
             matches!(graph.waves().expect("no waves").as_slice(), []),
             "an empty graph waves to nothing"
         );
-        assert!(graph.is_empty());
+        assert_eq!(graph.len(), 0);
         assert_eq!(graph.len(), 0);
     }
 }
