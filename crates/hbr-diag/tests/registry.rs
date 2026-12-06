@@ -49,16 +49,19 @@ fn a1_registry_codes_are_four_digit_unique_and_ascending() {
 
 #[test]
 fn a1_registry_codes_respect_owner_ranges() {
-    // ARCHITECTURE.md §8 range table: 00xx diag/fs, 01xx cas, 02xx graph,
-    // 03xx toolchain, 04xx model/pbxproj, 05xx swiftpm, 06xx compile, 07xx
-    // link, 08xx bundle/sign, 09xx cli.
+    // ARCHITECTURE.md §8 range table (now declared as data in the registry's
+    // [[block]] tables, HM-06 A3): every code sits inside one of its owner
+    // crate's declared blocks.
     let registry = Registry::load(&embedded_registry()).expect("embedded registry validates");
     for entry in registry.entries() {
-        let hundreds = entry.code().raw() / 100;
-        assert_eq!(
-            Some(hundreds),
-            Registry::owner_hundreds(entry.crate_name()),
-            "code {} must sit in the {} range",
+        let raw = entry.code().raw();
+        let owned = registry
+            .blocks_for(entry.crate_name())
+            .iter()
+            .any(|(first, last)| raw >= *first && raw <= *last);
+        assert!(
+            owned,
+            "code {} must sit inside a declared block of {}",
             entry.code(),
             entry.crate_name()
         );
