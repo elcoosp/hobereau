@@ -1,0 +1,71 @@
+{
+  "Dict": {
+    "archiveVersion": {
+      "Str": "1"
+    },
+    "classes": {
+      "Array": []
+    },
+    "objectVersion": {
+      "Str": "56"
+    },
+    "objects": {
+      "Dict": {
+        "1A2B000000000000000000A1": {
+          "Dict": {
+            "buildPhases": {
+              "Array": [
+                {
+                  "Str": "1A2B000000000000000000S1"
+                }
+              ]
+            },
+            "isa": {
+              "Str": "PBXNativeTarget"
+            },
+            "name": {
+              "Str": "HelloApp"
+            },
+            "productType": {
+              "Str": "com.apple.product-type.application"
+            }
+          }
+        },
+        "1A2B000000000000000000BF": {
+          "Dict": {
+            "fileRef": {
+              "Str": "1A2B000000000000000000FR"
+            },
+            "isa": {
+              "Str": "PBXBuildFile"
+            }
+          }
+        },
+        "1A2B000000000000000000FR": {
+          "Dict": {
+            "isa": {
+              "Str": "PBXFileReference"
+            },
+            "path": {
+              "Str": "src/app/main.swift"
+            }
+          }
+        },
+        "1A2B000000000000000000S1": {
+          "Dict": {
+            "files": {
+              "Array": [
+                {
+                  "Str": "1A2B000000000000000000BF"
+                }
+              ]
+            },
+            "isa": {
+              "Str": "PBXSourcesBuildPhase"
+            }
+          }
+        }
+      }
+    }
+  }
+}
