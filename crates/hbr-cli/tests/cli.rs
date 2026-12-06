@@ -21,7 +21,8 @@ use std::sync::Arc;
 use common::{driver, fake_developer_dir, install_demo_app, ld_path, scratch};
 use hbr_cli::pipeline::Pipeline;
 use hbr_cli::{pipeline, run_argv};
-use hbr_fixtures::{FakeDriver, ToolDriver};
+use hbr_exec::ToolDriver;
+use hbr_fixtures::FakeDriver;
 use hbr_link::BackendConfig;
 
 /// The standard pipeline over a scratch root: fake tools, shared fake
