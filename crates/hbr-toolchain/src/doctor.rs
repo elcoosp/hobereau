@@ -7,12 +7,10 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use hbr_diag::Diagnostic;
-use hbr_exec::ToolDriver;
+use hbr_exec::{EnvPolicy, ToolDriver};
 
 use crate::error::ToolchainError;
 use crate::probe::{ToolchainLayout, probe};
-
-pub use crate::env::ToolEnv;
 
 /// One doctor check's verdict.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,7 +70,7 @@ impl DoctorReport {
         driver: &dyn ToolDriver,
         tmp_dir: &Path,
     ) -> DoctorReport {
-        let mut scrubbed = ToolEnv::from_env(env, tmp_dir);
+        let mut scrubbed = EnvPolicy::from_env(env, tmp_dir);
         let layout = match probe(env, driver) {
             Ok(layout) => layout,
             Err(error) => {
