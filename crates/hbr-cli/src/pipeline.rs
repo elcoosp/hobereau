@@ -13,6 +13,7 @@ use hbr_bundle::{BundlePlan, assemble, bundle_digest};
 use hbr_cas::{ActionKey, CasStore, Domain, Get, KeyInput};
 use hbr_compile::{CompileConfig, target_compile_actions};
 use hbr_diag::Diagnostic;
+use hbr_exec::ToolDriver;
 use hbr_fixtures::FixtureSet;
 use hbr_fs::{FileCopy, PathToken, StatCache, write_atomic};
 use hbr_graph::{
@@ -24,7 +25,7 @@ use hbr_link::{
 };
 use hbr_model::{Manifest, Target};
 use hbr_sign::{SealMechanism, reseal};
-use hbr_toolchain::{Fingerprints, ToolDriver, ToolchainLayout, fingerprint, probe};
+use hbr_toolchain::{Fingerprints, ToolchainLayout, fingerprint, probe};
 
 use crate::error::{CliError, CliResult};
 use crate::project::{LoadedProject, effective_env, load_project};
