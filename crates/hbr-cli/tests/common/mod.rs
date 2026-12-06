@@ -102,6 +102,8 @@ pub fn driver(ld: &Path) -> Arc<FakeDriver> {
                 exit: 0,
                 stdout: Vec::new(),
                 stderr: Vec::new(),
+
+                ..Default::default()
             },
         )
         // Relative to the request cwd: the deterministic
@@ -113,6 +115,8 @@ pub fn driver(ld: &Path) -> Arc<FakeDriver> {
                 exit: 0,
                 stdout: Vec::new(),
                 stderr: Vec::new(),
+
+                ..Default::default()
             },
         )
         .creates("build/bin/HelloApp", binary),
