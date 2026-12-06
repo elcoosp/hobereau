@@ -47,6 +47,12 @@ pub struct VolumeCache {
     scratch: Arc<PathBuf>,
 }
 
+impl Default for VolumeCache {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl VolumeCache {
     /// A cache backed by the real probe, using `cache_dir` for the
     /// unpredictable scratch attempts. Point this at a directory on the
@@ -106,6 +112,13 @@ impl VolumeCache {
     ///
     /// Panics only if the capability map mutex was poisoned by a panicking
     /// concurrent caller; single-threaded use never trips it.
+    /// The memoized capability probe for one device.
+    ///
+    /// # Errors
+    ///
+    /// The registered fs probe diagnostic when the scratch dir cannot be
+    /// created or the probe attempt fails I/O-wise (never a silent
+    /// default).
     pub fn caps_for(&self, dev: u64) -> FsResult<VolumeCaps> {
         if let Some(caps) = self.caps.lock().expect("volume cache lock").get(&dev) {
             return Ok(*caps);
