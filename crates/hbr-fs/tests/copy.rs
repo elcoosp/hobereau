@@ -9,8 +9,8 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use hbr_fs::{CopyMechanism, FileCopy, MaterializePolicy, VolumeCaps};
 
@@ -45,12 +45,9 @@ fn no_caps(_dev: u64, _scratch: &Path) -> VolumeCaps {
 fn a1_reflink_backend_source_has_no_spawn_machinery() {
     // "The reflink path performs zero process spawns."
     for file in ["copy.rs", "volume.rs"] {
-        let source = std::fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("src")
-                .join(file),
-        )
-        .expect("backend source is readable");
+        let source =
+            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(file))
+                .expect("backend source is readable");
         for machinery in ["Command", ".spawn(", ".output(", ".status("] {
             assert!(
                 !source.contains(machinery),
@@ -135,9 +132,9 @@ fn a2_capability_probe_is_memoized_per_device() {
         .expect("second copy");
     assert_eq!(first, CopyMechanism::Fallback, "clone fails in test");
     assert_eq!(second, CopyMechanism::Fallback, "clone fails in test");
-    let recorded = probes.lock().expect("probes lock");
-    assert_eq!(recorded.len(), 1, "one probe call for one device id");
-    assert_eq!(recorded[0], std::fs::metadata(&root).expect("dev").dev());
+    let probe_log = probes.lock().expect("probes lock");
+    assert_eq!(probe_log.len(), 1, "one probe call for one device id");
+    assert_eq!(probe_log[0], std::fs::metadata(&root).expect("dev").dev());
 }
 
 /// A2 (second half): a clone that fails with EXDEV (cross-device) falls back
@@ -203,6 +200,7 @@ fn copy_policy_skips_the_clone_attempt() {
 /// change.
 #[test]
 fn hardlink_read_only_policy_links_and_locks() {
+    use std::os::unix::fs::PermissionsExt;
     let file_copy = FileCopy::with_policy(MaterializePolicy::HardlinkReadOnly);
 
     let root = scratch("hardlink");
@@ -212,8 +210,10 @@ fn hardlink_read_only_policy_links_and_locks() {
 
     let mechanism = file_copy.copy_file(&src, &dst).expect("hardlink succeeds");
     assert_eq!(mechanism, CopyMechanism::Hardlink);
-    assert_eq!(std::fs::read(&dst).expect("dst read"), b"hardlinked payload");
-    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(
+        std::fs::read(&dst).expect("dst read"),
+        b"hardlinked payload"
+    );
     let mode = std::fs::metadata(&dst)
         .expect("dst stat")
         .permissions()
@@ -243,12 +243,14 @@ fn real_backend_copies_bytes_on_this_platform() {
 }
 
 /// A copy whose every mechanism failed surfaces the typed `Copy` diagnostic
-/// (`HBR-0008`), not an io::Error leak.
+/// (`HBR-0008`), not an `io::Error` leak.
 #[test]
 fn total_failure_maps_to_the_copy_diagnostic() {
     let file_copy = FileCopy::custom(Arc::new(no_caps), Arc::new(|_s: &Path, _d: &Path| Ok(())));
     let ghost_src = scratch("total-failure").join("missing.bin");
     let dst = scratch("total-failure-dst").join("never.bin");
-    let error = file_copy.copy_file(&ghost_src, &dst).expect_err("no source");
+    let error = file_copy
+        .copy_file(&ghost_src, &dst)
+        .expect_err("no source");
     assert_eq!(error.diagnostic().code().to_string(), "HBR-0008");
 }
