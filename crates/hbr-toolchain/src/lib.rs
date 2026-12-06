@@ -24,6 +24,10 @@ pub use fingerprint::{Fingerprints, fingerprint};
 pub use probe::{REQUIRED_TOOLS, ToolchainLayout, probe};
 
 // Downstream crates whose DAG edge points at hbr-toolchain (hbr-swiftpm,
-// HM-08) reach the §5.4 testability seam from here; the trait itself lives
-// in hbr-fixtures, which this crate already depends on.
+// HM-08, hbr-compile/hbr-link, HM-09/HM-10) reach the §5.4 testability
+// seam from here; the trait itself lives in hbr-fixtures, which this
+// crate already depends on.
 pub use hbr_fixtures::{ToolDriver, ToolRequest, ToolResponse};
+// HM-10: the §5.5 probe signature takes a `&FixtureSet`; hbr-link reaches
+// it through this re-export so the strict DAG (§3) stays edge-exact.
+pub use hbr_fixtures::FixtureSet;
