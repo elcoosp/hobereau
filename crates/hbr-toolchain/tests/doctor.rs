@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use hbr_diag::Code;
+use hbr_exec::EnvPolicy;
 use hbr_fixtures::{FakeDriver, GoldenMode, golden_check_str_with};
-use hbr_toolchain::doctor::{DoctorReport, ToolEnv};
+use hbr_toolchain::doctor::DoctorReport;
 
 static SCRATCH_SEQ: AtomicU32 = AtomicU32::new(0);
 
@@ -184,7 +185,7 @@ fn tool_env_scrub_keeps_only_the_section_6_whitelist() {
     input.insert("HBR_SECRET".to_string(), "leak-me".to_string());
     input.insert("HOME".to_string(), "/home/nobody".to_string());
 
-    let scrubbed = ToolEnv::from_env(&input, &tmp)
+    let scrubbed = EnvPolicy::from_env(&input, &tmp)
         .with_sdk_root("/fake/SDKs/MacOSX.sdk")
         .scrub();
     let keys: Vec<&String> = scrubbed.keys().collect();
@@ -224,7 +225,7 @@ fn tool_env_scrub_without_developer_dir_and_sdk_omits_those_keys() {
     input.insert("PATH".to_string(), "/usr/bin:/bin".to_string());
     input.insert("DEVELOPER_DIR".to_string(), "/fake/dev".to_string());
 
-    let scrubbed = ToolEnv::from_env(&input, &tmp).scrub();
+    let scrubbed = EnvPolicy::from_env(&input, &tmp).scrub();
     assert!(
         !scrubbed.contains_key("SDKROOT"),
         "no SDKROOT without a probe result"
