@@ -1,0 +1,153 @@
+//! The `hbr-graph` error type and its mapping into [`Diagnostic`]s
+//! (`HBR-0201`…`HBR-0203`, docs/ARCHITECTURE.md §8).
+
+use std::io;
+use std::path::{Path, PathBuf};
+
+use hbr_diag::{Code, Diagnostic};
+
+/// The diagnostic codes for this crate, per the append-only registry.
+pub(crate) mod codes {
+    /// `HBR-0201`: action graph is invalid.
+    pub const INVALID_GRAPH: u16 = 201;
+    /// `HBR-0202`: action graph has a dependency cycle.
+    pub const CYCLE: u16 = 202;
+    /// `HBR-0203`: journal write failed.
+    pub const JOURNAL: u16 = 203;
+    /// `HBR-0204`: action panicked.
+    pub const ACTION_PANIC: u16 = 204;
+}
+
+/// Remediation hints for the registry codes this crate emits, kept in
+/// registry order.
+mod remediations {
+    /// `HBR-0201`
+    pub const INVALID_GRAPH: &str =
+        "check for duplicate action ids and references to actions that were never added";
+    /// `HBR-0202`
+    pub const CYCLE: &str =
+        "break the cycle between the listed actions; the scheduler requires a DAG";
+    /// `HBR-0203`
+    pub const JOURNAL: &str =
+        "check cache directory permissions and free space for the journals directory";
+}
+
+/// Errors raised by `hbr-graph` operations. Every variant maps to a
+/// registered HBR code via [`GraphError::diagnostic`] (§8 convention).
+/// Action failures are not `GraphError`s: they surface as the action's own
+/// [`Diagnostic`], journalled by the scheduler.
+#[derive(Debug, thiserror::Error)]
+pub enum GraphError {
+    /// The action graph violates a DAG invariant: a duplicate action id, an
+    /// empty id, or a dependency on an action that was never added.
+    #[error("action graph is invalid: {detail}")]
+    InvalidGraph {
+        /// What is wrong and which action id is involved.
+        detail: String,
+    },
+    /// The dependency edges form a cycle; the scheduler requires a DAG.
+    #[error("action graph has a dependency cycle: {cycle}")]
+    Cycle {
+        /// The sorted action ids that make up the cycle.
+        cycle: String,
+    },
+    /// Writing a journal event failed.
+    #[error("journal write failed: {path}")]
+    Journal {
+        /// The journal file path.
+        path: PathBuf,
+        /// The underlying OS error.
+        source: io::Error,
+    },
+}
+
+impl GraphError {
+    /// Maps this error into its registered [`Diagnostic`].
+    ///
+    /// Codes (append-only registry, `crates/hbr-diag/registry.toml`):
+    /// `HBR-0201` invalid graph, `HBR-0202` cycle, `HBR-0203` journal write.
+    #[must_use]
+    pub fn diagnostic(&self) -> Diagnostic {
+        let (code, remediation, message, context) = match self {
+            GraphError::InvalidGraph { detail } => (
+                codes::INVALID_GRAPH,
+                remediations::INVALID_GRAPH,
+                format!("action graph is invalid: {detail}"),
+                vec![("detail", detail.clone())],
+            ),
+            GraphError::Cycle { cycle } => (
+                codes::CYCLE,
+                remediations::CYCLE,
+                format!("action graph has a dependency cycle: {cycle}"),
+                vec![("cycle", cycle.clone())],
+            ),
+            GraphError::Journal { path, source } => (
+                codes::JOURNAL,
+                remediations::JOURNAL,
+                format!("journal write failed: {}", path.display()),
+                vec![
+                    ("path", path.display().to_string()),
+                    ("source", source.to_string()),
+                ],
+            ),
+        };
+        let mut diagnostic = Diagnostic::new(Code::new(code), message, remediation)
+            .with_context("origin", "hbr-graph");
+        for (key, value) in context {
+            diagnostic = diagnostic.with_context(key, value);
+        }
+        diagnostic
+    }
+}
+
+/// Convenience alias for `hbr-graph` results.
+pub type GraphResult<T> = Result<T, GraphError>;
+
+pub(crate) fn io_journal(path: &Path, source: io::Error) -> GraphError {
+    GraphError::Journal {
+        path: path.to_path_buf(),
+        source,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_variant_maps_to_its_registered_code() {
+        let cases: [(GraphError, &str); 3] = [
+            (
+                GraphError::InvalidGraph {
+                    detail: "duplicate action id a".to_owned(),
+                },
+                "HBR-0201",
+            ),
+            (
+                GraphError::Cycle {
+                    cycle: "a -> b -> a".to_owned(),
+                },
+                "HBR-0202",
+            ),
+            (
+                GraphError::Journal {
+                    path: PathBuf::from("j.ndjson"),
+                    source: io::Error::other("x"),
+                },
+                "HBR-0203",
+            ),
+        ];
+        for (error, code) in cases {
+            assert_eq!(error.diagnostic().code().to_string(), code);
+            assert_ne!(error.diagnostic().remediation(), "");
+            assert_eq!(
+                error
+                    .diagnostic()
+                    .context()
+                    .get("origin")
+                    .map(String::as_str),
+                Some("hbr-graph")
+            );
+        }
+    }
+}
