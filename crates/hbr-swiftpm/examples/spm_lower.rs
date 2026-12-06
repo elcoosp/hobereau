@@ -77,6 +77,8 @@ impl ToolDriver for ScriptedDump {
             exit: 0,
             stdout: DUMP_JSON.as_bytes().to_vec(),
             stderr: Vec::new(),
+
+            ..Default::default()
         })
     }
 }
