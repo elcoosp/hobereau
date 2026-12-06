@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use hbr_diag::Diagnostic;
-use hbr_fixtures::{ToolDriver, ToolRequest};
+use hbr_exec::{ToolDriver, ToolRequest};
 
 use crate::error::{ToolchainError, ToolchainResult};
 
@@ -60,6 +60,7 @@ pub fn probe(
             argv: vec!["xcode-select".to_owned(), "-p".to_owned()],
             env: BTreeMap::new(),
             cwd: std::env::temp_dir(),
+            ..Default::default()
         };
         let response =
             driver
