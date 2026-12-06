@@ -318,6 +318,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbr-model"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "hbr-diag",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
+name = "hbr-pbxproj"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "hbr-diag",
+ "hbr-model",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "hbr-swiftpm"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "criterion",
+ "hbr-diag",
+ "hbr-model",
+ "hbr-toolchain",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "hbr-toolchain"
 version = "0.1.0"
 dependencies = [
