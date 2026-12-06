@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hbr_bundle::{BundlePlan, assemble};
+use hbr_bundle::{BundlePlan, assemble, bundle_digest};
 use hbr_cas::{ActionKey, CasStore, Domain, Get, KeyInput};
 use hbr_compile::{CompileConfig, target_compile_actions};
 use hbr_diag::Diagnostic;
@@ -23,6 +23,7 @@ use hbr_link::{
     PeregrineLinker, build_ld64_argv,
 };
 use hbr_model::{Manifest, Target};
+use hbr_sign::{SealMechanism, reseal};
 use hbr_toolchain::{Fingerprints, ToolDriver, ToolchainLayout, fingerprint, probe};
 
 use crate::error::{CliError, CliResult};
@@ -64,6 +65,16 @@ struct TargetOutputs {
     product: String,
     binary_digest: String,
     bundle_digest: String,
+    /// The HM-13 re-seal evidence, when the target carries a bundle.
+    signature: Option<SignatureSummary>,
+}
+
+/// The re-seal evidence of one signed bundle: the blob digest, the
+/// `CodeResources` digest and how the blob was written.
+struct SignatureSummary {
+    blob_sha256: String,
+    code_resources_sha256: String,
+    mechanism: &'static str,
 }
 
 /// The shared prologue of every command: the loaded project, probed
@@ -201,6 +212,7 @@ pub fn link_cmd(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
                 product,
                 binary_digest: digest.clone(),
                 bundle_digest: String::new(),
+                signature: None,
             }
         })
         .collect();
@@ -234,13 +246,22 @@ pub fn verify(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
     let scratch_build = build(&mirrored)?;
     let main_digests = digests_of(&main_build);
     let scratch_digests = digests_of(&scratch_build);
-    let differing: Vec<String> = main_digests
+    // R0 covers the FINAL binary: the link digest and the HM-13 sealed
+    // blob digest must both be cross-root identical.
+    let main_sealed = sealed_digests_of(&main_build);
+    let scratch_sealed = sealed_digests_of(&scratch_build);
+    let mut differing: Vec<String> = main_digests
         .iter()
         .filter(|(name, digest)| {
             scratch_digests.get(name.as_str()).map(String::as_str) != Some(digest.as_str())
         })
+        .chain(main_sealed.iter().filter(|(name, digest)| {
+            scratch_sealed.get(name.as_str()).map(String::as_str) != Some(digest.as_str())
+        }))
         .map(|(name, _)| name.clone())
         .collect();
+    differing.sort();
+    differing.dedup();
     Ok(serde_json::json!({
         "command": "verify",
         "reproducible": differing.is_empty(),
@@ -560,11 +581,26 @@ fn bundle_targets(
         let out = assemble(&plan, &pipeline.root, &copy)
             .map_err(|error| CliError::Failure(error.diagnostic()))?;
         journal_event(journal, build_id, "action_end", "bundle", name, "");
+
+        // The HM-13 re-seal: after every mutation (re-link, resource
+        // edit, plist edit) the assembled tree re-seals deterministically
+        // and with zero tool invocations (docs/HM-13-SIGN.md §4). The
+        // reported bundle digest covers the SEALED tree.
+        journal_event(journal, build_id, "action_start", "sign", name, "");
+        let seal = reseal(&out.app_dir).map_err(|error| CliError::Failure(error.diagnostic()))?;
+        let digest =
+            bundle_digest(&out.app_dir).map_err(|error| CliError::Failure(error.diagnostic()))?;
+        journal_event(journal, build_id, "action_end", "sign", name, "");
         outputs.push(TargetOutputs {
             name: name.clone(),
             product: target.product.to_string(),
             binary_digest: binary_digest.clone(),
-            bundle_digest: out.digest,
+            bundle_digest: digest,
+            signature: Some(SignatureSummary {
+                blob_sha256: seal.blob_sha256,
+                code_resources_sha256: seal.code_resources_sha256,
+                mechanism: mechanism_name(seal.mechanism),
+            }),
         });
     }
     Ok(outputs)
@@ -808,14 +844,30 @@ fn target_output_summaries(outputs: &[TargetOutputs]) -> Vec<serde_json::Value> 
     outputs
         .iter()
         .map(|output| {
+            let signature = output.signature.as_ref().map(|signature| {
+                serde_json::json!({
+                    "blob_sha256": signature.blob_sha256,
+                    "code_resources_sha256": signature.code_resources_sha256,
+                    "mechanism": signature.mechanism,
+                })
+            });
             serde_json::json!({
                 "name": output.name,
                 "product": output.product,
                 "binary_digest": output.binary_digest,
                 "bundle_digest": output.bundle_digest,
+                "code_signature": signature,
             })
         })
         .collect()
+}
+
+/// The wire name of a seal mechanism (§5.2 `sign`-domain evidence).
+fn mechanism_name(mechanism: SealMechanism) -> &'static str {
+    match mechanism {
+        SealMechanism::Patched { .. } => "patched",
+        SealMechanism::Appended => "appended",
+    }
 }
 
 /// The (name → binary digest) map of a build/link summary.
@@ -828,6 +880,25 @@ fn digests_of(summary: &serde_json::Value) -> BTreeMap<String, String> {
                 .filter_map(|entry| {
                     let name = entry["name"].as_str()?.to_owned();
                     let digest = entry["binary_digest"].as_str()?.to_owned();
+                    Some((name, digest))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The (name → sealed-blob digest) map of a build summary: the R0
+/// evidence of the FINAL binary (the sealed bundle executable). Targets
+/// without a bundle are absent.
+fn sealed_digests_of(summary: &serde_json::Value) -> BTreeMap<String, String> {
+    summary["targets"]
+        .as_array()
+        .map(|targets| {
+            targets
+                .iter()
+                .filter_map(|entry| {
+                    let name = entry["name"].as_str()?.to_owned();
+                    let digest = entry["code_signature"]["blob_sha256"].as_str()?.to_owned();
                     Some((name, digest))
                 })
                 .collect()
