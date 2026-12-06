@@ -1,0 +1,40 @@
+[package]
+name = "hbr-exec"
+description = "The single ToolDriver seam: process groups, timeouts, output caps, env policy (hobereau)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hbr-diag = { path = "../hbr-diag" }
+hbr-fs = { path = "../hbr-fs" }
+# rustix is the audited leaf syscall wrapper allowed by ADR-0005 (decision
+# D5). HM-07 uses its process module for the whole-group kill
+# (`kill(-pgid, SIGKILL)` via `kill_process_group`) that std::process cannot
+# express without first-party unsafe. rustix 1.1.6 is already resolved in
+# Cargo.lock (transitive via reflink-copy), so the lock graph does not grow.
+rustix = { workspace = true }
+# serde is on the approved list; the RecordingDriver's NDJSON record
+# serializes through serde_json with a fixed field order.
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+# Dev-dependency cycle by design: hbr-fixtures implements the hbr-exec
+# ToolDriver trait (HM-08), so its tests and this crate's golden check
+# share one FakeDriver. Cargo permits dev-dependency cycles; the normal
+# dependency direction stays one-way (fixtures -> exec).
+hbr-fixtures = { path = "../hbr-fixtures" }
+walkdir = { workspace = true }
+
+[[bench]]
+name = "exec"
+harness = false
