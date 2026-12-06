@@ -1,6 +1,6 @@
-//! HM-05 golden harness contract tests.
+//! HM-08 golden harness contract tests.
 //!
-//! Plan pin (docs/ARCHITECTURE.md §12, HM-05 A3): "Goldens update only when
+//! Plan pin (milestones/HM-08.md A3, quoted verbatim): "Goldens update only when
 //! `HBR_UPDATE_GOLDENS=1`."
 
 use std::path::PathBuf;
