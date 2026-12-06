@@ -5,8 +5,11 @@
 //! in `.github/workflows/ci.yml`. The runner stops at the first failing gate
 //! and exits non-zero (A2), so a session never merges red.
 
-use std::path::Path;
-use std::process::Command;
+use std::collections::BTreeMap;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+use hbr_exec::{RealDriver, ToolDriver};
 
 use crate::error::{XtaskError, XtaskResult, io_repo};
 
@@ -170,29 +173,53 @@ pub fn run_gates(repo_root: &Path, runner: &mut dyn FnMut(&Gate) -> i32) -> Xtas
     Ok(())
 }
 
-/// The default runner: spawns each gate in `repo_root`, streams its output
-/// and prints the gate header as it runs.
+/// The default runner: drives every gate through the `hbr-exec`
+/// [`RealDriver`] (HM-07 A1: no process spawns outside the seam). The
+/// gate's captured output is printed once the run settles — the parity
+/// contract (A2) is the command line, not the stream cadence. The gate
+/// environment is the inherited process env: these children are `cargo`
+/// itself, not Apple tools, so the §6 [`hbr_exec::EnvPolicy`] whitelist
+/// does not apply here (recorded in the HM-07 drift section).
 ///
 /// # Errors
 ///
 /// [`XtaskError::GateFailed`] at the first non-zero gate;
 /// [`XtaskError::RepoFile`] when the workspace MSRV cannot be read.
 pub fn run_gates_default(repo_root: &Path) -> XtaskResult<()> {
+    let driver = RealDriver::new();
     run_gates(repo_root, &mut |gate: &Gate| {
         println!("== {} == {}", gate.id, gate.command_line());
-        let mut command = Command::new(gate.program);
-        command.current_dir(repo_root);
-        for arg in &gate.args {
-            command.arg(arg);
-        }
+        let mut env: BTreeMap<String, String> = std::env::vars().collect();
         for (key, value) in &gate.env {
-            command.env(key, value);
+            env.insert(key.clone(), value.clone());
         }
-        let status = command.status();
-        match status {
-            Ok(status) => status.code().unwrap_or(1),
-            Err(error) => {
-                eprintln!("gate {} could not spawn: {error}", gate.id);
+        let request = hbr_exec::ToolRequest {
+            argv: std::iter::once(gate.program.to_owned())
+                .chain(gate.args.iter().cloned())
+                .collect(),
+            env,
+            cwd: PathBuf::from(repo_root),
+            stdin: None,
+            timeout: None,
+            limits: hbr_exec::Limits::default(),
+            tag: format!("gate-{}", gate.id.to_ascii_lowercase()),
+        };
+        match driver.run(&request) {
+            Ok(response) => {
+                if !response.stdout.is_empty() {
+                    let mut out = std::io::stdout().lock();
+                    let _ = out.write_all(&response.stdout);
+                    let _ = out.flush();
+                }
+                if !response.stderr.is_empty() {
+                    let mut err = std::io::stderr().lock();
+                    let _ = err.write_all(&response.stderr);
+                    let _ = err.flush();
+                }
+                response.exit
+            }
+            Err(diagnostic) => {
+                eprintln!("gate {} could not spawn: {}", gate.id, diagnostic.message());
                 127
             }
         }
