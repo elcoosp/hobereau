@@ -72,7 +72,8 @@ fn main() {
         .clone_out(&key_a, &dst, &FileCopy::new())
         .expect("clone out");
     match mechanism {
-        hbr_fs::CopyMechanism::Reflink => println!("materialized via cp -c reflink"),
+        hbr_fs::CopyMechanism::Reflink => println!("materialized via in-process reflink"),
+        hbr_fs::CopyMechanism::Hardlink => println!("materialized via hard link"),
         hbr_fs::CopyMechanism::Fallback => println!("materialized via std::fs::copy fallback"),
     }
 
