@@ -85,6 +85,8 @@ fn a1_developer_dir_unset_falls_back_to_one_xcode_select_call() {
             exit: 0,
             stdout: format!("{}\n", root.display()).into_bytes(),
             stderr: Vec::new(),
+
+            ..Default::default()
         },
     )]);
 
@@ -126,6 +128,8 @@ fn probe_fails_closed_when_xcode_select_fails() {
             exit: 69,
             stdout: Vec::new(),
             stderr: b"unable to get active developer directory\n".to_vec(),
+
+            ..Default::default()
         },
     )]);
     let empty: BTreeMap<String, String> = BTreeMap::new();
