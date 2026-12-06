@@ -5,6 +5,7 @@
 //! yields identical tokens."
 
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use hbr_fs::PathToken;
@@ -88,4 +89,65 @@ fn a1_token_ordering_is_lexicographic_and_stable() {
             "@repo/b.txt"
         ]
     );
+}
+
+/// The `@cas/<digest>` variant renders and parses round-trip; anything that
+/// is not 64 lowercase hex characters is refused with `HBR-0009`.
+#[test]
+fn cas_variant_round_trips_and_validates_the_digest() {
+    let hex = "a".repeat(64);
+    let token = PathToken::cas(&hex).expect("a valid digest text");
+    assert_eq!(token.to_string(), format!("@cas/{hex}"));
+    assert!(token.is_cas());
+    assert!(!token.is_repo());
+    assert_eq!(token.as_str(), hex, "storage stays the digest text");
+    assert_eq!(
+        PathToken::from_str(&token.to_string()).expect("parses back"),
+        token
+    );
+
+    for bad in ["nothex", &"A".repeat(64), &"a".repeat(63), &"a".repeat(65)] {
+        let error = PathToken::cas(bad).expect_err("non-canon digest text");
+        assert_eq!(
+            error.diagnostic().code().to_string(),
+            "HBR-0009",
+            "digest text validation keeps its registry code"
+        );
+    }
+}
+
+/// A3: on a case-insensitive volume two paths differing only by case yield a
+/// typed collision diagnostic instead of two tokens.
+#[test]
+fn a3_case_fold_collision_is_a_typed_diagnostic() {
+    // "Two paths differing only by case on a case-insensitive volume produce
+    // a typed collision diagnostic instead of two tokens."
+    let mut set = hbr_fs::CaseFoldSet::new(false);
+    set.insert(PathToken::new("src/App.swift").expect("first token"))
+        .expect("first insert");
+    let error = set
+        .insert(PathToken::new("src/app.swift").expect("second token"))
+        .expect_err("fold collision");
+    let diagnostic = error.diagnostic();
+    assert_eq!(diagnostic.code().to_string(), "HBR-0012");
+    assert!(
+        diagnostic.message().contains("src/App.swift")
+            && diagnostic.message().contains("src/app.swift"),
+        "the diagnostic names both colliding tokens: {}",
+        diagnostic.message()
+    );
+
+    // Distinct paths (beyond case) still coexist.
+    set.insert(PathToken::new("src/other.swift").expect("third token"))
+        .expect("no collision");
+}
+
+/// On a case-sensitive volume the same pair is two distinct tokens.
+#[test]
+fn case_sensitive_volume_keeps_both_case_variants() {
+    let mut set = hbr_fs::CaseFoldSet::new(true);
+    set.insert(PathToken::new("src/App.swift").expect("first"))
+        .expect("insert");
+    set.insert(PathToken::new("src/app.swift").expect("second"))
+        .expect("case-sensitive volume distinguishes the pair");
 }
