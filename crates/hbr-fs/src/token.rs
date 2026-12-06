@@ -302,7 +302,7 @@ mod tests {
         );
 
         let repo = PathToken::new("z.rs").expect("repo");
-        let mut tokens = [cas, repo];
+        let mut tokens = [cas.clone(), repo];
         tokens.sort();
         assert!(tokens[0].is_repo(), "repo tokens sort before cas tokens");
     }
