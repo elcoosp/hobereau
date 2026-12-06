@@ -44,6 +44,8 @@ fn dumped_manifest(
         argv: DUMP_ARGV.iter().map(ToString::to_string).collect(),
         env,
         cwd: package_root.to_path_buf(),
+
+        ..Default::default()
     };
     let response = driver
         .run(&request)
