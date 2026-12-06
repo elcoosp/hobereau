@@ -13,12 +13,24 @@ workspace = true
 
 [dependencies]
 blake3 = { workspace = true }
+# The seam types are the hbr-exec ones (HM-07): FakeDriver implements the
+# ToolDriver trait that moved to the production exec crate.
 hbr-diag = { path = "../hbr-diag" }
+hbr-exec = { path = "../hbr-exec" }
+# proptest is named by HM-08 ("proptest strategies for tokens, settings
+# and argv") for the deterministic strategies module.
+proptest = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
+walkdir = { workspace = true }
+# The token strategies property-test against hbr-fs' PathToken contract.
+hbr-fs = { path = "../hbr-fs" }
+# object is on the approved list (read-only Mach-O); the HM-08 tests use it
+# to prove the deterministic builders parse as real Mach-O.
+object = { workspace = true }
 
 [[bench]]
 name = "fixtures"
