@@ -1,7 +1,7 @@
 //! Atomic file writes with an explicit durability policy
 //! (docs/ARCHITECTURE.md A.6; milestones/HM-05.md scope: "`Durability`
-//! {None, File, FileAndParentDir} for write_atomic; fsync seam injectable
-//! for tests").
+//! {None, `File`, `FileAndParentDir`} for `write_atomic`; `fsync` seam
+//! injectable for tests").
 
 use std::io::Write;
 use std::path::Path;
@@ -67,8 +67,8 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> FsResult<()> {
 }
 
 /// Writes `bytes` to `path` atomically under `durability`, syncing through
-/// `sync` (HM-05 A5: "`write_atomic` with FileAndParentDir fsyncs the parent
-/// directory (verified through the injectable sync seam)").
+/// `sync` (HM-05 A5: "`write_atomic` with `FileAndParentDir` fsyncs the
+/// parent directory (verified through the injectable sync seam)").
 ///
 /// # Errors
 ///
@@ -153,7 +153,7 @@ mod tests {
         });
         let target = dir.join("scratch.bin");
         write_atomic_with(&target, b"n", Durability::None, &seam).expect("write");
-        assert!(calls.lock().expect("lock").is_empty());
+        assert_eq!(calls.lock().expect("lock").len(), 0);
         assert_eq!(std::fs::read(&target).expect("read"), b"n");
         let _ = std::fs::remove_dir_all(&dir);
     }
