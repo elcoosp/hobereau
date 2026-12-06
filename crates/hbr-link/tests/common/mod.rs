@@ -165,6 +165,8 @@ where
             exit: 0,
             stdout: b"PROJECT:ld64-64.2 (fake)\n".to_vec(),
             stderr: Vec::new(),
+
+            ..Default::default()
         },
     ));
     steps.push(ScriptStep::new(
@@ -173,6 +175,8 @@ where
             exit: i32::from(!pgr_green),
             stdout: b"pgr 1.2.3 (peregrine)\n".to_vec(),
             stderr: b"probe failed".to_vec(),
+
+            ..Default::default()
         },
     ));
     for (path, bytes) in outputs(&root) {
@@ -184,6 +188,8 @@ where
                     exit: 0,
                     stdout: Vec::new(),
                     stderr: Vec::new(),
+
+                    ..Default::default()
                 },
             )
             .creates(path.clone(), bytes.clone()),
@@ -195,6 +201,8 @@ where
                     exit: 0,
                     stdout: Vec::new(),
                     stderr: Vec::new(),
+
+                    ..Default::default()
                 },
             )
             .creates(path, bytes),
