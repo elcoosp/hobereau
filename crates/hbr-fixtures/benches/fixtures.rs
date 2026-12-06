@@ -1,13 +1,13 @@
-//! HM-05 fixture benchmarks (criterion, `sample_size(10)` per §10).
+//! HM-08 fixture benchmarks (criterion, `sample_size(10)` per §10).
 
 use std::hint::black_box;
 use std::path::Path;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 
+use hbr_exec::{ToolDriver, ToolRequest, ToolResponse};
 use hbr_fixtures::{
-    FakeDriver, OsValue, PbxprojDoc, PlistValue, ScriptStep, ToolDriver, ToolRequest, ToolResponse,
-    macho_object, thin_archive,
+    FakeDriver, OsValue, PbxprojDoc, PlistValue, ScriptStep, macho_object, thin_archive,
 };
 
 fn bench_builders(c: &mut Criterion) {
@@ -79,13 +79,7 @@ fn bench_fake_driver(c: &mut Criterion) {
     let driver = FakeDriver::new(vec![
         ScriptStep::new(
             &["swiftc", "-module-name", "App"],
-            ToolResponse {
-                exit: 0,
-                stdout: b"Compiling App\n".to_vec(),
-                stderr: Vec::new(),
-
-                ..Default::default()
-            },
+            ToolResponse::plain(0, b"Compiling App\n".to_vec(), Vec::new()),
         )
         .creates("build/App.o", b"fake swift object bytes"),
     ]);
@@ -99,8 +93,7 @@ fn bench_fake_driver(c: &mut Criterion) {
             .into_iter()
             .collect(),
         cwd: cwd.to_path_buf(),
-
-        ..Default::default()
+        ..ToolRequest::default()
     };
 
     group.bench_function("matched_dispatch", |b| {
