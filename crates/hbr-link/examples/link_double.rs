@@ -12,13 +12,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use hbr_fixtures::FixtureSet;
 use hbr_fixtures::{FakeDriver, ScriptStep, ToolResponse, macho_object};
 use hbr_fs::PathToken;
 use hbr_link::{
     BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkRequest, LinkSession, OutputKind,
     PeregrineLinker, verify_identity,
 };
-use hbr_toolchain::{FixtureSet, ToolDriver};
+use hbr_toolchain::ToolDriver;
 
 /// A minimal successful tool response.
 fn ok_response() -> ToolResponse {
@@ -26,6 +27,7 @@ fn ok_response() -> ToolResponse {
         exit: 0,
         stdout: Vec::new(),
         stderr: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -43,6 +45,8 @@ fn fake_script(root: &Path, pgr_green: bool, fx: &FixtureSet) -> FakeDriver {
                 exit: i32::from(!pgr_green),
                 stdout: b"pgr 1.2.3 (peregrine)\n".to_vec(),
                 stderr: b"probe failed".to_vec(),
+
+                ..Default::default()
             },
         ),
         ScriptStep::new(
@@ -51,6 +55,8 @@ fn fake_script(root: &Path, pgr_green: bool, fx: &FixtureSet) -> FakeDriver {
                 exit: 0,
                 stdout: b"PROJECT:ld64-64.2 (fake)\n".to_vec(),
                 stderr: Vec::new(),
+
+                ..Default::default()
             },
         ),
         ScriptStep::new(&[pgr.display().to_string().as_str(), "-o"], ok_response())
