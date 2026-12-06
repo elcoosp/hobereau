@@ -175,8 +175,8 @@ impl FsError {
             _ => self.diagnostic_rest(),
         };
         let code = Code::new(raw);
-        let mut diagnostic = Diagnostic::new(code, message, remediation)
-            .with_context("origin", "hbr-fs");
+        let mut diagnostic =
+            Diagnostic::new(code, message, remediation).with_context("origin", "hbr-fs");
         for (key, value) in context {
             diagnostic = diagnostic.with_context(key, value);
         }
@@ -213,10 +213,18 @@ impl FsError {
                 format!("sorted walk failed: {}", root.display()),
                 vec![("root", root.display().to_string())],
             ),
-            FsError::Copy { src, dst, source: _ } => (
+            FsError::Copy {
+                src,
+                dst,
+                source: _,
+            } => (
                 codes::FS_COPY,
                 "the fallback copy also failed; check permissions and free space",
-                format!("reflink copy failed: {} -> {}", src.display(), dst.display()),
+                format!(
+                    "reflink copy failed: {} -> {}",
+                    src.display(),
+                    dst.display()
+                ),
                 vec![
                     ("src", src.display().to_string()),
                     ("dst", dst.display().to_string()),
@@ -327,9 +335,10 @@ pub(crate) fn io_walk<P: AsRef<Path>>(root: P, source: io::Error) -> FsError {
 mod tests {
     use super::*;
 
-    #[test]
-    fn every_variant_maps_to_its_registered_code() {
-        let cases: [(FsError, &str); 13] = [
+    /// Every variant paired with its registered code (the append-only
+    /// registry block for hbr-fs).
+    fn registered_cases() -> [(FsError, &'static str); 13] {
+        [
             (
                 FsError::InvalidToken {
                     token: "t".to_owned(),
@@ -421,8 +430,12 @@ mod tests {
                 },
                 "HBR-0015",
             ),
-        ];
-        for (error, expected) in cases {
+        ]
+    }
+
+    #[test]
+    fn every_variant_maps_to_its_registered_code() {
+        for (error, expected) in registered_cases() {
             let diagnostic = error.diagnostic();
             assert_eq!(
                 diagnostic.code().to_string(),
