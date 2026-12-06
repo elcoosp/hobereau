@@ -1,0 +1,40 @@
+# cargo-deny configuration for the G4 gate (HM-03).
+# The gate runs `cargo deny check licenses bans` (ROADMAP A.12 G4); the
+# advisory database check is not part of the gate and stays unconfigured.
+
+[graph]
+# Skip dev-dependency graph checks for targets we never build (windows, wasm).
+targets = [
+    { triple = "x86_64-unknown-linux-gnu" },
+    { triple = "aarch64-apple-darwin" },
+]
+
+[licenses]
+# The approved license set (v1 §11 G4, carried into v2): permissive licenses
+# only; additions need PR-body justification. Unicode-3.0 covers the
+# unicode-ident crate; no current crate ships Unicode-DFS-2016.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+]
+confidence-threshold = 0.93
+
+[bans]
+# Multiple versions of a crate are a warning; promote to deny when the tree
+# is settled. Path dependencies inside this workspace have no version and
+# would trip a wildcard deny, so wildcards stay allowed (monorepo norm).
+multiple-versions = "warn"
+wildcards = "allow"
+deny = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
