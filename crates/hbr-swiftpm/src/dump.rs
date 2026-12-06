@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use hbr_toolchain::{ToolDriver, ToolEnv, ToolRequest};
+use hbr_exec::{EnvPolicy, ToolDriver, ToolRequest};
 use serde::Deserialize;
 
 use crate::error::{SwiftpmError, SwiftpmResult};
@@ -39,13 +39,13 @@ fn dumped_manifest(
     // §6: the child sees exactly the whitelist; TMPDIR is redirected under
     // the per-repo state root (.hobereau/, §7).
     let tmp_dir: PathBuf = package_root.join(".hobereau").join("tmp");
-    let env = ToolEnv::from_env(raw_env, &tmp_dir).scrub();
+    let env = EnvPolicy::from_env(raw_env, &tmp_dir).scrub();
     let request = ToolRequest {
         argv: DUMP_ARGV.iter().map(ToString::to_string).collect(),
         env,
         cwd: package_root.to_path_buf(),
-
-        ..Default::default()
+        tag: "swiftpm-dump".to_owned(),
+        ..ToolRequest::default()
     };
     let response = driver
         .run(&request)
