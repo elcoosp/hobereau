@@ -6,7 +6,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hbr_fixtures::{FakeDriver, ScriptStep, ToolResponse, macho_object};
+use hbr_exec::ToolResponse;
+use hbr_fixtures::{FakeDriver, ScriptStep, macho_object};
 use hbr_model::{Platform, Product, Target};
 
 /// A fresh scratch worktree rooted at `std::env::temp_dir()`.
@@ -75,13 +76,7 @@ pub fn driver() -> Arc<FakeDriver> {
     Arc::new(FakeDriver::new(vec![
         ScriptStep::new(
             &["/fake/ld", "-o"],
-            ToolResponse {
-                exit: 0,
-                stdout: Vec::new(),
-                stderr: Vec::new(),
-
-                ..Default::default()
-            },
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
         )
         .creates(PathBuf::from("build/bin/HelloApp"), linked),
     ]))
