@@ -8,8 +8,8 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use hbr_fs::{PathToken, walk_sorted, write_atomic};
 
@@ -118,15 +118,15 @@ fn a5_file_and_parent_dir_durability_syncs_through_the_seam() {
         .expect("durable write");
     assert_eq!(std::fs::read(&target).expect("read"), b"{}");
 
-    let recorded = calls.lock().expect("calls lock");
-    assert_eq!(recorded.len(), 2, "one sync for the file, one for the dir");
+    let call_log = calls.lock().expect("calls lock");
+    assert_eq!(call_log.len(), 2, "one sync for the file, one for the dir");
     assert!(
-        recorded[0].contains("state.json.hbr-tmp-"),
+        call_log[0].contains("state.json.hbr-tmp-"),
         "the file sync targets the temp file: {}",
-        recorded[0]
+        call_log[0]
     );
     assert_eq!(
-        Path::new(&recorded[1]),
+        Path::new(&call_log[1]),
         root.as_path(),
         "the parent directory is synced after the rename"
     );
@@ -157,11 +157,11 @@ fn a5_none_and_file_durability_levels_are_distinct() {
 
     hbr_fs::write_atomic_with(&file_target, b"f", hbr_fs::Durability::File, &seam)
         .expect("file-durable write");
-    let recorded = calls.lock().expect("calls lock");
-    assert_eq!(recorded.len(), 1, "exactly the file sync");
+    let call_log = calls.lock().expect("calls lock");
+    assert_eq!(call_log.len(), 1, "exactly the file sync");
     assert!(
-        recorded[0].contains("state.bin.hbr-tmp-"),
+        call_log[0].contains("state.bin.hbr-tmp-"),
         "the file sync targets the temp file: {}",
-        recorded[0]
+        call_log[0]
     );
 }
