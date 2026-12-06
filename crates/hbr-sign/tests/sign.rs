@@ -9,7 +9,8 @@
 
 mod common;
 
-use hbr_fixtures::{FakeDriver, GoldenMode, ScriptStep, ToolResponse, golden_check_pretty_json};
+use hbr_exec::ToolResponse;
+use hbr_fixtures::{FakeDriver, GoldenMode, ScriptStep, golden_check_pretty_json};
 use hbr_sign::{
     CSSLOT_CODEDIRECTORY, CSSLOT_REQUIREMENTS, CSSLOT_SIGNATURESLOT, CodeDirectory, SealMechanism,
     SpecialSlot, SuperBlob, reseal,
