@@ -1,0 +1,430 @@
+//! @generated from crates/hbr-diag/registry.toml — do not edit by hand.
+//! Regenerate with `cargo xtask codegen`; the drift test in
+//! `crates/hbr-diag/tests/diag.rs` pins this file to the registry
+//! (HM-06 A1: adding a code requires editing only the registry).
+
+/// `HBR-0001` message template.
+pub const DIAG_REGISTRY_INVALID: u16 = 1;
+/// The message template of `HBR-0001` from the registry.
+pub const DIAG_REGISTRY_INVALID_MESSAGE: &str = "diagnostic registry is invalid: {detail}";
+
+/// `HBR-0002` message template.
+pub const DIAG_CODE_INVALID: u16 = 2;
+/// The message template of `HBR-0002` from the registry.
+pub const DIAG_CODE_INVALID_MESSAGE: &str = "diagnostic code is invalid: {detail}";
+
+/// `HBR-0003` message template.
+pub const FS_INVALID_TOKEN: u16 = 3;
+/// The message template of `HBR-0003` from the registry.
+pub const FS_INVALID_TOKEN_MESSAGE: &str = "path token is not repo-relative: {token}";
+
+/// `HBR-0004` message template.
+pub const FS_STAT: u16 = 4;
+/// The message template of `HBR-0004` from the registry.
+pub const FS_STAT_MESSAGE: &str = "file metadata unavailable: {path}";
+
+/// `HBR-0005` message template.
+pub const FS_HASH: u16 = 5;
+/// The message template of `HBR-0005` from the registry.
+pub const FS_HASH_MESSAGE: &str = "hashing failed: {path}";
+
+/// `HBR-0006` message template.
+pub const FS_ATOMIC_WRITE: u16 = 6;
+/// The message template of `HBR-0006` from the registry.
+pub const FS_ATOMIC_WRITE_MESSAGE: &str = "atomic write failed: {path}";
+
+/// `HBR-0007` message template.
+pub const FS_WALK: u16 = 7;
+/// The message template of `HBR-0007` from the registry.
+pub const FS_WALK_MESSAGE: &str = "sorted walk failed: {root}";
+
+/// `HBR-0008` message template.
+pub const FS_COPY: u16 = 8;
+/// The message template of `HBR-0008` from the registry.
+pub const FS_COPY_MESSAGE: &str = "reflink copy failed: {src} -> {dst}";
+
+/// `HBR-0009` message template.
+pub const FS_INVALID_DIGEST: u16 = 9;
+/// The message template of `HBR-0009` from the registry.
+pub const FS_INVALID_DIGEST_MESSAGE: &str = "digest is not 64 lowercase hex characters: {input}";
+
+/// `HBR-0010` message template.
+pub const FS_CACHE_CORRUPT: u16 = 10;
+/// The message template of `HBR-0010` from the registry.
+pub const FS_CACHE_CORRUPT_MESSAGE: &str = "stat cache file is corrupt: {path}";
+
+/// `HBR-0011` message template.
+pub const FS_CACHE_VERSION: u16 = 11;
+/// The message template of `HBR-0011` from the registry.
+pub const FS_CACHE_VERSION_MESSAGE: &str = "stat cache file version unsupported: {detail}";
+
+/// `HBR-0012` message template.
+pub const FS_TOKEN_COLLISION: u16 = 12;
+/// The message template of `HBR-0012` from the registry.
+pub const FS_TOKEN_COLLISION_MESSAGE: &str = "path token collides on a case-insensitive volume: {existing} vs {new}";
+
+/// `HBR-0013` message template.
+pub const FS_SYMLINK_POLICY: u16 = 13;
+/// The message template of `HBR-0013` from the registry.
+pub const FS_SYMLINK_POLICY_MESSAGE: &str = "symlink is not allowed by the policy: {link}: {detail}";
+
+/// `HBR-0014` message template.
+pub const FS_HARDLINK: u16 = 14;
+/// The message template of `HBR-0014` from the registry.
+pub const FS_HARDLINK_MESSAGE: &str = "hard link failed: {src} -> {dst}";
+
+/// `HBR-0015` message template.
+pub const FS_TREE_COPY: u16 = 15;
+/// The message template of `HBR-0015` from the registry.
+pub const FS_TREE_COPY_MESSAGE: &str = "tree copy failed: {root}";
+
+/// `HBR-0101` message template.
+pub const CAS_KEY_INVALID: u16 = 101;
+/// The message template of `HBR-0101` from the registry.
+pub const CAS_KEY_INVALID_MESSAGE: &str = "action key is invalid: {detail}";
+
+/// `HBR-0102` message template.
+pub const CAS_KEY_ABSOLUTE_PATH: u16 = 102;
+/// The message template of `HBR-0102` from the registry.
+pub const CAS_KEY_ABSOLUTE_PATH_MESSAGE: &str = "action key input contains an absolute path outside the worktree root: {path}";
+
+/// `HBR-0103` message template.
+pub const CAS_WRITE: u16 = 103;
+/// The message template of `HBR-0103` from the registry.
+pub const CAS_WRITE_MESSAGE: &str = "CAS write failed: {path}";
+
+/// `HBR-0104` message template.
+pub const CAS_READ: u16 = 104;
+/// The message template of `HBR-0104` from the registry.
+pub const CAS_READ_MESSAGE: &str = "CAS read failed: {path}";
+
+/// `HBR-0105` message template.
+pub const CAS_CONTENT_MISMATCH: u16 = 105;
+/// The message template of `HBR-0105` from the registry.
+pub const CAS_CONTENT_MISMATCH_MESSAGE: &str = "CAS content mismatch: {key}";
+
+/// `HBR-0106` message template.
+pub const CAS_METADATA: u16 = 106;
+/// The message template of `HBR-0106` from the registry.
+pub const CAS_METADATA_MESSAGE: &str = "CAS metadata unavailable: {path}";
+
+/// `HBR-0107` message template.
+pub const CAS_GC: u16 = 107;
+/// The message template of `HBR-0107` from the registry.
+pub const CAS_GC_MESSAGE: &str = "CAS garbage collection failed: {path}";
+
+/// `HBR-0108` message template.
+pub const CAS_CLONE_OUT: u16 = 108;
+/// The message template of `HBR-0108` from the registry.
+pub const CAS_CLONE_OUT_MESSAGE: &str = "CAS clone-out failed: {key} -> {dst}";
+
+/// `HBR-0201` message template.
+pub const GRAPH_INVALID: u16 = 201;
+/// The message template of `HBR-0201` from the registry.
+pub const GRAPH_INVALID_MESSAGE: &str = "action graph is invalid: {detail}";
+
+/// `HBR-0202` message template.
+pub const GRAPH_CYCLE: u16 = 202;
+/// The message template of `HBR-0202` from the registry.
+pub const GRAPH_CYCLE_MESSAGE: &str = "action graph has a dependency cycle: {cycle}";
+
+/// `HBR-0203` message template.
+pub const GRAPH_JOURNAL_WRITE: u16 = 203;
+/// The message template of `HBR-0203` from the registry.
+pub const GRAPH_JOURNAL_WRITE_MESSAGE: &str = "journal write failed: {path}";
+
+/// `HBR-0204` message template.
+pub const GRAPH_ACTION_PANICKED: u16 = 204;
+/// The message template of `HBR-0204` from the registry.
+pub const GRAPH_ACTION_PANICKED_MESSAGE: &str = "action panicked: {action_id}";
+
+/// `HBR-0301` message template.
+pub const FIXTURES_NO_SCRIPTED_RESPONSE: u16 = 301;
+/// The message template of `HBR-0301` from the registry.
+pub const FIXTURES_NO_SCRIPTED_RESPONSE_MESSAGE: &str = "fake driver has no scripted response for argv: {argv}";
+
+/// `HBR-0302` message template.
+pub const FIXTURES_INPUT_INVALID: u16 = 302;
+/// The message template of `HBR-0302` from the registry.
+pub const FIXTURES_INPUT_INVALID_MESSAGE: &str = "fixture builder input is invalid: {detail}";
+
+/// `HBR-0303` message template.
+pub const FIXTURES_GOLDEN_MISMATCH: u16 = 303;
+/// The message template of `HBR-0303` from the registry.
+pub const FIXTURES_GOLDEN_MISMATCH_MESSAGE: &str = "golden mismatch: {path}";
+
+/// `HBR-0304` message template.
+pub const FIXTURES_GOLDEN_IO: u16 = 304;
+/// The message template of `HBR-0304` from the registry.
+pub const FIXTURES_GOLDEN_IO_MESSAGE: &str = "golden harness I/O failed: {path}";
+
+/// `HBR-0305` message template.
+pub const TOOLCHAIN_PROBE: u16 = 305;
+/// The message template of `HBR-0305` from the registry.
+pub const TOOLCHAIN_PROBE_MESSAGE: &str = "toolchain probe failed: {detail}";
+
+/// `HBR-0306` message template.
+pub const TOOLCHAIN_TOOL_UNAVAILABLE: u16 = 306;
+/// The message template of `HBR-0306` from the registry.
+pub const TOOLCHAIN_TOOL_UNAVAILABLE_MESSAGE: &str = "required tool is unavailable: {tool}";
+
+/// `HBR-0307` message template.
+pub const TOOLCHAIN_SDK_NOT_FOUND: u16 = 307;
+/// The message template of `HBR-0307` from the registry.
+pub const TOOLCHAIN_SDK_NOT_FOUND_MESSAGE: &str = "macOS SDK not found under {root}";
+
+/// `HBR-0308` message template.
+pub const TOOLCHAIN_FINGERPRINT: u16 = 308;
+/// The message template of `HBR-0308` from the registry.
+pub const TOOLCHAIN_FINGERPRINT_MESSAGE: &str = "toolchain fingerprint failed: {path}";
+
+/// `HBR-0401` message template.
+pub const MODEL_MANIFEST_INVALID: u16 = 401;
+/// The message template of `HBR-0401` from the registry.
+pub const MODEL_MANIFEST_INVALID_MESSAGE: &str = "manifest is invalid: {detail}";
+
+/// `HBR-0402` message template.
+pub const MODEL_SETTINGS_EXPANSION: u16 = 402;
+/// The message template of `HBR-0402` from the registry.
+pub const MODEL_SETTINGS_EXPANSION_MESSAGE: &str = "settings expansion failed: {detail}";
+
+/// `HBR-0403` message template.
+pub const MODEL_PRODUCT_TYPE_UNKNOWN: u16 = 403;
+/// The message template of `HBR-0403` from the registry.
+pub const MODEL_PRODUCT_TYPE_UNKNOWN_MESSAGE: &str = "unknown product type: {detail}";
+
+/// `HBR-0404` message template.
+pub const MODEL_PLATFORM_UNKNOWN: u16 = 404;
+/// The message template of `HBR-0404` from the registry.
+pub const MODEL_PLATFORM_UNKNOWN_MESSAGE: &str = "unknown platform: {detail}";
+
+/// `HBR-0405` message template.
+pub const PBXPROJ_PARSE: u16 = 405;
+/// The message template of `HBR-0405` from the registry.
+pub const PBXPROJ_PARSE_MESSAGE: &str = "OpenStep parse error: {detail}";
+
+/// `HBR-0406` message template.
+pub const PBXPROJ_DOCUMENT_INVALID: u16 = 406;
+/// The message template of `HBR-0406` from the registry.
+pub const PBXPROJ_DOCUMENT_INVALID_MESSAGE: &str = "pbxproj document is invalid: {detail}";
+
+/// `HBR-0407` message template.
+pub const PBXPROJ_OBJECT_INVALID: u16 = 407;
+/// The message template of `HBR-0407` from the registry.
+pub const PBXPROJ_OBJECT_INVALID_MESSAGE: &str = "pbxproj object is invalid: {detail}";
+
+/// `HBR-0408` message template.
+pub const PBXPROJ_PRODUCT_TYPE_UNSUPPORTED: u16 = 408;
+/// The message template of `HBR-0408` from the registry.
+pub const PBXPROJ_PRODUCT_TYPE_UNSUPPORTED_MESSAGE: &str = "unsupported product type: {detail}";
+
+/// `HBR-0501` message template.
+pub const SWIFTPM_MANIFEST_UNREADABLE: u16 = 501;
+/// The message template of `HBR-0501` from the registry.
+pub const SWIFTPM_MANIFEST_UNREADABLE_MESSAGE: &str = "Package.swift could not be read: {detail}";
+
+/// `HBR-0502` message template.
+pub const SWIFTPM_DEPENDENCY_UNPINNED: u16 = 502;
+/// The message template of `HBR-0502` from the registry.
+pub const SWIFTPM_DEPENDENCY_UNPINNED_MESSAGE: &str = "unpinned remote dependency: {detail}";
+
+/// `HBR-0503` message template.
+pub const SWIFTPM_RESOLVED_INVALID: u16 = 503;
+/// The message template of `HBR-0503` from the registry.
+pub const SWIFTPM_RESOLVED_INVALID_MESSAGE: &str = "Package.resolved is invalid: {detail}";
+
+/// `HBR-0504` message template.
+pub const SWIFTPM_DUMP_FAILED: u16 = 504;
+/// The message template of `HBR-0504` from the registry.
+pub const SWIFTPM_DUMP_FAILED_MESSAGE: &str = "dump-package failed: {detail}";
+
+/// `HBR-0505` message template.
+pub const SWIFTPM_DUMP_OUTPUT_INVALID: u16 = 505;
+/// The message template of `HBR-0505` from the registry.
+pub const SWIFTPM_DUMP_OUTPUT_INVALID_MESSAGE: &str = "dump-package output is invalid: {detail}";
+
+/// `HBR-0506` message template.
+pub const SWIFTPM_TARGET_GRAPH_INVALID: u16 = 506;
+/// The message template of `HBR-0506` from the registry.
+pub const SWIFTPM_TARGET_GRAPH_INVALID_MESSAGE: &str = "package target graph is invalid: {detail}";
+
+/// `HBR-0601` message template.
+pub const COMPILE_INPUT_UNREADABLE: u16 = 601;
+/// The message template of `HBR-0601` from the registry.
+pub const COMPILE_INPUT_UNREADABLE_MESSAGE: &str = "compile input could not be read: {path}";
+
+/// `HBR-0602` message template.
+pub const COMPILE_DEPFILE_INVALID: u16 = 602;
+/// The message template of `HBR-0602` from the registry.
+pub const COMPILE_DEPFILE_INVALID_MESSAGE: &str = "dependency file is invalid: {detail}";
+
+/// `HBR-0603` message template.
+pub const COMPILE_DEP_OUTSIDE_ROOT: u16 = 603;
+/// The message template of `HBR-0603` from the registry.
+pub const COMPILE_DEP_OUTSIDE_ROOT_MESSAGE: &str = "dependency path is outside the worktree root: {path}";
+
+/// `HBR-0604` message template.
+pub const COMPILE_SCAN_OUTPUT_INVALID: u16 = 604;
+/// The message template of `HBR-0604` from the registry.
+pub const COMPILE_SCAN_OUTPUT_INVALID_MESSAGE: &str = "scan-dependencies output is invalid: {detail}";
+
+/// `HBR-0605` message template.
+pub const COMPILE_SCAN_CYCLE: u16 = 605;
+/// The message template of `HBR-0605` from the registry.
+pub const COMPILE_SCAN_CYCLE_MESSAGE: &str = "module scan graph has a dependency cycle: {cycle}";
+
+/// `HBR-0606` message template.
+pub const COMPILE_TOOL_FAILED: u16 = 606;
+/// The message template of `HBR-0606` from the registry.
+pub const COMPILE_TOOL_FAILED_MESSAGE: &str = "compile tool invocation failed: {detail}";
+
+/// `HBR-0607` message template.
+pub const COMPILE_OUTPUT_UNREADABLE: u16 = 607;
+/// The message template of `HBR-0607` from the registry.
+pub const COMPILE_OUTPUT_UNREADABLE_MESSAGE: &str = "compile output is missing or unreadable: {path}";
+
+/// `HBR-0608` message template.
+pub const COMPILE_KEY_UNBUILDABLE: u16 = 608;
+/// The message template of `HBR-0608` from the registry.
+pub const COMPILE_KEY_UNBUILDABLE_MESSAGE: &str = "compile action key could not be built: {detail}";
+
+/// `HBR-0609` message template.
+pub const COMPILE_SOURCE_TYPE_UNSUPPORTED: u16 = 609;
+/// The message template of `HBR-0609` from the registry.
+pub const COMPILE_SOURCE_TYPE_UNSUPPORTED_MESSAGE: &str = "source file type is unsupported: {path}";
+
+/// `HBR-0701` message template.
+pub const LINK_REQUEST_INVALID: u16 = 701;
+/// The message template of `HBR-0701` from the registry.
+pub const LINK_REQUEST_INVALID_MESSAGE: &str = "link request is invalid: {detail}";
+
+/// `HBR-0702` message template.
+pub const LINK_FLAG_UNKNOWN: u16 = 702;
+/// The message template of `HBR-0702` from the registry.
+pub const LINK_FLAG_UNKNOWN_MESSAGE: &str = "unknown linker flag: {flag}";
+
+/// `HBR-0703` message template.
+pub const LINK_PROBE_FAILED: u16 = 703;
+/// The message template of `HBR-0703` from the registry.
+pub const LINK_PROBE_FAILED_MESSAGE: &str = "linker probe failed: {detail}";
+
+/// `HBR-0704` message template.
+pub const LINK_BINARY_UNAVAILABLE: u16 = 704;
+/// The message template of `HBR-0704` from the registry.
+pub const LINK_BINARY_UNAVAILABLE_MESSAGE: &str = "linker binary is unavailable: {detail}";
+
+/// `HBR-0705` message template.
+pub const LINK_TOOL_FAILED: u16 = 705;
+/// The message template of `HBR-0705` from the registry.
+pub const LINK_TOOL_FAILED_MESSAGE: &str = "link tool invocation failed: {detail}";
+
+/// `HBR-0706` message template.
+pub const LINK_OUTPUT_INVALID: u16 = 706;
+/// The message template of `HBR-0706` from the registry.
+pub const LINK_OUTPUT_INVALID_MESSAGE: &str = "link output is invalid: {detail}";
+
+/// `HBR-0707` message template.
+pub const LINK_VERIFICATION_FAILED: u16 = 707;
+/// The message template of `HBR-0707` from the registry.
+pub const LINK_VERIFICATION_FAILED_MESSAGE: &str = "link verification failed: outputs differ: {detail}";
+
+/// `HBR-0801` message template.
+pub const BUNDLE_PLAN_INVALID: u16 = 801;
+/// The message template of `HBR-0801` from the registry.
+pub const BUNDLE_PLAN_INVALID_MESSAGE: &str = "bundle plan is invalid: {detail}";
+
+/// `HBR-0802` message template.
+pub const BUNDLE_PLIST_KEYS_MISSING: u16 = 802;
+/// The message template of `HBR-0802` from the registry.
+pub const BUNDLE_PLIST_KEYS_MISSING_MESSAGE: &str = "Info.plist is missing required keys: {keys}";
+
+/// `HBR-0803` message template.
+pub const BUNDLE_ASSEMBLY_FAILED: u16 = 803;
+/// The message template of `HBR-0803` from the registry.
+pub const BUNDLE_ASSEMBLY_FAILED_MESSAGE: &str = "bundle assembly failed at {path}: {detail}";
+
+/// `HBR-0804` message template.
+pub const BUNDLE_PRODUCT_NOT_ASSEMBLED: u16 = 804;
+/// The message template of `HBR-0804` from the registry.
+pub const BUNDLE_PRODUCT_NOT_ASSEMBLED_MESSAGE: &str = "product {product} is not assembled as a bundle in phase 1";
+
+/// `HBR-0805` message template.
+pub const BUNDLE_TREE_UNREADABLE: u16 = 805;
+/// The message template of `HBR-0805` from the registry.
+pub const BUNDLE_TREE_UNREADABLE_MESSAGE: &str = "bundle tree is unreadable at {path}: {detail}";
+
+/// `HBR-0806` message template.
+pub const BUNDLE_STATE_KEY_INVALID: u16 = 806;
+/// The message template of `HBR-0806` from the registry.
+pub const BUNDLE_STATE_KEY_INVALID_MESSAGE: &str = "bundle state key is invalid: {detail}";
+
+/// `HBR-0807` message template.
+pub const SIGN_SIGNATURE_INPUTS_UNREADABLE: u16 = 807;
+/// The message template of `HBR-0807` from the registry.
+pub const SIGN_SIGNATURE_INPUTS_UNREADABLE_MESSAGE: &str = "bundle signature inputs are unreadable at {path}: {detail}";
+
+/// `HBR-0808` message template.
+pub const SIGN_SIGNATURE_MALFORMED: u16 = 808;
+/// The message template of `HBR-0808` from the registry.
+pub const SIGN_SIGNATURE_MALFORMED_MESSAGE: &str = "existing code signature is malformed: {detail}";
+
+/// `HBR-0809` message template.
+pub const SIGN_RESEAL_DOES_NOT_FIT: u16 = 809;
+/// The message template of `HBR-0809` from the registry.
+pub const SIGN_RESEAL_DOES_NOT_FIT_MESSAGE: &str = "the re-sealed signature does not fit: {detail}";
+
+/// `HBR-0810` message template.
+pub const SIGN_BUNDLE_IDENTIFIER_MISSING: u16 = 810;
+/// The message template of `HBR-0810` from the registry.
+pub const SIGN_BUNDLE_IDENTIFIER_MISSING_MESSAGE: &str = "Info.plist carries no CFBundleIdentifier";
+
+/// `HBR-0901` message template.
+pub const CLI_MANIFEST_INVALID: u16 = 901;
+/// The message template of `HBR-0901` from the registry.
+pub const CLI_MANIFEST_INVALID_MESSAGE: &str = "hobereau.toml is invalid: {detail}";
+
+/// `HBR-0902` message template.
+pub const CLI_ORCHESTRATION: u16 = 902;
+/// The message template of `HBR-0902` from the registry.
+pub const CLI_ORCHESTRATION_MESSAGE: &str = "build orchestration failed: {detail}";
+
+/// `HBR-0903` message template.
+pub const CLI_VERIFY_MIRROR: u16 = 903;
+/// The message template of `HBR-0903` from the registry.
+pub const CLI_VERIFY_MIRROR_MESSAGE: &str = "verify mirror failed: {detail}";
+
+/// `HBR-0904` message template.
+pub const CLI_CLEAN: u16 = 904;
+/// The message template of `HBR-0904` from the registry.
+pub const CLI_CLEAN_MESSAGE: &str = "clean failed: {detail}";
+
+/// `HBR-0905` message template.
+pub const CLI_USAGE: u16 = 905;
+/// The message template of `HBR-0905` from the registry.
+pub const CLI_USAGE_MESSAGE: &str = "usage error: {detail}";
+
+/// `HBR-1001` message template.
+pub const XTASK_FRONT_MATTER_INVALID: u16 = 1001;
+/// The message template of `HBR-1001` from the registry.
+pub const XTASK_FRONT_MATTER_INVALID_MESSAGE: &str = "milestone front matter is invalid: {milestone}: {detail}";
+
+/// `HBR-1002` message template.
+pub const XTASK_DEPENDENCY_REFERENCE_INVALID: u16 = 1002;
+/// The message template of `HBR-1002` from the registry.
+pub const XTASK_DEPENDENCY_REFERENCE_INVALID_MESSAGE: &str = "milestone dependency reference is invalid: {milestone} -> {dep}: {detail}";
+
+/// `HBR-1003` message template.
+pub const XTASK_INDEX_MISMATCH: u16 = 1003;
+/// The message template of `HBR-1003` from the registry.
+pub const XTASK_INDEX_MISMATCH_MESSAGE: &str = "milestone does not match the ROADMAP index: {milestone}: {detail}";
+
+/// `HBR-1004` message template.
+pub const XTASK_GATE_FAILED: u16 = 1004;
+/// The message template of `HBR-1004` from the registry.
+pub const XTASK_GATE_FAILED_MESSAGE: &str = "gate failed: {gate} exited {exit}";
+
+/// `HBR-1005` message template.
+pub const XTASK_FILE_UNREADABLE: u16 = 1005;
+/// The message template of `HBR-1005` from the registry.
+pub const XTASK_FILE_UNREADABLE_MESSAGE: &str = "repository file unreadable: {path}";
+
