@@ -1,12 +1,15 @@
-//! HM-02 atomic write and sorted-walk contract tests.
+//! HM-02 atomic write and sorted-walk contract tests, extended in HM-05 with
+//! the durability-level pins.
 //!
 //! These pin the remaining §12 HM-02 surface: "`PathToken`, `StatCache`, atomic
 //! write (temp+rename), reflink probe (`cp -c`) with copy fallback, sorted
 //! walk", under the §5.1 rule that "all directory iteration is sorted
 //! (`walkdir` + `sort_by`) before use".
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Mutex;
 
 use hbr_fs::{PathToken, walk_sorted, write_atomic};
 
@@ -91,4 +94,74 @@ fn walk_sorted_missing_root_is_an_hbr_0007_diagnostic() {
     let ghost = root.join("ghost-dir");
     let error = walk_sorted(&ghost).expect_err("missing root");
     assert_eq!(error.diagnostic().code().to_string(), "HBR-0007");
+}
+
+/// A5: `Durability::FileAndParentDir` fsyncs the file and then the parent
+/// directory through the injectable sync seam, in that order.
+#[test]
+fn a5_file_and_parent_dir_durability_syncs_through_the_seam() {
+    // "write_atomic with FileAndParentDir fsyncs the parent directory
+    // (verified through the injectable sync seam)."
+    let root = scratch("durability-pad");
+    let target = root.join("state.json");
+    let calls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let recorder = Arc::clone(&calls);
+    let seam: hbr_fs::SyncSeam = Arc::new(move |path: &Path| {
+        recorder
+            .lock()
+            .expect("recorder lock")
+            .push(path.display().to_string());
+        Ok(())
+    });
+
+    hbr_fs::write_atomic_with(&target, b"{}", hbr_fs::Durability::FileAndParentDir, &seam)
+        .expect("durable write");
+    assert_eq!(std::fs::read(&target).expect("read"), b"{}");
+
+    let recorded = calls.lock().expect("calls lock");
+    assert_eq!(recorded.len(), 2, "one sync for the file, one for the dir");
+    assert!(
+        recorded[0].contains("state.json.hbr-tmp-"),
+        "the file sync targets the temp file: {}",
+        recorded[0]
+    );
+    assert_eq!(
+        Path::new(&recorded[1]),
+        root.as_path(),
+        "the parent directory is synced after the rename"
+    );
+}
+
+/// A5 (control): `Durability::None` skips syncing entirely and
+/// `Durability::File` syncs exactly the file — the scratch-friendly and
+/// state-friendly levels of the same seam.
+#[test]
+fn a5_none_and_file_durability_levels_are_distinct() {
+    let root = scratch("durability-levels");
+    let none_target = root.join("scratch.bin");
+    let file_target = root.join("state.bin");
+    let calls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let recorder = Arc::clone(&calls);
+    let seam: hbr_fs::SyncSeam = Arc::new(move |path: &Path| {
+        recorder
+            .lock()
+            .expect("recorder lock")
+            .push(path.display().to_string());
+        Ok(())
+    });
+
+    hbr_fs::write_atomic_with(&none_target, b"n", hbr_fs::Durability::None, &seam)
+        .expect("scratch write");
+    assert_eq!(calls.lock().expect("calls lock").len(), 0, "no sync calls");
+    assert_eq!(std::fs::read(&none_target).expect("read"), b"n");
+
+    hbr_fs::write_atomic_with(&file_target, b"f", hbr_fs::Durability::File, &seam)
+        .expect("file-durable write");
+    let recorded = calls.lock().expect("calls lock");
+    assert_eq!(recorded.len(), 1, "exactly the file sync");
+    assert!(
+        recorded[0].contains("state.bin.hbr-tmp-"),
+        "the file sync targets the temp file: {}",
+        recorded[0]
+    );
 }
