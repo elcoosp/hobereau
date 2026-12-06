@@ -187,9 +187,22 @@ pub struct KeyInput {
 }
 
 /// Rewrites one argv element: absolute paths under `root` become `@repo/...`
-/// tokens; anything absolute that cannot be rewritten is rejected; relative
-/// elements pass through.
+/// tokens; `*-prefix-map` flags (`<flag>=<path>=<replacement>`, e.g.
+/// `-fdebug-prefix-map=/worktree=@repo`, the §6.2 compile flags) get their
+/// embedded path rewritten the same way, so the worktree root never enters
+/// a preimage through them; anything absolute that cannot be rewritten is
+/// rejected; relative elements pass through.
 fn normalize_arg(element: &str, root: &Path) -> Result<String, CasError> {
+    if let Some((flag, rest)) = element.split_once('=')
+        && flag.starts_with('-')
+        && flag.ends_with("prefix-map")
+    {
+        let (path, replacement) = rest.split_once('=').ok_or_else(|| CasError::InvalidKey {
+            detail: format!("prefix-map flag needs <path>=<replacement>: {element}"),
+        })?;
+        let token = normalize_embedded_path(path, root)?;
+        return Ok(format!("{flag}={token}={replacement}"));
+    }
     let path = Path::new(element);
     if !path.is_absolute() {
         return Ok(element.to_owned());
@@ -198,6 +211,29 @@ fn normalize_arg(element: &str, root: &Path) -> Result<String, CasError> {
         path: element.to_owned(),
     })?;
     Ok(token.to_string())
+}
+
+/// Normalizes one embedded prefix-map path: the worktree root itself
+/// renders as `@repo` (the token stem), absolute paths under `root` become
+/// tokens, relative paths pass through verbatim.
+fn normalize_embedded_path(path: &str, root: &Path) -> Result<String, CasError> {
+    let candidate = Path::new(path);
+    if candidate == root {
+        return Ok("@repo".to_owned());
+    }
+    if candidate.is_absolute() {
+        let token =
+            PathToken::relative_to(root, candidate).map_err(|_| CasError::UnrewritablePath {
+                path: path.to_owned(),
+            })?;
+        return Ok(token.to_string());
+    }
+    if path.is_empty() {
+        return Err(CasError::InvalidKey {
+            detail: "prefix-map flag carries an empty path".to_owned(),
+        });
+    }
+    Ok(path.to_owned())
 }
 
 #[cfg(test)]
@@ -215,6 +251,18 @@ mod tests {
             normalize_arg("-Onone", root).expect("flag passes through"),
             "-Onone"
         );
+        assert_eq!(
+            normalize_arg("-fdebug-prefix-map=/tmp/fake-root=@repo", root).expect("rewritten"),
+            "-fdebug-prefix-map=@repo=@repo",
+            "the §6.2 prefix-map flags must not carry the worktree root into a preimage"
+        );
+        assert_eq!(
+            normalize_arg("-file-prefix-map=rel/sub=@repo", root).expect("relative stays"),
+            "-file-prefix-map=rel/sub=@repo"
+        );
+        let malformed = normalize_arg("-fdebug-prefix-map=only-path", root)
+            .expect_err("missing replacement half");
+        assert_eq!(malformed.diagnostic().code().to_string(), "HBR-0101");
         let outside = normalize_arg("/etc/passwd", root).expect_err("outside root");
         assert_eq!(outside.diagnostic().code().to_string(), "HBR-0102");
         let escaped = normalize_arg("/tmp/fake-root/../escapee", root)
