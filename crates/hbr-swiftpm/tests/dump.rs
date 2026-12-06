@@ -36,6 +36,8 @@ fn fallback_drives_dump_package_with_a_scrubbed_env() {
         ],
         env: scrubbed_env(),
         cwd: Path::new("/tmp/hbr-spm-test-root").to_path_buf(),
+
+        ..Default::default()
     };
     // The §6 whitelist rides the seam: PATH, TMPDIR, LANG=C, ZERO_AR_DATE=1,
     // no inherited environment.
