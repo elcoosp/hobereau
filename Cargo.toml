@@ -12,6 +12,8 @@ members = [
   "crates/hbr-swiftpm",
   "crates/hbr-compile",
   "crates/hbr-link",
+  "crates/hbr-bundle",
+  "crates/hbr-cli",
 ]
 
 [workspace.package]
@@ -46,4 +48,7 @@ toml = { version = "0.9", default-features = false, features = ["parse", "serde"
 # bounded-concurrency semaphore; `process`/`fs` stay disabled until their
 # consumer milestones (HM-06+) enable them.
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
+# clap is on the approved list (ARCHITECTURE.md §3, derive feature); the CLI
+# surface (HM-12, §7) is the only consumer.
+clap = { version = "4", features = ["derive"] }
 criterion = "0.7"
