@@ -208,7 +208,11 @@ pub fn render_report_human(report: &Report) -> String {
 /// inputs here.
 #[must_use]
 pub fn render_report_json(report: &Report) -> String {
-    let wire: Vec<DiagnosticJson<'_>> = report.diagnostics().iter().map(DiagnosticJson::of).collect();
+    let wire: Vec<DiagnosticJson<'_>> = report
+        .diagnostics()
+        .iter()
+        .map(DiagnosticJson::of)
+        .collect();
     serde_json::to_string_pretty(&wire).expect("report JSON cannot fail to serialize")
 }
 
