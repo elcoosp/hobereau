@@ -7,8 +7,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use criterion::{Criterion, criterion_group, criterion_main};
 
+use hbr_exec::EnvPolicy;
 use hbr_fixtures::FakeDriver;
-use hbr_toolchain::{ToolEnv, fingerprint, probe};
+use hbr_toolchain::{fingerprint, probe};
 
 static SCRATCH_SEQ: AtomicU32 = AtomicU32::new(0);
 
@@ -53,7 +54,7 @@ fn bench_probe_and_fingerprint(c: &mut Criterion) {
         b.iter(|| fingerprint(black_box(&layout)).expect("fingerprints"));
     });
     group.bench_function("scrub", |b| {
-        b.iter(|| ToolEnv::from_env(black_box(&env), &root).scrub());
+        b.iter(|| EnvPolicy::from_env(black_box(&env), &root).scrub());
     });
     group.finish();
 }
