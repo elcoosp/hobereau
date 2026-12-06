@@ -28,7 +28,7 @@ fn fallback_drives_dump_package_with_a_scrubbed_env() {
 
     let requests = driver.requests();
     assert_eq!(requests.len(), 1, "one invocation");
-    let request = hbr_toolchain::ToolRequest {
+    let request = hbr_exec::ToolRequest {
         argv: vec![
             "swift".to_owned(),
             "package".to_owned(),
@@ -36,8 +36,7 @@ fn fallback_drives_dump_package_with_a_scrubbed_env() {
         ],
         env: scrubbed_env(),
         cwd: Path::new("/tmp/hbr-spm-test-root").to_path_buf(),
-
-        ..Default::default()
+        ..hbr_exec::ToolRequest::default()
     };
     // The §6 whitelist rides the seam: PATH, TMPDIR, LANG=C, ZERO_AR_DATE=1,
     // no inherited environment.
