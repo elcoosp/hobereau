@@ -1,10 +1,13 @@
 # hobereau diagnostic registry — APPEND-ONLY (docs/ARCHITECTURE.md §8).
 # Codes are never reused or renumbered. Ranges: 00xx diag/fs, 01xx cas,
 # 02xx graph, 03xx toolchain/fixtures, 04xx model/pbxproj, 05xx swiftpm,
-# 06xx compile, 07xx link, 08xx bundle/sign, 09xx cli.
+# 06xx compile, 07xx link, 08xx bundle/sign, 09xx cli, 10xx xtask.
 # Note (HM-05): docs/ARCHITECTURE.md §8 allocates no range for hbr-fixtures;
 # the fixture builders and FakeDriver share the 03xx ToolDriver seam with
 # hbr-toolchain (§5.4). Table reconciliation is a docs milestone.
+# Note (HM-03): the 10xx block is repo automation (xtask); Architecture v2
+# table A.5 lists no block for xtask, so the allocation is recorded here and
+# flagged in the HM-03 PR drift section until HM-06 makes blocks data-driven.
 schema = 1
 
 [[diag]]
@@ -54,6 +57,24 @@ code = "HBR-0008"
 crate = "hbr-fs"
 message = "reflink copy failed: {src} -> {dst}"
 remediation = "the fallback copy also failed; check permissions and free space"
+
+[[diag]]
+code = "HBR-0009"
+crate = "hbr-fs"
+message = "digest is not 64 lowercase hex characters: {input}"
+remediation = "pass the output of Digest::to_hex or parse a 64 lowercase hex digest"
+
+[[diag]]
+code = "HBR-0010"
+crate = "hbr-fs"
+message = "stat cache file is corrupt: {path}"
+remediation = "delete the file and let the next run rebuild it; the cache is a heuristic and never authoritative"
+
+[[diag]]
+code = "HBR-0011"
+crate = "hbr-fs"
+message = "stat cache file version unsupported: {detail}"
+remediation = "delete the stale cache file; versions are bumped when the on-disk format changes"
 
 [[diag]]
 code = "HBR-0101"
@@ -444,3 +465,33 @@ code = "HBR-0905"
 crate = "hbr-cli"
 message = "usage error: {detail}"
 remediation = "run `hobereau <command> --help` for the exact §7 surface: doctor | plan | build | link | verify | clean with --repo, --json, --dry-run, --jobs, --linker, --verify-cas"
+
+[[diag]]
+code = "HBR-1001"
+crate = "xtask"
+message = "milestone front matter is invalid: {milestone}: {detail}"
+remediation = "fix the milestone file's YAML front matter; every field from ROADMAP section C.10 must be present and parsable"
+
+[[diag]]
+code = "HBR-1002"
+crate = "xtask"
+message = "milestone dependency reference is invalid: {milestone} -> {dep}: {detail}"
+remediation = "reference an existing lower-ID milestone file in depends_on; IDs are execution order so dependencies always have lower IDs"
+
+[[diag]]
+code = "HBR-1003"
+crate = "xtask"
+message = "milestone does not match the ROADMAP index: {milestone}: {detail}"
+remediation = "reconcile the milestone front matter with its ROADMAP section B.2 row; the plan changes only through a docs milestone"
+
+[[diag]]
+code = "HBR-1004"
+crate = "xtask"
+message = "gate failed: {gate} exited {exit}"
+remediation = "fix the reported gate failure and re-run cargo xtask gates; never merge red"
+
+[[diag]]
+code = "HBR-1005"
+crate = "xtask"
+message = "repository file unreadable: {path}"
+remediation = "run the command from a clean checkout of the repository"
