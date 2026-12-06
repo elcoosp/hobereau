@@ -16,7 +16,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use hbr_compile::{ClangUnit, clang_action, normalize_depfile};
-use hbr_fixtures::{FakeDriver, ScriptStep, ToolResponse};
+use hbr_exec::ToolResponse;
+use hbr_fixtures::{FakeDriver, ScriptStep};
 use hbr_graph::Action as _;
 
 /// Builds the fake clang script: one step per translation unit, matched by
@@ -41,13 +42,7 @@ fn clang_script(root: &std::path::Path, tus: &[(&str, &str, &str)]) -> FakeDrive
                         .display()
                         .to_string(),
                 ],
-                ToolResponse {
-                    exit: 0,
-                    stdout: Vec::new(),
-                    stderr: Vec::new(),
-
-                    ..Default::default()
-                },
+                ToolResponse::plain(0, Vec::new(), Vec::new()),
             )
             .creates(
                 root.join(format!("build/app/{stem}.o")),
@@ -287,13 +282,7 @@ fn tool_failure_missing_output_and_unmatched_argv_are_hbr_diagnostics() {
     // Exit != 0 → HBR-0606 (§8: compile tool invocation failed).
     let failing = FakeDriver::new(vec![ScriptStep::new(
         &["clang"],
-        ToolResponse {
-            exit: 1,
-            stdout: Vec::new(),
-            stderr: b"error: something failed".to_vec(),
-
-            ..Default::default()
-        },
+        ToolResponse::plain(1, Vec::new(), b"error: something failed".to_vec()),
     )]);
     let config = common::config(&root, Arc::new(failing));
     let action = clang_action(&config, &unit(&root, "main.c", &[])).expect("unit builds");
@@ -306,13 +295,7 @@ fn tool_failure_missing_output_and_unmatched_argv_are_hbr_diagnostics() {
     // Exit 0 but no output file at the declared path → HBR-0607.
     let silent = FakeDriver::new(vec![ScriptStep::new(
         &["clang"],
-        ToolResponse {
-            exit: 0,
-            stdout: Vec::new(),
-            stderr: Vec::new(),
-
-            ..Default::default()
-        },
+        ToolResponse::plain(0, Vec::new(), Vec::new()),
     )]);
     let config = common::config(&root, Arc::new(silent));
     let action = clang_action(&config, &unit(&root, "main.c", &[])).expect("unit builds");
