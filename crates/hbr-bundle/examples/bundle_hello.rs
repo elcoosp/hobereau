@@ -73,6 +73,8 @@ fn unused_linker() -> Arc<FakeDriver> {
                 exit: 0,
                 stdout: Vec::new(),
                 stderr: Vec::new(),
+
+                ..Default::default()
             },
         )
         .creates(std::path::PathBuf::from("build/bin/HelloApp"), linked),
