@@ -1,7 +1,7 @@
 //! Per-volume capability probing ([`VolumeCaps`]) with per-device
-//! memoization (milestones/HM-05.md scope: "`VolumeCaps` cached per
+//! memoization (milestones/`HM-05.md` scope: "`VolumeCaps` cached per
 //! `st_dev`: reflink support, case sensitivity; probed by a real attempt
-//! under an unpredictable create_new scratch name in the cache dir").
+//! under an unpredictable `create_new` scratch name in the cache dir").
 //!
 //! The real probe makes an actual in-process reflink attempt (via the
 //! audited `reflink-copy` leaf dependency, ADR-0005) — it never spawns a
@@ -66,7 +66,17 @@ impl VolumeCache {
     pub fn new() -> Self {
         Self::new_in(std::env::temp_dir().join(format!("hbr-fs-probe-{}", std::process::id())))
     }
+}
 
+impl Default for VolumeCache {
+    /// The default cache probes volumes with a scratch dir under the
+    /// process temp dir (the same default `new` picks).
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl VolumeCache {
     /// A cache with an injected probe (tests, or callers with their own
     /// capability source).
     #[must_use]
@@ -84,6 +94,13 @@ impl VolumeCache {
     /// Probe failures degrade to `reflink: false` / `case_sensitive: true`
     /// (the conservative combination), never an error. The `FsResult` keeps
     /// the door open for probes that can legitimately fail hard.
+    ///
+    /// # Panics
+    ///
+    /// # Errors
+    ///
+    /// Returns the probe's [`FsError`] when the real capability attempt
+    /// fails I/O-wise for this device.
     ///
     /// # Panics
     ///
@@ -150,10 +167,10 @@ fn real_probe(dev: u64, scratch: &Path) -> VolumeCaps {
     let cased = dir.join("CaseProbe.bin");
     let folded = dir.join("caseprobe.bin");
     let case_sensitive = std::fs::write(&cased, b"c").is_ok()
-        && match std::fs::File::create_new(&folded) {
-            Err(ref error) if error.kind() == io::ErrorKind::AlreadyExists => false,
-            _ => true,
-        };
+        && !matches!(
+            std::fs::File::create_new(&folded),
+            Err(ref error) if error.kind() == io::ErrorKind::AlreadyExists
+        );
 
     let _ = std::fs::remove_dir_all(&dir);
     VolumeCaps {
