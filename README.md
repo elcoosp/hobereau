@@ -7,16 +7,18 @@ Apple's open-source compilers (`swiftc`, `clang`) directly, and links through
 verifier-first Mach-O linker — with Apple `ld64` as an explicit, journaled
 fallback.
 
-Status: pre-1.0, targeting v0.1. The plan of record — milestones HM-01…HM-20,
-workspace layout, contracts and gates — lives in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Status: pre-1.0, targeting v0.1. The plan of record is [ROADMAP.md](ROADMAP.md)
+(Architecture v2 lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the
+superseded v1 in
+[docs/archive/ARCHITECTURE-v1.md](docs/archive/ARCHITECTURE-v1.md)); one
+machine-readable file per milestone is in [milestones/](milestones/).
 
 ## Development
 
-The workspace is a Cargo monorepo (`crates/hbr-*`), pinned to Rust 1.99.1 via
-`rust-toolchain.toml`. The full test suite runs on Linux without Xcode
-(fake-tool integration tests; real-toolchain corpus tests are opt-in and
-never required).
+The workspace is a Cargo monorepo (`crates/hbr-*`, plus the `xtask` repo
+automation crate), pinned to Rust 1.99.1 via `rust-toolchain.toml`. The full
+test suite runs on Linux without Xcode (fake-tool integration tests;
+real-toolchain corpus tests are opt-in and never required).
 
 ```sh
 cargo build --workspace
@@ -24,11 +26,14 @@ cargo test --workspace --all-features
 cargo test --workspace --benches
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings -W clippy::pedantic
+cargo xtask gates        # G0-G7, exactly what CI runs, stops at first failure
+cargo xtask docs-check   # validates milestones/ against the ROADMAP index
 ```
 
 Examples are runnable demos of each milestone's capability:
 
 ```sh
+cargo run -p xtask --example plan_v2
 cargo run -p hbr-diag --example diag_render
 cargo run -p hbr-fs --example fs_tokens
 cargo run -p hbr-cas --example cas_roundtrip
