@@ -296,10 +296,13 @@ mod tests {
         let cas = PathToken::cas(&hex).expect("valid digest");
         assert_eq!(cas.to_string(), format!("@cas/{hex}"));
         assert!(cas.is_cas() && !cas.is_repo());
-        assert_eq!(PathToken::from_str(&format!("@cas/{hex}")).expect("parse"), cas);
+        assert_eq!(
+            PathToken::from_str(&format!("@cas/{hex}")).expect("parse"),
+            cas
+        );
 
         let repo = PathToken::new("z.rs").expect("repo");
-        let mut tokens = vec![cas.clone(), repo];
+        let mut tokens = [cas, repo];
         tokens.sort();
         assert!(tokens[0].is_repo(), "repo tokens sort before cas tokens");
     }
