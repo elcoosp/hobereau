@@ -1,4 +1,4 @@
-//! Deterministic tiny Mach-O fixture builders (§12 HM-05): a 64-bit arm64
+//! Deterministic tiny Mach-O fixture builders (§12 HM-08): a 64-bit arm64
 //! `MH_OBJECT` with one `__TEXT,__text` section and a thin `ar` archive.
 //! Output bytes never embed wall-clock, hostname or path data, so two runs
 //! of any builder are byte-identical (A1).
