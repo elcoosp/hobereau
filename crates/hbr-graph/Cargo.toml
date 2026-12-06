@@ -1,0 +1,28 @@
+[package]
+name = "hbr-graph"
+description = "Action trait, DAG scheduler with cache short-circuit, NDJSON journal and deterministic plan dump (hobereau)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hbr-cas = { path = "../hbr-cas" }
+hbr-diag = { path = "../hbr-diag" }
+hbr-fs = { path = "../hbr-fs" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "graph"
+harness = false
