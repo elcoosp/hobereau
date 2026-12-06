@@ -15,8 +15,8 @@ use std::fmt::Write as _;
 ///
 /// Returns the detail string when the registry text fails to parse.
 pub fn generate_codes(registry_text: &str) -> Result<String, String> {
-    let file: RegistryFile = toml::from_str(registry_text)
-        .map_err(|error| format!("registry parse failed: {error}"))?;
+    let file: RegistryFile =
+        toml::from_str(registry_text).map_err(|error| format!("registry parse failed: {error}"))?;
 
     let mut out = String::from(
         "//! @generated from crates/hbr-diag/registry.toml — do not edit by hand.\n\
@@ -92,10 +92,7 @@ mod tests {
         assert_eq!(crate_prefix("hbr-fs"), "FS");
         assert_eq!(crate_prefix("hbr-pbxproj"), "PBXPROJ");
         assert_eq!(crate_prefix("xtask"), "XTASK");
-        assert_eq!(
-            constant_name("hbr-fs", "invalid_token"),
-            "FS_INVALID_TOKEN"
-        );
+        assert_eq!(constant_name("hbr-fs", "invalid_token"), "FS_INVALID_TOKEN");
     }
 
     #[test]
