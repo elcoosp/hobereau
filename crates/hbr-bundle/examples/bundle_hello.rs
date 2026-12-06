@@ -12,7 +12,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use hbr_fixtures::{FakeDriver, ScriptStep, ToolResponse, macho_object};
+use hbr_exec::ToolResponse;
+use hbr_fixtures::{FakeDriver, ScriptStep, macho_object};
 use hbr_fs::FileCopy;
 use hbr_model::{Platform, Product, Target};
 
@@ -69,13 +70,7 @@ fn unused_linker() -> Arc<FakeDriver> {
     Arc::new(FakeDriver::new(vec![
         ScriptStep::new(
             &["/fake/ld", "-o"],
-            ToolResponse {
-                exit: 0,
-                stdout: Vec::new(),
-                stderr: Vec::new(),
-
-                ..Default::default()
-            },
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
         )
         .creates(std::path::PathBuf::from("build/bin/HelloApp"), linked),
     ]))
