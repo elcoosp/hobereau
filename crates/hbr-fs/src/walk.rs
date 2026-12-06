@@ -1,6 +1,7 @@
-//! The streaming sorted walk (milestones/HM-05.md scope: "Streaming sorted
-//! walk (per-directory sort, optional parallel subtrees) with ignore rules
-//! via the ignore crate; walk_sorted kept as convenience").
+//! The streaming sorted walk (milestones/`HM-05.md` scope: "Streaming
+//! sorted walk (per-directory sort, optional parallel subtrees) with
+//! ignore rules via the `ignore` crate; `walk_sorted` kept as
+//! convenience").
 //!
 //! Symlink safety: the underlying walkers never follow links themselves
 //! (`follow_links(false)`). Every symlink is routed through the
@@ -142,16 +143,14 @@ impl Iterator for WalkIter {
                     if entry.depth() == 0 {
                         continue; // the root itself is never a token
                     }
-                    let under = match entry.path().strip_prefix(&frame_root) {
-                        Ok(rel) => rel.to_path_buf(),
-                        Err(_) => {
-                            self.errored = true;
-                            return Some(Err(io_walk(
-                                &frame_root,
-                                std::io::Error::other("walk entry escaped its root"),
-                            )));
-                        }
+                    let Ok(under) = entry.path().strip_prefix(&frame_root) else {
+                        self.errored = true;
+                        return Some(Err(io_walk(
+                            &frame_root,
+                            std::io::Error::other("walk entry escaped its root"),
+                        )));
                     };
+                    let under = under.to_path_buf();
                     let rel = if prefix.is_empty() {
                         under
                     } else {
