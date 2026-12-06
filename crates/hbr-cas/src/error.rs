@@ -262,6 +262,21 @@ pub(crate) fn io_of_fs(error: hbr_fs::FsError) -> io::Error {
             "stat cache version unsupported at {}: {detail}",
             path.display()
         )),
+        hbr_fs::FsError::TokenCollision { existing, new } => {
+            io::Error::other(format!("case-fold collision: {existing} vs {new}"))
+        }
+        hbr_fs::FsError::SymlinkPolicy { link, detail } => io::Error::other(format!(
+            "symlink refused by policy at {}: {detail}",
+            link.display()
+        )),
+        hbr_fs::FsError::Hardlink { src, dst, source } => {
+            let _ = (src, dst);
+            source
+        }
+        hbr_fs::FsError::TreeCopy { root, source } => {
+            let _ = root;
+            source
+        }
     }
 }
 
