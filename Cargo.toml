@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/hbr-diag", "crates/hbr-fs"]
+members = ["crates/hbr-diag", "crates/hbr-fs", "crates/hbr-cas", "crates/hbr-graph"]
 
 [workspace.package]
 version = "0.1.0"
@@ -25,4 +25,9 @@ walkdir = "2"
 # append-only diagnostic registry (crates/hbr-diag/registry.toml), whose
 # contract is TOML per §8. No other use.
 toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
+# tokio is on the approved list (ARCHITECTURE.md §3: rt-multi-thread, process,
+# fs, macros). The graph scheduler (HM-04) additionally needs `sync` for the
+# bounded-concurrency semaphore; `process`/`fs` stay disabled until their
+# consumer milestones (HM-06+) enable them.
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
 criterion = "0.7"
