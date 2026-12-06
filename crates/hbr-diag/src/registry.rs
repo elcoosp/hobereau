@@ -14,9 +14,9 @@ const SUPPORTED_SCHEMA: u32 = 1;
 
 /// The validated diagnostic registry. Entries are strictly ascending by code
 /// (append-only order), unique, and each code sits inside its owner crate's
-/// range (§8: 00xx diag/fs, 01xx cas, 02xx graph, 03xx toolchain, 04xx
-/// model/pbxproj, 05xx swiftpm, 06xx compile, 07xx link, 08xx bundle/sign,
-/// 09xx cli).
+/// range (§8: 00xx diag/fs, 01xx cas, 02xx graph, 03xx toolchain/fixtures,
+/// 04xx model/pbxproj, 05xx swiftpm, 06xx compile, 07xx link, 08xx
+/// bundle/sign, 09xx cli).
 #[derive(Debug)]
 pub struct Registry {
     entries: Vec<RegistryEntry>,
@@ -78,7 +78,7 @@ impl Registry {
             "hbr-diag" | "hbr-fs" => Some(0),
             "hbr-cas" => Some(1),
             "hbr-graph" => Some(2),
-            "hbr-toolchain" => Some(3),
+            "hbr-toolchain" | "hbr-fixtures" => Some(3),
             "hbr-model" | "hbr-pbxproj" => Some(4),
             "hbr-swiftpm" => Some(5),
             "hbr-compile" => Some(6),
@@ -216,6 +216,7 @@ mod tests {
         assert_eq!(Registry::owner_hundreds("hbr-cas"), Some(1));
         assert_eq!(Registry::owner_hundreds("hbr-graph"), Some(2));
         assert_eq!(Registry::owner_hundreds("hbr-toolchain"), Some(3));
+        assert_eq!(Registry::owner_hundreds("hbr-fixtures"), Some(3));
         assert_eq!(Registry::owner_hundreds("hbr-model"), Some(4));
         assert_eq!(Registry::owner_hundreds("hbr-pbxproj"), Some(4));
         assert_eq!(Registry::owner_hundreds("hbr-swiftpm"), Some(5));
