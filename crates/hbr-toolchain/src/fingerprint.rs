@@ -42,7 +42,7 @@ fn hash_tree(root: &Path) -> ToolchainResult<String> {
         path: root.to_path_buf(),
         detail: format!("sorted walk failed: {error}"),
     })?;
-    let mut cache = StatCache::new();
+    let cache = StatCache::new();
     let mut hasher = Hasher::new();
     for token in &tokens {
         let path = root.join(token.as_path());
