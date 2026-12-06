@@ -7,6 +7,7 @@
 //!   cross-device copy falls back without error."
 
 use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -132,9 +133,9 @@ fn a2_capability_probe_is_memoized_per_device() {
         .expect("second copy");
     assert_eq!(first, CopyMechanism::Fallback, "clone fails in test");
     assert_eq!(second, CopyMechanism::Fallback, "clone fails in test");
-    let probe_log = probes.lock().expect("probes lock");
-    assert_eq!(probe_log.len(), 1, "one probe call for one device id");
-    assert_eq!(probe_log[0], std::fs::metadata(&root).expect("dev").dev());
+    let seen = probes.lock().expect("probes lock");
+    assert_eq!(seen.len(), 1, "one probe call for one device id");
+    assert_eq!(seen[0], std::fs::metadata(&root).expect("dev").dev());
 }
 
 /// A2 (second half): a clone that fails with EXDEV (cross-device) falls back
@@ -200,7 +201,6 @@ fn copy_policy_skips_the_clone_attempt() {
 /// change.
 #[test]
 fn hardlink_read_only_policy_links_and_locks() {
-    use std::os::unix::fs::PermissionsExt;
     let file_copy = FileCopy::with_policy(MaterializePolicy::HardlinkReadOnly);
 
     let root = scratch("hardlink");
