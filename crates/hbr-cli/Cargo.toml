@@ -1,0 +1,41 @@
+[package]
+name = "hbr-cli"
+description = "The hobereau binary: doctor/plan/build/link/verify/clean over the hermetic, content-addressed action graph"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+blake3 = { workspace = true }
+clap = { workspace = true }
+hbr-bundle = { path = "../hbr-bundle" }
+hbr-cas = { path = "../hbr-cas" }
+hbr-compile = { path = "../hbr-compile" }
+hbr-diag = { path = "../hbr-diag" }
+hbr-fs = { path = "../hbr-fs" }
+hbr-fixtures = { path = "../hbr-fixtures" }
+hbr-graph = { path = "../hbr-graph" }
+hbr-link = { path = "../hbr-link" }
+hbr-model = { path = "../hbr-model" }
+hbr-swiftpm = { path = "../hbr-swiftpm" }
+hbr-toolchain = { path = "../hbr-toolchain" }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bin]]
+name = "hobereau"
+path = "src/main.rs"
+
+[[bench]]
+name = "cli"
+harness = false
