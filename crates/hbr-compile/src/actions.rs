@@ -202,6 +202,8 @@ fn invoke(
         argv: argv.to_vec(),
         env: scrubbed_env(env_path, ctx),
         cwd: root.to_path_buf(),
+
+        ..Default::default()
     };
     driver.run(&request)
 }
