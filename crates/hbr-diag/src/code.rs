@@ -1,5 +1,6 @@
 //! The stable diagnostic code type.
 
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
 use std::str::FromStr;
 
@@ -43,6 +44,23 @@ impl fmt::Display for Code {
 impl fmt::Debug for Code {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Code({self})")
+    }
+}
+
+/// Serializes as the canonical `HBR-XXXX` text so JSON round-trips keep
+/// their golden-stable string shape (HM-06 A4).
+impl Serialize for Code {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+/// Deserializes from the canonical `HBR-XXXX` text via [`FromStr`].
+impl<'de> Deserialize<'de> for Code {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Code::from_str(&text)
+            .map_err(|error| serde::de::Error::custom(error.diagnostic().message()))
     }
 }
 
