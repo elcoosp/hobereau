@@ -552,6 +552,7 @@ dependencies = [
  "criterion",
  "hbr-cas",
  "hbr-diag",
+ "hbr-exec",
  "hbr-fixtures",
  "hbr-fs",
  "hbr-model",
@@ -582,6 +583,7 @@ dependencies = [
  "hbr-cas",
  "hbr-compile",
  "hbr-diag",
+ "hbr-exec",
  "hbr-fixtures",
  "hbr-fs",
  "hbr-graph",
@@ -602,6 +604,7 @@ dependencies = [
  "criterion",
  "hbr-cas",
  "hbr-diag",
+ "hbr-exec",
  "hbr-fixtures",
  "hbr-fs",
  "hbr-graph",
@@ -630,13 +633,10 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "hbr-diag",
- "hbr-fixtures",
  "hbr-fs",
  "rustix",
- "serde",
  "serde_json",
  "thiserror",
- "walkdir",
 ]
 
 [[package]]
@@ -648,11 +648,9 @@ dependencies = [
  "hbr-diag",
  "hbr-exec",
  "hbr-fs",
- "object",
  "proptest",
  "serde_json",
  "thiserror",
- "walkdir",
 ]
 
 [[package]]
@@ -691,6 +689,7 @@ dependencies = [
  "blake3",
  "criterion",
  "hbr-diag",
+ "hbr-exec",
  "hbr-fixtures",
  "hbr-fs",
  "hbr-graph",
@@ -731,6 +730,7 @@ dependencies = [
  "criterion",
  "hbr-bundle",
  "hbr-diag",
+ "hbr-exec",
  "hbr-fixtures",
  "hbr-fs",
  "hbr-model",
@@ -746,6 +746,7 @@ dependencies = [
  "blake3",
  "criterion",
  "hbr-diag",
+ "hbr-exec",
  "hbr-model",
  "hbr-toolchain",
  "serde",
@@ -1510,6 +1511,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "hbr-diag",
+ "hbr-exec",
  "thiserror",
 ]
 
