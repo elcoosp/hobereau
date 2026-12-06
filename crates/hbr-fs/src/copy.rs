@@ -49,7 +49,7 @@ pub enum MaterializePolicy {
 /// How symlinks are treated by [`copy_tree`] and the walk seam
 /// (milestones/HM-05.md scope: "`SymlinkPolicy` {Reject, FollowWithin(root),
 /// Record}").
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum SymlinkPolicy {
     /// Any symlink is a typed error (`HBR-0013`); nothing is followed.
     Reject,
@@ -57,10 +57,8 @@ pub enum SymlinkPolicy {
     /// resolving outside is a typed error (`HBR-0013`). Symlink cycles are
     /// detected and reported.
     FollowWithin(PathBuf),
-    /// Symlinks are recorded as symlinks — recreated at the destination or
-    /// yielded as tokens — and never followed. The default never follows a
-    /// link: the pin says symlinks are never silently followed out of the
-    /// worktree root (HM-05 A4).
+    /// The default never follows a link: the pin says symlinks are never
+    /// silently followed out of the worktree root (HM-05 A4).
     #[default]
     Record,
 }
