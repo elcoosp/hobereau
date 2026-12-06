@@ -17,9 +17,9 @@ fn fixture(label: &str, content: &[u8]) -> (PathBuf, KeyInput) {
     std::fs::create_dir_all(root.join("src/app")).expect("example dirs");
     std::fs::write(root.join("src/app/main.swift"), content).expect("example file");
 
-    let mut cache = StatCache::new();
+    let cache = StatCache::new();
     let token = PathToken::new("src/app/main.swift").expect("valid token");
-    let digest = cache.digest(&root, &token).expect("digest");
+    let digest = cache.digest(&root, &token).expect("digest").to_hex();
     let input = KeyInput {
         domain: Domain::Swiftc,
         toolchain_fingerprint: "example-toolchain".to_owned(),
