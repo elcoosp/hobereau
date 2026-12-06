@@ -13,6 +13,7 @@
 
 mod driver;
 mod error;
+mod fixtureset;
 mod golden;
 mod macho;
 mod pbxproj;
@@ -20,6 +21,7 @@ mod plist;
 
 pub use driver::{FakeDriver, ScriptStep, ToolDriver, ToolRequest, ToolResponse};
 pub use error::{FixturesError, FixturesResult};
+pub use fixtureset::FixtureSet;
 pub use golden::{GoldenMode, golden_check_pretty_json, golden_check_str, golden_check_str_with};
 pub use macho::{macho_object, thin_archive};
 pub use pbxproj::{OsValue, PbxprojDoc};
