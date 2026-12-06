@@ -1,0 +1,28 @@
+[package]
+name = "hbr-bundle"
+description = "Deterministic .app assembly for hobereau: Info.plist synthesis/merge, reflink-preferred resource copies and the sorted-walk bundle state digest"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+blake3 = { workspace = true }
+hbr-cas = { path = "../hbr-cas" }
+hbr-diag = { path = "../hbr-diag" }
+hbr-fs = { path = "../hbr-fs" }
+hbr-model = { path = "../hbr-model" }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+hbr-fixtures = { path = "../hbr-fixtures" }
+
+[[bench]]
+name = "bundle"
+harness = false
