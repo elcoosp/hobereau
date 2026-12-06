@@ -1,6 +1,6 @@
-//! HM-05 fixture-builder determinism tests.
+//! HM-08 fixture-builder determinism tests.
 //!
-//! Plan pin (docs/ARCHITECTURE.md §12, HM-05 A1): "Two runs of any fixture
+//! Plan pin (milestones/HM-08.md A1, quoted verbatim): "Two runs of any fixture
 //! builder produce byte-identical output."
 
 use std::path::PathBuf;
