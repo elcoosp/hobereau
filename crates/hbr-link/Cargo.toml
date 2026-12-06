@@ -14,10 +14,7 @@ workspace = true
 [dependencies]
 blake3 = { workspace = true }
 hbr-diag = { path = "../hbr-diag" }
-# Legacy v1 probe shape: the linker probe consumes the deterministic
-# FixtureSet builders (v1 HM-10). HM-26 (hbr-link I) redesigns the probe;
-# until then this edge is unchanged in substance — it existed through the
-# hbr-toolchain re-export that HM-07 removed.
+hbr-exec = { path = "../hbr-exec" }
 hbr-fixtures = { path = "../hbr-fixtures" }
 hbr-fs = { path = "../hbr-fs" }
 hbr-graph = { path = "../hbr-graph" }
