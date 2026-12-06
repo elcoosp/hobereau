@@ -28,7 +28,7 @@ fn main() {
 
     // Per-volume capabilities, probed by a real attempt under an
     // unpredictable create_new scratch name, memoized per device id (A2).
-    let volumes = VolumeCache::new_in(&root.join(".probe-cache"));
+    let volumes = VolumeCache::new_in(root.join(".probe-cache"));
     let dev = std::fs::metadata(&root).expect("stat").dev();
     let caps = volumes.caps_for(dev).expect("caps");
     println!(
@@ -83,9 +83,9 @@ fn main() {
 
     // `@cas/<digest>` tokens alongside `@repo/` tokens; both parse back.
     let hex = format!("{:064x}", 0xa);
-    let cas = PathToken::cas(&hex).expect("digest text");
+    let cas_token = PathToken::cas(&hex).expect("digest text");
     println!(
-        "cas token: {cas} (repo sibling: {})",
+        "cas token: {cas_token} (repo sibling: {})",
         PathToken::new("src/main.swift").expect("t")
     );
 
@@ -110,7 +110,10 @@ fn main() {
         .into_iter()
         .map(|token| token.to_string())
         .collect();
-    println!("streamed {} tokens (ignore rules respected)", streamed.len());
+    println!(
+        "streamed {} tokens (ignore rules respected)",
+        streamed.len()
+    );
     for token in streamed.iter().take(6) {
         println!("  {token}");
     }
