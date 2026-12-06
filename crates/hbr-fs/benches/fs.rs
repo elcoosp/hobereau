@@ -15,6 +15,7 @@ fn fixture_root() -> PathBuf {
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
     let root = std::env::temp_dir().join(format!("hbr-fs-bench-{}-{seq}", std::process::id()));
     std::fs::create_dir_all(root.join("src/app")).expect("fixture dirs");
+    std::fs::create_dir_all(root.join("src/lib")).expect("fixture dirs");
     std::fs::write(root.join("src/app/main.swift"), b"print(\"hello\")").expect("fixture file");
     std::fs::write(root.join("src/lib/util.swift"), b"func f() -> Int { 1 }")
         .expect("fixture file");
