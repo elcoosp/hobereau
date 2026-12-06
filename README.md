@@ -31,6 +31,8 @@ Examples are runnable demos of each milestone's capability:
 ```sh
 cargo run -p hbr-diag --example diag_render
 cargo run -p hbr-fs --example fs_tokens
+cargo run -p hbr-cas --example cas_roundtrip
+cargo run -p hbr-graph --example graph_diamond
 ```
 
 ## License
