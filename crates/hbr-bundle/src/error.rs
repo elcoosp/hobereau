@@ -99,7 +99,7 @@ impl BundleError {
                 codes::ASSEMBLE_FAILED,
                 format!("bundle assembly failed at {path}: {detail}"),
                 "check that the source executable and resources exist and are readable; the \
-                 copies ride the hbr-fs reflink helper (cp -c with a std::fs::copy fallback, \
+                 copies ride the hbr-fs materialization seam (in-process reflink with a std::fs::copy fallback since HM-05, \
                  §5.2)",
                 format!("{path}: {detail}"),
             ),

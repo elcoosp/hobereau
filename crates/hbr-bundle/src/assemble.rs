@@ -1,7 +1,8 @@
 //! Deterministic bundle assembly, the sorted-walk bundle state digest and
 //! the CAS `bundle`-domain state key (docs/ARCHITECTURE.md §12 HM-11,
 //! §5.2). Assembly is pure file orchestration: the executable and every
-//! resource ride the hbr-fs reflink helper (the §5.4 `cp -c` exemption),
+//! resource ride the hbr-fs materialization seam (in-process reflink, no
+//! subprocess since HM-05),
 //! the Info.plist serializes canonically, and no tool is ever invoked —
 //! so a resource-only edit re-assembles the bundle without re-linking
 //! (A3).
