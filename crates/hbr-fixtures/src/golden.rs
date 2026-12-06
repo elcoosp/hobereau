@@ -1,4 +1,4 @@
-//! The golden-file harness (§12 HM-05): compare-or-update helpers shared
+//! The golden-file harness (§12 HM-08): compare-or-update helpers shared
 //! by every crate's golden tests. Goldens update only when
 //! `HBR_UPDATE_GOLDENS=1` (A3); a mismatch fails with `HBR-0303` carrying
 //! expected/actual BLAKE3 digests and leaves the file untouched.
