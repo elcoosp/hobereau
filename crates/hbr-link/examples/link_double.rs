@@ -12,23 +12,19 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use hbr_exec::ToolDriver;
+use hbr_exec::ToolResponse;
 use hbr_fixtures::FixtureSet;
-use hbr_fixtures::{FakeDriver, ScriptStep, ToolResponse, macho_object};
+use hbr_fixtures::{FakeDriver, ScriptStep, macho_object};
 use hbr_fs::PathToken;
 use hbr_link::{
     BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkRequest, LinkSession, OutputKind,
     PeregrineLinker, verify_identity,
 };
-use hbr_toolchain::ToolDriver;
 
 /// A minimal successful tool response.
 fn ok_response() -> ToolResponse {
-    ToolResponse {
-        exit: 0,
-        stdout: Vec::new(),
-        stderr: Vec::new(),
-        ..Default::default()
-    }
+    ToolResponse::plain(0, Vec::new(), Vec::new())
 }
 
 /// The scripted §5.4 tools: pgr answers its version probe and links; ld
@@ -41,23 +37,15 @@ fn fake_script(root: &Path, pgr_green: bool, fx: &FixtureSet) -> FakeDriver {
     FakeDriver::new(vec![
         ScriptStep::new(
             &[pgr.display().to_string().as_str(), "--version"],
-            ToolResponse {
-                exit: i32::from(!pgr_green),
-                stdout: b"pgr 1.2.3 (peregrine)\n".to_vec(),
-                stderr: b"probe failed".to_vec(),
-
-                ..Default::default()
-            },
+            ToolResponse::plain(
+                i32::from(!pgr_green),
+                b"pgr 1.2.3 (peregrine)\n".to_vec(),
+                b"probe failed".to_vec(),
+            ),
         ),
         ScriptStep::new(
             &[ld.display().to_string().as_str(), "-V"],
-            ToolResponse {
-                exit: 0,
-                stdout: b"PROJECT:ld64-64.2 (fake)\n".to_vec(),
-                stderr: Vec::new(),
-
-                ..Default::default()
-            },
+            ToolResponse::plain(0, b"PROJECT:ld64-64.2 (fake)\n".to_vec(), Vec::new()),
         ),
         ScriptStep::new(&[pgr.display().to_string().as_str(), "-o"], ok_response())
             .creates(root.join("build/verify/a/app"), linked.clone())
