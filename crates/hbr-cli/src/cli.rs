@@ -136,7 +136,7 @@ fn pipeline_from(
         .map_or_else(dirs_default, PathBuf::from);
     Ok(Pipeline {
         root: cli.repo.clone().unwrap_or_else(|| PathBuf::from(".")),
-        driver: driver.unwrap_or_else(|| Arc::new(RealDriver)),
+        driver: driver.unwrap_or_else(|| Arc::new(RealDriver::new())),
         env,
         jobs: cli.jobs.unwrap_or(0),
         cache_dir,
