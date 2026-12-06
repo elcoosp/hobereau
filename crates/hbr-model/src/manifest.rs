@@ -42,6 +42,11 @@ pub struct Project {
     pub platforms: Vec<Platform>,
     /// The minimum deployment OS version (`"13.0"`).
     pub min_os: String,
+    /// The bundle identifier for assembled bundles (`CFBundleIdentifier`),
+    /// additive to the §7 sketch (HM-12): `SwiftPM` manifests carry no
+    /// bundle id, so the manifest supplies it for the bundle stage
+    /// (HM-11 A2). `None` keeps the required-key refusal in force.
+    pub bundle_identifier: Option<String>,
 }
 
 /// The optional `[toolchain]` section (§7).
@@ -110,6 +115,7 @@ struct ProjectToml {
     name: Option<String>,
     platforms: Option<Vec<String>>,
     min_os: Option<String>,
+    bundle_identifier: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -185,6 +191,9 @@ impl Manifest {
                 name,
                 platforms,
                 min_os,
+                bundle_identifier: project_toml
+                    .bundle_identifier
+                    .filter(|identifier| !identifier.is_empty()),
             },
             toolchain: raw.toolchain.map(|toolchain| ToolchainSection {
                 developer_dir: toolchain.developer_dir,
