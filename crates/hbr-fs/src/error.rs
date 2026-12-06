@@ -85,33 +85,17 @@ impl FsError {
     /// `HBR-0006` atomic write, `HBR-0007` walk, `HBR-0008` copy.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
-        let remediation = |code: u16| -> &'static str {
-            match code {
-                codes::INVALID_TOKEN => {
-                    "use paths that are relative to the worktree root with no '..' or absolute \
-                     components"
-                }
-                codes::STAT => "check that the input file exists and is readable",
-                codes::HASH => {
-                    "check that the file is readable; report a bug if it disappears \
-                                mid-hash"
-                }
-                codes::ATOMIC_WRITE => {
-                    "check directory permissions and free space for the \
-                                        target path"
-                }
-                codes::WALK => "check that the directory exists and is readable",
-                _ => "the fallback copy also failed; check permissions and free space",
-            }
-        };
-        let (code, message, context) = match self {
+        let (code, remediation, message, context) = match self {
             FsError::InvalidToken { token } => (
                 codes::INVALID_TOKEN,
+                "use paths that are relative to the worktree root with no '..' or absolute \
+                 components",
                 format!("path token is not repo-relative: {token}"),
                 vec![("token", token.clone())],
             ),
             FsError::Stat { path, source } => (
                 codes::STAT,
+                "check that the input file exists and is readable",
                 format!("file metadata unavailable: {}", path.display()),
                 vec![
                     ("path", path.display().to_string()),
@@ -120,6 +104,7 @@ impl FsError {
             ),
             FsError::Hash { path, source } => (
                 codes::HASH,
+                "check that the file is readable; report a bug if it disappears mid-hash",
                 format!("hashing failed: {}", path.display()),
                 vec![
                     ("path", path.display().to_string()),
@@ -128,6 +113,7 @@ impl FsError {
             ),
             FsError::AtomicWrite { path, source } => (
                 codes::ATOMIC_WRITE,
+                "check directory permissions and free space for the target path",
                 format!("atomic write failed: {}", path.display()),
                 vec![
                     ("path", path.display().to_string()),
@@ -136,6 +122,7 @@ impl FsError {
             ),
             FsError::Walk { root, source } => (
                 codes::WALK,
+                "check that the directory exists and is readable",
                 format!("sorted walk failed: {}", root.display()),
                 vec![
                     ("root", root.display().to_string()),
@@ -144,6 +131,7 @@ impl FsError {
             ),
             FsError::Copy { src, dst, source } => (
                 codes::COPY,
+                "the fallback copy also failed; check permissions and free space",
                 format!(
                     "reflink copy failed: {} -> {}",
                     src.display(),
@@ -156,8 +144,8 @@ impl FsError {
                 ],
             ),
         };
-        let mut diagnostic = Diagnostic::new(Code::new(code), message, remediation(code))
-            .with_context("origin", "hbr-fs");
+        let mut diagnostic =
+            Diagnostic::new(Code::new(code), message, remediation).with_context("origin", "hbr-fs");
         for (key, value) in context {
             diagnostic = diagnostic.with_context(key, value);
         }
