@@ -40,6 +40,7 @@ cargo run -p hbr-swiftpm --example spm_lower
 cargo run -p hbr-compile --example compile_fake_app
 cargo run -p hbr-link --example link_double
 cargo run -p hbr-bundle --example bundle_hello
+cargo run -p hbr-sign --example reseal_demo
 ```
 
 ## Quickstart: the `hobereau` CLI (HM-12)
