@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use hbr_diag::Diagnostic;
-use hbr_toolchain::FixtureSet;
+use hbr_fixtures::FixtureSet;
 use hbr_toolchain::{ToolDriver, ToolEnv, ToolRequest};
 
 use crate::error::LinkError;
@@ -101,6 +101,8 @@ pub(crate) fn run_tool(
         argv: argv.to_vec(),
         env: scrubbed_env(&root.join("build/tmp")),
         cwd: root.to_path_buf(),
+
+        ..Default::default()
     };
     driver.run(&request)
 }
