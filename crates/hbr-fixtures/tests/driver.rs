@@ -1,9 +1,10 @@
-//! HM-05 `FakeDriver` contract tests.
+//! HM-08 `FakeDriver` contract tests.
 //!
-//! Plan pin (docs/ARCHITECTURE.md §12, HM-05 A2): "`FakeDriver` drives a
-//! scripted multi-tool compile with zero real tool invocations; unmatched
-//! argv fails the test with an argv diff."
-
+//! Plan pin (milestones/HM-08.md A2): "`FakeDriver` drives a scripted
+//! multi-tool compile with zero real tool invocations; unmatched argv
+//! fails the test with an argv diff." The suite predates HM-08 (v1 HM-05
+//! era) and now pins the v2 seam: the trait, request and response types
+//! are the hbr-exec ones (HM-07).
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -30,6 +31,7 @@ fn req(argv: &[&str], cwd: &std::path::Path) -> ToolRequest {
             .into_iter()
             .collect(),
         cwd: cwd.to_path_buf(),
+        ..Default::default()
     }
 }
 
@@ -41,6 +43,8 @@ fn scripted_compile() -> Vec<ScriptStep> {
                 exit: 0,
                 stdout: b"Compiling App\n".to_vec(),
                 stderr: Vec::new(),
+
+                ..Default::default()
             },
         )
         .creates("build/App.o", b"fake swift object bytes"),
@@ -50,6 +54,8 @@ fn scripted_compile() -> Vec<ScriptStep> {
                 exit: 0,
                 stdout: Vec::new(),
                 stderr: b"note: fake clang\n".to_vec(),
+
+                ..Default::default()
             },
         )
         .creates("build/foo.o", b"fake clang object bytes"),
@@ -59,6 +65,8 @@ fn scripted_compile() -> Vec<ScriptStep> {
                 exit: 0,
                 stdout: Vec::new(),
                 stderr: Vec::new(),
+
+                ..Default::default()
             },
         )
         .creates("build/App", b"fake linked binary"),
