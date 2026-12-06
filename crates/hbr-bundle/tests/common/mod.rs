@@ -79,6 +79,8 @@ pub fn driver() -> Arc<FakeDriver> {
                 exit: 0,
                 stdout: Vec::new(),
                 stderr: Vec::new(),
+
+                ..Default::default()
             },
         )
         .creates(PathBuf::from("build/bin/HelloApp"), linked),
