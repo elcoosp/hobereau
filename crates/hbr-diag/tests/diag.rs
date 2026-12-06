@@ -23,7 +23,7 @@ fn write_or_compare(name: &str, rendered: &str) {
     let path = golden_dir().join(name);
     let rendered = format!("{rendered}\n");
     if std::env::var("HBR_UPDATE_GOLDENS").as_deref() == Ok("1") {
-        std::fs::create_dir_all(&golden_dir()).expect("golden dir");
+        std::fs::create_dir_all(golden_dir()).expect("golden dir");
         std::fs::write(&path, rendered).expect("golden write");
         return;
     }
@@ -59,8 +59,7 @@ fn labeled_fixture() -> Diagnostic {
 }
 
 const SOURCE_APP: &str = "func main() {\n    let app = App()\n    let other = 1\n}\n";
-const SOURCE_APP_UPPER: &str =
-    "func main() {\n    let x = 1\n    let app2 = App()\n    let more = 2\n    let appX = App()\n}\n";
+const SOURCE_APP_UPPER: &str = "func main() {\n    let x = 1\n    let app2 = App()\n    let more = 2\n    let appX = App()\n}\n";
 
 fn sources() -> Vec<(&'static str, &'static str)> {
     vec![
@@ -79,11 +78,9 @@ fn a1_generated_codes_match_the_registry() {
     let registry_text =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/registry.toml"))
             .expect("registry.toml next to the manifest");
-    let generated =
-        hbr_diag::generate_codes(&registry_text).expect("embedded registry parses");
-    let checked_in =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/codes.rs"))
-            .expect("checked-in codes.rs");
+    let generated = hbr_diag::generate_codes(&registry_text).expect("embedded registry parses");
+    let checked_in = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/codes.rs"))
+        .expect("checked-in codes.rs");
     assert_eq!(
         generated, checked_in,
         "codes.rs is the registry codegen output"
@@ -234,7 +231,7 @@ fn a4_diagnostic_round_trips_losslessly() {
     );
 }
 
-/// from_registry renders a diagnostic from the registry's own templates:
+/// `from_registry` renders a diagnostic from the registry's own templates:
 /// only the registry carries the text.
 #[test]
 fn from_registry_renders_the_registered_templates() {
@@ -306,14 +303,18 @@ fn severity_maps_to_sarif_and_lsp() {
     assert_eq!(Severity::Error.sarif_level(), "error");
     assert_eq!(Severity::Warning.sarif_level(), "warning");
     assert_eq!(Severity::Note.sarif_level(), "note");
-    assert_eq!(Severity::Help.sarif_level(), "note", "SARIF has no help level");
+    assert_eq!(
+        Severity::Help.sarif_level(),
+        "note",
+        "SARIF has no help level"
+    );
     assert_eq!(Severity::Error.lsp_severity(), 1);
     assert_eq!(Severity::Warning.lsp_severity(), 2);
     assert_eq!(Severity::Note.lsp_severity(), 3);
     assert_eq!(Severity::Help.lsp_severity(), 4);
 }
 
-/// SourceMap converts byte offsets to 1-based line/col lazily.
+/// `SourceMap` converts byte offsets to 1-based line/col lazily.
 #[test]
 fn source_map_maps_offsets_to_positions() {
     let map = SourceMap::new("src/app.swift", SOURCE_APP);
