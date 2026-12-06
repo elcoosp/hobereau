@@ -345,7 +345,7 @@ mod tests {
         let registry = registry();
         let fs_blocks = registry.blocks_for("hbr-fs");
         assert_eq!(fs_blocks, vec![(3, 99)], "hbr-fs owns HBR-0003..HBR-0099");
-        assert_eq!(registry.blocks_for("hbr-nope").len(), 0);
+        assert_eq!(registry.blocks_for("hbr-nope"), [] as [(u16, u16); 0]);
         assert!(
             registry.blocks().len() >= 15,
             "every active crate has a block"
