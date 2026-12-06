@@ -335,10 +335,18 @@ pub(crate) fn io_walk<P: AsRef<Path>>(root: P, source: io::Error) -> FsError {
 mod tests {
     use super::*;
 
-    /// Every variant paired with its registered code (the append-only
-    /// registry block for hbr-fs).
-    fn registered_cases() -> [(FsError, &'static str); 13] {
-        [
+    #[test]
+    fn every_variant_maps_to_its_registered_code() {
+        for (error, expected) in fs_cases_first_half()
+            .into_iter()
+            .chain(fs_cases_second_half())
+        {
+            assert_eq!(error.diagnostic().code().to_string(), expected);
+        }
+    }
+
+    fn fs_cases_first_half() -> Vec<(FsError, &'static str)> {
+        vec![
             (
                 FsError::InvalidToken {
                     token: "t".to_owned(),
@@ -387,6 +395,11 @@ mod tests {
                 },
                 "HBR-0009",
             ),
+        ]
+    }
+
+    fn fs_cases_second_half() -> Vec<(FsError, &'static str)> {
+        vec![
             (
                 FsError::CacheCorrupt {
                     path: PathBuf::from("c"),
@@ -431,18 +444,6 @@ mod tests {
                 "HBR-0015",
             ),
         ]
-    }
-
-    #[test]
-    fn every_variant_maps_to_its_registered_code() {
-        for (error, expected) in registered_cases() {
-            let diagnostic = error.diagnostic();
-            assert_eq!(
-                diagnostic.code().to_string(),
-                expected,
-                "diagnostic: {diagnostic:?}"
-            );
-        }
     }
 
     #[test]
