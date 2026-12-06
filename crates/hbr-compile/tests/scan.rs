@@ -12,7 +12,8 @@ mod common;
 use std::sync::Arc;
 
 use hbr_compile::{ModuleScanGraph, parse_scan_dependencies, scan_action, swift_module_actions};
-use hbr_fixtures::{FakeDriver, ScriptStep, ToolResponse};
+use hbr_exec::ToolResponse;
+use hbr_fixtures::{FakeDriver, ScriptStep};
 use hbr_graph::Action as _;
 
 /// The scan-dependencies JSON for a three-module chain plus an external
@@ -157,13 +158,7 @@ fn scan_action_runs_through_the_tool_driver_and_keys_on_sources() {
     common::put(&root, "Sources/app/main.swift", "let main = 1\n");
     let driver = Arc::new(FakeDriver::new(vec![ScriptStep::new(
         &["swift-frontend", "-frontend", "-scan-dependencies"],
-        ToolResponse {
-            exit: 0,
-            stdout: CHAIN_JSON.as_bytes().to_vec(),
-            stderr: Vec::new(),
-
-            ..Default::default()
-        },
+        ToolResponse::plain(0, CHAIN_JSON.as_bytes().to_vec(), Vec::new()),
     )]));
     let config = common::config(&root, Arc::clone(&driver));
     let action = scan_action(&config, "app", &["Sources/app/main.swift"]).expect("action");
@@ -181,13 +176,7 @@ fn scan_action_runs_through_the_tool_driver_and_keys_on_sources() {
     // The scan output is invalid → HBR-0604 from run (fail closed).
     let bad_driver = Arc::new(FakeDriver::new(vec![ScriptStep::new(
         &["swift-frontend", "-frontend", "-scan-dependencies"],
-        ToolResponse {
-            exit: 0,
-            stdout: b"garbage".to_vec(),
-            stderr: Vec::new(),
-
-            ..Default::default()
-        },
+        ToolResponse::plain(0, b"garbage".to_vec(), Vec::new()),
     )]));
     let bad_config = common::config(&root, Arc::clone(&bad_driver));
     let bad = scan_action(&bad_config, "app", &["Sources/app/main.swift"]).expect("action");
