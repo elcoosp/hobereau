@@ -6,10 +6,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hbr_fixtures::{FakeDriver, ScriptStep, ToolResponse, macho_object};
+use hbr_exec::ToolDriver;
+use hbr_exec::ToolResponse;
+use hbr_fixtures::{FakeDriver, ScriptStep, macho_object};
 use hbr_graph::Journal;
 use hbr_link::{Ld64Linker, LinkSession, PeregrineLinker};
-use hbr_toolchain::ToolDriver;
 
 /// A fresh scratch worktree rooted at `std::env::temp_dir()`.
 pub fn scratch(label: &str) -> PathBuf {
@@ -161,49 +162,29 @@ where
     // probe is green or red per the test's needs.
     steps.push(ScriptStep::new(
         &[ld.display().to_string().as_str(), "-V"],
-        ToolResponse {
-            exit: 0,
-            stdout: b"PROJECT:ld64-64.2 (fake)\n".to_vec(),
-            stderr: Vec::new(),
-
-            ..Default::default()
-        },
+        ToolResponse::plain(0, b"PROJECT:ld64-64.2 (fake)\n".to_vec(), Vec::new()),
     ));
     steps.push(ScriptStep::new(
         &[pgr.display().to_string().as_str(), "--version"],
-        ToolResponse {
-            exit: i32::from(!pgr_green),
-            stdout: b"pgr 1.2.3 (peregrine)\n".to_vec(),
-            stderr: b"probe failed".to_vec(),
-
-            ..Default::default()
-        },
+        ToolResponse::plain(
+            i32::from(!pgr_green),
+            b"pgr 1.2.3 (peregrine)\n".to_vec(),
+            b"probe failed".to_vec(),
+        ),
     ));
     for (path, bytes) in outputs(&root) {
         let display = path.display().to_string();
         steps.push(
             ScriptStep::new(
                 &[ld.display().to_string().as_str(), "-o", display.as_str()],
-                ToolResponse {
-                    exit: 0,
-                    stdout: Vec::new(),
-                    stderr: Vec::new(),
-
-                    ..Default::default()
-                },
+                ToolResponse::plain(0, Vec::new(), Vec::new()),
             )
             .creates(path.clone(), bytes.clone()),
         );
         steps.push(
             ScriptStep::new(
                 &[pgr.display().to_string().as_str(), "-o", display.as_str()],
-                ToolResponse {
-                    exit: 0,
-                    stdout: Vec::new(),
-                    stderr: Vec::new(),
-
-                    ..Default::default()
-                },
+                ToolResponse::plain(0, Vec::new(), Vec::new()),
             )
             .creates(path, bytes),
         );
