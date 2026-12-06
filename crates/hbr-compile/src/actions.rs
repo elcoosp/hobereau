@@ -244,10 +244,13 @@ fn base_settings(module_name: &str, platform: &str, min_os: &str) -> BTreeMap<St
 }
 
 /// Digests one input file through a fresh [`StatCache`], mapping `HBR-0004`
-/// /`HBR-0005` to `HBR-0601` (the input is unreadable at plan time).
+/// /`HBR-0005` to `HBR-0601` (the input is unreadable at plan time). The key
+/// preimage keeps consuming the hex rendering (HM-04: [`Digest`] is the
+/// public type; the v1 JSON preimage renders hex).
 fn digest_input(root: &Path, token: &PathToken) -> CompileResult<String> {
     StatCache::new()
         .digest(root, token)
+        .map(|digest| digest.to_hex())
         .map_err(|e| CompileError::SourceUnreadable {
             path: token.as_str().to_owned(),
             detail: e.to_string(),
