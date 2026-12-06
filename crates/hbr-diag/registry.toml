@@ -354,3 +354,69 @@ code = "HBR-0707"
 crate = "hbr-link"
 message = "link verification failed: outputs differ: {detail}"
 remediation = "the double-linked outputs are not byte-identical; check for nondeterministic inputs or linker flags and re-run hobereau verify"
+
+[[diag]]
+code = "HBR-0801"
+crate = "hbr-bundle"
+message = "bundle plan is invalid: {detail}"
+remediation = "the executable source and every resource must be repo-relative paths without '..' or absolute prefixes, and the product name must be non-empty; check the graph builder that assembled the plan"
+
+[[diag]]
+code = "HBR-0802"
+crate = "hbr-bundle"
+message = "Info.plist is missing required keys: {keys}"
+remediation = "add the listed keys to the target's Info.plist inputs (INFOPLIST_KEY_* build settings or an explicit entry map); synthesis fills CFBundleExecutable, CFBundleName and CFBundlePackageType from the target, the identifier and versions come from settings"
+
+[[diag]]
+code = "HBR-0803"
+crate = "hbr-bundle"
+message = "bundle assembly failed at {path}: {detail}"
+remediation = "check that the source executable and resources exist and are readable; the copies ride the hbr-fs reflink helper (cp -c with a std::fs::copy fallback, §5.2)"
+
+[[diag]]
+code = "HBR-0804"
+crate = "hbr-bundle"
+message = "product {product} is not assembled as a bundle in phase 1"
+remediation = "phase 1 assembles Application, Framework, Bundle, AppExtension and TestBundle products (a Contents layout); static and dynamic libraries are single files and skip bundle assembly (§5.6, HM-11)"
+
+[[diag]]
+code = "HBR-0805"
+crate = "hbr-bundle"
+message = "bundle tree is unreadable at {path}: {detail}"
+remediation = "the assembled tree must exist and be readable; re-run the build to re-assemble the bundle before digesting it"
+
+[[diag]]
+code = "HBR-0806"
+crate = "hbr-bundle"
+message = "bundle state key is invalid: {detail}"
+remediation = "the key preimage must be buildable from domain, fingerprints, sorted input digests and key-affecting settings only; check for absolute paths or non-whitelisted inputs (§5.2)"
+
+[[diag]]
+code = "HBR-0901"
+crate = "hbr-cli"
+message = "hobereau.toml is invalid: {detail}"
+remediation = "fix the manifest per the §7 phase-1 schema ([project] with name, platforms, min_os; optional [toolchain], [link], [cache], [build] sections)"
+
+[[diag]]
+code = "HBR-0902"
+crate = "hbr-cli"
+message = "build orchestration failed: {detail}"
+remediation = "check the Package.swift subset (HM-08), the target source layout and the toolchain probe (HBR_DEVELOPER_DIR); the underlying diagnostic names the stage"
+
+[[diag]]
+code = "HBR-0903"
+crate = "hbr-cli"
+message = "verify mirror failed: {detail}"
+remediation = "the scratch mirror copies package inputs (Package.swift, sources, resources) into a fresh root; check disk space and permissions"
+
+[[diag]]
+code = "HBR-0904"
+crate = "hbr-cli"
+message = "clean failed: {detail}"
+remediation = "remove <repo>/build and <repo>/.hobereau manually if the removal keeps failing; the global cache is never touched by clean"
+
+[[diag]]
+code = "HBR-0905"
+crate = "hbr-cli"
+message = "usage error: {detail}"
+remediation = "run `hobereau <command> --help` for the exact §7 surface: doctor | plan | build | link | verify | clean with --repo, --json, --dry-run, --jobs, --linker, --verify-cas"
