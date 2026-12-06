@@ -83,9 +83,9 @@ fn main() {
 
     // `@cas/<digest>` tokens alongside `@repo/` tokens; both parse back.
     let hex = format!("{:064x}", 0xa);
-    let cas_token = PathToken::cas(&hex).expect("digest text");
+    let token = PathToken::cas(&hex).expect("digest text");
     println!(
-        "cas token: {cas_token} (repo sibling: {})",
+        "cas token: {token} (repo sibling: {})",
         PathToken::new("src/main.swift").expect("t")
     );
 
