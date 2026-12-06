@@ -6,7 +6,7 @@
 //! JSON (docs/ARCHITECTURE.md A.10; milestones/HM-06.md).
 //!
 //! The append-only code registry lives in `crates/hbr-diag/registry.toml` and
-//! is embedded into the crate at compile time ([`registry`]). Codes are never
+//! is embedded into the crate at compile time ([`registry()`]). Codes are never
 //! reused or renumbered (§8); validation rejects duplicates, gaps in the
 //! ascending order, and codes outside their owner crate's declared
 //! `[[block]]` ranges. The code constants every crate consumes are generated
