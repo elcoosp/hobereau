@@ -53,6 +53,7 @@ fn ok_response() -> ToolResponse {
         exit: 0,
         stdout: Vec::new(),
         stderr: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -77,6 +78,8 @@ fn fake_script(root: &Path) -> FakeDriver {
                 exit: 0,
                 stdout: SCAN_JSON.as_bytes().to_vec(),
                 stderr: Vec::new(),
+
+                ..Default::default()
             },
         ),
         ScriptStep::new(
