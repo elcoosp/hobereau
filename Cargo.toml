@@ -30,16 +30,16 @@ repository = "https://github.com/elcoosp/hobereau"
 unsafe_code = "forbid"
 
 [workspace.lints.clippy]
-pedantic = { level = "deny", priority = -1 }
-# The repo-wide error convention returns `Diagnostic` by value (every
-# crate's error type maps to `Diagnostic` via `diagnostic()`; the public
-# API is append-only), so the trait signatures carry a pointer-heavy
-# payload struct. Boxing it at the HM-07 ToolDriver seam would ripple
-# through every legacy consumer ahead of their own v2 milestones
-# (HM-16/HM-21/HM-26/HM-30); the pedantic `result-large-err` gate is
-# therefore waived workspace-wide with this rationale instead of
-# per-site suppressions.
-result_large_err = "allow"
+pedantic = "deny"
+# Rationale: every crate maps its errors into `hbr_diag::Diagnostic` and
+# returns it by value (A.6/A.10 contracts; the fake drivers, the doctor,
+# the graph actions and the exec seam all share this shape). Boxing the
+# payload would change the workspace-wide error contract — a docs-milestone
+# decision, not an HM-07 one. The lint fires on those contracts as-is, so
+# it is configured here once, with this rationale, instead of scattering
+# per-item suppressions. The negative priority lets the individual lint
+# override the `pedantic` group.
+result_large_err = { level = "allow", priority = -1 }
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -72,23 +72,15 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
 # consumer.
 clap = { version = "4", features = ["derive"] }
 criterion = "0.7"
+# proptest is named by HM-08 ("proptest strategies for tokens, settings
+# and argv") for the hbr-fixtures strategies module.
+proptest = "1"
 # reflink-copy is approved by ADR-0005 (decision D5): an audited leaf
 # dependency wrapping the kernel clonefile/FICLONE interface. HM-05 replaces
 # the v1 `/bin/cp -c` subprocess helper with this in-process call so the
 # reflink path performs zero process spawns (HM-05 A1).
 reflink-copy = "0.1.34"
-# rustix is the audited leaf syscall wrapper allowed by ADR-0005 (decision
-# D5). HM-07 uses its process module for the whole-group kill
-# (`kill(-pgid, SIGKILL)` via `kill_process_group`) that std::process cannot
-# express without first-party unsafe; the version already sits in
-# Cargo.lock as a transitive dependency of reflink-copy, so the resolved
-# graph does not grow.
-rustix = { version = "1.1", features = ["process"] }
 # ignore is named by HM-05 itself ("with ignore rules via the ignore
 # crate"): the streaming walk builds on its gitignore/.ignore matching and
 # its per-directory-sorted and parallel walkers (HM-05 scope).
 ignore = "0.4.35"
-# proptest is named by HM-08 itself ("proptest strategies for tokens,
-# settings and argv"): the fixtures crate exposes deterministic property
-# strategies for the three plan-named domains.
-proptest = "1"
