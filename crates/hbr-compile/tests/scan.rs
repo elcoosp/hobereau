@@ -161,6 +161,8 @@ fn scan_action_runs_through_the_tool_driver_and_keys_on_sources() {
             exit: 0,
             stdout: CHAIN_JSON.as_bytes().to_vec(),
             stderr: Vec::new(),
+
+            ..Default::default()
         },
     )]));
     let config = common::config(&root, Arc::clone(&driver));
@@ -183,6 +185,8 @@ fn scan_action_runs_through_the_tool_driver_and_keys_on_sources() {
             exit: 0,
             stdout: b"garbage".to_vec(),
             stderr: Vec::new(),
+
+            ..Default::default()
         },
     )]));
     let bad_config = common::config(&root, Arc::clone(&bad_driver));
