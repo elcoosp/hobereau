@@ -142,9 +142,9 @@ fn clone_out_materializes_the_blob_bytes() {
 #[test]
 fn clone_out_prefers_reflink_and_falls_back_to_copy() {
     // §5.2: "Materialization prefers reflink (`cp -c`), falls back to copy."
-    // Faked probe (HM-02 A3 pattern): a `true` probe routes through the
-    // recording runner; a `false` probe takes the std::fs::copy fallback and
-    // never invokes cp.
+    // Faked probe (HM-05 A1/A2 pattern): a reflink-capable probe routes
+    // through the recording in-process clone; a reflink-less probe takes
+    // the std::fs::copy fallback and never clones.
     let store = CasStore::open(&scratch("clone-reflink")).expect("store opens");
     let key = key_for(Domain::Resource, "reflink");
     store.put(&key, b"reflink payload", 0).expect("put");
@@ -156,10 +156,13 @@ fn clone_out_prefers_reflink_and_falls_back_to_copy() {
     let calls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let recorder = Arc::clone(&calls);
     let file_copy = FileCopy::custom(
-        Box::new(|| true),
-        Box::new(move |src: &std::path::Path, dst: &std::path::Path| {
+        Arc::new(|_dev: u64, _scratch: &std::path::Path| hbr_fs::VolumeCaps {
+            reflink: true,
+            case_sensitive: true,
+        }),
+        Arc::new(move |src: &std::path::Path, dst: &std::path::Path| {
             recorder.lock().expect("recorder lock").push(format!(
-                "/bin/cp -c {} {}",
+                "clone {} {}",
                 src.display(),
                 dst.display()
             ));
@@ -174,23 +177,27 @@ fn clone_out_prefers_reflink_and_falls_back_to_copy() {
     assert_eq!(
         *calls.lock().expect("calls lock"),
         vec![format!(
-            "/bin/cp -c {} {}",
+            "clone {} {}",
             expected_src.display(),
             dst.display()
         )],
-        "the reflink runner received exactly the blob and destination paths"
+        "the in-process clone received exactly the blob and destination paths"
     );
 
-    // Fallback: probe false → std::fs::copy materializes the bytes, cp never runs.
+    // Fallback: probe says no reflink → std::fs::copy materializes the
+    // bytes, the clone never runs.
     let calls_fallback: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let recorder_fallback = Arc::clone(&calls_fallback);
     let file_copy = FileCopy::custom(
-        Box::new(|| false),
-        Box::new(move |_src: &std::path::Path, _dst: &std::path::Path| {
+        Arc::new(|_dev: u64, _scratch: &std::path::Path| hbr_fs::VolumeCaps {
+            reflink: false,
+            case_sensitive: true,
+        }),
+        Arc::new(move |_src: &std::path::Path, _dst: &std::path::Path| {
             recorder_fallback
                 .lock()
                 .expect("recorder lock")
-                .push("cp ran".to_owned());
+                .push("clone ran".to_owned());
             Ok(())
         }),
     );
@@ -202,7 +209,7 @@ fn clone_out_prefers_reflink_and_falls_back_to_copy() {
     assert_eq!(std::fs::read(&dst).expect("dst read"), b"reflink payload");
     assert!(
         calls_fallback.lock().expect("calls lock").is_empty(),
-        "cp was never invoked on the fallback path"
+        "the clone was never invoked on the fallback path"
     );
 }
 
