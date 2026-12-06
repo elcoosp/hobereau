@@ -23,6 +23,7 @@ hbr-fixtures = { path = "../hbr-fixtures" }
 hbr-graph = { path = "../hbr-graph" }
 hbr-link = { path = "../hbr-link" }
 hbr-model = { path = "../hbr-model" }
+hbr-sign = { path = "../hbr-sign" }
 hbr-swiftpm = { path = "../hbr-swiftpm" }
 hbr-toolchain = { path = "../hbr-toolchain" }
 serde_json = { workspace = true }
