@@ -1,111 +1,69 @@
-//! HM-07 runnable demo of the `ToolDriver` seam: a scripted fake run, a
-//! real spawn through the `EnvPolicy` whitelist, a timeout group kill, and a
-//! deterministic recording. Runnable on Linux (and any Unix) without any
-//! Apple tool: every child is `/bin/sh`.
+//! The HM-07 runnable demo of the process-spawn seam: an [`EnvPolicy`]
+//! scrub, a capped timed [`RealDriver`] run of a real shell command, and a
+//! [`RecordingDriver`] NDJSON log. Uses only POSIX tools (`sh`, `printf`)
+//! present on every Linux host — no fakes needed to exercise the seam.
 
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hbr_diag::Diagnostic;
-use hbr_exec::{
-    EnvPolicy, OutputLimits, RealDriver, RecordingDriver, ToolDriver, ToolRequest, ToolResponse,
-};
-
-/// The scripted fake: two steps, the second creates a file under the
-/// request cwd (the T2 pattern downstream crates use through hbr-fixtures'
-/// `FakeDriver`).
-struct DemoFake {
-    steps: Vec<(Vec<String>, ToolResponse)>,
-}
-
-impl ToolDriver for DemoFake {
-    fn run(&self, req: &ToolRequest) -> Result<ToolResponse, Diagnostic> {
-        let matched = self
-            .steps
-            .iter()
-            .find(|(pattern, _)| pattern.iter().zip(req.argv.iter()).all(|(e, a)| e == a));
-        match matched {
-            Some((_, response)) => Ok(response.clone()),
-            None => Err(Diagnostic::new(
-                hbr_diag::Code::new(hbr_diag::codes::EXEC_INVALID_REQUEST),
-                format!("the demo fake has no step for: {}", req.argv.join(" ")),
-                "add a scripted step matching the invocation argv prefix",
-            )),
-        }
-    }
-}
+use hbr_exec::{EnvPolicy, Limits, RealDriver, RecordingDriver, ToolDriver, ToolRequest};
 
 fn main() {
-    // 1. A real spawn: the child environment is exactly the EnvPolicy
-    //    whitelist (HM-07 A3), captured with caps and a spill directory.
-    let scratch = std::env::temp_dir().join("hbr-exec-example");
-    std::fs::create_dir_all(&scratch).expect("scratch dir");
-    let spill = scratch.join("spill");
-    let policy = EnvPolicy::builder()
-        .path_entries(["/usr/bin", "/bin"])
-        .tmp_dir(scratch.join("tmp"))
-        .build();
-    let driver = RealDriver::new();
+    // §6: the child sees exactly the whitelist; `HBR_*` and unlisted
+    // variables are stripped by construction.
+    let mut raw = BTreeMap::new();
+    raw.insert("PATH".to_owned(), "/usr/bin:/bin".to_owned());
+    raw.insert(
+        "DEVELOPER_DIR".to_owned(),
+        "/Applications/Xcode.app".to_owned(),
+    );
+    raw.insert("HBR_SECRET".to_owned(), "must never leak".to_owned());
+    raw.insert("UNRELATED".to_owned(), "stripped".to_owned());
+    let tmp = PathBuf::from("/tmp/hbr-exec-demo-tmp");
+    let env = EnvPolicy::from_env(&raw, &tmp).scrub();
+    println!("scrubbed env: {env:?}");
+
+    // A capped, timed run through the only sanctioned spawn site: the
+    // output cap keeps 8 bytes in memory and spills the full stream next
+    // to the demo scratch dir.
+    let spill = PathBuf::from("/tmp/hbr-exec-demo-spill");
     let request = ToolRequest {
-        argv: ["/bin/sh", "-c", "printf hello-from-the-seam"]
-            .iter()
-            .map(ToString::to_string)
-            .collect(),
-        env: policy.env().clone(),
-        cwd: scratch.clone(),
-        limits: OutputLimits::capped(8, spill.clone()),
-        tag: "example-capture".to_owned(),
-        ..Default::default()
+        argv: vec![
+            "sh".to_owned(),
+            "-c".to_owned(),
+            "printf 0123456789abcdef".to_owned(),
+        ],
+        env: env.clone(),
+        cwd: PathBuf::from("."),
+        stdin: None,
+        timeout: Some(Duration::from_secs(10)),
+        limits: Limits {
+            stdout_max_bytes: 8,
+            stderr_max_bytes: 8,
+            spill_dir: Some(spill),
+        },
+        tag: "demo-echo".to_owned(),
     };
-    let response = driver.run(&request).expect("sh runs");
+    let driver = Arc::new(RealDriver::new());
+    let response = driver
+        .run(&request)
+        .expect("sh and printf exist on every Linux host");
     println!(
-        "real spawn: exit={} stdout={:?} (8 bytes kept; the rest spilled to {})",
+        "exit={} stdout(in-memory)={:?} spill={:?} dur={:?}",
         response.exit,
         String::from_utf8_lossy(&response.stdout),
-        spill.join("example-capture.stdout").display(),
+        response.stdout_spill,
+        response.dur
     );
 
-    // 2. A timeout: the child is killed together with its whole process
-    //    group and the call returns the typed HBR-1009 diagnostic (A2).
-    let request = ToolRequest {
-        argv: ["/bin/sh", "-c", "sleep 30"]
-            .iter()
-            .map(ToString::to_string)
-            .collect(),
-        env: policy.env().clone(),
-        cwd: scratch.clone(),
-        timeout: Some(Duration::from_millis(150)),
-        tag: "example-timeout".to_owned(),
-        ..Default::default()
-    };
-    let error = driver.run(&request).expect_err("the child hangs");
-    println!("timeout: {} — {}", error.code(), error.message());
-
-    // 3. The deterministic recording (A4): identical request sequences
-    //    render byte-identical NDJSON logs; no wall-clock field exists.
-    let fake = Arc::new(DemoFake {
-        steps: vec![(
-            vec!["swiftc".to_owned()],
-            ToolResponse {
-                exit: 0,
-                stdout: b"compiled\n".to_vec(),
-                ..Default::default()
-            },
-        )],
-    });
-    let recording = RecordingDriver::new(Arc::clone(&fake) as Arc<dyn ToolDriver>, scratch.clone());
-    let request = ToolRequest {
-        argv: vec!["swiftc".to_owned(), "main.swift".to_owned()],
-        env: EnvPolicy::builder()
-            .path_entries(["/usr/bin", "/bin"])
-            .tmp_dir(scratch.join("tmp"))
-            .build()
-            .env()
-            .clone(),
-        cwd: scratch.clone(),
-        tag: "compile".to_owned(),
-        ..Default::default()
-    };
-    let _ = recording.run(&request).expect("the scripted step matches");
-    println!("recording (deterministic NDJSON):\n{}", recording.render());
+    // The recording decorator appends one deterministic NDJSON line per
+    // run — the `--print-commands` and HM-40 evidence stream.
+    let recorder = RecordingDriver::new(Arc::clone(&driver) as Arc<dyn ToolDriver>);
+    recorder.run(&request).expect("the same request runs again");
+    println!(
+        "tool log:\n{}",
+        String::from_utf8(recorder.log_bytes()).expect("log is utf-8")
+    );
 }
