@@ -1,4 +1,4 @@
-# HM-13 — `hbr-sign`: ad-hoc CS_SuperBlob re-seal (full spec)
+# OLD ARCHITECTURE HM-13 — `hbr-sign`: ad-hoc CS_SuperBlob re-seal (full spec)
 
 Status: the phase-2 spec this milestone implements, per
 `docs/ARCHITECTURE.md` §13 ("full specs land via a docs milestone before
@@ -39,7 +39,7 @@ Out of scope (FENCE, unchanged):
 - Entitlements: no entitlements slot is emitted in phase 2.1 (the
   entitlements special slot stays zero-filled-absent, see §3).
 - xcassets/actool, localization — HM-11 fence stays fenced.
-- Mach-O load-command *insertion*: never rewrite the header to add an
+- Mach-O load-command _insertion_: never rewrite the header to add an
   `LC_CODE_SIGNATURE`. Binaries are re-sealed in place when a load command
   exists (§4); fixture-shaped binaries without one get the blob appended
   (§4).
