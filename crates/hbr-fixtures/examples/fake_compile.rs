@@ -1,12 +1,13 @@
-//! HM-05 demo: a scripted multi-tool compile driven entirely by
+//! HM-08 demo: a scripted multi-tool compile driven entirely by
 //! [`FakeDriver`] — zero real tool invocations (docs/ARCHITECTURE.md §12,
-//! HM-05 A2).
+//! HM-08 A2).
 //!
 //! Run: `cargo run -p hbr-fixtures --example fake_compile`
 
 use std::path::PathBuf;
 
-use hbr_fixtures::{FakeDriver, ScriptStep, ToolDriver, ToolRequest, ToolResponse, macho_object};
+use hbr_exec::{ToolDriver, ToolRequest, ToolResponse};
+use hbr_fixtures::{FakeDriver, ScriptStep, macho_object};
 
 fn main() {
     let worktree = PathBuf::from("/tmp/hbr-fixtures-fake_compile");
@@ -21,35 +22,25 @@ fn main() {
     let driver = FakeDriver::new(vec![
         ScriptStep::new(
             &["swiftc", "-module-name", "App"],
-            ToolResponse {
-                exit: 0,
-                stdout: b"Compile SwiftModule normal arm64 App\n".to_vec(),
-                stderr: Vec::new(),
-
-                ..Default::default()
-            },
+            ToolResponse::plain(
+                0,
+                b"Compile SwiftModule normal arm64 App\n".to_vec(),
+                Vec::new(),
+            ),
         )
         .creates("build/App.o", object.clone()),
         ScriptStep::new(
             &["clang", "-c", "shim.c"],
-            ToolResponse {
-                exit: 0,
-                stdout: Vec::new(),
-                stderr: b"clang: note: scripted shim compile\n".to_vec(),
-
-                ..Default::default()
-            },
+            ToolResponse::plain(
+                0,
+                Vec::new(),
+                b"clang: note: scripted shim compile\n".to_vec(),
+            ),
         )
         .creates("build/shim.o", object.clone()),
         ScriptStep::new(
             &["ld", "-o", "build/App"],
-            ToolResponse {
-                exit: 0,
-                stdout: Vec::new(),
-                stderr: Vec::new(),
-
-                ..Default::default()
-            },
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
         )
         .creates("build/App", object),
     ]);
@@ -72,8 +63,7 @@ fn main() {
                 .into_iter()
                 .collect(),
             cwd: worktree.clone(),
-
-            ..Default::default()
+            ..ToolRequest::default()
         };
         let response = driver.run(&request).expect("scripted step matches");
         println!("$ {}", argv.join(" "));
