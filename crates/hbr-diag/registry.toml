@@ -1,13 +1,18 @@
 # hobereau diagnostic registry — APPEND-ONLY (docs/ARCHITECTURE.md §8).
 # Codes are never reused or renumbered. Ranges: 00xx diag/fs, 01xx cas,
 # 02xx graph, 03xx toolchain/fixtures, 04xx model/pbxproj, 05xx swiftpm,
-# 06xx compile, 07xx link, 08xx bundle/sign, 09xx cli, 10xx xtask.
+# 06xx compile, 07xx link, 08xx bundle/sign, 09xx cli, 10xx hbr-exec
+# (with xtask's five provisional codes kept in place at HBR-1001..1005).
 # Note (HM-05): docs/ARCHITECTURE.md §8 allocates no range for hbr-fixtures;
 # the fixture builders and FakeDriver share the 03xx ToolDriver seam with
 # hbr-toolchain (§5.4). Table reconciliation is a docs milestone.
 # Note (HM-03): the 10xx block is repo automation (xtask); Architecture v2
 # table A.5 lists no block for xtask, so the allocation is recorded here and
 # flagged in the HM-03 PR drift section until HM-06 makes blocks data-driven.
+# Note (HM-07): Architecture v2 table A.5 allocates HBR-10xx to hbr-exec.
+# The five appended xtask codes stay untouched (append-only); the xtask
+# block narrows to HBR-1001..1005 and hbr-exec owns HBR-1006..1099. The
+# final A.5-range table reconciliation remains a docs milestone.
 schema = 1
 
 [[diag]]
@@ -605,6 +610,69 @@ crate = "xtask"
 message = "repository file unreadable: {path}"
 remediation = "run the command from a clean checkout of the repository"
 
+[[diag]]
+code = "HBR-1006"
+name = "invalid_request"
+crate = "hbr-exec"
+message = "tool request is invalid: {detail}"
+remediation = "build the ToolRequest with a non-empty argv whose first segment names the tool"
+
+[[diag]]
+code = "HBR-1007"
+name = "spawn_failed"
+crate = "hbr-exec"
+message = "tool spawn failed: {tool}"
+remediation = "check that the tool directory exists and the binary is executable under the constructed PATH"
+
+[[diag]]
+code = "HBR-1008"
+name = "tool_missing"
+crate = "hbr-exec"
+message = "required tool not found: {tool}"
+remediation = "run hobereau doctor for the per-check report; install or point DEVELOPER_DIR at the toolchain providing the tool"
+
+[[diag]]
+code = "HBR-1009"
+name = "timeout_group_killed"
+crate = "hbr-exec"
+message = "tool exceeded its timeout and was killed with its process group: {tool} after {secs}s"
+remediation = "raise the request timeout or inspect the tool log for the step that hung"
+
+[[diag]]
+code = "HBR-1010"
+name = "env_policy_violation"
+crate = "hbr-exec"
+message = "environment variable is refused by the policy: {key}"
+remediation = "keep build-relevant values inside the whitelist fields; HBR_* keys never enter a tool environment"
+
+[[diag]]
+code = "HBR-1011"
+name = "spill_write_failed"
+crate = "hbr-exec"
+message = "output spill write failed: {path}"
+remediation = "check that the spill directory is writable and has free space"
+
+[[diag]]
+code = "HBR-1012"
+name = "stdin_failed"
+crate = "hbr-exec"
+message = "writing the request stdin failed: {tool}"
+remediation = "check that the tool reads its stdin before exiting; report a bug if a healthy tool hits this"
+
+[[diag]]
+code = "HBR-1013"
+name = "capture_failed"
+crate = "hbr-exec"
+message = "capturing tool output failed: {stream}"
+remediation = "report a bug with the tool log; the capture pipe must stay open while the child runs"
+
+[[diag]]
+code = "HBR-1014"
+name = "kill_failed"
+crate = "hbr-exec"
+message = "killing the tool process group failed: {tool}"
+remediation = "check the process still exists; report a bug if the group kill fails on a live child"
+
 # Data-driven crate-to-range ownership (HM-06 A3): validation reads the
 # crate-to-block table from this registry, never from hard-coded Rust.
 # Blocks are append-only allocations: extending one is a registry edit,
@@ -682,4 +750,16 @@ last = "HBR-0999"
 [[block]]
 crate = "xtask"
 first = "HBR-1001"
+last = "HBR-1005"
+
+[[block]]
+crate = "hbr-exec"
+first = "HBR-1006"
 last = "HBR-1099"
+
+[[diag]]
+code = "HBR-1015"
+name = "wait_failed"
+crate = "hbr-exec"
+message = "waiting for the tool child failed: {tool}"
+remediation = "report a bug with the tool log; a reaped child must yield an exit status"
