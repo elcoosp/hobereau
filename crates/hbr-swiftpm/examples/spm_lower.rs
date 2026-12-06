@@ -7,8 +7,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use hbr_exec::{ToolDriver, ToolRequest, ToolResponse};
 use hbr_swiftpm::{DumpCache, PackageResolved, lower_package, parse_manifest};
-use hbr_toolchain::{ToolDriver, ToolRequest, ToolResponse};
 
 /// A declarative manifest — parsed with zero subprocess calls (A1).
 const DECLARATIVE: &str = r#"// swift-tools-version:5.9
@@ -73,18 +73,16 @@ impl ToolDriver for ScriptedDump {
             "  scrubbed env keys: {:?}",
             req.env.keys().collect::<Vec<_>>()
         );
-        Ok(ToolResponse {
-            exit: 0,
-            stdout: DUMP_JSON.as_bytes().to_vec(),
-            stderr: Vec::new(),
-
-            ..Default::default()
-        })
+        Ok(ToolResponse::plain(
+            0,
+            DUMP_JSON.as_bytes().to_vec(),
+            Vec::new(),
+        ))
     }
 }
 
 fn scrubbed_env() -> BTreeMap<String, String> {
-    hbr_toolchain::ToolEnv::from_env(&BTreeMap::new(), Path::new("/tmp/hbr-spm-demo-tmp")).scrub()
+    hbr_exec::EnvPolicy::from_env(&BTreeMap::new(), Path::new("/tmp/hbr-spm-demo-tmp")).scrub()
 }
 
 fn main() {
