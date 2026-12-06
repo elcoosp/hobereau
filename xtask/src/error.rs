@@ -1,0 +1,215 @@
+//! The `xtask` error type and its mapping into [`Diagnostic`]s
+//! (`HBR-1001`…`HBR-1005`, append-only registry `crates/hbr-diag/registry.toml`).
+//!
+//! The `xtask` diagnostic block is `10xx`, allocated when the crate was
+//! introduced (HM-03). The v2 ROADMAP table A.5 lists no diagnostic block
+//! for `xtask`; the allocation is reported in the PR drift section and the
+//! registry header comment documents it.
+
+use std::io;
+use std::path::{Path, PathBuf};
+
+use hbr_diag::{Code, Diagnostic};
+
+/// The 1-based diagnostic codes for this crate, per the append-only registry.
+mod codes {
+    /// `HBR-1001`: milestone front matter is invalid.
+    pub const FRONT_MATTER: u16 = 1001;
+    /// `HBR-1002`: milestone dependency reference is invalid.
+    pub const DEPENDENCY_REFERENCE: u16 = 1002;
+    /// `HBR-1003`: milestone does not match the ROADMAP index.
+    pub const INDEX_MISMATCH: u16 = 1003;
+    /// `HBR-1004`: a gate command failed.
+    pub const GATE_FAILED: u16 = 1004;
+    /// `HBR-1005`: a repository file could not be read.
+    pub const REPO_FILE: u16 = 1005;
+}
+
+/// Errors raised by the `xtask` commands. Every variant maps to a registered
+/// HBR code via [`XtaskError::diagnostic`] (the §8 / A.10 convention).
+#[derive(Debug, thiserror::Error)]
+pub enum XtaskError {
+    /// A milestone file's front matter is missing, unparsable, or incomplete.
+    #[error("milestone front matter is invalid: {milestone}: {detail}")]
+    FrontMatter {
+        /// The milestone id or file stem (for example `HM-04`).
+        milestone: String,
+        /// What is wrong with the front matter.
+        detail: String,
+    },
+    /// A milestone's `depends_on` references a missing file or a higher ID
+    /// (dependencies must have lower IDs, ROADMAP section C.2).
+    #[error("milestone dependency reference is invalid: {milestone} -> {dep}: {detail}")]
+    DependencyReference {
+        /// The milestone carrying the bad reference.
+        milestone: String,
+        /// The referenced dependency id.
+        dep: String,
+        /// Why the reference is invalid.
+        detail: String,
+    },
+    /// A milestone disagrees with the ROADMAP B.2 index row (title, release,
+    /// size, dependency set, or row order).
+    #[error("milestone does not match the ROADMAP index: {milestone}: {detail}")]
+    IndexMismatch {
+        /// The milestone id.
+        milestone: String,
+        /// Which index field disagrees.
+        detail: String,
+    },
+    /// A gate command exited non-zero (HM-03 A2: first failure stops the run).
+    #[error("gate failed: {gate} exited {exit}")]
+    GateFailed {
+        /// The gate id (`G0`..`G7`).
+        gate: &'static str,
+        /// The non-zero exit status.
+        exit: i32,
+    },
+    /// A repository file the checkers need could not be read.
+    #[error("repository file unreadable: {path}")]
+    RepoFile {
+        /// The file that was being read.
+        path: PathBuf,
+        /// The underlying OS error.
+        source: io::Error,
+    },
+}
+
+impl XtaskError {
+    /// Maps this error into its registered [`Diagnostic`].
+    ///
+    /// Codes (append-only registry): `HBR-1001` front matter,
+    /// `HBR-1002` dependency reference, `HBR-1003` index mismatch,
+    /// `HBR-1004` gate failed, `HBR-1005` repository file.
+    #[must_use]
+    pub fn diagnostic(&self) -> Diagnostic {
+        let (code, message, remediation, context): (u16, String, &str, Vec<(&str, String)>) =
+            match self {
+                XtaskError::FrontMatter { milestone, detail } => (
+                    codes::FRONT_MATTER,
+                    format!("milestone front matter is invalid: {milestone}: {detail}"),
+                    "fix the milestone file's YAML front matter; every field from ROADMAP \
+                     section C.10 must be present and parsable",
+                    vec![("milestone", milestone.clone()), ("detail", detail.clone())],
+                ),
+                XtaskError::DependencyReference {
+                    milestone,
+                    dep,
+                    detail,
+                } => (
+                    codes::DEPENDENCY_REFERENCE,
+                    format!(
+                        "milestone dependency reference is invalid: {milestone} -> {dep}: {detail}"
+                    ),
+                    "reference an existing lower-ID milestone file in depends_on; IDs are \
+                     execution order so dependencies always have lower IDs",
+                    vec![
+                        ("milestone", milestone.clone()),
+                        ("dep", dep.clone()),
+                        ("detail", detail.clone()),
+                    ],
+                ),
+                XtaskError::IndexMismatch { milestone, detail } => (
+                    codes::INDEX_MISMATCH,
+                    format!("milestone does not match the ROADMAP index: {milestone}: {detail}"),
+                    "reconcile the milestone front matter with its ROADMAP section B.2 row; \
+                     the plan changes only through a docs milestone",
+                    vec![("milestone", milestone.clone()), ("detail", detail.clone())],
+                ),
+                XtaskError::GateFailed { gate, exit } => (
+                    codes::GATE_FAILED,
+                    format!("gate failed: {gate} exited {exit}"),
+                    "fix the reported gate failure and re-run cargo xtask gates; never merge \
+                     red",
+                    vec![("gate", (*gate).to_owned()), ("exit", exit.to_string())],
+                ),
+                XtaskError::RepoFile { path, source } => (
+                    codes::REPO_FILE,
+                    format!("repository file unreadable: {}", path.display()),
+                    "run the command from a clean checkout of the repository",
+                    vec![
+                        ("path", path.display().to_string()),
+                        ("source", source.to_string()),
+                    ],
+                ),
+            };
+        let mut diagnostic =
+            Diagnostic::new(Code::new(code), message, remediation).with_context("origin", "xtask");
+        for (key, value) in context {
+            diagnostic = diagnostic.with_context(key, value);
+        }
+        diagnostic
+    }
+}
+
+/// Convenience alias for `xtask` results.
+pub type XtaskResult<T> = Result<T, XtaskError>;
+
+pub(crate) fn io_repo(path: &Path, source: io::Error) -> XtaskError {
+    XtaskError::RepoFile {
+        path: path.to_path_buf(),
+        source,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_variant_maps_to_its_registered_code() {
+        let cases: [(XtaskError, &str); 5] = [
+            (
+                XtaskError::FrontMatter {
+                    milestone: "HM-04".to_owned(),
+                    detail: "missing key".to_owned(),
+                },
+                "HBR-1001",
+            ),
+            (
+                XtaskError::DependencyReference {
+                    milestone: "HM-04".to_owned(),
+                    dep: "HM-05".to_owned(),
+                    detail: "higher id".to_owned(),
+                },
+                "HBR-1002",
+            ),
+            (
+                XtaskError::IndexMismatch {
+                    milestone: "HM-04".to_owned(),
+                    detail: "title".to_owned(),
+                },
+                "HBR-1003",
+            ),
+            (
+                XtaskError::GateFailed {
+                    gate: "G1",
+                    exit: 101,
+                },
+                "HBR-1004",
+            ),
+            (
+                XtaskError::RepoFile {
+                    path: PathBuf::from("ROADMAP.md"),
+                    source: io::Error::other("x"),
+                },
+                "HBR-1005",
+            ),
+        ];
+        for (error, code) in cases {
+            assert_eq!(error.diagnostic().code().to_string(), code);
+            assert!(
+                !error.diagnostic().remediation().is_empty(),
+                "remediation present for {code}"
+            );
+            assert_eq!(
+                error
+                    .diagnostic()
+                    .context()
+                    .get("origin")
+                    .map(String::as_str),
+                Some("xtask")
+            );
+        }
+    }
+}
