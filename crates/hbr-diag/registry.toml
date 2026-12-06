@@ -392,6 +392,30 @@ message = "bundle state key is invalid: {detail}"
 remediation = "the key preimage must be buildable from domain, fingerprints, sorted input digests and key-affecting settings only; check for absolute paths or non-whitelisted inputs (§5.2)"
 
 [[diag]]
+code = "HBR-0807"
+crate = "hbr-sign"
+message = "bundle signature inputs are unreadable at {path}: {detail}"
+remediation = "the bundle tree must be assembled (HM-11) before re-sealing; Contents/Info.plist and Contents/MacOS/<executable> must exist and be readable"
+
+[[diag]]
+code = "HBR-0808"
+crate = "hbr-sign"
+message = "existing code signature is malformed: {detail}"
+remediation = "the executable carries a trailing signature magic that does not parse as an embedded CS_SuperBlob; re-link the binary before re-sealing"
+
+[[diag]]
+code = "HBR-0809"
+crate = "hbr-sign"
+message = "the re-sealed signature does not fit: {detail}"
+remediation = "the emitted blob exceeds the reserved LC_CODE_SIGNATURE space (or the 32-bit CodeDirectory extent); re-link the binary with additional signature space"
+
+[[diag]]
+code = "HBR-0810"
+crate = "hbr-sign"
+message = "Info.plist carries no CFBundleIdentifier"
+remediation = "set the bundle identifier via PRODUCT_BUNDLE_IDENTIFIER / INFOPLIST_KEY_CFBundleIdentifier or the [project].bundle_identifier manifest field (HM-12)"
+
+[[diag]]
 code = "HBR-0901"
 crate = "hbr-cli"
 message = "hobereau.toml is invalid: {detail}"
