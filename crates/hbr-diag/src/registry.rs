@@ -85,6 +85,7 @@ impl Registry {
             "hbr-link" => Some(7),
             "hbr-bundle" | "hbr-sign" => Some(8),
             "hbr-cli" => Some(9),
+            "xtask" => Some(10),
             _ => None,
         }
     }
@@ -225,6 +226,7 @@ mod tests {
         assert_eq!(Registry::owner_hundreds("hbr-bundle"), Some(8));
         assert_eq!(Registry::owner_hundreds("hbr-sign"), Some(8));
         assert_eq!(Registry::owner_hundreds("hbr-cli"), Some(9));
+        assert_eq!(Registry::owner_hundreds("xtask"), Some(10));
         assert_eq!(Registry::owner_hundreds("hbr-nope"), None);
     }
 
