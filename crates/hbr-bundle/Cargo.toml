@@ -20,6 +20,7 @@ hbr-model = { path = "../hbr-model" }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+hbr-exec = { path = "../hbr-exec" }
 criterion = { workspace = true }
 hbr-fixtures = { path = "../hbr-fixtures" }
 
