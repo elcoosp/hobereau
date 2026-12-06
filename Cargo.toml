@@ -1,6 +1,13 @@
 [workspace]
 resolver = "3"
-members = ["crates/hbr-diag", "crates/hbr-fs", "crates/hbr-cas", "crates/hbr-graph"]
+members = [
+  "crates/hbr-diag",
+  "crates/hbr-fs",
+  "crates/hbr-cas",
+  "crates/hbr-graph",
+  "crates/hbr-fixtures",
+  "crates/hbr-toolchain",
+]
 
 [workspace.package]
 version = "0.1.0"
