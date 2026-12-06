@@ -282,6 +282,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbr-fixtures"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "criterion",
+ "hbr-diag",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "hbr-fs"
 version = "0.1.0"
 dependencies = [
@@ -304,6 +315,19 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "hbr-toolchain"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "criterion",
+ "hbr-diag",
+ "hbr-fixtures",
+ "hbr-fs",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]
