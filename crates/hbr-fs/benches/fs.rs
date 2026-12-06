@@ -121,7 +121,6 @@ fn bench_stat_cache_warm_10k(c: &mut Criterion) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-
 /// HM-05 Performance: "Copying 1k small files via reflink should be at least
 /// 10x faster than the v1 spawn-per-file path (target; measure and record)."
 /// This host has no clonefile/FICLONE (Linux ext4), so the bench records the
