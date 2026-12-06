@@ -1,0 +1,23 @@
+{
+  "Dict": {
+    "atoms": {
+      "Array": [
+        {
+          "Str": "PBXNativeTarget"
+        },
+        {
+          "Str": "1A2B000000000000000000CD"
+        },
+        {
+          "Str": "com.apple.product-type.application"
+        }
+      ]
+    },
+    "data": {
+      "Data": "00FF10"
+    },
+    "quoted": {
+      "Str": "say \"hi\" \n\t\\ é A"
+    }
+  }
+}
