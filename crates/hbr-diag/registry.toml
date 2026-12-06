@@ -12,486 +12,674 @@ schema = 1
 
 [[diag]]
 code = "HBR-0001"
+name = "registry_invalid"
 crate = "hbr-diag"
 message = "diagnostic registry is invalid: {detail}"
 remediation = "fix crates/hbr-diag/registry.toml; entries must be unique, strictly ascending HBR-4-digit codes inside the owning crate's range"
 
 [[diag]]
 code = "HBR-0002"
+name = "code_invalid"
 crate = "hbr-diag"
 message = "diagnostic code is invalid: {detail}"
 remediation = "use an HBR-4-digit code that is registered in crates/hbr-diag/registry.toml"
 
 [[diag]]
 code = "HBR-0003"
+name = "invalid_token"
 crate = "hbr-fs"
 message = "path token is not repo-relative: {token}"
 remediation = "use paths that are relative to the worktree root with no '..' or absolute components"
 
 [[diag]]
 code = "HBR-0004"
+name = "stat"
 crate = "hbr-fs"
 message = "file metadata unavailable: {path}"
 remediation = "check that the input file exists and is readable"
 
 [[diag]]
 code = "HBR-0005"
+name = "hash"
 crate = "hbr-fs"
 message = "hashing failed: {path}"
 remediation = "check that the file is readable; report a bug if it disappears mid-hash"
 
 [[diag]]
 code = "HBR-0006"
+name = "atomic_write"
 crate = "hbr-fs"
 message = "atomic write failed: {path}"
 remediation = "check directory permissions and free space for the target path"
 
 [[diag]]
 code = "HBR-0007"
+name = "walk"
 crate = "hbr-fs"
 message = "sorted walk failed: {root}"
 remediation = "check that the directory exists and is readable"
 
 [[diag]]
 code = "HBR-0008"
+name = "copy"
 crate = "hbr-fs"
 message = "reflink copy failed: {src} -> {dst}"
 remediation = "the fallback copy also failed; check permissions and free space"
 
 [[diag]]
 code = "HBR-0009"
+name = "invalid_digest"
 crate = "hbr-fs"
 message = "digest is not 64 lowercase hex characters: {input}"
 remediation = "pass the output of Digest::to_hex or parse a 64 lowercase hex digest"
 
 [[diag]]
 code = "HBR-0010"
+name = "cache_corrupt"
 crate = "hbr-fs"
 message = "stat cache file is corrupt: {path}"
 remediation = "delete the file and let the next run rebuild it; the cache is a heuristic and never authoritative"
 
 [[diag]]
 code = "HBR-0011"
+name = "cache_version"
 crate = "hbr-fs"
 message = "stat cache file version unsupported: {detail}"
 remediation = "delete the stale cache file; versions are bumped when the on-disk format changes"
 
 [[diag]]
+code = "HBR-0012"
+name = "token_collision"
+crate = "hbr-fs"
+message = "path token collides on a case-insensitive volume: {existing} vs {new}"
+remediation = "rename one of the two paths so they differ beyond case; apfs and other macos volumes fold case by default"
+
+[[diag]]
+code = "HBR-0013"
+name = "symlink_policy"
+crate = "hbr-fs"
+message = "symlink is not allowed by the policy: {link}: {detail}"
+remediation = "remove the symlink or pick the symlink policy that matches the volume layout; links resolving outside the worktree root are never followed"
+
+[[diag]]
+code = "HBR-0014"
+name = "hardlink"
+crate = "hbr-fs"
+message = "hard link failed: {src} -> {dst}"
+remediation = "fall back to the copy policy for cross-device destinations; hard links stay inside one filesystem"
+
+[[diag]]
+code = "HBR-0015"
+name = "tree_copy"
+crate = "hbr-fs"
+message = "tree copy failed: {root}"
+remediation = "check directory permissions and free space at the copy destination"
+
+[[diag]]
 code = "HBR-0101"
+name = "key_invalid"
 crate = "hbr-cas"
 message = "action key is invalid: {detail}"
 remediation = "build keys through hbr_cas::KeyInput so the format stays hbr:v1:<domain>:<blake3-hex>"
 
 [[diag]]
 code = "HBR-0102"
+name = "key_absolute_path"
 crate = "hbr-cas"
 message = "action key input contains an absolute path outside the worktree root: {path}"
 remediation = "rewrite absolute paths to @repo tokens through the worktree-root prefix map before keying"
 
 [[diag]]
 code = "HBR-0103"
+name = "write"
 crate = "hbr-cas"
 message = "CAS write failed: {path}"
 remediation = "check cache directory permissions and free space for the CAS blob path"
 
 [[diag]]
 code = "HBR-0104"
+name = "read"
 crate = "hbr-cas"
 message = "CAS read failed: {path}"
 remediation = "check cache directory permissions; rebuild the action to regenerate the blob"
 
 [[diag]]
 code = "HBR-0105"
+name = "content_mismatch"
 crate = "hbr-cas"
 message = "CAS content mismatch: {key}"
 remediation = "the cache blob for this key holds different bytes; run hobereau clean and rebuild"
 
 [[diag]]
 code = "HBR-0106"
+name = "metadata"
 crate = "hbr-cas"
 message = "CAS metadata unavailable: {path}"
 remediation = "metadata is observational; rebuild the action or re-put the blob to regenerate it"
 
 [[diag]]
 code = "HBR-0107"
+name = "gc"
 crate = "hbr-cas"
 message = "CAS garbage collection failed: {path}"
 remediation = "check cache directory permissions; run hobereau clean if the sweep stays broken"
 
 [[diag]]
 code = "HBR-0108"
+name = "clone_out"
 crate = "hbr-cas"
 message = "CAS clone-out failed: {key} -> {dst}"
 remediation = "check the destination directory permissions and free space"
 
 [[diag]]
 code = "HBR-0201"
+name = "invalid"
 crate = "hbr-graph"
 message = "action graph is invalid: {detail}"
 remediation = "check for duplicate action ids and references to actions that were never added"
 
 [[diag]]
 code = "HBR-0202"
+name = "cycle"
 crate = "hbr-graph"
 message = "action graph has a dependency cycle: {cycle}"
 remediation = "break the cycle between the listed actions; the scheduler requires a DAG"
 
 [[diag]]
 code = "HBR-0203"
+name = "journal_write"
 crate = "hbr-graph"
 message = "journal write failed: {path}"
 remediation = "check cache directory permissions and free space for the journals directory"
 
 [[diag]]
 code = "HBR-0204"
+name = "action_panicked"
 crate = "hbr-graph"
 message = "action panicked: {action_id}"
 remediation = "the action implementation panicked; fix the bug reported in the detail context"
 
 [[diag]]
 code = "HBR-0301"
+name = "no_scripted_response"
 crate = "hbr-fixtures"
 message = "fake driver has no scripted response for argv: {argv}"
 remediation = "add a scripted step whose argv pattern prefixes this invocation; the detail context carries the argv diff"
 
 [[diag]]
 code = "HBR-0302"
+name = "input_invalid"
 crate = "hbr-fixtures"
 message = "fixture builder input is invalid: {detail}"
 remediation = "fix the fixture builder arguments; builders are deterministic and never fall back silently"
 
 [[diag]]
 code = "HBR-0303"
+name = "golden_mismatch"
 crate = "hbr-fixtures"
 message = "golden mismatch: {path}"
 remediation = "re-run with HBR_UPDATE_GOLDENS=1 to refresh the golden file if the new render is intentional"
 
 [[diag]]
 code = "HBR-0304"
+name = "golden_io"
 crate = "hbr-fixtures"
 message = "golden harness I/O failed: {path}"
 remediation = "check that the golden directory exists and is writable"
 
 [[diag]]
 code = "HBR-0305"
+name = "probe"
 crate = "hbr-toolchain"
 message = "toolchain probe failed: {detail}"
 remediation = "set DEVELOPER_DIR to an existing Xcode/CLT directory or install the Command Line Tools"
 
 [[diag]]
 code = "HBR-0306"
+name = "tool_unavailable"
 crate = "hbr-toolchain"
 message = "required tool is unavailable: {tool}"
 remediation = "check that the tool exists under the active toolchain's usr/bin; run hobereau doctor for the per-check report"
 
 [[diag]]
 code = "HBR-0307"
+name = "sdk_not_found"
 crate = "hbr-toolchain"
 message = "macOS SDK not found under {root}"
 remediation = "install a MacOSX SDK under <developer_dir>/Platforms/MacOSX.platform/Developer/SDKs or point DEVELOPER_DIR at a full Xcode"
 
 [[diag]]
 code = "HBR-0308"
+name = "fingerprint"
 crate = "hbr-toolchain"
 message = "toolchain fingerprint failed: {path}"
 remediation = "check that the toolchain and SDK contents are readable; fingerprints hash every file"
 
 [[diag]]
 code = "HBR-0401"
+name = "manifest_invalid"
 crate = "hbr-model"
 message = "manifest is invalid: {detail}"
 remediation = "fix hobereau.toml per docs/ARCHITECTURE.md §7; [project] requires name, platforms and min_os"
 
 [[diag]]
 code = "HBR-0402"
+name = "settings_expansion"
 crate = "hbr-model"
 message = "settings expansion failed: {detail}"
 remediation = "use $(VAR) or $(VAR:identifier) referencing a variable defined on the settings stack; unsupported modifiers fail closed"
 
 [[diag]]
 code = "HBR-0403"
+name = "product_type_unknown"
 crate = "hbr-model"
 message = "unknown product type: {detail}"
 remediation = "use one of Application, Framework, StaticLib, DynamicLib, Bundle, AppExtension, TestBundle (§5.6); unknown product types fail closed"
 
 [[diag]]
 code = "HBR-0404"
+name = "platform_unknown"
 crate = "hbr-model"
 message = "unknown platform: {detail}"
 remediation = "phase 1 targets macOS only (docs/ARCHITECTURE.md §1 non-goals)"
 
 [[diag]]
 code = "HBR-0405"
+name = "parse"
 crate = "hbr-pbxproj"
 message = "OpenStep parse error: {detail}"
 remediation = "check quotes, dictionary separators and array commas around the reported offset"
 
 [[diag]]
 code = "HBR-0406"
+name = "document_invalid"
 crate = "hbr-pbxproj"
 message = "pbxproj document is invalid: {detail}"
 remediation = "the document must be the // !$*UTF8*$! prologue followed by a root dictionary carrying archiveVersion and objects"
 
 [[diag]]
 code = "HBR-0407"
+name = "object_invalid"
 crate = "hbr-pbxproj"
 message = "pbxproj object is invalid: {detail}"
 remediation = "objects referenced by the target graph must carry an isa and the fields the importer consumes"
 
 [[diag]]
 code = "HBR-0408"
+name = "product_type_unsupported"
 crate = "hbr-pbxproj"
 message = "unsupported product type: {detail}"
 remediation = "map the productType to a §5.6 product or reject the target; unknown product types fail closed, never silently skip"
 
 [[diag]]
 code = "HBR-0501"
+name = "manifest_unreadable"
 crate = "hbr-swiftpm"
 message = "Package.swift could not be read: {detail}"
 remediation = "check that Package.swift exists at the package root and is readable"
 
 [[diag]]
 code = "HBR-0502"
+name = "dependency_unpinned"
 crate = "hbr-swiftpm"
 message = "unpinned remote dependency: {detail}"
 remediation = "pin the dependency in Package.resolved (swift package resolve); phase 1 fails closed on unpinned remote dependencies"
 
 [[diag]]
 code = "HBR-0503"
+name = "resolved_invalid"
 crate = "hbr-swiftpm"
 message = "Package.resolved is invalid: {detail}"
 remediation = "regenerate Package.resolved with swift package resolve; the file must be the v1 object.pins or v2 pins JSON schema"
 
 [[diag]]
 code = "HBR-0504"
+name = "dump_failed"
 crate = "hbr-swiftpm"
 message = "dump-package failed: {detail}"
 remediation = "the dump-package subprocess reported failure; check the manifest for syntax errors and that swift is on the scrubbed PATH"
 
 [[diag]]
 code = "HBR-0505"
+name = "dump_output_invalid"
 crate = "hbr-swiftpm"
 message = "dump-package output is invalid: {detail}"
 remediation = "the dump-package JSON does not match the documented schema; regenerate it with a current swift toolchain"
 
 [[diag]]
 code = "HBR-0506"
+name = "target_graph_invalid"
 crate = "hbr-swiftpm"
 message = "package target graph is invalid: {detail}"
 remediation = "check for duplicate target names and dependencies that reference undeclared targets or products"
 
 [[diag]]
 code = "HBR-0601"
+name = "input_unreadable"
 crate = "hbr-compile"
 message = "compile input could not be read: {path}"
 remediation = "check that the source or header file exists and is readable; digests come from the StatCache at plan time"
 
 [[diag]]
 code = "HBR-0602"
+name = "depfile_invalid"
 crate = "hbr-compile"
 message = "dependency file is invalid: {detail}"
 remediation = "the tool's -MD -MF output must be a GCC-style .d rule; rebuild the action to regenerate it"
 
 [[diag]]
 code = "HBR-0603"
+name = "dep_outside_root"
 crate = "hbr-compile"
 message = "dependency path is outside the worktree root: {path}"
 remediation = "compile with repo-relative or root-internal absolute paths; dependencies outside the worktree root cannot become @repo tokens (§5.1)"
 
 [[diag]]
 code = "HBR-0604"
+name = "scan_output_invalid"
 crate = "hbr-compile"
 message = "scan-dependencies output is invalid: {detail}"
 remediation = "the swift-frontend -frontend -scan-dependencies JSON must carry a modules array with name, sourceFiles and dependsOn; regenerate it with a current swift toolchain"
 
 [[diag]]
 code = "HBR-0605"
+name = "scan_cycle"
 crate = "hbr-compile"
 message = "module scan graph has a dependency cycle: {cycle}"
 remediation = "break the module cycle reported in the detail context; the explicit-module build requires a DAG (HM-09 A2)"
 
 [[diag]]
 code = "HBR-0606"
+name = "tool_failed"
 crate = "hbr-compile"
 message = "compile tool invocation failed: {detail}"
 remediation = "check the captured stderr and the compile argv; the tool must exit 0 for the action to produce output"
 
 [[diag]]
 code = "HBR-0607"
+name = "output_unreadable"
 crate = "hbr-compile"
 message = "compile output is missing or unreadable: {path}"
 remediation = "the compile argv must -o the declared output path; check the tool script and the output-file-map layout"
 
 [[diag]]
 code = "HBR-0608"
+name = "key_unbuildable"
 crate = "hbr-compile"
 message = "compile action key could not be built: {detail}"
 remediation = "build keys through hbr_cas::KeyInput; absolute paths outside the worktree root cannot be keyed (§5.2)"
 
 [[diag]]
 code = "HBR-0609"
+name = "source_type_unsupported"
 crate = "hbr-compile"
 message = "source file type is unsupported: {path}"
 remediation = "phase 1 compiles .swift via swiftc and .c/.cc/.cpp/.m/.mm via clang; other file types are rejected with this diagnostic, never silently skipped (§1 non-goals)"
 
 [[diag]]
 code = "HBR-0701"
+name = "request_invalid"
 crate = "hbr-link"
 message = "link request is invalid: {detail}"
 remediation = "the request needs at least one object/archive input and a non-empty output path; check the graph builder that assembled it"
 
 [[diag]]
 code = "HBR-0702"
+name = "flag_unknown"
 crate = "hbr-link"
 message = "unknown linker flag: {flag}"
 remediation = "use a flag from hbr-link's known-flag table or extend the table with a typed entry; unknown flags are refused with this fix, never silently dropped (§5.5, HM-10 A4)"
 
 [[diag]]
 code = "HBR-0703"
+name = "probe_failed"
 crate = "hbr-link"
 message = "linker probe failed: {detail}"
 remediation = "check the pgr/ld binary, the fixture link output and that the backend config matches reality; backend=peregrine fails closed on probe failure (§5.5, HM-10 A1)"
 
 [[diag]]
 code = "HBR-0704"
+name = "binary_unavailable"
 crate = "hbr-link"
 message = "linker binary is unavailable: {detail}"
 remediation = "set [link].peregrine in hobereau.toml, the HBR_PGR env var, or put pgr on PATH; ld lives under <DEVELOPER_DIR>/Toolchains/XcodeDefault.xctoolchain/usr/bin"
 
 [[diag]]
 code = "HBR-0705"
+name = "tool_failed"
 crate = "hbr-link"
 message = "link tool invocation failed: {detail}"
 remediation = "check the captured stderr and the ld64-shaped argv; the linker must exit 0 for the action to produce output"
 
 [[diag]]
 code = "HBR-0706"
+name = "output_invalid"
 crate = "hbr-link"
 message = "link output is invalid: {detail}"
 remediation = "the linker must produce a readable Mach-O at the -o path; probe parses it with the object crate (§5.5)"
 
 [[diag]]
 code = "HBR-0707"
+name = "verification_failed"
 crate = "hbr-link"
 message = "link verification failed: outputs differ: {detail}"
 remediation = "the double-linked outputs are not byte-identical; check for nondeterministic inputs or linker flags and re-run hobereau verify"
 
 [[diag]]
 code = "HBR-0801"
+name = "plan_invalid"
 crate = "hbr-bundle"
 message = "bundle plan is invalid: {detail}"
 remediation = "the executable source and every resource must be repo-relative paths without '..' or absolute prefixes, and the product name must be non-empty; check the graph builder that assembled the plan"
 
 [[diag]]
 code = "HBR-0802"
+name = "plist_keys_missing"
 crate = "hbr-bundle"
 message = "Info.plist is missing required keys: {keys}"
 remediation = "add the listed keys to the target's Info.plist inputs (INFOPLIST_KEY_* build settings or an explicit entry map); synthesis fills CFBundleExecutable, CFBundleName and CFBundlePackageType from the target, the identifier and versions come from settings"
 
 [[diag]]
 code = "HBR-0803"
+name = "assembly_failed"
 crate = "hbr-bundle"
 message = "bundle assembly failed at {path}: {detail}"
-remediation = "check that the source executable and resources exist and are readable; the copies ride the hbr-fs reflink helper (cp -c with a std::fs::copy fallback, §5.2)"
+remediation = "check that the source executable and resources exist and are readable; the copies ride the hbr-fs materialization seam (in-process reflink with a std::fs::copy fallback since HM-05)"
 
 [[diag]]
 code = "HBR-0804"
+name = "product_not_assembled"
 crate = "hbr-bundle"
 message = "product {product} is not assembled as a bundle in phase 1"
 remediation = "phase 1 assembles Application, Framework, Bundle, AppExtension and TestBundle products (a Contents layout); static and dynamic libraries are single files and skip bundle assembly (§5.6, HM-11)"
 
 [[diag]]
 code = "HBR-0805"
+name = "tree_unreadable"
 crate = "hbr-bundle"
 message = "bundle tree is unreadable at {path}: {detail}"
 remediation = "the assembled tree must exist and be readable; re-run the build to re-assemble the bundle before digesting it"
 
 [[diag]]
 code = "HBR-0806"
+name = "state_key_invalid"
 crate = "hbr-bundle"
 message = "bundle state key is invalid: {detail}"
 remediation = "the key preimage must be buildable from domain, fingerprints, sorted input digests and key-affecting settings only; check for absolute paths or non-whitelisted inputs (§5.2)"
 
 [[diag]]
 code = "HBR-0807"
+name = "signature_inputs_unreadable"
 crate = "hbr-sign"
 message = "bundle signature inputs are unreadable at {path}: {detail}"
 remediation = "the bundle tree must be assembled (HM-11) before re-sealing; Contents/Info.plist and Contents/MacOS/<executable> must exist and be readable"
 
 [[diag]]
 code = "HBR-0808"
+name = "signature_malformed"
 crate = "hbr-sign"
 message = "existing code signature is malformed: {detail}"
 remediation = "the executable carries a trailing signature magic that does not parse as an embedded CS_SuperBlob; re-link the binary before re-sealing"
 
 [[diag]]
 code = "HBR-0809"
+name = "reseal_does_not_fit"
 crate = "hbr-sign"
 message = "the re-sealed signature does not fit: {detail}"
 remediation = "the emitted blob exceeds the reserved LC_CODE_SIGNATURE space (or the 32-bit CodeDirectory extent); re-link the binary with additional signature space"
 
 [[diag]]
 code = "HBR-0810"
+name = "bundle_identifier_missing"
 crate = "hbr-sign"
 message = "Info.plist carries no CFBundleIdentifier"
 remediation = "set the bundle identifier via PRODUCT_BUNDLE_IDENTIFIER / INFOPLIST_KEY_CFBundleIdentifier or the [project].bundle_identifier manifest field (HM-12)"
 
 [[diag]]
 code = "HBR-0901"
+name = "manifest_invalid"
 crate = "hbr-cli"
 message = "hobereau.toml is invalid: {detail}"
 remediation = "fix the manifest per the §7 phase-1 schema ([project] with name, platforms, min_os; optional [toolchain], [link], [cache], [build] sections)"
 
 [[diag]]
 code = "HBR-0902"
+name = "orchestration"
 crate = "hbr-cli"
 message = "build orchestration failed: {detail}"
 remediation = "check the Package.swift subset (HM-08), the target source layout and the toolchain probe (HBR_DEVELOPER_DIR); the underlying diagnostic names the stage"
 
 [[diag]]
 code = "HBR-0903"
+name = "verify_mirror"
 crate = "hbr-cli"
 message = "verify mirror failed: {detail}"
 remediation = "the scratch mirror copies package inputs (Package.swift, sources, resources) into a fresh root; check disk space and permissions"
 
 [[diag]]
 code = "HBR-0904"
+name = "clean"
 crate = "hbr-cli"
 message = "clean failed: {detail}"
 remediation = "remove <repo>/build and <repo>/.hobereau manually if the removal keeps failing; the global cache is never touched by clean"
 
 [[diag]]
 code = "HBR-0905"
+name = "usage"
 crate = "hbr-cli"
 message = "usage error: {detail}"
 remediation = "run `hobereau <command> --help` for the exact §7 surface: doctor | plan | build | link | verify | clean with --repo, --json, --dry-run, --jobs, --linker, --verify-cas"
 
 [[diag]]
 code = "HBR-1001"
+name = "front_matter_invalid"
 crate = "xtask"
 message = "milestone front matter is invalid: {milestone}: {detail}"
 remediation = "fix the milestone file's YAML front matter; every field from ROADMAP section C.10 must be present and parsable"
 
 [[diag]]
 code = "HBR-1002"
+name = "dependency_reference_invalid"
 crate = "xtask"
 message = "milestone dependency reference is invalid: {milestone} -> {dep}: {detail}"
 remediation = "reference an existing lower-ID milestone file in depends_on; IDs are execution order so dependencies always have lower IDs"
 
 [[diag]]
 code = "HBR-1003"
+name = "index_mismatch"
 crate = "xtask"
 message = "milestone does not match the ROADMAP index: {milestone}: {detail}"
 remediation = "reconcile the milestone front matter with its ROADMAP section B.2 row; the plan changes only through a docs milestone"
 
 [[diag]]
 code = "HBR-1004"
+name = "gate_failed"
 crate = "xtask"
 message = "gate failed: {gate} exited {exit}"
 remediation = "fix the reported gate failure and re-run cargo xtask gates; never merge red"
 
 [[diag]]
 code = "HBR-1005"
+name = "file_unreadable"
 crate = "xtask"
 message = "repository file unreadable: {path}"
 remediation = "run the command from a clean checkout of the repository"
+
+# Data-driven crate-to-range ownership (HM-06 A3): validation reads the
+# crate-to-block table from this registry, never from hard-coded Rust.
+# Blocks are append-only allocations: extending one is a registry edit,
+# never a renumbering.
+[[block]]
+crate = "hbr-diag"
+first = "HBR-0001"
+last = "HBR-0002"
+
+[[block]]
+crate = "hbr-fs"
+first = "HBR-0003"
+last = "HBR-0099"
+
+[[block]]
+crate = "hbr-cas"
+first = "HBR-0101"
+last = "HBR-0199"
+
+[[block]]
+crate = "hbr-graph"
+first = "HBR-0201"
+last = "HBR-0299"
+
+[[block]]
+crate = "hbr-fixtures"
+first = "HBR-0301"
+last = "HBR-0304"
+
+[[block]]
+crate = "hbr-toolchain"
+first = "HBR-0305"
+last = "HBR-0399"
+
+[[block]]
+crate = "hbr-model"
+first = "HBR-0401"
+last = "HBR-0404"
+
+[[block]]
+crate = "hbr-pbxproj"
+first = "HBR-0405"
+last = "HBR-0499"
+
+[[block]]
+crate = "hbr-swiftpm"
+first = "HBR-0501"
+last = "HBR-0599"
+
+[[block]]
+crate = "hbr-compile"
+first = "HBR-0601"
+last = "HBR-0699"
+
+[[block]]
+crate = "hbr-link"
+first = "HBR-0701"
+last = "HBR-0799"
+
+[[block]]
+crate = "hbr-bundle"
+first = "HBR-0801"
+last = "HBR-0806"
+
+[[block]]
+crate = "hbr-sign"
+first = "HBR-0807"
+last = "HBR-0899"
+
+[[block]]
+crate = "hbr-cli"
+first = "HBR-0901"
+last = "HBR-0999"
+
+[[block]]
+crate = "xtask"
+first = "HBR-1001"
+last = "HBR-1099"
