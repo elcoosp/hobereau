@@ -183,9 +183,9 @@ mod tests {
     fn new_defaults_to_error_severity() {
         let diagnostic = Diagnostic::new(Code::from_str("HBR-0001").unwrap(), "m", "r");
         assert_eq!(diagnostic.severity(), Severity::Error);
-        assert_eq!(diagnostic.labels().len(), 0);
-        assert_eq!(diagnostic.notes().len(), 0);
+        assert_eq!(diagnostic.labels(), [] as [Label; 0]);
+        assert_eq!(diagnostic.notes(), [] as [String; 0]);
         assert!(diagnostic.fix().is_none());
-        assert_eq!(diagnostic.related().len(), 0);
+        assert_eq!(diagnostic.related(), [] as [Diagnostic; 0]);
     }
 }
