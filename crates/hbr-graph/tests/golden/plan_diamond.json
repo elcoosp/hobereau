@@ -1,0 +1,31 @@
+{
+  "actions": [
+    {
+      "deps": [
+        "root"
+      ],
+      "id": "left",
+      "key": "hbr:v1:module:b828d16f352a4049ead068f8cd26f9e1eb47583d5b44e8e7050f123f1b6386bc"
+    },
+    {
+      "deps": [
+        "root"
+      ],
+      "id": "right",
+      "key": "hbr:v1:module:31d2a881258d6ba66dbfbb35a5b6d4bcd38e746a05cdca8c1175eb32ee0b8fb4"
+    },
+    {
+      "deps": [],
+      "id": "root",
+      "key": "hbr:v1:module:1e6219345676432e3d58d887b530e6a03a6d4e7564d51a4714528471c2e535bc"
+    },
+    {
+      "deps": [
+        "left",
+        "right"
+      ],
+      "id": "sink",
+      "key": "hbr:v1:module:70682dc9050a27c4311c624769451bc340591738d786bd249805312182819769"
+    }
+  ]
+}
