@@ -56,12 +56,7 @@ pub fn probe(
         }
         dir
     } else {
-        let request = ToolRequest {
-            argv: vec!["xcode-select".to_owned(), "-p".to_owned()],
-            env: BTreeMap::new(),
-            cwd: std::env::temp_dir(),
-            ..Default::default()
-        };
+        let request = ToolRequest::new(&["xcode-select", "-p"], std::env::temp_dir(), "probe");
         let response =
             driver
                 .run(&request)
