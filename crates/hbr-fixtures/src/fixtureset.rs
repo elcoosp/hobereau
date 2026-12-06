@@ -7,7 +7,7 @@ use crate::macho::{macho_object, thin_archive};
 /// The artifacts a [`crate::Linker`](crate) probe needs: a tiny Mach-O
 /// object to link, a thin archive for archive inputs and a tbd stub text
 /// for dylib references. Every field is a pure function of fixed inputs,
-/// so two runs build byte-identical sets (HM-05 A1).
+/// so two runs build byte-identical sets (HM-08 A1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FixtureSet {
     /// The object file the probe links (real Mach-O: header + one
@@ -49,7 +49,7 @@ mod tests {
     fn two_runs_are_byte_identical() {
         let first = FixtureSet::build().expect("fixtures build");
         let second = FixtureSet::build().expect("fixtures build");
-        assert_eq!(first, second, "HM-05 A1: builders are deterministic");
+        assert_eq!(first, second, "HM-08 A1: builders are deterministic");
         // MH_MAGIC_64 = 0xFEED_FACF, little-endian.
         assert_eq!(&first.object[0..4], &[0xCF, 0xFA, 0xED, 0xFE]);
         assert!(first.archive.starts_with(b"!<arch>\n"));
