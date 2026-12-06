@@ -1,0 +1,3 @@
+# `cargo xtask` runs the repository automation crate (HM-03).
+[alias]
+xtask = "run -p xtask --"
