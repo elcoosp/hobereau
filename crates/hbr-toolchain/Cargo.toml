@@ -1,6 +1,6 @@
 [package]
 name = "hbr-toolchain"
-description = "Xcode/CLT probe, toolchain+SDK fingerprints, env whitelist scrubber and doctor report (hobereau)"
+description = "Xcode/CLT probe, toolchain+SDK fingerprints and doctor report over the hbr-exec seam (hobereau)"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -14,8 +14,6 @@ workspace = true
 [dependencies]
 blake3 = { workspace = true }
 hbr-diag = { path = "../hbr-diag" }
-# HM-07 (F11 fix): the spawn seam lives in the production exec crate; this
-# crate no longer depends on the test-support fixtures crate at all.
 hbr-exec = { path = "../hbr-exec" }
 hbr-fs = { path = "../hbr-fs" }
 serde_json = { workspace = true }
