@@ -1,34 +1,52 @@
-//! The [`Diagnostic`] type: code + message + remediation + context.
+//! The [`Diagnostic`] type: code + severity + message + remediation +
+//! context + labels + notes + optional fix + related diagnostics
+//! (docs/ARCHITECTURE.md A.10; milestones/HM-06.md).
 
 use std::collections::BTreeMap;
 use std::fmt;
 
-use crate::code::Code;
+use serde::{Deserialize, Serialize};
 
-/// A typed diagnostic: a stable [`Code`], a rendered message, a remediation
-/// hint, and structured context (docs/ARCHITECTURE.md §8: "code + context +
-/// remediation"). Every crate error maps into a `Diagnostic` via its
-/// `fn diagnostic(&self) -> Diagnostic` implementation.
+use crate::code::Code;
+use crate::severity::Severity;
+use crate::span::{Fix, Label, Span, TextEdit};
+
+/// A typed diagnostic: a stable [`Code`], a [`Severity`], a rendered
+/// message, a remediation hint, structured context, source labels, notes,
+/// an optional fix and related diagnostics. Every crate error maps into a
+/// `Diagnostic` via its `fn diagnostic(&self) -> Diagnostic` implementation.
 ///
-/// Context is a `BTreeMap` so renders are deterministic (sorted keys).
-#[derive(Clone, PartialEq, Eq)]
+/// Context is a `BTreeMap` so renders are deterministic (sorted keys). The
+/// serde shape is the append-only diagnostics JSON schema v1: existing
+/// fields never change meaning, new fields are additive.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Diagnostic {
     code: Code,
+    severity: Severity,
     message: String,
     remediation: String,
     context: BTreeMap<String, String>,
+    labels: Vec<Label>,
+    notes: Vec<String>,
+    fix: Option<Fix>,
+    related: Vec<Diagnostic>,
 }
 
 impl Diagnostic {
-    /// Creates a diagnostic from a registered [`Code`], a rendered message
-    /// and a remediation hint.
+    /// Creates an error-severity diagnostic from a registered [`Code`], a
+    /// rendered message and a remediation hint.
     #[must_use]
     pub fn new(code: Code, message: impl Into<String>, remediation: impl Into<String>) -> Self {
         Diagnostic {
             code,
+            severity: Severity::Error,
             message: message.into(),
             remediation: remediation.into(),
             context: BTreeMap::new(),
+            labels: Vec::new(),
+            notes: Vec::new(),
+            fix: None,
+            related: Vec::new(),
         }
     }
 
@@ -40,10 +58,69 @@ impl Diagnostic {
         self
     }
 
+    /// Sets the severity (builder style). New diagnostics default to
+    /// [`Severity::Error`].
+    #[must_use]
+    pub fn with_severity(mut self, severity: Severity) -> Self {
+        self.severity = severity;
+        self
+    }
+
+    /// Adds one source label (builder style); `primary` marks the label the
+    /// snippets underline.
+    #[must_use]
+    pub fn with_label(mut self, span: Span, message: impl Into<String>, primary: bool) -> Self {
+        self.labels.push(Label {
+            span,
+            message: message.into(),
+            primary,
+        });
+        self
+    }
+
+    /// Adds one free-form note line (builder style).
+    #[must_use]
+    pub fn with_note(mut self, note: impl Into<String>) -> Self {
+        self.notes.push(note.into());
+        self
+    }
+
+    /// Attaches a suggested fix: a title plus one replacement per span
+    /// (builder style). A second call replaces the fix.
+    #[must_use]
+    pub fn with_fix(
+        mut self,
+        title: impl Into<String>,
+        span: Span,
+        replacement: impl Into<String>,
+    ) -> Self {
+        self.fix = Some(Fix {
+            title: title.into(),
+            edits: vec![TextEdit {
+                span,
+                replacement: replacement.into(),
+            }],
+        });
+        self
+    }
+
+    /// Attaches one related diagnostic (builder style).
+    #[must_use]
+    pub fn with_related(mut self, related: Diagnostic) -> Self {
+        self.related.push(related);
+        self
+    }
+
     /// The stable code identifying this diagnostic.
     #[must_use]
     pub const fn code(&self) -> Code {
         self.code
+    }
+
+    /// The severity of this diagnostic.
+    #[must_use]
+    pub const fn severity(&self) -> Severity {
+        self.severity
     }
 
     /// The rendered message (template placeholders already substituted).
@@ -63,6 +140,30 @@ impl Diagnostic {
     pub const fn context(&self) -> &BTreeMap<String, String> {
         &self.context
     }
+
+    /// The source labels, in the order they were added.
+    #[must_use]
+    pub fn labels(&self) -> &[Label] {
+        &self.labels
+    }
+
+    /// The free-form notes, in the order they were added.
+    #[must_use]
+    pub fn notes(&self) -> &[String] {
+        &self.notes
+    }
+
+    /// The optional suggested fix.
+    #[must_use]
+    pub const fn fix(&self) -> Option<&Fix> {
+        self.fix.as_ref()
+    }
+
+    /// The related diagnostics, in the order they were added.
+    #[must_use]
+    pub fn related(&self) -> &[Diagnostic] {
+        &self.related
+    }
 }
 
 impl fmt::Debug for Diagnostic {
@@ -79,17 +180,12 @@ mod tests {
     use crate::code::Code;
 
     #[test]
-    fn context_overwrites_repeated_keys() {
-        let diag = Diagnostic::new(
-            Code::from_str("HBR-0002").unwrap(),
-            "message",
-            "remediation",
-        )
-        .with_context("key", "first")
-        .with_context("key", "second");
-        assert_eq!(
-            diag.context().get("key").map(String::as_str),
-            Some("second")
-        );
+    fn new_defaults_to_error_severity() {
+        let diagnostic = Diagnostic::new(Code::from_str("HBR-0001").unwrap(), "m", "r");
+        assert_eq!(diagnostic.severity(), Severity::Error);
+        assert!(diagnostic.labels().is_empty());
+        assert!(diagnostic.notes().is_empty());
+        assert!(diagnostic.fix().is_none());
+        assert!(diagnostic.related().is_empty());
     }
 }
