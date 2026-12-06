@@ -14,9 +14,9 @@
 
 #![deny(missing_docs)]
 
+mod code;
 pub mod codegen;
 pub mod codes;
-mod code;
 mod diagnostic;
 mod error;
 pub mod registry;
