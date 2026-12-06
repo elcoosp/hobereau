@@ -51,3 +51,75 @@ code = "HBR-0008"
 crate = "hbr-fs"
 message = "reflink copy failed: {src} -> {dst}"
 remediation = "the fallback copy also failed; check permissions and free space"
+
+[[diag]]
+code = "HBR-0101"
+crate = "hbr-cas"
+message = "action key is invalid: {detail}"
+remediation = "build keys through hbr_cas::KeyInput so the format stays hbr:v1:<domain>:<blake3-hex>"
+
+[[diag]]
+code = "HBR-0102"
+crate = "hbr-cas"
+message = "action key input contains an absolute path outside the worktree root: {path}"
+remediation = "rewrite absolute paths to @repo tokens through the worktree-root prefix map before keying"
+
+[[diag]]
+code = "HBR-0103"
+crate = "hbr-cas"
+message = "CAS write failed: {path}"
+remediation = "check cache directory permissions and free space for the CAS blob path"
+
+[[diag]]
+code = "HBR-0104"
+crate = "hbr-cas"
+message = "CAS read failed: {path}"
+remediation = "check cache directory permissions; rebuild the action to regenerate the blob"
+
+[[diag]]
+code = "HBR-0105"
+crate = "hbr-cas"
+message = "CAS content mismatch: {key}"
+remediation = "the cache blob for this key holds different bytes; run hobereau clean and rebuild"
+
+[[diag]]
+code = "HBR-0106"
+crate = "hbr-cas"
+message = "CAS metadata unavailable: {path}"
+remediation = "metadata is observational; rebuild the action or re-put the blob to regenerate it"
+
+[[diag]]
+code = "HBR-0107"
+crate = "hbr-cas"
+message = "CAS garbage collection failed: {path}"
+remediation = "check cache directory permissions; run hobereau clean if the sweep stays broken"
+
+[[diag]]
+code = "HBR-0108"
+crate = "hbr-cas"
+message = "CAS clone-out failed: {key} -> {dst}"
+remediation = "check the destination directory permissions and free space"
+
+[[diag]]
+code = "HBR-0201"
+crate = "hbr-graph"
+message = "action graph is invalid: {detail}"
+remediation = "check for duplicate action ids and references to actions that were never added"
+
+[[diag]]
+code = "HBR-0202"
+crate = "hbr-graph"
+message = "action graph has a dependency cycle: {cycle}"
+remediation = "break the cycle between the listed actions; the scheduler requires a DAG"
+
+[[diag]]
+code = "HBR-0203"
+crate = "hbr-graph"
+message = "journal write failed: {path}"
+remediation = "check cache directory permissions and free space for the journals directory"
+
+[[diag]]
+code = "HBR-0204"
+crate = "hbr-graph"
+message = "action panicked: {action_id}"
+remediation = "the action implementation panicked; fix the bug reported in the detail context"
