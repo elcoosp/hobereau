@@ -37,6 +37,8 @@ cargo run -p hbr-fixtures --example fake_compile
 cargo run -p hbr-toolchain --example doctor_fake
 cargo run -p hbr-pbxproj --example pbxproj_dump
 cargo run -p hbr-swiftpm --example spm_lower
+cargo run -p hbr-compile --example compile_fake_app
+cargo run -p hbr-link --example link_double
 ```
 
 ## License
