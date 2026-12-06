@@ -138,7 +138,7 @@ mod tests {
             "remediation",
         ));
         assert_eq!(report.len(), 2);
-        assert!(!report.is_empty());
+        assert_ne!(report.len(), 0);
         assert_eq!(report.diagnostics()[0].message(), "first");
         assert_eq!(report.diagnostics()[1].message(), "second");
     }
@@ -146,7 +146,10 @@ mod tests {
     #[test]
     fn fresh_report_is_empty() {
         let report = Report::default();
-        assert!(report.is_empty());
         assert_eq!(report.len(), 0);
+        assert!(
+            report.diagnostics().is_empty(),
+            "a fresh report holds no diagnostics"
+        );
     }
 }
