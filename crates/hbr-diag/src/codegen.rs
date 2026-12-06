@@ -34,12 +34,23 @@ pub fn generate_codes(registry_text: &str) -> Result<String, String> {
             "/// The message template of `{}` from the registry.",
             entry.code
         );
-        let _ = writeln!(
-            out,
-            "pub const {constant}_MESSAGE: &str = {:?};",
-            entry.message
-        );
+        // Emit rustfmt-compatible wrapping so `cargo fmt --all --check`
+        // (G0) and this generator agree byte-for-byte: a constant line the
+        // default max_width (100) cannot fit gets the value moved onto an
+        // indented continuation line.
+        let message = format!("{:?}", entry.message);
+        let plain = format!("pub const {constant}_MESSAGE: &str = {message};");
+        if plain.len() <= 100 {
+            let _ = writeln!(out, "{plain}");
+        } else {
+            let _ = writeln!(out, "pub const {constant}_MESSAGE: &str =\n    {message};");
+        }
         out.push('\n');
+    }
+    // Exactly one trailing newline: the drift test compares this text to
+    // the checked-in file and rustfmt trims trailing blank lines.
+    while out.ends_with("\n\n") {
+        out.pop();
     }
     Ok(out)
 }
