@@ -145,8 +145,9 @@ impl Registry {
 
 impl RegistryEntry {
     fn from_toml(raw: EntryToml, index: usize) -> Result<RegistryEntry, DiagError> {
-        let code = Code::from_str(&raw.code)
-            .map_err(|e| DiagError::Registry(format!("entry {index}: {}", e.diagnostic().message())))?;
+        let code = Code::from_str(&raw.code).map_err(|e| {
+            DiagError::Registry(format!("entry {index}: {}", e.diagnostic().message()))
+        })?;
         for (label, value) in [("message", &raw.message), ("remediation", &raw.remediation)] {
             if value.trim().is_empty() {
                 return Err(DiagError::Registry(format!(
@@ -344,8 +345,11 @@ mod tests {
         let registry = registry();
         let fs_blocks = registry.blocks_for("hbr-fs");
         assert_eq!(fs_blocks, vec![(3, 99)], "hbr-fs owns HBR-0003..HBR-0099");
-        assert!(registry.blocks_for("hbr-nope").is_empty());
-        assert!(registry.blocks().len() >= 15, "every active crate has a block");
+        assert_eq!(registry.blocks_for("hbr-nope").len(), 0);
+        assert!(
+            registry.blocks().len() >= 15,
+            "every active crate has a block"
+        );
     }
 
     #[test]
