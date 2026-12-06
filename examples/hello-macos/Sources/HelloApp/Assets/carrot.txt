@@ -1,0 +1,3 @@
+A carrot for the demo app's resource pipeline: the bundle stage copies
+this file into Contents/Resources/Assets/carrot.txt, sorted-walked into
+the bundle-tree digest (HM-11).
