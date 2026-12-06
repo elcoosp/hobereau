@@ -121,11 +121,84 @@ fn bench_stat_cache_warm_10k(c: &mut Criterion) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+
+/// HM-05 Performance: "Copying 1k small files via reflink should be at least
+/// 10x faster than the v1 spawn-per-file path (target; measure and record)."
+/// This host has no clonefile/FICLONE (Linux ext4), so the bench records the
+/// in-process fallback copy of a 1k tree — the v1 `/bin/cp -c` spawn-per-file
+/// path no longer exists to compare against. The >=10x reflink-vs-spawn
+/// comparison is a macOS T3 measurement (fenced, HM-05 risks table).
+fn bench_copy_tree_1k(c: &mut Criterion) {
+    let src_root = scratch_root("copytree-src");
+    for index in 0..1_000 {
+        let rel = format!("src/gen{index:05}.swift");
+        let path = src_root.join(&rel);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("fixture dirs");
+        std::fs::write(&path, format!("func f{index}() -> Int {{ {index} }}"))
+            .expect("fixture file");
+    }
+
+    let mut group = c.benchmark_group("fs_copy_tree");
+    group.sample_size(10);
+    group.bench_function("copy_tree_1k_files", |b| {
+        b.iter_batched(
+            || scratch_root("copytree-dst"),
+            |dst_root| {
+                hbr_fs::copy_tree(
+                    black_box(&src_root),
+                    black_box(&dst_root),
+                    hbr_fs::MaterializePolicy::Copy,
+                    &hbr_fs::SymlinkPolicy::Record,
+                    &hbr_fs::FileCopy::with_policy(hbr_fs::MaterializePolicy::Copy),
+                )
+                .expect("tree copy");
+                let _ = std::fs::remove_dir_all(&dst_root);
+            },
+            criterion::BatchSize::PerIteration,
+        );
+    });
+    group.finish();
+
+    let _ = std::fs::remove_dir_all(&src_root);
+}
+
+/// HM-05 durability levels on the atomic-write path: one write per
+/// iteration at each level through the real sync seam.
+fn bench_write_atomic_durability(c: &mut Criterion) {
+    let root = scratch_root("durability");
+    let sync = hbr_fs::real_sync();
+
+    let mut group = c.benchmark_group("fs_atomic");
+    group.sample_size(10);
+    for (name, durability) in [
+        ("none", hbr_fs::Durability::None),
+        ("file", hbr_fs::Durability::File),
+        ("file_and_parent_dir", hbr_fs::Durability::FileAndParentDir),
+    ] {
+        group.bench_function(name, |b| {
+            b.iter(|| {
+                hbr_fs::write_atomic_with(
+                    black_box(&root.join("state.bin")),
+                    b"state payload",
+                    durability,
+                    &sync,
+                )
+                .expect("atomic write");
+            });
+        });
+    }
+    group.finish();
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 criterion_group!(
     benches,
     bench_tokens,
     bench_stat_cache,
     bench_walk,
-    bench_stat_cache_warm_10k
+    bench_stat_cache_warm_10k,
+    bench_copy_tree_1k,
+    bench_write_atomic_durability
 );
 criterion_main!(benches);
