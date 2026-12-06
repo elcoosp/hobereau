@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use hbr_diag::Diagnostic;
+use hbr_exec::{EnvPolicy, ToolDriver, ToolRequest};
 use hbr_fixtures::FixtureSet;
-use hbr_toolchain::{ToolDriver, ToolEnv, ToolRequest};
 
 use crate::error::LinkError;
 use crate::request::{LinkInput, LinkRequest, build_ld64_argv};
@@ -87,7 +87,7 @@ pub trait Linker: Send + Sync {
 /// The §6-scrubbed env every linker invocation sees (`TMPDIR` redirected
 /// under the build scratch, §7).
 pub(crate) fn scrubbed_env(scratch: &Path) -> BTreeMap<String, String> {
-    ToolEnv::from_env(&BTreeMap::new(), scratch).scrub()
+    EnvPolicy::from_env(&BTreeMap::new(), scratch).scrub()
 }
 
 /// Runs one tool invocation through the §5.4 seam. Driver rejections
@@ -101,8 +101,8 @@ pub(crate) fn run_tool(
         argv: argv.to_vec(),
         env: scrubbed_env(&root.join("build/tmp")),
         cwd: root.to_path_buf(),
-
-        ..Default::default()
+        tag: "link".to_owned(),
+        ..ToolRequest::default()
     };
     driver.run(&request)
 }
