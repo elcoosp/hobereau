@@ -129,8 +129,7 @@ impl SourceMap {
                     .max(start_col + 1)
             };
             let leading = usize::try_from(start_col.saturating_sub(1)).unwrap_or(0);
-            let width =
-                usize::try_from(end_col.saturating_sub(start_col).max(1)).unwrap_or(1);
+            let width = usize::try_from(end_col.saturating_sub(start_col).max(1)).unwrap_or(1);
             let mut carets = " ".repeat(leading);
             for _ in 0..width {
                 carets.push('^');
