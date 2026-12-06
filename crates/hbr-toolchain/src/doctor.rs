@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use hbr_diag::Diagnostic;
-use hbr_fixtures::ToolDriver;
+use hbr_exec::ToolDriver;
 
 use crate::error::ToolchainError;
 use crate::probe::{ToolchainLayout, probe};
