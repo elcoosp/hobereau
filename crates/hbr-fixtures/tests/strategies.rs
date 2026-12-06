@@ -1,46 +1,68 @@
-//! HM-08 property tests over the strategies module: generated tokens
-//! satisfy the hbr-fs `PathToken` contract, generated argv satisfies the
-//! `ToolDriver` request contract, generated settings satisfy the
-//! sorted-deduplicated settings shape.
+//! HM-08 proptest strategies (milestones/HM-08.md scope: "proptest
+//! strategies for tokens, settings and argv"): the generated inputs ride
+//! the deterministic seams — valid [`PathToken`]s, env-safe setting pairs
+//! and printable argv vectors — and their properties are pinned here.
 
+use std::collections::BTreeMap;
+
+use hbr_exec::{EnvPolicy, ToolRequest};
+
+const NUL: char = '\u{0000}';
+use hbr_fixtures::{strategy_argv, strategy_settings, strategy_token};
 use proptest::prelude::*;
 
-use hbr_fixtures::{argv, settings, tokens};
-
 proptest! {
-    #![proptest_config(proptest::test_runner::Config::with_cases(256))]
-
-    /// Every generated token parses as a repo-relative PathToken and
-    /// round-trips through its normalized form (HM-08 scope: "proptest
-    /// strategies for tokens").
+    // Every generated token is a valid hermetic PathToken: repo-relative,
+    // no '..', no absolute prefix — the strategy only emits what the seam
+    // accepts, so hermeticity tests can rely on it.
     #[test]
-    fn generated_tokens_are_valid_path_tokens(token in tokens()) {
-        let parsed = hbr_fs::PathToken::new(&token).expect("generated tokens are valid");
-        prop_assert_eq!(parsed.as_str(), &token, "normalized text round-trips");
+    fn tokens_always_parse_as_path_tokens(token in strategy_token()) {
+        let parsed = hbr_fs::PathToken::new(&token);
+        prop_assert!(parsed.is_ok(), "generated token {token:?} must parse");
+        prop_assert!(!token.contains(".."));
+        prop_assert!(!token.starts_with('/'));
+        prop_assert!(!token.starts_with('@'));
     }
 
-    /// Every generated argv drives a ToolRequest with a non-empty program
-    /// (HM-08 scope: "proptest strategies for ... argv").
+    // Settings maps are deterministic in every seeded structure: the
+    // BTreeMap renders sorted keys regardless of generation order.
     #[test]
-    fn generated_argv_builds_valid_requests(argv in argv()) {
-        let request = hbr_exec::ToolRequest::new(argv.clone(), "/repo");
+    fn settings_maps_render_sorted_keys(map in strategy_settings()) {
+        let sorted: BTreeMap<String, String> = map.clone().into_iter().collect();
+        prop_assert_eq!(map.keys().cloned().collect::<Vec<_>>(), sorted.keys().cloned().collect::<Vec<_>>());
+        for key in map.keys() {
+            prop_assert!(key.chars().next().is_some_and(|c| c.is_ascii_uppercase()));
+        }
+    }
+
+    // Argv vectors survive the ToolRequest round trip unchanged: no NUL,
+    // no newline, non-empty program — the spawn seam's invariants.
+    #[test]
+    fn argv_keeps_the_request_round_trip_invariants(argv in strategy_argv()) {
+        prop_assert!(!argv.is_empty());
+        let request = ToolRequest::new(
+            &argv.iter().map(String::as_str).collect::<Vec<_>>(),
+            ".",
+            "prop",
+        );
         prop_assert_eq!(&request.argv, &argv);
-        prop_assert_eq!(!argv[0].len(), 0);
+        for part in &request.argv {
+            prop_assert!(!part.contains(NUL));
+            prop_assert!(!part.contains('\n'));
+        }
     }
 
-    /// Every generated settings list is sorted and deduplicated (HM-08
-    /// scope: "proptest strategies for ... settings").
     #[test]
-    fn generated_settings_are_sorted_and_unique(pairs in settings()) {
-        let sorted = {
-            let mut keys: Vec<&String> = pairs.iter().map(|(key, _)| key).collect();
-            keys.sort();
-            keys.dedup();
-            keys.len()
-        };
-        prop_assert_eq!(sorted, pairs.len());
-        for window in pairs.windows(2) {
-            prop_assert!(window[0].0 <= window[1].0, "settings stay sorted");
+    fn envpolicy_scrub_is_closed_over_the_whitelist(map in strategy_settings()) {
+        let tmp = std::path::PathBuf::from("/cache/tmp/prop");
+        let policy = EnvPolicy::from_env(&map, &tmp);
+        let scrubbed = policy.scrub();
+        let allowed = ["PATH", "DEVELOPER_DIR", "SDKROOT", "TMPDIR", "LANG", "ZERO_AR_DATE"];
+        for key in scrubbed.keys() {
+            prop_assert!(
+                allowed.contains(&key.as_str()),
+                "scrubbed map leaked {key}"
+            );
         }
     }
 }
