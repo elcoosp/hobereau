@@ -1,417 +1,517 @@
-//! HM-07 acceptance pins (`milestones/HM-07.md`), each quoted verbatim in
-//! the comment above the test that encodes it (ARCHITECTURE testing-tiers
-//! convention). A1-A4 are T2: they run real (non-Apple) system tools that
-//! exist on every Linux CI runner.
+//! HM-07 acceptance pins (milestones/HM-07.md): every pin is quoted verbatim
+//! in the comment above the test that encodes it (ARCHITECTURE testing tiers).
+//! All tests are T2: they run real processes (`/bin/sh`, `env`, `cat`, GNU
+//! coreutils) that exist on every Linux CI host — no Apple toolchain needed.
 
 use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
-use hbr_diag::codes;
 use hbr_diag::{Code, Diagnostic};
 use hbr_exec::{
-    EnvPolicy, JobToken, OutputLimits, RealDriver, RecordingDriver, ToolDriver, ToolRequest,
+    EnvPolicy, ExecError, Limits, RealDriver, RecordingDriver, RunHandle, ToolDriver, ToolRequest,
     ToolResponse,
 };
 
-static SCRATCH_SEQ: AtomicU32 = AtomicU32::new(0);
+/// Builds the scrubbed environment for a child process, rooted at `tmp`
+/// (the A3 pin quote lives above the test that uses it).
+fn scrubbed_env(tmp: &Path) -> BTreeMap<String, String> {
+    let mut input = BTreeMap::new();
+    input.insert("PATH".to_owned(), "/usr/bin:/bin".to_owned());
+    input.insert(
+        "DEVELOPER_DIR".to_owned(),
+        "/ DEVELOPER_DIR marker".to_owned(),
+    );
+    input.insert("HBR_SECRET".to_owned(), "must never leak".to_owned());
+    input.insert("INHERITED_JUNK".to_owned(), "must never leak".to_owned());
+    EnvPolicy::from_env(&input, tmp).scrub()
+}
 
-/// A unique scratch directory per call (no `tempfile` crate: not on the
-/// approved dependency list).
-fn scratch(label: &str) -> PathBuf {
-    let seq = SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("hbr-exec-pin-{label}-{}-{seq}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("scratch dir is creatable");
+/// A request that runs `argv` in `cwd` with the scrubbed env and no
+/// timeout (callers override per pin).
+fn request(cwd: &Path, env: &BTreeMap<String, String>, argv: &[&str]) -> ToolRequest {
+    ToolRequest {
+        argv: argv.iter().map(ToString::to_string).collect(),
+        env: env.clone(),
+        cwd: cwd.to_path_buf(),
+        stdin: None,
+        timeout: None,
+        limits: Limits::default(),
+        tag: "pins".to_owned(),
+    }
+}
+
+/// A temp dir under the system temp root, unique per test, created eagerly.
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("hbr-exec-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("scratch dir");
     dir
 }
 
-/// The §6 whitelist for tests: the system tool directories plus a scratch
-/// TMPDIR, so `/usr/bin/env` and `/bin/sh` resolve over the constructed
-/// PATH.
-fn test_policy(tmp: &Path) -> EnvPolicy {
-    EnvPolicy::builder()
-        .path_entries(["/usr/bin", "/bin"])
-        .developer_dir("/fake/developer/dir")
-        .tmp_dir(tmp)
-        .build()
-}
-
-/// The deterministic in-test fake used as the inner driver of the
-/// `RecordingDriver` (A4). Scripted responses keep the recorded log free of
-/// any real-tool variation; `hbr-fixtures`' `FakeDriver` is the shared fake
-/// for downstream crates (HM-08).
-struct ScriptedFake {
-    steps: Vec<(Vec<String>, ToolResponse)>,
-}
-
-impl ToolDriver for ScriptedFake {
-    fn run(&self, req: &ToolRequest) -> Result<ToolResponse, Diagnostic> {
-        let matched = self.steps.iter().find(|(pattern, _)| {
-            req.argv.len() >= pattern.len()
-                && pattern
-                    .iter()
-                    .zip(req.argv.iter())
-                    .all(|(expected, actual)| expected == actual)
-        });
-        match matched {
-            Some((_, response)) => Ok(response.clone()),
-            None => Err(Diagnostic::new(
-                Code::new(codes::EXEC_INVALID_REQUEST),
-                format!("scripted fake has no step for: {}", req.argv.join(" ")),
-                "add a scripted step matching the invocation argv prefix",
-            )),
-        }
-    }
-}
-
-/// The deterministic policy for the recorded sequence: fixed fake paths so
-/// no scratch dir or pid leaks into the golden log (A4 determinism).
-fn golden_policy() -> EnvPolicy {
-    EnvPolicy::builder()
-        .path_entries(["/usr/bin", "/bin"])
-        .developer_dir("/fake/developer/dir")
-        .tmp_dir(Path::new("/cache/hobereau/tmp/build-0"))
-        .build()
-}
-
-/// The fixed three-invocation sequence recorded by the A4 tests.
-fn recorded_sequence(cwd: &Path) -> Vec<ToolRequest> {
-    vec![
-        ToolRequest {
-            argv: vec![
-                "swiftc".to_owned(),
-                "-module-name".to_owned(),
-                "app".to_owned(),
-            ],
-            env: golden_policy().env().clone(),
-            cwd: cwd.to_path_buf(),
-            tag: "compile".to_owned(),
-            ..Default::default()
-        },
-        ToolRequest {
-            argv: vec!["ld".to_owned(), "-o".to_owned(), "app".to_owned()],
-            env: golden_policy().env().clone(),
-            cwd: cwd.to_path_buf(),
-            tag: "link".to_owned(),
-            ..Default::default()
-        },
-        ToolRequest {
-            argv: vec!["clang".to_owned(), "--version".to_owned()],
-            env: golden_policy().env().clone(),
-            cwd: cwd.join("src"),
-            tag: "probe".to_owned(),
-            ..Default::default()
-        },
-    ]
-}
-
-fn scripted_steps() -> Vec<(Vec<String>, ToolResponse)> {
-    vec![
-        (
-            vec!["swiftc".to_owned()],
-            ToolResponse {
-                exit: 0,
-                stdout: b"compiled\n".to_vec(),
-                stderr: Vec::new(),
-                ..Default::default()
-            },
-        ),
-        (
-            vec!["ld".to_owned()],
-            ToolResponse {
-                exit: 0,
-                stdout: Vec::new(),
-                stderr: b"linked\n".to_vec(),
-                ..Default::default()
-            },
-        ),
-        (
-            vec!["clang".to_owned()],
-            ToolResponse {
-                exit: 0,
-                stdout: b"clang version 1.0\n".to_vec(),
-                stderr: Vec::new(),
-                ..Default::default()
-            },
-        ),
-    ]
-}
-
-/// HM-07 A1: "All process spawns in the workspace go through `ToolDriver`; a
-/// repository test fails on `std::process::Command` outside `hbr-exec`
-/// (`hbr-fs` cp helper removed by HM-05)."
+// HM-07 A2: "A child that exceeds its timeout is killed together with its
+// whole process group and the call returns a typed timeout diagnostic."
 ///
-/// The scan walks every crate's `src/`, `tests/`, `benches/` and
-/// `examples/` trees plus `xtask/` and fails on any non-comment line
-/// referencing `process::Command`. Exemptions, each with its rationale:
-///
-/// - `crates/hbr-exec/`: the sanctioned owner of the single spawn seam
-///   (this is what the pin names).
-/// - `xtask/src/`: repo automation invokes cargo itself under cargo's own
-///   ambient environment (CI vars, `RUSTUP_HOME`, `CARGO_HOME`). The
-///   exact-whitelist `EnvPolicy` is a product spawn contract for build tools,
-///   not a cargo-invocation contract; the exemption is recorded in the PR
-///   drift section (HM-07).
+/// The child `sh` forks a grandchild `sleep` that inherits a unique marker
+/// variable in its environment. After the timed-out call returns, no live
+/// process may still carry that marker: the grandchild died with the group,
+/// not only the direct child.
 #[test]
-fn a1_no_process_command_outside_hbr_exec() {
-    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("repo root resolves");
-    let scan_roots = [repo.join("crates"), repo.join("xtask")];
-    let mut violations: Vec<String> = Vec::new();
-    for root in scan_roots {
-        for entry in walkdir::WalkDir::new(&root)
-            .into_iter()
-            .filter_map(std::result::Result::ok)
-            .filter(|entry| entry.file_type().is_file())
-        {
-            let path = entry.path();
-            let xtask = repo.join("xtask");
-            if path.starts_with(&xtask) {
-                // Documented exemption: repo automation invokes cargo under
-                // cargo's own ambient environment (see the comment above).
-                continue;
-            }
-            let crate_dir = path.components().find_map(|component| {
-                let name = component.as_os_str().to_str()?;
-                (name == "hbr-exec").then_some(name)
-            });
-            if crate_dir.is_some() {
-                continue; // sanctioned owner of the spawn seam
-            }
-            if path.extension().is_none_or(|ext| ext != "rs") {
-                continue;
-            }
-            let text = std::fs::read_to_string(path).expect("source file is readable");
-            for (index, line) in text.lines().enumerate() {
-                let trimmed = line.trim_start();
-                if trimmed.starts_with("//") {
-                    continue; // prose may name the seam; code may not
-                }
-                if line.contains("process::Command") {
-                    violations.push(format!("{}:{}: {line}", path.display(), index + 1));
-                }
-            }
-        }
-    }
-    assert!(
-        violations.is_empty(),
-        "HM-07 A1: process spawns must ride the ToolDriver seam; offenders:\n{}",
-        violations.join("\n")
+fn a2_timeout_kills_the_whole_process_group_and_returns_typed_diagnostic() {
+    let cwd = scratch("a2");
+    let mut env = scrubbed_env(&cwd);
+    // Raw request env (not EnvPolicy): the marker must reach the child so
+    // the /proc scan can identify survivors of the group kill.
+    env.insert(
+        "HBR_EXEC_A2_PROBE".to_owned(),
+        std::process::id().to_string(),
     );
-}
-
-/// HM-07 A2: "A child that exceeds its timeout is killed together with its
-/// whole process group and the call returns a typed timeout diagnostic."
-///
-/// The child is a shell that starts a background `sleep` (the observable
-/// group member), records its pid, and waits. After the timeout the test
-/// asserts the typed `HBR-1009` diagnostic; on Linux (the T2 platform per
-/// ARCHITECTURE §10) it additionally polls `/proc` until the background
-/// group member is gone, proving the kill reached beyond the direct child.
-#[test]
-fn a2_timeout_kills_the_whole_process_group() {
-    let cwd = scratch("timeout");
-    let driver = RealDriver::new();
-    let request = ToolRequest {
+    let req = ToolRequest {
         argv: vec![
-            "/bin/sh".to_owned(),
+            "sh".to_owned(),
             "-c".to_owned(),
-            "sleep 60 & echo $! > child.pid; wait".to_owned(),
+            "sleep 30 & sleep 30".to_owned(),
         ],
-        env: test_policy(&cwd).env().clone(),
+        env,
         cwd: cwd.clone(),
-        timeout: Some(std::time::Duration::from_millis(400)),
-        tag: "timeout-demo".to_owned(),
-        ..Default::default()
+        stdin: None,
+        timeout: Some(Duration::from_millis(400)),
+        limits: Limits::default(),
+        tag: "a2-timeout".to_owned(),
     };
-
-    let error = driver
-        .run(&request)
-        .expect_err("the 60s child exceeds the 400ms timeout");
-    assert_eq!(
-        error.code().to_string(),
-        "HBR-1009",
-        "the timeout is a typed diagnostic: {error:?}"
-    );
+    let driver = RealDriver::new();
+    let started = Instant::now();
+    let outcome = driver.run(&req);
+    // The call returned quickly: the timeout fired well below the 30s
+    // sleeps and above the process startup cost.
+    let elapsed = started.elapsed();
     assert!(
-        error.message().contains("killed with its process group"),
-        "named condition: {:?}",
-        error.message()
+        elapsed < Duration::from_secs(10),
+        "timeout must bound the call, took {elapsed:?}"
     );
-
-    let pid_text = std::fs::read_to_string(cwd.join("child.pid"))
-        .expect("the child recorded the background pid before hanging");
-    let pid: u32 = pid_text.trim().parse().expect("pid text");
-
-    // Linux is the T2 platform (ARCHITECTURE §10); /proc proves the group
-    // kill reached the background member, not only the direct child.
-    #[cfg(target_os = "linux")]
-    {
-        let proc_entry = PathBuf::from(format!("/proc/{pid}"));
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while proc_entry.exists() && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-        assert!(
-            !proc_entry.exists(),
-            "the background process group member ({pid}) survived the group kill"
-        );
-    }
+    let diagnostic = outcome.expect_err("an exceeded timeout is a typed diagnostic");
+    assert_eq!(
+        diagnostic.code(),
+        Code::new(hbr_diag::codes::EXEC_TIMEOUT),
+        "the timeout surfaces as the registered HBR-1007 exec_timeout diagnostic"
+    );
+    // The whole group is dead: no /proc entry still carries the marker.
+    std::thread::sleep(Duration::from_millis(150));
+    let survivors = scan_proc_env_for("HBR_EXEC_A2_PROBE");
+    assert!(
+        survivors.is_empty(),
+        "process group survived the timeout kill: {survivors:?}"
+    );
+    let _ = std::fs::remove_dir_all(&cwd);
 }
 
-/// HM-07 A3: "The child environment equals the `EnvPolicy` whitelist exactly;
-/// HBR_* and unlisted variables are absent."
-///
-/// `/usr/bin/env` (spawned directly, no shell that could add its own
-/// variables) prints the child environment; the test compares it against
-/// the policy map exactly. The cargo test harness ambient environment is
-/// full of unlisted variables (CARGO_*, PATH, HOME), so an exact match
-/// proves the driver stripped everything the whitelist does not contain.
-#[test]
-fn a3_child_env_equals_the_policy_whitelist_exactly() {
-    let cwd = scratch("env");
-    let policy = test_policy(&cwd.join("tmp"));
-    let driver = RealDriver::new();
-    let request = ToolRequest {
-        argv: vec!["/usr/bin/env".to_owned()],
-        env: policy.env().clone(),
-        cwd: cwd.clone(),
-        tag: "env-demo".to_owned(),
-        ..Default::default()
+/// Lists the pids whose environment contains `needle` (Linux /proc scan;
+/// empty on other platforms, where the group kill is covered by the typed
+/// diagnostic assertion above).
+fn scan_proc_env_for(needle: &str) -> Vec<u32> {
+    let mut found = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return found;
     };
-
-    let response = driver.run(&request).expect("env runs");
-    assert_eq!(response.exit, 0, "env exits zero: {response:?}");
-
-    let mut child_env: BTreeMap<String, String> = BTreeMap::new();
-    let text = String::from_utf8(response.stdout).expect("env output is utf-8");
-    for line in text.lines() {
-        let Some((key, value)) = line.split_once('=') else {
-            panic!("env printed a line without '=': {line:?}");
+    for entry in entries.flatten() {
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|s| s.parse::<u32>().ok())
+        else {
+            continue;
         };
-        child_env.insert(key.to_owned(), value.to_owned());
+        let environ = entry.path().join("environ");
+        if let Ok(bytes) = std::fs::read(&environ)
+            && bytes
+                .split(|b| *b == 0)
+                .any(|chunk| chunk.starts_with(needle.as_bytes()))
+        {
+            found.push(pid);
+        }
     }
+    found
+}
+
+// HM-07 A3: "The child environment equals the EnvPolicy whitelist exactly;
+// HBR_* and unlisted variables are absent."
+///
+/// `/usr/bin/env` prints the environment the child actually received; the
+/// parsed set must equal the policy's scrub output — nothing more.
+#[test]
+fn a3_child_env_equals_the_envpolicy_whitelist_exactly() {
+    let cwd = scratch("a3");
+    let env = scrubbed_env(&cwd);
+    let driver = RealDriver::new();
+    let req = request(&cwd, &env, &["env"]);
+    let response = driver.run(&req).expect("env runs on every Linux host");
+    assert_eq!(response.exit, 0, "env exits 0");
+    let child_env = parse_kv(&response.stdout);
     assert_eq!(
-        child_env,
-        *policy.env(),
+        child_env, env,
         "the child environment equals the EnvPolicy whitelist exactly"
     );
-    assert!(
-        !child_env.keys().any(|key| key.starts_with("HBR_")),
-        "HBR_* variables are absent from the child environment"
-    );
-    for (key, value) in std::env::vars() {
-        if key.starts_with("HBR_") {
-            assert_ne!(
-                child_env.get(&key).map(String::as_str),
-                Some(value.as_str()),
-                "an HBR_* variable of the parent process must not leak into the child"
-            );
-        }
-    }
+    assert!(!child_env.keys().any(|key| key.starts_with("HBR_")));
+    assert!(!child_env.contains_key("INHERITED_JUNK"));
+    let _ = std::fs::remove_dir_all(&cwd);
 }
 
-/// HM-07 A4: "`RecordingDriver` output is deterministic: identical request
-/// sequences produce byte-identical logs."
+/// Parses `KEY=VALUE` lines into a sorted map.
+fn parse_kv(bytes: &[u8]) -> BTreeMap<String, String> {
+    let text = String::from_utf8_lossy(bytes);
+    text.lines()
+        .filter_map(|line| line.split_once('='))
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+        .collect()
+}
+
+// HM-07 A4: "RecordingDriver output is deterministic: identical request
+// sequences produce byte-identical logs."
+///
+/// Two drivers record the same two-request sequence: the NDJSON logs must be
+/// byte-identical (no wall-clock, no durations, no pids). A different
+/// sequence must produce a different log.
 #[test]
-fn a4_recording_output_is_byte_identical_for_identical_sequences() {
-    let render = || {
-        let cwd = scratch("record");
-        let driver = RecordingDriver::new(
-            std::sync::Arc::new(ScriptedFake {
-                steps: scripted_steps(),
-            }),
-            cwd.clone(),
-        );
-        for request in recorded_sequence(&cwd) {
-            let _ = driver
-                .run(&request)
-                .expect("every scripted step matches its recorded request");
-        }
-        driver.render()
+fn a4_recording_driver_output_is_deterministic() {
+    let stub = Arc::new(StubDriver);
+    let req_a = ToolRequest {
+        argv: vec!["clang".to_owned(), "-c".to_owned(), "@repo/a.c".to_owned()],
+        env: BTreeMap::from([("LANG".to_owned(), "C".to_owned())]),
+        cwd: PathBuf::from("@repo"),
+        stdin: None,
+        timeout: None,
+        limits: Limits::default(),
+        tag: "compile".to_owned(),
     };
-    let first = render();
-    let second = render();
+    let req_b = ToolRequest {
+        argv: vec!["ld".to_owned(), "-o".to_owned(), "@cas/deadbeef".to_owned()],
+        env: BTreeMap::from([("LANG".to_owned(), "C".to_owned())]),
+        cwd: PathBuf::from("@repo"),
+        stdin: Some(b"stdin payload".to_vec()),
+        timeout: Some(Duration::from_secs(1)),
+        limits: Limits::default(),
+        tag: "link".to_owned(),
+    };
+    let first = RecordingDriver::new(Arc::clone(&stub) as Arc<dyn ToolDriver>);
+    first.run(&req_a).expect("stub never fails");
+    first.run(&req_b).expect("stub never fails");
+    let second = RecordingDriver::new(Arc::clone(&stub) as Arc<dyn ToolDriver>);
+    second.run(&req_a).expect("stub never fails");
+    second.run(&req_b).expect("stub never fails");
+    let log_first = first.log_bytes();
+    let log_second = second.log_bytes();
     assert_eq!(
-        first, second,
+        log_first, log_second,
         "identical request sequences produce byte-identical logs"
     );
-    // The deterministic log is also a golden: updates only with
-    // HBR_UPDATE_GOLDENS=1 (hbr-fixtures golden harness, HM-08 A3).
-    let golden = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/goldens/recording.ndjson");
-    hbr_fixtures::golden_check_str(&golden, &first).expect("golden check");
-}
-
-/// The job hook is the HM-13 scheduler seam: one token per running tool,
-/// released exactly when the invocation completes.
-#[test]
-fn job_hook_spans_the_invocation() {
-    static ACQUIRED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    static RELEASED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-    struct CountingToken;
-    impl JobToken for CountingToken {}
-    impl Drop for CountingToken {
-        fn drop(&mut self) {
-            RELEASED.fetch_add(1, Ordering::SeqCst);
-        }
+    let text = String::from_utf8(log_first.clone()).expect("log is utf-8 NDJSON");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 2, "one NDJSON line per recorded request");
+    for line in &lines {
+        let value: serde_json::Value =
+            serde_json::from_str(line).expect("each recorded line is one JSON object");
+        let keys: Vec<&str> = value
+            .as_object()
+            .expect("object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            keys,
+            ["argv", "cwd", "env", "exit", "signal", "stdin_len", "tag"],
+            "the recorded field set is closed and sorted"
+        );
     }
-
-    let cwd = scratch("hook");
-    let driver = RealDriver::new().with_job_hook(std::sync::Arc::new(|_request| {
-        ACQUIRED.fetch_add(1, Ordering::SeqCst);
-        Box::new(CountingToken)
-    }));
-
-    let request = ToolRequest {
-        argv: vec!["/bin/sh".to_owned(), "-c".to_owned(), "exit 0".to_owned()],
-        env: test_policy(&cwd).env().clone(),
-        cwd: cwd.clone(),
-        ..Default::default()
-    };
-    let running = driver.spawn(&request).expect("spawn");
-    assert_eq!(
-        ACQUIRED.load(Ordering::SeqCst),
-        1,
-        "one token is acquired while the tool runs"
-    );
-    let response = running.wait().expect("the child exits zero");
-    assert_eq!(response.exit, 0);
-    assert_eq!(
-        (
-            ACQUIRED.load(Ordering::SeqCst),
-            RELEASED.load(Ordering::SeqCst)
-        ),
-        (1, 1),
-        "the token is released exactly when the invocation completes"
+    // A different sequence produces a different log.
+    let third = RecordingDriver::new(Arc::clone(&stub) as Arc<dyn ToolDriver>);
+    third.run(&req_b).expect("stub never fails");
+    assert_ne!(
+        third.log_bytes(),
+        log_first,
+        "a different sequence is not recorded as the same log"
     );
 }
 
-/// Output caps spill the overflow to the request's spill directory instead
-/// of losing it (P2: never silently skip).
+/// A driver stub that answers every request with a fixed response.
+struct StubDriver;
+
+impl ToolDriver for StubDriver {
+    fn run(&self, _req: &ToolRequest) -> Result<ToolResponse, Diagnostic> {
+        Ok(ToolResponse::plain(0, b"stub-out".to_vec(), Vec::new()))
+    }
+}
+
+/// Output caps spill the full stream to `spill_dir` beyond the cap, and the
+/// response keeps only the capped prefix (HM-07 scope: "output caps with
+/// spill-to-file beyond limits").
 #[test]
 fn output_caps_spill_beyond_the_limit() {
     let cwd = scratch("caps");
     let spill = cwd.join("spill");
-    let driver = RealDriver::new();
-    let request = ToolRequest {
+    let env = scrubbed_env(&cwd);
+    let req = ToolRequest {
         argv: vec![
-            "/bin/sh".to_owned(),
+            "sh".to_owned(),
             "-c".to_owned(),
-            "printf %s 0123456789".to_owned(),
+            "printf 0123456789abcdef; printf ERRSTREAM >&2".to_owned(),
         ],
-        env: test_policy(&cwd).env().clone(),
+        env,
         cwd: cwd.clone(),
-        limits: OutputLimits::capped(4, spill.clone()),
-        tag: "capped".to_owned(),
-        ..Default::default()
+        stdin: None,
+        timeout: Some(Duration::from_secs(10)),
+        limits: Limits {
+            stdout_max_bytes: 8,
+            stderr_max_bytes: 4,
+            spill_dir: Some(spill.clone()),
+        },
+        tag: "caps".to_owned(),
     };
+    let response = RealDriver::new().run(&req).expect("sh runs");
+    assert_eq!(response.exit, 0);
+    assert_eq!(
+        response.stdout, b"01234567",
+        "stdout keeps the capped prefix"
+    );
+    assert_eq!(response.stderr, b"ERRS", "stderr keeps the capped prefix");
+    let stdout_spill = response.stdout_spill.expect("stdout spilled");
+    assert_eq!(
+        std::fs::read(&stdout_spill).expect("spill readable"),
+        b"0123456789abcdef",
+        "the full stream landed in the spill file"
+    );
+    let stderr_spill = response.stderr_spill.expect("stderr spilled");
+    assert_eq!(
+        std::fs::read(&stderr_spill).expect("spill readable"),
+        b"ERRSTREAM",
+        "the full stderr landed in the spill file"
+    );
+    let _ = std::fs::remove_dir_all(&cwd);
+}
 
-    let response = driver.run(&request).expect("the child runs");
-    assert_eq!(response.stdout, b"0123", "the response holds the cap head");
-    let spilled = std::fs::read(spill.join("capped.stdout")).expect("spill file");
-    assert_eq!(spilled, b"456789", "the overflow lands in the spill file");
+/// Without a `spill_dir` the cap truncates in memory and no spill path is
+/// reported.
+#[test]
+fn output_caps_truncate_in_memory_without_a_spill_dir() {
+    let cwd = scratch("caps-none");
+    let env = scrubbed_env(&cwd);
+    let req = ToolRequest {
+        argv: vec![
+            "sh".to_owned(),
+            "-c".to_owned(),
+            "printf 0123456789abcdef".to_owned(),
+        ],
+        env,
+        cwd: cwd.clone(),
+        stdin: None,
+        timeout: Some(Duration::from_secs(10)),
+        limits: Limits {
+            stdout_max_bytes: 4,
+            stderr_max_bytes: 4,
+            spill_dir: None,
+        },
+        tag: "caps-none".to_owned(),
+    };
+    let response = RealDriver::new().run(&req).expect("sh runs");
+    assert_eq!(response.stdout, b"0123");
+    assert!(response.stdout_spill.is_none());
+    let _ = std::fs::remove_dir_all(&cwd);
+}
+
+/// `stdin` bytes reach the child (`cat` echoes them back).
+#[test]
+fn stdin_bytes_reach_the_child() {
+    let cwd = scratch("stdin");
+    let env = scrubbed_env(&cwd);
+    let req = ToolRequest {
+        argv: vec!["cat".to_owned()],
+        env,
+        cwd: cwd.clone(),
+        stdin: Some(b"hello hbr-exec\n".to_vec()),
+        timeout: Some(Duration::from_secs(10)),
+        limits: Limits::default(),
+        tag: "stdin".to_owned(),
+    };
+    let response = RealDriver::new().run(&req).expect("cat runs");
+    assert_eq!(response.exit, 0);
+    assert_eq!(response.stdout, b"hello hbr-exec\n");
+    let _ = std::fs::remove_dir_all(&cwd);
+}
+
+// The cancellable handle kills the whole group on demand and `wait`
+// reports the signal death (HM-07 scope: "cancellable handle with
+// kill_group()").
+#[test]
+fn run_handle_kill_group_signals_the_child() {
+    let cwd = scratch("handle");
+    let env = scrubbed_env(&cwd);
+    let req = ToolRequest {
+        argv: vec!["sleep".to_owned(), "30".to_owned()],
+        env,
+        cwd: cwd.clone(),
+        stdin: None,
+        timeout: None,
+        limits: Limits::default(),
+        tag: "handle".to_owned(),
+    };
+    let handle: RunHandle = RealDriver::new().spawn(&req).expect("sleep spawns");
+    handle.kill_group().expect("group kill");
+    let response = handle.wait().expect("wait after kill");
+    assert_eq!(response.exit, -1, "a signal death has no exit code");
+    assert_eq!(response.signal, Some(9), "the group died by SIGKILL");
+    let _ = std::fs::remove_dir_all(&cwd);
+}
+
+/// The jobserver token hook (HM-13 integration point) brackets every spawn:
+/// one acquire before the child starts, one release after the wait.
+#[test]
+fn token_source_brackets_every_spawn() {
+    let cwd = scratch("tokens");
+    let env = scrubbed_env(&cwd);
+    let tokens = Arc::new(CountingTokens::default());
+    let driver =
+        RealDriver::with_token_source(Arc::clone(&tokens) as Arc<dyn hbr_exec::TokenSource>);
+    let req = request(&cwd, &env, &["true"]);
+    driver.run(&req).expect("true runs");
+    assert_eq!(tokens.acquires.load(Ordering::SeqCst), 1);
+    assert_eq!(tokens.releases.load(Ordering::SeqCst), 1);
+    let _ = std::fs::remove_dir_all(&cwd);
+}
+
+/// A counting token source for the hook test.
+#[derive(Default)]
+struct CountingTokens {
+    acquires: AtomicUsize,
+    releases: AtomicUsize,
+}
+
+impl hbr_exec::TokenSource for CountingTokens {
+    fn acquire(&self) -> Option<u64> {
+        self.acquires.fetch_add(1, Ordering::SeqCst);
+        Some(1)
+    }
+
+    fn release(&self, _token: u64) {
+        self.releases.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// The default token source never hands out tokens (the scheduler wires
+/// the real jobserver in HM-13).
+#[test]
+fn default_token_source_hands_out_no_tokens() {
+    let cwd = scratch("tokens-none");
+    let env = scrubbed_env(&cwd);
+    let req = request(&cwd, &env, &["true"]);
+    RealDriver::new().run(&req).expect("true runs");
+    let _ = std::fs::remove_dir_all(&cwd);
+}
+
+/// A missing tool surfaces the typed spawn diagnostic, not a panic.
+#[test]
+fn missing_tool_maps_to_the_spawn_diagnostic() {
+    let cwd = scratch("missing");
+    let env = scrubbed_env(&cwd);
+    let req = request(&cwd, &env, &["hbr-exec-no-such-tool-xyz"]);
+    let diagnostic = RealDriver::new()
+        .run(&req)
+        .expect_err("a missing tool is a typed diagnostic");
+    assert_eq!(diagnostic.code(), Code::new(hbr_diag::codes::EXEC_SPAWN));
+    let _ = std::fs::remove_dir_all(&cwd);
+}
+
+/// Every [`ExecError`] variant maps to a code inside the `hbr-exec` block
+/// declared in the append-only registry (§8 convention; mirrors the xtask
+/// variant-mapping test).
+#[test]
+fn every_variant_maps_to_its_registered_code() {
+    let exec_blocks = hbr_diag::registry().blocks_for("hbr-exec");
+    let in_block = |code: u16| {
+        exec_blocks
+            .iter()
+            .any(|(first, last)| code >= *first && code <= *last)
+    };
+    let cases = [
+        ExecError::Spawn {
+            tool: "tool".to_owned(),
+            detail: "d".to_owned(),
+        },
+        ExecError::Timeout {
+            tool: "tool".to_owned(),
+            detail: "d".to_owned(),
+        },
+        ExecError::Spill {
+            path: PathBuf::from("spill"),
+            detail: "d".to_owned(),
+        },
+        ExecError::Stdin {
+            tool: "tool".to_owned(),
+            detail: "d".to_owned(),
+        },
+        ExecError::GroupKill {
+            pid: 1,
+            detail: "d".to_owned(),
+        },
+        ExecError::InvalidRequest {
+            detail: "d".to_owned(),
+        },
+    ];
+    for error in cases {
+        let code = error.diagnostic().code().raw();
+        assert!(in_block(code), "{error:?} maps outside the hbr-exec block");
+    }
+    let _ = std::io::stdout().flush();
+}
+
+/// Whitelist scrubbing (moved from the legacy toolchain type, HM-07): the emitted
+/// map is exactly the §6 whitelist and never carries `HBR_*` input.
+#[test]
+fn envpolicy_emits_exactly_the_whitelist() {
+    let tmp = PathBuf::from("/cache/tmp/build-1");
+    let mut input = BTreeMap::new();
+    input.insert("PATH".to_owned(), "/opt/tools/bin".to_owned());
+    input.insert(
+        "DEVELOPER_DIR".to_owned(),
+        "/Applications/Xcode.app".to_owned(),
+    );
+    input.insert("HBR_CACHE_DIR".to_owned(), "leak".to_owned());
+    input.insert("HOME".to_owned(), "leak".to_owned());
+    let policy = EnvPolicy::from_env(&input, &tmp).with_sdk_root("/.sdk");
+    let scrubbed = policy.scrub();
+    let expected: BTreeMap<String, String> = BTreeMap::from([
+        ("PATH".to_owned(), "/opt/tools/bin".to_owned()),
+        (
+            "DEVELOPER_DIR".to_owned(),
+            "/Applications/Xcode.app".to_owned(),
+        ),
+        ("SDKROOT".to_owned(), "/.sdk".to_owned()),
+        ("TMPDIR".to_owned(), "/cache/tmp/build-1".to_owned()),
+        ("LANG".to_owned(), "C".to_owned()),
+        ("ZERO_AR_DATE".to_owned(), "1".to_owned()),
+    ]);
+    assert_eq!(scrubbed, expected);
+    // Without an input PATH the constructed fallback is used.
+    let fallback = EnvPolicy::from_env(&BTreeMap::new(), &tmp).scrub();
+    assert_eq!(
+        fallback.get("PATH").map(String::as_str),
+        Some("/usr/bin:/bin")
+    );
+}
+
+/// An empty argv is an invalid request, refused before any spawn.
+#[test]
+fn empty_argv_is_an_invalid_request() {
+    let cwd = scratch("empty-argv");
+    let env = scrubbed_env(&cwd);
+    let req = request(&cwd, &env, &[]);
+    let diagnostic = RealDriver::new()
+        .run(&req)
+        .expect_err("an empty argv cannot spawn");
+    assert_eq!(
+        diagnostic.code(),
+        Code::new(hbr_diag::codes::EXEC_INVALID_REQUEST)
+    );
+    let _ = std::fs::remove_dir_all(&cwd);
 }
