@@ -29,11 +29,11 @@ fn fixture(label: &str) -> (PathBuf, KeyInput) {
     std::fs::write(root.join("src/main.swift"), b"print(\"bench\")").expect("fixture file");
     std::fs::write(root.join("src/util.swift"), b"func f() -> Int { 1 }").expect("fixture file");
 
-    let mut cache = StatCache::new();
+    let cache = StatCache::new();
     let mut inputs = BTreeMap::new();
     for rel in ["src/main.swift", "src/util.swift"] {
         let token = PathToken::new(rel).expect("valid token");
-        let digest = cache.digest(&root, &token).expect("digest");
+        let digest = cache.digest(&root, &token).expect("digest").to_hex();
         inputs.insert(token, digest);
     }
     let input = KeyInput {
