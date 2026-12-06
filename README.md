@@ -39,7 +39,31 @@ cargo run -p hbr-pbxproj --example pbxproj_dump
 cargo run -p hbr-swiftpm --example spm_lower
 cargo run -p hbr-compile --example compile_fake_app
 cargo run -p hbr-link --example link_double
+cargo run -p hbr-bundle --example bundle_hello
 ```
+
+## Quickstart: the `hobereau` CLI (HM-12)
+
+The `hobereau` binary (crate `hbr-cli`) wires the full pipeline: doctor /
+plan / build / link / verify / clean over the §7 surface. The demo app
+lives in [`examples/hello-macos`](examples/hello-macos) — a minimal
+SwiftPM macOS app with one resource:
+
+```sh
+# Inspect the deterministic plan dump (works everywhere):
+cargo run -p hbr-cli -- plan --repo examples/hello-macos --json
+
+# Probe the toolchain (per-check ok|warn|fail with HBR codes):
+cargo run -p hbr-cli -- doctor --repo examples/hello-macos
+```
+
+A real `hobereau build` compiles with `swiftc`/`clang`, links with `pgr`
+or `ld64` and assembles `HelloApp.app` — that path needs macOS with
+Xcode (or `DEVELOPER_DIR`) and, for the peregrine backend, the `pgr`
+binary. On Linux the identical pipeline is proven end-to-end by the
+fake-tool tests (`cargo test -p hbr-cli`), including the no-change
+rebuild with zero tool invocations and the cross-root byte-identity
+verify (R0).
 
 ## License
 
