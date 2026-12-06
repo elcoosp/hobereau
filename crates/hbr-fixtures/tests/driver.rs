@@ -1,14 +1,14 @@
 //! HM-08 `FakeDriver` contract tests.
 //!
-//! Plan pin (milestones/HM-08.md A2): "`FakeDriver` drives a scripted
-//! multi-tool compile with zero real tool invocations; unmatched argv
-//! fails the test with an argv diff." The suite predates HM-08 (v1 HM-05
-//! era) and now pins the v2 seam: the trait, request and response types
-//! are the hbr-exec ones (HM-07).
+//! Plan pin (milestones/HM-08.md A2, quoted verbatim): "`FakeDriver` drives a
+//! scripted multi-tool compile with zero real tool invocations; unmatched
+//! argv fails the test with an argv diff."
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use hbr_fixtures::{FakeDriver, ScriptStep, ToolDriver, ToolRequest, ToolResponse};
+use hbr_exec::{ToolDriver, ToolRequest, ToolResponse};
+use hbr_fixtures::{FakeDriver, ScriptStep};
 
 static SCRATCH_SEQ: AtomicU32 = AtomicU32::new(0);
 
@@ -31,7 +31,7 @@ fn req(argv: &[&str], cwd: &std::path::Path) -> ToolRequest {
             .into_iter()
             .collect(),
         cwd: cwd.to_path_buf(),
-        ..Default::default()
+        ..ToolRequest::default()
     }
 }
 
@@ -39,35 +39,17 @@ fn scripted_compile() -> Vec<ScriptStep> {
     vec![
         ScriptStep::new(
             &["swiftc", "-module-name", "App"],
-            ToolResponse {
-                exit: 0,
-                stdout: b"Compiling App\n".to_vec(),
-                stderr: Vec::new(),
-
-                ..Default::default()
-            },
+            ToolResponse::plain(0, b"Compiling App\n".to_vec(), Vec::new()),
         )
         .creates("build/App.o", b"fake swift object bytes"),
         ScriptStep::new(
             &["clang", "-c", "foo.c"],
-            ToolResponse {
-                exit: 0,
-                stdout: Vec::new(),
-                stderr: b"note: fake clang\n".to_vec(),
-
-                ..Default::default()
-            },
+            ToolResponse::plain(0, Vec::new(), b"note: fake clang\n".to_vec()),
         )
         .creates("build/foo.o", b"fake clang object bytes"),
         ScriptStep::new(
             &["ld", "-o", "build/App"],
-            ToolResponse {
-                exit: 0,
-                stdout: Vec::new(),
-                stderr: Vec::new(),
-
-                ..Default::default()
-            },
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
         )
         .creates("build/App", b"fake linked binary"),
     ]
