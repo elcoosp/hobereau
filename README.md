@@ -33,6 +33,8 @@ cargo run -p hbr-diag --example diag_render
 cargo run -p hbr-fs --example fs_tokens
 cargo run -p hbr-cas --example cas_roundtrip
 cargo run -p hbr-graph --example graph_diamond
+cargo run -p hbr-fixtures --example fake_compile
+cargo run -p hbr-toolchain --example doctor_fake
 ```
 
 ## License
