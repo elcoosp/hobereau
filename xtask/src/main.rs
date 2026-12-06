@@ -1,6 +1,6 @@
 //! The `xtask` binary: `cargo xtask gates` and `cargo xtask docs-check`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use hbr_diag::render_human;
@@ -20,7 +20,7 @@ const USAGE: &str = "usage: cargo xtask <gates|docs-check|codegen>";
 
 /// Regenerates the checked-in `crates/hbr-diag/src/codes.rs` from the
 /// registry (HM-06 A1): adding a code requires editing only the registry.
-fn run_codegen(root: &PathBuf) -> Result<usize, xtask::error::XtaskError> {
+fn run_codegen(root: &Path) -> Result<usize, xtask::error::XtaskError> {
     let registry_path = root.join("crates/hbr-diag/registry.toml");
     let registry_text = std::fs::read_to_string(&registry_path).map_err(|source| {
         xtask::error::XtaskError::RepoFile {
@@ -28,12 +28,12 @@ fn run_codegen(root: &PathBuf) -> Result<usize, xtask::error::XtaskError> {
             source,
         }
     })?;
-    let generated = hbr_diag::codegen::generate_codes(&registry_text).map_err(
-        |_detail| xtask::error::XtaskError::GateFailed {
+    let generated = hbr_diag::codegen::generate_codes(&registry_text).map_err(|_detail| {
+        xtask::error::XtaskError::GateFailed {
             gate: "codegen",
             exit: 1,
-        },
-    )?;
+        }
+    })?;
     let count = generated.matches("pub const").count() / 2;
     let codes_path = root.join("crates/hbr-diag/src/codes.rs");
     std::fs::write(&codes_path, &generated).map_err(|source| {
