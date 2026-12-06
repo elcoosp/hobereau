@@ -45,6 +45,8 @@ fn clang_script(root: &std::path::Path, tus: &[(&str, &str, &str)]) -> FakeDrive
                     exit: 0,
                     stdout: Vec::new(),
                     stderr: Vec::new(),
+
+                    ..Default::default()
                 },
             )
             .creates(
@@ -289,6 +291,8 @@ fn tool_failure_missing_output_and_unmatched_argv_are_hbr_diagnostics() {
             exit: 1,
             stdout: Vec::new(),
             stderr: b"error: something failed".to_vec(),
+
+            ..Default::default()
         },
     )]);
     let config = common::config(&root, Arc::new(failing));
@@ -306,6 +310,8 @@ fn tool_failure_missing_output_and_unmatched_argv_are_hbr_diagnostics() {
             exit: 0,
             stdout: Vec::new(),
             stderr: Vec::new(),
+
+            ..Default::default()
         },
     )]);
     let config = common::config(&root, Arc::new(silent));
