@@ -83,6 +83,8 @@ fn bench_fake_driver(c: &mut Criterion) {
                 exit: 0,
                 stdout: b"Compiling App\n".to_vec(),
                 stderr: Vec::new(),
+
+                ..Default::default()
             },
         )
         .creates("build/App.o", b"fake swift object bytes"),
@@ -97,6 +99,8 @@ fn bench_fake_driver(c: &mut Criterion) {
             .into_iter()
             .collect(),
         cwd: cwd.to_path_buf(),
+
+        ..Default::default()
     };
 
     group.bench_function("matched_dispatch", |b| {
