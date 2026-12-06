@@ -25,6 +25,8 @@ fn main() {
                 exit: 0,
                 stdout: b"Compile SwiftModule normal arm64 App\n".to_vec(),
                 stderr: Vec::new(),
+
+                ..Default::default()
             },
         )
         .creates("build/App.o", object.clone()),
@@ -34,6 +36,8 @@ fn main() {
                 exit: 0,
                 stdout: Vec::new(),
                 stderr: b"clang: note: scripted shim compile\n".to_vec(),
+
+                ..Default::default()
             },
         )
         .creates("build/shim.o", object.clone()),
@@ -43,6 +47,8 @@ fn main() {
                 exit: 0,
                 stdout: Vec::new(),
                 stderr: Vec::new(),
+
+                ..Default::default()
             },
         )
         .creates("build/App", object),
@@ -66,6 +72,8 @@ fn main() {
                 .into_iter()
                 .collect(),
             cwd: worktree.clone(),
+
+            ..Default::default()
         };
         let response = driver.run(&request).expect("scripted step matches");
         println!("$ {}", argv.join(" "));
@@ -87,5 +95,5 @@ fn main() {
             bytes.len()
         );
     }
-    println!("\nno swiftc/clang/ld binary was invoked: all responses are scripted (HM-05 A2)");
+    println!("\nno swiftc/clang/ld binary was invoked: all responses are scripted (HM-08 A2)");
 }
