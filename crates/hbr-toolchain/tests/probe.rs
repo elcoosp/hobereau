@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use hbr_fixtures::{FakeDriver, ScriptStep, ToolResponse};
+use hbr_exec::ToolResponse;
+use hbr_fixtures::{FakeDriver, ScriptStep};
 use hbr_toolchain::probe;
 
 static SCRATCH_SEQ: AtomicU32 = AtomicU32::new(0);
@@ -81,13 +82,7 @@ fn a1_developer_dir_unset_falls_back_to_one_xcode_select_call() {
     let root = fake_developer_dir("fallback");
     let driver = FakeDriver::new(vec![ScriptStep::new(
         &["xcode-select", "-p"],
-        ToolResponse {
-            exit: 0,
-            stdout: format!("{}\n", root.display()).into_bytes(),
-            stderr: Vec::new(),
-
-            ..Default::default()
-        },
+        ToolResponse::plain(0, format!("{}\n", root.display()).into_bytes(), Vec::new()),
     )]);
 
     let empty: BTreeMap<String, String> = BTreeMap::new();
@@ -124,13 +119,11 @@ fn probe_fails_closed_when_developer_dir_does_not_exist() {
 fn probe_fails_closed_when_xcode_select_fails() {
     let driver = FakeDriver::new(vec![ScriptStep::new(
         &["xcode-select", "-p"],
-        ToolResponse {
-            exit: 69,
-            stdout: Vec::new(),
-            stderr: b"unable to get active developer directory\n".to_vec(),
-
-            ..Default::default()
-        },
+        ToolResponse::plain(
+            69,
+            Vec::new(),
+            b"unable to get active developer directory\n".to_vec(),
+        ),
     )]);
     let empty: BTreeMap<String, String> = BTreeMap::new();
 
