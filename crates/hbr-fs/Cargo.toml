@@ -16,7 +16,14 @@ workspace = true
 # `rayon` feature for the large-file hashing path of HashPolicy (HM-04 scope:
 # "rayon for large files above a threshold"; no mmap by default).
 blake3 = { workspace = true, features = ["rayon"] }
+# ignore is named by HM-05 ("ignore rules via the ignore crate") for the
+# streaming walk's gitignore/.ignore matching, per-directory-sorted and
+# parallel walkers.
+ignore = { workspace = true }
 hbr-diag = { path = "../hbr-diag" }
+# reflink-copy is approved by ADR-0005 (decision D5): in-process
+# clonefile/FICLONE so the reflink copy path spawns no processes (HM-05 A1).
+reflink-copy = { workspace = true }
 # serde is on the approved list; HM-04 gives Digest hex-string
 # Serialize/Deserialize so keys and goldens stay text-stable.
 serde = { workspace = true }
