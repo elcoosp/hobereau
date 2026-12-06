@@ -15,6 +15,7 @@ members = [
   "crates/hbr-bundle",
   "crates/hbr-sign",
   "crates/hbr-cli",
+  "xtask",
 ]
 
 [workspace.package]
