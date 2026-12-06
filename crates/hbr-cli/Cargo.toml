@@ -18,6 +18,7 @@ hbr-bundle = { path = "../hbr-bundle" }
 hbr-cas = { path = "../hbr-cas" }
 hbr-compile = { path = "../hbr-compile" }
 hbr-diag = { path = "../hbr-diag" }
+hbr-exec = { path = "../hbr-exec" }
 hbr-fs = { path = "../hbr-fs" }
 hbr-fixtures = { path = "../hbr-fixtures" }
 hbr-graph = { path = "../hbr-graph" }
