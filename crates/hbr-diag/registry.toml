@@ -258,3 +258,99 @@ code = "HBR-0506"
 crate = "hbr-swiftpm"
 message = "package target graph is invalid: {detail}"
 remediation = "check for duplicate target names and dependencies that reference undeclared targets or products"
+
+[[diag]]
+code = "HBR-0601"
+crate = "hbr-compile"
+message = "compile input could not be read: {path}"
+remediation = "check that the source or header file exists and is readable; digests come from the StatCache at plan time"
+
+[[diag]]
+code = "HBR-0602"
+crate = "hbr-compile"
+message = "dependency file is invalid: {detail}"
+remediation = "the tool's -MD -MF output must be a GCC-style .d rule; rebuild the action to regenerate it"
+
+[[diag]]
+code = "HBR-0603"
+crate = "hbr-compile"
+message = "dependency path is outside the worktree root: {path}"
+remediation = "compile with repo-relative or root-internal absolute paths; dependencies outside the worktree root cannot become @repo tokens (§5.1)"
+
+[[diag]]
+code = "HBR-0604"
+crate = "hbr-compile"
+message = "scan-dependencies output is invalid: {detail}"
+remediation = "the swift-frontend -frontend -scan-dependencies JSON must carry a modules array with name, sourceFiles and dependsOn; regenerate it with a current swift toolchain"
+
+[[diag]]
+code = "HBR-0605"
+crate = "hbr-compile"
+message = "module scan graph has a dependency cycle: {cycle}"
+remediation = "break the module cycle reported in the detail context; the explicit-module build requires a DAG (HM-09 A2)"
+
+[[diag]]
+code = "HBR-0606"
+crate = "hbr-compile"
+message = "compile tool invocation failed: {detail}"
+remediation = "check the captured stderr and the compile argv; the tool must exit 0 for the action to produce output"
+
+[[diag]]
+code = "HBR-0607"
+crate = "hbr-compile"
+message = "compile output is missing or unreadable: {path}"
+remediation = "the compile argv must -o the declared output path; check the tool script and the output-file-map layout"
+
+[[diag]]
+code = "HBR-0608"
+crate = "hbr-compile"
+message = "compile action key could not be built: {detail}"
+remediation = "build keys through hbr_cas::KeyInput; absolute paths outside the worktree root cannot be keyed (§5.2)"
+
+[[diag]]
+code = "HBR-0609"
+crate = "hbr-compile"
+message = "source file type is unsupported: {path}"
+remediation = "phase 1 compiles .swift via swiftc and .c/.cc/.cpp/.m/.mm via clang; other file types are rejected with this diagnostic, never silently skipped (§1 non-goals)"
+
+[[diag]]
+code = "HBR-0701"
+crate = "hbr-link"
+message = "link request is invalid: {detail}"
+remediation = "the request needs at least one object/archive input and a non-empty output path; check the graph builder that assembled it"
+
+[[diag]]
+code = "HBR-0702"
+crate = "hbr-link"
+message = "unknown linker flag: {flag}"
+remediation = "use a flag from hbr-link's known-flag table or extend the table with a typed entry; unknown flags are refused with this fix, never silently dropped (§5.5, HM-10 A4)"
+
+[[diag]]
+code = "HBR-0703"
+crate = "hbr-link"
+message = "linker probe failed: {detail}"
+remediation = "check the pgr/ld binary, the fixture link output and that the backend config matches reality; backend=peregrine fails closed on probe failure (§5.5, HM-10 A1)"
+
+[[diag]]
+code = "HBR-0704"
+crate = "hbr-link"
+message = "linker binary is unavailable: {detail}"
+remediation = "set [link].peregrine in hobereau.toml, the HBR_PGR env var, or put pgr on PATH; ld lives under <DEVELOPER_DIR>/Toolchains/XcodeDefault.xctoolchain/usr/bin"
+
+[[diag]]
+code = "HBR-0705"
+crate = "hbr-link"
+message = "link tool invocation failed: {detail}"
+remediation = "check the captured stderr and the ld64-shaped argv; the linker must exit 0 for the action to produce output"
+
+[[diag]]
+code = "HBR-0706"
+crate = "hbr-link"
+message = "link output is invalid: {detail}"
+remediation = "the linker must produce a readable Mach-O at the -o path; probe parses it with the object crate (§5.5)"
+
+[[diag]]
+code = "HBR-0707"
+crate = "hbr-link"
+message = "link verification failed: outputs differ: {detail}"
+remediation = "the double-linked outputs are not byte-identical; check for nondeterministic inputs or linker flags and re-run hobereau verify"
