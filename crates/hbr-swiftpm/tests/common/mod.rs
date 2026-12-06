@@ -35,6 +35,8 @@ impl ScriptedDriver {
                         exit: *exit,
                         stdout: stdout.as_bytes().to_vec(),
                         stderr: stderr.as_bytes().to_vec(),
+
+                        ..Default::default()
                     },
                 })
                 .collect(),
