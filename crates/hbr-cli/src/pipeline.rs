@@ -677,6 +677,7 @@ fn digest_object(
     if pipeline.root.join(out_rel).is_file() {
         return StatCache::new()
             .digest(&pipeline.root, &token)
+            .map(|digest| digest.to_hex())
             .map_err(|error| CliError::Failure(error.diagnostic()));
     }
     match context
