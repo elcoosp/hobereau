@@ -109,7 +109,10 @@ fn parallel_walk_matches_the_sequential_set() {
         },
     )
     .expect("parallel");
-    assert_eq!(sequential, parallel, "parallel results are sorted identically");
+    assert_eq!(
+        sequential, parallel,
+        "parallel results are sorted identically"
+    );
 }
 
 /// A4 (walk side): `Record` (the default) yields a symlink as a token and
@@ -171,7 +174,7 @@ fn a4_walk_follow_within_refuses_escape() {
     );
 }
 
-/// FollowWithin walks through an in-root directory link without leaving the
+/// `FollowWithin` walks through an in-root directory link without leaving the
 /// root.
 #[test]
 fn follow_within_walks_through_in_root_dir_link() {
@@ -202,5 +205,9 @@ fn follow_within_walks_through_in_root_dir_link() {
 fn missing_root_walk_reports_the_root_path() {
     let ghost = Path::new("/definitely/missing/hbr-fs-root");
     let error = walk_sorted_with(ghost, &WalkOptions::default()).expect_err("missing root");
-    assert!(error.to_string().contains("/definitely/missing/hbr-fs-root"));
+    assert!(
+        error
+            .to_string()
+            .contains("/definitely/missing/hbr-fs-root")
+    );
 }
