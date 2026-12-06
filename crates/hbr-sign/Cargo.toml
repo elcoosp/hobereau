@@ -1,0 +1,29 @@
+[package]
+name = "hbr-sign"
+description = "Ad-hoc code-signature re-sealing for hobereau bundles: CS_SuperBlob/CodeDirectory emission, CodeResources synthesis and deterministic re-seal after bundle mutation (HM-13)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hbr-diag = { path = "../hbr-diag" }
+hbr-fs = { path = "../hbr-fs" }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+hbr-bundle = { path = "../hbr-bundle" }
+hbr-fixtures = { path = "../hbr-fixtures" }
+hbr-model = { path = "../hbr-model" }
+serde_json = { workspace = true }
+
+[[bench]]
+name = "sign"
+harness = false
