@@ -7,8 +7,8 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use hbr_exec::EnvPolicy;
 use hbr_fixtures::{FakeDriver, PlistValue, macho_object};
-use hbr_toolchain::ToolEnv;
 use hbr_toolchain::doctor::DoctorReport;
 
 fn main() {
@@ -53,7 +53,7 @@ fn main() {
     println!("{}", report.render_human());
     println!(
         "tool child env whitelist (§6): {:?}",
-        ToolEnv::from_env(&env, &tmp).scrub()
+        EnvPolicy::from_env(&env, &tmp).scrub()
     );
     println!(
         "\ninvocations through ToolDriver: {} (0 real tools)",
