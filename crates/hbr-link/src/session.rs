@@ -1,0 +1,212 @@
+//! The backend policy and the journaled link session
+//! (docs/ARCHITECTURE.md §5.5): `auto` prefers a green peregrine probe and
+//! falls back to ld64 with an explicit reason event; explicit
+//! `backend = "peregrine"` fails closed (A1); every link journals its
+//! backend (A2); `verify` double-links and compares digests (A3).
+
+use std::path::Path;
+use std::str::FromStr;
+
+use hbr_diag::Diagnostic;
+use hbr_graph::{Journal, JournalEvent};
+use hbr_toolchain::FixtureSet;
+
+use crate::error::LinkError;
+use crate::ld64::Ld64Linker;
+use crate::linker::{LinkOutput, Linker, LinkerId};
+use crate::peregrine::PeregrineLinker;
+use crate::request::LinkRequest;
+
+/// The `[link].backend` configuration values (§7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackendConfig {
+    /// Peregrine when its probe is green, ld64 with a journaled fallback
+    /// otherwise (§5.5 policy).
+    Auto,
+    /// Peregrine only: probe failure fails closed, never a fallback (A1).
+    Peregrine,
+    /// Apple ld64 only.
+    Ld64,
+}
+
+impl FromStr for BackendConfig {
+    type Err = LinkError;
+
+    /// Parses the §7 backend names.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::RequestInvalid`] (`HBR-0701`) for names outside
+    /// `auto | peregrine | ld64`.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "auto" => Ok(BackendConfig::Auto),
+            "peregrine" => Ok(BackendConfig::Peregrine),
+            "ld64" => Ok(BackendConfig::Ld64),
+            other => Err(LinkError::RequestInvalid {
+                detail: format!("{other:?} is not one of auto | peregrine | ld64"),
+            }),
+        }
+    }
+}
+
+/// One journaled linking context: both linkers, the §9 journal and the
+/// build id. The policy (§5.5) lives in [`LinkSession::link`].
+pub struct LinkSession<'a> {
+    /// The Apple ld64 backend.
+    pub ld64: Ld64Linker,
+    /// The peregrine backend, when a `pgr` binary was located.
+    pub peregrine: Option<PeregrineLinker>,
+    /// The §9 journal sink for this build.
+    pub journal: &'a Journal,
+    /// The build id the journal events correlate with.
+    pub build_id: String,
+}
+
+impl LinkSession<'_> {
+    /// Writes one §9 event with the backend (and, for fallbacks and
+    /// failures, the reason/code). Journal write failures are observational
+    /// notes (§5.3 convention) and never change the link verdict.
+    fn journal_event(
+        &self,
+        event: &'static str,
+        backend: &str,
+        reason: &str,
+        code: &str,
+        output: &Path,
+    ) {
+        let action_id = output.file_name().map_or_else(
+            || "link".to_owned(),
+            |name| format!("link:{}", name.to_string_lossy()),
+        );
+        let mut event = JournalEvent::new(&self.build_id, event, action_id, "link", "");
+        backend.clone_into(&mut event.backend);
+        reason.clone_into(&mut event.reason);
+        code.clone_into(&mut event.code);
+        let _ = self.journal.write(&event);
+    }
+
+    /// Runs `linker` with the backend journalled on start and end (A2:
+    /// "every link journals backend").
+    fn run(
+        &self,
+        backend: &str,
+        linker: &dyn Linker,
+        req: &LinkRequest,
+    ) -> Result<LinkOutput, Diagnostic> {
+        self.journal_event("action_start", backend, "", "", &req.output);
+        match linker.link(req) {
+            Ok(output) => {
+                self.journal_event("action_end", backend, "", "", &req.output);
+                Ok(output)
+            }
+            Err(diagnostic) => {
+                self.journal_event(
+                    "diagnostic",
+                    backend,
+                    diagnostic.message(),
+                    &diagnostic.code().to_string(),
+                    &req.output,
+                );
+                Err(diagnostic)
+            }
+        }
+    }
+
+    /// Links `req` under the §5.5 backend policy.
+    ///
+    /// # Errors
+    ///
+    /// A [`Diagnostic`] with a registered HBR code: `HBR-0703` when a
+    /// forced peregrine probe fails (A1, fail closed), `HBR-0705`/`HBR-0706`
+    /// for tool/output failures, `HBR-0701` for invalid requests.
+    pub fn link(
+        &self,
+        config: BackendConfig,
+        req: &LinkRequest,
+        fx: &FixtureSet,
+    ) -> Result<LinkOutput, Diagnostic> {
+        req.validate().map_err(|e| e.diagnostic())?;
+        match config {
+            BackendConfig::Ld64 => self.run(LinkerId::Ld64.as_str(), &self.ld64, req),
+            BackendConfig::Auto => match &self.peregrine {
+                Some(peregrine) => match peregrine.probe(fx) {
+                    // Green probe: peregrine is the chosen backend.
+                    Ok(_) => self.run(LinkerId::Peregrine.as_str(), peregrine, req),
+                    // Fallback carries an explicit reason event (A2).
+                    Err(probe_error) => {
+                        self.journal_event(
+                            "fallback",
+                            LinkerId::Ld64.as_str(),
+                            probe_error.message(),
+                            "",
+                            &req.output,
+                        );
+                        self.run(LinkerId::Ld64.as_str(), &self.ld64, req)
+                    }
+                },
+                // No pgr located: ld64 without a fallback event — there was
+                // never a peregrine candidate to fall back from.
+                None => self.run(LinkerId::Ld64.as_str(), &self.ld64, req),
+            },
+            BackendConfig::Peregrine => {
+                let Some(peregrine) = &self.peregrine else {
+                    return Err(LinkError::ProbeFailed {
+                        detail: "no peregrine binary was located".to_owned(),
+                    }
+                    .diagnostic());
+                };
+                // A1: probe failure fails closed, NEVER falls back.
+                if let Err(probe_error) = peregrine.probe(fx) {
+                    self.journal_event(
+                        "diagnostic",
+                        LinkerId::Peregrine.as_str(),
+                        probe_error.message(),
+                        &probe_error.code().to_string(),
+                        &req.output,
+                    );
+                    return Err(probe_error);
+                }
+                self.run(LinkerId::Peregrine.as_str(), peregrine, req)
+            }
+        }
+    }
+}
+
+/// The `verify` mode (§5.5, A3): double-links into the two requests'
+/// distinct output paths and compares digests. Equal digests set
+/// `byte_identity = Some(true)`; a mismatch is an `HBR-0707` error.
+///
+/// # Errors
+///
+/// The underlying link diagnostics, or [`LinkError::VerifyMismatch`]
+/// (`HBR-0707`) when the two outputs differ.
+pub fn verify_identity(
+    session: &LinkSession<'_>,
+    config: BackendConfig,
+    first: &LinkRequest,
+    second: &LinkRequest,
+    fx: &FixtureSet,
+) -> Result<LinkOutput, Diagnostic> {
+    let a = session.link(config, first, fx)?;
+    let b = session.link(config, second, fx)?;
+    if a.digest == b.digest {
+        Ok(LinkOutput {
+            path: a.path.clone(),
+            digest: a.digest.clone(),
+            byte_identity: Some(true),
+            dur_ms: a.dur_ms.saturating_add(b.dur_ms),
+        })
+    } else {
+        Err(LinkError::VerifyMismatch {
+            detail: format!(
+                "{} ({}) vs {} ({})",
+                a.path.display(),
+                a.digest,
+                b.path.display(),
+                b.digest
+            ),
+        }
+        .diagnostic())
+    }
+}
