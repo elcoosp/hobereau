@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
+use hbr_exec::ToolDriver;
 use hbr_link::BackendConfig;
-use hbr_toolchain::{RealDriver, ToolDriver};
 
 use crate::error::{CliError, CliResult};
 use crate::pipeline::{self, Pipeline};
@@ -136,7 +136,7 @@ fn pipeline_from(
         .map_or_else(dirs_default, PathBuf::from);
     Ok(Pipeline {
         root: cli.repo.clone().unwrap_or_else(|| PathBuf::from(".")),
-        driver: driver.unwrap_or_else(|| Arc::new(RealDriver::new())),
+        driver: driver.unwrap_or_else(|| Arc::new(hbr_exec::RealDriver::new())),
         env,
         jobs: cli.jobs.unwrap_or(0),
         cache_dir,
