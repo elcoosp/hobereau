@@ -251,6 +251,17 @@ pub(crate) fn io_of_fs(error: hbr_fs::FsError) -> io::Error {
         hbr_fs::FsError::InvalidToken { token } => {
             io::Error::other(format!("invalid path token: {token}"))
         }
+        hbr_fs::FsError::InvalidDigest { input } => {
+            io::Error::other(format!("invalid digest text: {input}"))
+        }
+        hbr_fs::FsError::CacheCorrupt { path, detail } => io::Error::other(format!(
+            "stat cache corrupt at {}: {detail}",
+            path.display()
+        )),
+        hbr_fs::FsError::CacheVersion { path, detail } => io::Error::other(format!(
+            "stat cache version unsupported at {}: {detail}",
+            path.display()
+        )),
     }
 }
 
