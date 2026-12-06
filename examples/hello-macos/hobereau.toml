@@ -1,0 +1,16 @@
+# The phase-1 demo app manifest (docs/ARCHITECTURE.md §7). The bundle
+# identifier is the additive HM-12 field: SwiftPM manifests carry no
+# bundle id, so the manifest supplies CFBundleIdentifier for the HM-11
+# bundle stage.
+
+[project]
+name = "HelloApp"
+platforms = ["macos"]
+min_os = "13.0"
+bundle_identifier = "dev.elcoosp.hello"
+
+[link]
+backend = "auto"
+
+[build]
+jobs = 2
