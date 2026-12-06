@@ -174,3 +174,87 @@ code = "HBR-0308"
 crate = "hbr-toolchain"
 message = "toolchain fingerprint failed: {path}"
 remediation = "check that the toolchain and SDK contents are readable; fingerprints hash every file"
+
+[[diag]]
+code = "HBR-0401"
+crate = "hbr-model"
+message = "manifest is invalid: {detail}"
+remediation = "fix hobereau.toml per docs/ARCHITECTURE.md §7; [project] requires name, platforms and min_os"
+
+[[diag]]
+code = "HBR-0402"
+crate = "hbr-model"
+message = "settings expansion failed: {detail}"
+remediation = "use $(VAR) or $(VAR:identifier) referencing a variable defined on the settings stack; unsupported modifiers fail closed"
+
+[[diag]]
+code = "HBR-0403"
+crate = "hbr-model"
+message = "unknown product type: {detail}"
+remediation = "use one of Application, Framework, StaticLib, DynamicLib, Bundle, AppExtension, TestBundle (§5.6); unknown product types fail closed"
+
+[[diag]]
+code = "HBR-0404"
+crate = "hbr-model"
+message = "unknown platform: {detail}"
+remediation = "phase 1 targets macOS only (docs/ARCHITECTURE.md §1 non-goals)"
+
+[[diag]]
+code = "HBR-0405"
+crate = "hbr-pbxproj"
+message = "OpenStep parse error: {detail}"
+remediation = "check quotes, dictionary separators and array commas around the reported offset"
+
+[[diag]]
+code = "HBR-0406"
+crate = "hbr-pbxproj"
+message = "pbxproj document is invalid: {detail}"
+remediation = "the document must be the // !$*UTF8*$! prologue followed by a root dictionary carrying archiveVersion and objects"
+
+[[diag]]
+code = "HBR-0407"
+crate = "hbr-pbxproj"
+message = "pbxproj object is invalid: {detail}"
+remediation = "objects referenced by the target graph must carry an isa and the fields the importer consumes"
+
+[[diag]]
+code = "HBR-0408"
+crate = "hbr-pbxproj"
+message = "unsupported product type: {detail}"
+remediation = "map the productType to a §5.6 product or reject the target; unknown product types fail closed, never silently skip"
+
+[[diag]]
+code = "HBR-0501"
+crate = "hbr-swiftpm"
+message = "Package.swift could not be read: {detail}"
+remediation = "check that Package.swift exists at the package root and is readable"
+
+[[diag]]
+code = "HBR-0502"
+crate = "hbr-swiftpm"
+message = "unpinned remote dependency: {detail}"
+remediation = "pin the dependency in Package.resolved (swift package resolve); phase 1 fails closed on unpinned remote dependencies"
+
+[[diag]]
+code = "HBR-0503"
+crate = "hbr-swiftpm"
+message = "Package.resolved is invalid: {detail}"
+remediation = "regenerate Package.resolved with swift package resolve; the file must be the v1 object.pins or v2 pins JSON schema"
+
+[[diag]]
+code = "HBR-0504"
+crate = "hbr-swiftpm"
+message = "dump-package failed: {detail}"
+remediation = "the dump-package subprocess reported failure; check the manifest for syntax errors and that swift is on the scrubbed PATH"
+
+[[diag]]
+code = "HBR-0505"
+crate = "hbr-swiftpm"
+message = "dump-package output is invalid: {detail}"
+remediation = "the dump-package JSON does not match the documented schema; regenerate it with a current swift toolchain"
+
+[[diag]]
+code = "HBR-0506"
+crate = "hbr-swiftpm"
+message = "package target graph is invalid: {detail}"
+remediation = "check for duplicate target names and dependencies that reference undeclared targets or products"
