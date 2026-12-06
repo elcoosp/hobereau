@@ -1,5 +1,6 @@
-//! The [`ToolDriver`] seam (docs/ARCHITECTURE.md §5.4) and the script-driven
-//! [`FakeDriver`] for T2 fake-tool integration tests (§10).
+//! The script-driven [`FakeDriver`] for T2 fake-tool integration tests,
+//! over the [`ToolDriver`] seam that moved to hbr-exec in HM-07 (the
+//! single production spawn crate; docs/ARCHITECTURE.md A.6 Tools).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -10,43 +11,10 @@ use hbr_diag::Diagnostic;
 
 use crate::error::FixturesError;
 
-/// A tool invocation request (§5.4): argv, scrubbed env and cwd. `argv[0]`
-/// is the program name; `env` holds exactly the §6 whitelist the caller
-/// constructed; `cwd` is the directory relative scripted outputs resolve
-/// against.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ToolRequest {
-    /// The invocation argv; `argv[0]` names the tool.
-    pub argv: Vec<String>,
-    /// The scrubbed environment (§6 whitelist only).
-    pub env: BTreeMap<String, String>,
-    /// The working directory of the invocation.
-    pub cwd: PathBuf,
-}
-
-/// A tool invocation response (§5.4): exit status and captured streams.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ToolResponse {
-    /// The exit status of the tool.
-    pub exit: i32,
-    /// Captured stdout.
-    pub stdout: Vec<u8>,
-    /// Captured stderr.
-    pub stderr: Vec<u8>,
-}
-
-/// The single seam every crate drives tools through (§5.4). No crate calls
-/// `std::process::Command` directly except the `RealDriver` (hbr-toolchain)
-/// and the `cp -c` reflink helper in hbr-fs.
-pub trait ToolDriver: Send + Sync {
-    /// Runs one tool invocation.
-    ///
-    /// # Errors
-    ///
-    /// A [`Diagnostic`] with a registered HBR code; the [`FakeDriver`]
-    /// emits `HBR-0301` for an unmatched argv.
-    fn run(&self, req: &ToolRequest) -> Result<ToolResponse, Diagnostic>;
-}
+// The seam types are the hbr-exec ones (HM-07): one trait, one request and
+// one response shape for the whole workspace. This module re-exports them
+// so the existing fixture-facing import paths keep compiling.
+pub use hbr_exec::{ToolDriver, ToolRequest, ToolResponse};
 
 /// One scripted response: an argv prefix pattern, the recorded
 /// response and the files the step creates under the request's cwd.
@@ -85,7 +53,7 @@ impl ScriptStep {
     }
 }
 
-/// The recorded-script driver (§5.4): matches argv patterns against a
+/// The recorded-script driver: matches argv patterns against a
 /// script in script order, emits the recorded stdout/stderr/exit and writes
 /// the step's created files relative to the request cwd. Nothing spawns a
 /// process; T2 tests run with zero real tool invocations. An unmatched argv
