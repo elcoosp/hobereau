@@ -5,8 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use hbr_exec::ToolDriver;
 use hbr_fixtures::FixtureSet;
-use hbr_toolchain::ToolDriver;
 
 use crate::linker::{LinkOutput, Linker, LinkerCaps, LinkerId, link_request, probe_linker};
 use crate::request::LinkRequest;
