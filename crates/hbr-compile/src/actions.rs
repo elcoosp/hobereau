@@ -14,9 +14,9 @@ use std::sync::Arc;
 
 use hbr_cas::{ActionKey, Domain, KeyInput};
 use hbr_diag::Diagnostic;
+use hbr_exec::{EnvPolicy, ToolDriver, ToolRequest, ToolResponse};
 use hbr_fs::{PathToken, StatCache, write_atomic};
 use hbr_graph::{Action, ActionId, ActionOutput, ExecCtx};
-use hbr_toolchain::{ToolDriver, ToolEnv, ToolRequest, ToolResponse};
 
 use crate::error::{CompileError, CompileResult};
 use crate::filemap::{module_map_file, output_file_map};
@@ -186,7 +186,7 @@ impl SwiftModuleAction {
 /// scrubber, `TMPDIR` is redirected under the build scratch (§6, §7).
 fn scrubbed_env(env_path: &str, ctx: &ExecCtx) -> BTreeMap<String, String> {
     let raw = BTreeMap::from([("PATH".to_owned(), env_path.to_owned())]);
-    ToolEnv::from_env(&raw, &ctx.scratch_dir).scrub()
+    EnvPolicy::from_env(&raw, &ctx.scratch_dir).scrub()
 }
 
 /// Invokes one tool through the §5.4 seam. Driver rejections (e.g. the
@@ -202,8 +202,8 @@ fn invoke(
         argv: argv.to_vec(),
         env: scrubbed_env(env_path, ctx),
         cwd: root.to_path_buf(),
-
-        ..Default::default()
+        tag: "compile".to_owned(),
+        ..ToolRequest::default()
     };
     driver.run(&request)
 }
