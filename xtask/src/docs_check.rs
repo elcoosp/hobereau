@@ -346,7 +346,7 @@ mod tests {
         let rows = parse_index(roadmap).expect("rows");
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].size, "M");
-        assert!(rows[0].depends_on.is_empty());
+        assert_eq!(rows[0].depends_on.len(), 0);
         assert_eq!(rows[1].depends_on, BTreeSet::from(["HM-01".to_owned()]));
     }
 }
