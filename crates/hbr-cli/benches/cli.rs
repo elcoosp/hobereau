@@ -10,8 +10,8 @@ use std::sync::Arc;
 use criterion::{Criterion, criterion_group, criterion_main};
 
 use hbr_cli::pipeline::Pipeline;
+use hbr_exec::ToolDriver;
 use hbr_link::BackendConfig;
-use hbr_toolchain::ToolDriver;
 
 /// A pipeline over a scratch root with the no-op driver: `plan` invokes no
 /// tools, so the bench measures the manifest/package loading, source
