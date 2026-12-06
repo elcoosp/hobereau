@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use hbr_toolchain::{ToolDriver, ToolRequest, ToolResponse};
+use hbr_exec::{ToolDriver, ToolRequest, ToolResponse};
 
 /// A scripted driver: prefix-matched steps plus an invocation log.
 pub struct ScriptedDriver {
@@ -31,13 +31,11 @@ impl ScriptedDriver {
                 .iter()
                 .map(|(pattern, exit, stdout, stderr)| ScriptedStep {
                     pattern: pattern.iter().map(ToString::to_string).collect(),
-                    response: ToolResponse {
-                        exit: *exit,
-                        stdout: stdout.as_bytes().to_vec(),
-                        stderr: stderr.as_bytes().to_vec(),
-
-                        ..Default::default()
-                    },
+                    response: ToolResponse::plain(
+                        *exit,
+                        stdout.as_bytes().to_vec(),
+                        stderr.as_bytes().to_vec(),
+                    ),
                 })
                 .collect(),
             requests: Mutex::new(Vec::new()),
@@ -81,6 +79,5 @@ impl ToolDriver for ScriptedDriver {
 /// A scrubbed §6 env for requests, built through the hbr-toolchain
 /// scrubber exactly as the real path would.
 pub fn scrubbed_env() -> BTreeMap<String, String> {
-    hbr_toolchain::ToolEnv::from_env(&BTreeMap::new(), &PathBuf::from("/tmp/hbr-spm-test-tmp"))
-        .scrub()
+    hbr_exec::EnvPolicy::from_env(&BTreeMap::new(), &PathBuf::from("/tmp/hbr-spm-test-tmp")).scrub()
 }
