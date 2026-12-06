@@ -29,5 +29,5 @@ pub use digest::{Digest, HashPolicy, StreamingDigest};
 pub use error::{FsError, FsResult};
 pub use stat_cache::{CacheLoad, StatCache};
 pub use token::{CaseFoldSet, PathToken};
-pub use volume::{CloneFn, ProbeFn, VolumeCaps, VolumeCache};
+pub use volume::{CloneFn, ProbeFn, VolumeCache, VolumeCaps};
 pub use walk::{WalkIter, WalkOptions, walk_iter, walk_sorted, walk_sorted_with};
