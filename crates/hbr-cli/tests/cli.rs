@@ -328,3 +328,87 @@ fn clean_removes_build_outputs_and_repo_state() {
     assert!(!root.join(".hobereau").exists(), "repo state removed");
     assert!(root.join("cache").exists(), "the cache dir is untouched");
 }
+
+/// The resource path the demo app carries (the mutation target of the
+/// HM-13 wire-up test).
+fn demo_resource(root: &Path) -> std::path::PathBuf {
+    root.join("Sources/HelloApp/Assets/carrot.txt")
+}
+
+/// HM-13 (docs/ARCHITECTURE.md §13, docs/HM-13-SIGN.md §4): the build
+/// pipeline re-seals every assembled bundle — the summary carries the
+/// code-signature evidence, and a resource-only mutation re-seals to a
+/// different blob while the link digest stays unchanged (no re-link for
+/// a resource edit, the HM-11 A3 shape).
+#[test]
+fn hm13_a_resource_only_mutation_re_seals_the_bundle() {
+    let root = scratch("hm13-sign");
+    let developer_dir = fake_developer_dir("hm13-dev");
+    install_demo_app(&root);
+    let fake = driver(&ld_path(&developer_dir));
+    let pipeline = pipeline_for(&root, &developer_dir, &fake);
+
+    let first = pipeline::build(&pipeline).expect("first build");
+    let signature = first["targets"][0]["code_signature"]
+        .as_object()
+        .expect("the build carries re-seal evidence");
+    let first_blob = signature["blob_sha256"].as_str().expect("blob digest");
+    assert_eq!(signature["mechanism"], "appended");
+    assert_eq!(first_blob.len(), 64);
+    let first_resources = signature["code_resources_sha256"]
+        .as_str()
+        .expect("CodeResources digest");
+    let invocations_before = fake.invocations().len();
+
+    // The bundle mutation: one resource byte changes, no re-link.
+    std::fs::write(demo_resource(&root), b"mutated carrot for HM-13\n").expect("resource mutated");
+    let second = pipeline::build(&pipeline).expect("second build");
+    let second_signature = second["targets"][0]["code_signature"]
+        .as_object()
+        .expect("re-seal evidence");
+    assert_ne!(
+        first_blob,
+        second_signature["blob_sha256"]
+            .as_str()
+            .expect("blob digest"),
+        "the mutated bundle re-seals to a different blob (the HM-13 pin)"
+    );
+    assert_ne!(
+        first_resources,
+        second_signature["code_resources_sha256"]
+            .as_str()
+            .expect("CodeResources digest"),
+        "CodeResources tracks the mutated resource"
+    );
+    assert_eq!(
+        binary_digest(&first, "HelloApp"),
+        binary_digest(&second, "HelloApp"),
+        "a resource-only edit re-links nothing (HM-11 A3 at the CLI level)"
+    );
+    assert_eq!(
+        fake.invocations().len(),
+        invocations_before,
+        "the re-seal is pure Rust: zero tool invocations"
+    );
+
+    // The journal carries the sign-domain events (§5.2 domain set).
+    let journal = second["journal"].as_str().expect("journal path");
+    let events: Vec<serde_json::Value> = std::fs::read_to_string(journal)
+        .expect("journal read")
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(|line| serde_json::from_str(line).expect("journal line is JSON"))
+        .collect();
+    assert!(
+        events
+            .iter()
+            .any(|event| event["event"] == "action_start" && event["domain"] == "sign"),
+        "the sign stage journals action_start: {events:?}"
+    );
+    assert!(
+        events
+            .iter()
+            .any(|event| event["event"] == "action_end" && event["domain"] == "sign"),
+        "the sign stage journals action_end"
+    );
+}
