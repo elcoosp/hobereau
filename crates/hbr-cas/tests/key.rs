@@ -28,9 +28,9 @@ fn fixture(label: &str, content: &[u8]) -> (PathBuf, KeyInput) {
     let root = scratch(label);
     std::fs::create_dir_all(root.join("src/app")).expect("fixture dirs");
     std::fs::write(root.join("src/app/main.swift"), content).expect("fixture file");
-    let mut cache = StatCache::new();
+    let cache = StatCache::new();
     let token = PathToken::new("src/app/main.swift").expect("valid token");
-    let digest = cache.digest(&root, &token).expect("digest");
+    let digest = cache.digest(&root, &token).expect("digest").to_hex();
     let input = KeyInput {
         domain: Domain::Swiftc,
         toolchain_fingerprint: "toolchain-fake-1".to_owned(),
@@ -184,8 +184,8 @@ fn a2_one_byte_input_change_changes_the_key() {
 
     std::fs::write(root.join("src/app/other.swift"), b"payload-B").expect("one-byte sibling");
     let token = PathToken::new("src/app/other.swift").expect("valid token");
-    let mut cache = StatCache::new();
-    let digest = cache.digest(&root, &token).expect("digest");
+    let cache = StatCache::new();
+    let digest = cache.digest(&root, &token).expect("digest").to_hex();
     let mut input_b = input;
     input_b.inputs = BTreeMap::from([(token, digest)]);
     let key_b = ActionKey::build(&input_b, &root).expect("key b");
@@ -212,8 +212,11 @@ fn a2_stat_triple_change_with_same_content_does_not_change_the_key() {
     drop(file);
 
     let token = PathToken::new("src/app/main.swift").expect("valid token");
-    let mut cache = StatCache::new();
-    let digest = cache.digest(&root, &token).expect("digest after touch");
+    let cache = StatCache::new();
+    let digest = cache
+        .digest(&root, &token)
+        .expect("digest after touch")
+        .to_hex();
     let mut input_b = input;
     input_b.inputs = BTreeMap::from([(token, digest)]);
     let key_b = ActionKey::build(&input_b, &root).expect("key b");
