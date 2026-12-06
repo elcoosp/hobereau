@@ -1,0 +1,18 @@
+warning[HBR-0012]: path token collides on a case-insensitive volume: @repo/src/App.swift vs @repo/src/app.swift
+  --> src/app.swift:2:9
+   |
+ 2 |     let app = App()
+   |         ^^^
+   |
+  the second path differs only by case
+  --> src/App.swift:6:9
+   |
+ 6 | }
+   |         ^^^
+   |
+  the first path registered here
+  remediation: rename one of the two paths so they differ beyond case
+  note: existing = @repo/src/App.swift
+  note: new = @repo/src/app.swift
+  note: origin = hbr-fs
+  note: the volume folds case; only one of the two can exist
