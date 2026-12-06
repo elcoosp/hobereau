@@ -16,13 +16,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
+use hbr_exec::ToolDriver;
 use hbr_fixtures::FixtureSet;
 use hbr_fs::PathToken;
 use hbr_link::{
     BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkRequest, LinkSession, Linker, LinkerId,
     OutputKind, PeregrineLinker, verify_identity,
 };
-use hbr_toolchain::ToolDriver;
 
 /// The ld64-shaped argv carries `-o` right after the tool, so fake-driver
 /// patterns can address one output per step.
