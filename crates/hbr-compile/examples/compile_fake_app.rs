@@ -22,10 +22,11 @@ use hbr_compile::{
     ClangUnit, CompileConfig, clang_action, normalize_depfile, parse_scan_dependencies,
     scan_action, swift_module_actions, target_compile_actions,
 };
-use hbr_fixtures::{FakeDriver, ScriptStep, ToolResponse};
+use hbr_exec::ToolDriver;
+use hbr_exec::ToolResponse;
+use hbr_fixtures::{FakeDriver, ScriptStep};
 use hbr_graph::{Action, ActionGraph, ActionId, Journal, Scheduler};
 use hbr_model::{Platform, Product, Target};
-use hbr_toolchain::ToolDriver;
 
 /// A tiny deterministic Mach-O payload for the fake compile products.
 fn object_bytes(stem: &str) -> Vec<u8> {
@@ -49,12 +50,7 @@ const SCAN_JSON: &str = r#"{"modules": [
 
 /// A minimal successful tool response.
 fn ok_response() -> ToolResponse {
-    ToolResponse {
-        exit: 0,
-        stdout: Vec::new(),
-        stderr: Vec::new(),
-        ..Default::default()
-    }
+    ToolResponse::plain(0, Vec::new(), Vec::new())
 }
 
 /// The scripted §5.4 tools: clang emits the object and the `.d` the real
@@ -74,13 +70,7 @@ fn fake_script(root: &Path) -> FakeDriver {
             ),
         ScriptStep::new(
             &["swift-frontend", "-frontend", "-scan-dependencies"],
-            ToolResponse {
-                exit: 0,
-                stdout: SCAN_JSON.as_bytes().to_vec(),
-                stderr: Vec::new(),
-
-                ..Default::default()
-            },
+            ToolResponse::plain(0, SCAN_JSON.as_bytes().to_vec(), Vec::new()),
         ),
         ScriptStep::new(
             &["swiftc", "-emit-module", "-module-name", "HelloCore"],
