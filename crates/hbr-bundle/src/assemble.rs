@@ -9,9 +9,10 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
-use hbr_cas::{ActionKey, Domain, KeyInput};
-use hbr_fs::{FileCopy, PathToken, walk_sorted, write_atomic};
+use hbr_cas::{ActionKey, Domain, KeyBuilder};
+use hbr_fs::{Digest, FileCopy, PathToken, walk_sorted, write_atomic};
 
 use crate::error::{BundleError, BundleResult};
 use crate::plan::BundlePlan;
@@ -131,9 +132,9 @@ pub struct BundleKeyInput {
     /// The SDK fingerprint (hbr-toolchain, HM-06); empty when no SDK was
     /// probed.
     pub sdk_fingerprint: String,
-    /// The linked executable: `(PathToken, content digest)`.
+    /// The linked executable: `(PathToken, content digest hex)`.
     pub executable: (PathToken, String),
-    /// The resources: sorted `(PathToken, content digest)` pairs.
+    /// The resources: sorted `(PathToken, content digest hex)` pairs.
     pub resources: BTreeMap<PathToken, String>,
     /// The BLAKE3 digest of the canonical Info.plist
     /// ([`InfoPlist::digest_hex`](crate::InfoPlist::digest_hex)).
@@ -146,36 +147,40 @@ pub struct BundleKeyInput {
     pub min_os: String,
 }
 
-/// Builds the bundle state key (`hbr:v1:bundle:<blake3-hex>`, §5.2): the
-/// §5.2 preimage with an empty argv (no tool runs), the executable and
-/// resources as sorted input digests and the key-affecting settings
+/// Builds the bundle state key (`hbr:v1:bundle:<blake3-hex>`, A.6): the
+/// HM-09 TLV preimage with an empty argv (no tool runs), the executable and
+/// resources as sorted typed input digests and the key-affecting settings
 /// (`product`, `platform`, `min_os`, `info_plist`). Identical inputs from
-/// two roots produce equal keys (§5.2 A2 convention).
+/// two roots produce equal keys (HM-09 A2) — no root is needed because the
+/// bundle preimage has no path-bearing argv to rewrite.
 ///
 /// # Errors
 ///
-/// [`BundleError::KeyInvalid`] (`HBR-0806`) when the preimage cannot be
-/// built.
-pub fn state_key(input: &BundleKeyInput, root: &Path) -> BundleResult<ActionKey> {
-    let mut resources = input.resources.clone();
-    resources.insert(input.executable.0.clone(), input.executable.1.clone());
-    let settings = BTreeMap::from([
-        ("product".to_owned(), input.product.clone()),
-        ("platform".to_owned(), input.platform.clone()),
-        ("min_os".to_owned(), input.min_os.clone()),
-        ("info_plist".to_owned(), input.info_plist_digest.clone()),
-    ]);
-    let key_input = KeyInput {
-        domain: Domain::Bundle,
-        toolchain_fingerprint: input.toolchain_fingerprint.clone(),
-        sdk_fingerprint: input.sdk_fingerprint.clone(),
-        argv: Vec::new(),
-        inputs: resources,
-        settings,
+/// [`BundleError::KeyInvalid`] (`HBR-0806`) when a digest hex does not
+/// parse into a typed [`Digest`].
+pub fn state_key(input: &BundleKeyInput) -> BundleResult<ActionKey> {
+    let digest_of = |hex: &String| {
+        Digest::from_str(hex).map_err(|e| BundleError::KeyInvalid {
+            detail: e.to_string(),
+        })
     };
-    ActionKey::build(&key_input, root).map_err(|e| BundleError::KeyInvalid {
-        detail: e.to_string(),
-    })
+    let mut resources = BTreeMap::new();
+    for (token, hex) in &input.resources {
+        resources.insert(token.clone(), digest_of(hex)?);
+    }
+    resources.insert(input.executable.0.clone(), digest_of(&input.executable.1)?);
+    let mut builder = KeyBuilder::new(Domain::Bundle)
+        .toolchain_fingerprint(input.toolchain_fingerprint.clone())
+        .sdk_fingerprint(input.sdk_fingerprint.clone());
+    for (token, digest) in resources {
+        builder = builder.input(token, digest);
+    }
+    builder = builder
+        .setting("product", input.product.clone())
+        .setting("platform", input.platform.clone())
+        .setting("min_os", input.min_os.clone())
+        .setting("info_plist", input.info_plist_digest.clone());
+    Ok(ActionKey::of(&builder.build()))
 }
 
 /// Removes an existing bundle tree so assembly is idempotent.
