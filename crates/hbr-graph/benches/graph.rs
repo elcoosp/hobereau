@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use criterion::{Criterion, criterion_group, criterion_main};
 
-use hbr_cas::{ActionCache, ActionKey, ArgToken, CasStore, Domain, KeyBuilder};
+use hbr_cas::{ActionCache, ActionKey, ArgToken, CasStore, Domain, KeyBuilder, KeyPreimage};
 use hbr_diag::Diagnostic;
 use hbr_events::{BuildId, Journal};
 use hbr_graph::{
@@ -228,8 +228,216 @@ fn bench_hm13(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_plan, bench_schedule, bench_hm13, bench_hm14);
+criterion_group!(
+    benches,
+    bench_plan,
+    bench_schedule,
+    bench_hm13,
+    bench_hm14,
+    bench_hm15
+);
 criterion_main!(benches);
+
+/// A bench producer: a preimage over one fake input, payload = its id.
+struct BenchProducer {
+    id: ActionId,
+    preimage: KeyPreimage,
+}
+
+impl Action for BenchProducer {
+    fn id(&self) -> ActionId {
+        self.id.clone()
+    }
+    fn kind(&self) -> ActionKind {
+        ActionKind::compile()
+    }
+    fn key(&self) -> ActionKey {
+        ActionKey::of(&self.preimage)
+    }
+    fn preimage(&self) -> Option<KeyPreimage> {
+        Some(self.preimage.clone())
+    }
+    fn deps(&self) -> &[ActionId] {
+        &[]
+    }
+    fn run(&self, _ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
+        Ok(ActionOutput {
+            payload: format!("{} output", self.id).into_bytes(),
+        })
+    }
+}
+
+/// A bench dependent declaring every producer's slot 0 as an
+/// [`hbr_graph::ActionInput::Output`] input, so its key is re-keyed from
+/// all 512 producer output digests (HM-15 constructive traces).
+struct BenchDependent {
+    id: ActionId,
+    preimage: KeyPreimage,
+    producers: Vec<ActionId>,
+}
+
+impl Action for BenchDependent {
+    fn id(&self) -> ActionId {
+        self.id.clone()
+    }
+    fn kind(&self) -> ActionKind {
+        ActionKind::compile()
+    }
+    fn key(&self) -> ActionKey {
+        ActionKey::of(&self.preimage)
+    }
+    fn preimage(&self) -> Option<KeyPreimage> {
+        Some(self.preimage.clone())
+    }
+    fn deps(&self) -> &[ActionId] {
+        &self.producers
+    }
+    fn inputs(&self) -> Vec<hbr_graph::ActionInput> {
+        self.producers
+            .iter()
+            .map(|producer| hbr_graph::ActionInput::Output {
+                action: producer.clone(),
+                slot: 0,
+            })
+            .collect()
+    }
+    fn run(&self, _ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
+        Ok(ActionOutput {
+            payload: format!("{} output", self.id).into_bytes(),
+        })
+    }
+}
+
+/// HM-15 benchmarks (the no-op rebuild path: the plan's A.8 strategy is
+/// "do not do the work" — cutoff, stat pass, records): a 512-producer
+/// graph plus one dependent re-keyed from all 512 output digests. The
+/// measured iteration is the second build with the state store attached:
+/// state load, constructive-trace re-key, two-level resolve (every action
+/// cutoffs to a cache hit), record rewrite and stat-cache persist.
+const PRODUCERS: usize = 512;
+
+/// The HM-15 cutoff graph: `PRODUCERS` independent producers plus one
+/// dependent re-keyed from every producer's slot 0 output digest.
+fn cutoff_graph() -> std::sync::Arc<ActionGraph> {
+    std::sync::Arc::new({
+        let mut graph = ActionGraph::new();
+        let mut producer_ids = Vec::with_capacity(PRODUCERS);
+        for index in 0..PRODUCERS {
+            let id = format!("prod-{index:04}");
+            let preimage = KeyBuilder::new(Domain::Clang)
+                .toolchain_fingerprint("bench-toolchain")
+                .sdk_fingerprint("bench-sdk")
+                .arg(ArgToken::lit(format!("clang {id}")))
+                .input(
+                    hbr_fs::PathToken::new(format!("src/file_{index:04}.c")).expect("token"),
+                    hbr_fs::Digest::of_bytes(format!("content {index}").as_bytes()),
+                )
+                .build();
+            producer_ids.push(ActionId::new(&id).expect("id"));
+            graph
+                .add(std::sync::Arc::new(BenchProducer {
+                    id: ActionId::new(&id).expect("id"),
+                    preimage,
+                }))
+                .expect("added");
+        }
+        let dependent = KeyBuilder::new(Domain::Clang)
+            .toolchain_fingerprint("bench-toolchain")
+            .sdk_fingerprint("bench-sdk")
+            .arg(ArgToken::lit("link"))
+            .input(
+                hbr_fs::PathToken::new("build/app").expect("token"),
+                hbr_fs::Digest::of_bytes(b"app"),
+            )
+            .build();
+        graph
+            .add(std::sync::Arc::new(BenchDependent {
+                id: ActionId::new("app").expect("id"),
+                preimage: dependent,
+                producers: producer_ids,
+            }))
+            .expect("added");
+        graph
+    })
+}
+
+fn bench_hm15(c: &mut Criterion) {
+    let mut group = c.benchmark_group("graph_cutoff_hm15");
+    group.sample_size(10);
+
+    let cache_dir = scratch("hm15-cutoff");
+
+    let graph = cutoff_graph();
+    // Seed: build 1 runs everything and stores under the (re-keyed) keys.
+    let provider = std::sync::Arc::new(
+        CasCache::new(
+            std::sync::Arc::new(CasStore::open(&cache_dir).expect("store opens")),
+            ActionCache::open(&cache_dir).expect("action cache opens"),
+        )
+        .with_discovery(&cache_dir, DiscoveryConfig::new(&cache_dir))
+        .expect("discovery opens"),
+    ) as std::sync::Arc<dyn CacheProvider>;
+    let state = hbr_graph::StateStore::open(&cache_dir.join("state")).expect("state opens");
+    let seed_journal = std::sync::Arc::new(
+        Journal::open(&cache_dir, &BuildId::parse("bench-hm15-seed").expect("id"))
+            .expect("journal"),
+    );
+    let seed_report = tokio::runtime::Runtime::new()
+        .expect("runtime")
+        .block_on(async {
+            Scheduler::new(
+                std::sync::Arc::clone(&graph),
+                std::sync::Arc::clone(&provider),
+                seed_journal,
+                4,
+                BuildId::parse("bench-hm15-seed").expect("id"),
+                &cache_dir,
+            )
+            .with_state(state)
+            .run()
+            .await
+            .expect("runs")
+        });
+    assert_eq!(
+        seed_report.ran,
+        PRODUCERS + 1,
+        "the seed build runs every action"
+    );
+
+    // The measured no-op rebuild: cutoffs everywhere, zero executions.
+    group.throughput(criterion::Throughput::Elements(PRODUCERS as u64 + 1));
+    group.bench_function("no_op_rebuild_513_cutoff", |b| {
+        b.iter(|| {
+            let journal = std::sync::Arc::new(
+                Journal::open(&cache_dir, &BuildId::parse("bench-hm15-noop").expect("id"))
+                    .expect("journal"),
+            );
+            let state = hbr_graph::StateStore::open(&cache_dir.join("state")).expect("state opens");
+            let report = tokio::runtime::Runtime::new()
+                .expect("runtime")
+                .block_on(async {
+                    Scheduler::new(
+                        std::sync::Arc::clone(&graph),
+                        std::sync::Arc::clone(&provider),
+                        journal,
+                        4,
+                        BuildId::parse("bench-hm15-noop").expect("id"),
+                        &cache_dir,
+                    )
+                    .with_state(state)
+                    .run()
+                    .await
+                    .expect("runs")
+                });
+            assert_eq!(
+                black_box(report).cached,
+                PRODUCERS + 1,
+                "every action cutoffs to a cache hit"
+            );
+        });
+    });
+    group.finish();
+}
 
 /// HM-14 benchmarks (HM-14 Performance: the two-level lookup is on the
 /// no-op rebuild path, so both the depfile parse and the manifest verify
