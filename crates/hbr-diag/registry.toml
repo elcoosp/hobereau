@@ -452,6 +452,48 @@ message = "unknown target dependency: {target} depends on {dependency}"
 remediation = "add the named target to the project or change the dependency kind; only target-kind edges resolve locally"
 
 [[diag]]
+code = "HBR-0413"
+name = "settings_modifier_unknown"
+crate = "hbr-model"
+message = "unknown settings modifier: {detail}"
+remediation = "use one of the documented modifiers: identifier, c99extidentifier, rfc1034identifier, lower, upper, base, dir, file, suffix, standardizepath, quote or default=value; unknown modifiers fail closed"
+
+[[diag]]
+code = "HBR-0414"
+name = "settings_cycle"
+crate = "hbr-model"
+message = "settings expansion cycle: {path}"
+remediation = "break the self-referencing setting; the message names the cycle path and $(inherited) pulls the lower-layer value explicitly"
+
+[[diag]]
+code = "HBR-0415"
+name = "settings_condition_invalid"
+crate = "hbr-model"
+message = "conditional setting is invalid: {detail}"
+remediation = "write conditions as key[sdk=pattern][arch=pattern] with fnmatch-style patterns; only the sdk and arch parameters are supported until the platform model widens with HM-66"
+
+[[diag]]
+code = "HBR-0416"
+name = "config_unknown_key"
+crate = "hbr-model"
+message = "unknown config key: {detail}"
+remediation = "compare the key against the generated JSON schema and the A.11 layer table; fix or remove the key"
+
+[[diag]]
+code = "HBR-0417"
+name = "config_invalid_value"
+crate = "hbr-model"
+message = "config value is invalid: {detail}"
+remediation = "fix the value type or content per the schema (booleans are true/false, jobs is a non-negative integer); reserved tables stay empty until their milestone lands"
+
+[[diag]]
+code = "HBR-0418"
+name = "config_schema_version_unsupported"
+crate = "hbr-model"
+message = "config schema version is unsupported: {detail}"
+remediation = "pin schema_version = 1 or upgrade hobereau; the migration framework reports the current version and its steps"
+
+[[diag]]
 code = "HBR-0501"
 name = "manifest_unreadable"
 crate = "hbr-swiftpm"
