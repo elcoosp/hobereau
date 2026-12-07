@@ -3,10 +3,12 @@
 //! *section* type is [`ProjectSection`] — the IR node of the same role is
 //! [`crate::Project`].
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::Deserialize;
 
+use crate::config::{ConfigValue, RESERVED_TABLES};
 use crate::error::{ModelError, ModelResult};
 use crate::product::Platform;
 
@@ -24,6 +26,16 @@ pub enum LinkBackend {
 }
 
 impl LinkBackend {
+    /// The canonical lowercase name (`"auto"`, `"peregrine"`, `"ld64"`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            LinkBackend::Auto => "auto",
+            LinkBackend::Peregrine => "peregrine",
+            LinkBackend::Ld64 => "ld64",
+        }
+    }
+
     fn from_manifest_text(text: &str) -> ModelResult<Self> {
         match text {
             "auto" => Ok(LinkBackend::Auto),
@@ -86,6 +98,17 @@ pub struct BuildSection {
     pub jobs: u32,
 }
 
+/// A reserved configuration table (`[targets]`, `[destinations]`,
+/// `[signing]`, `[unstable]`; HM-20 scope: "reserved … tables"). Phase 1
+/// carries no semantics for them (the HM-20 fence): an empty table is
+/// legal, any content fails closed with `HBR-0417`. Presence is
+/// observable via the [`Manifest`] fields so later milestones can detect
+/// authored-but-unimplemented intent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReservedTable {
+    _private: (),
+}
+
 /// The parsed `hobereau.toml` manifest (A.11 phase-1 schema; additive changes
 /// only — unknown keys are tolerated so older parsers read newer files).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,6 +123,14 @@ pub struct Manifest {
     pub cache: CacheSection,
     /// The `[build]` section with its documented defaults.
     pub build: BuildSection,
+    /// The reserved `[targets]` table (HM-70 owns the semantics).
+    pub targets: Option<ReservedTable>,
+    /// The reserved `[destinations]` table (HM-38 owns the semantics).
+    pub destinations: Option<ReservedTable>,
+    /// The reserved `[signing]` table (HM-80 owns the semantics).
+    pub signing: Option<ReservedTable>,
+    /// The reserved `[unstable]` table (docs milestones own the gates).
+    pub unstable: Option<ReservedTable>,
 }
 
 /// Serde view of the manifest: every field optional so the documented A.11
@@ -191,6 +222,10 @@ impl Manifest {
             Some(text) => LinkBackend::from_manifest_text(text)?,
         };
 
+        // Reserved tables (HM-20): present-but-empty is legal, any
+        // content fails closed with the table named.
+        let reserved = check_reserved_tables(text)?;
+
         Ok(Manifest {
             project: ProjectSection {
                 name,
@@ -217,7 +252,77 @@ impl Manifest {
             build: BuildSection {
                 jobs: raw.build.jobs.unwrap_or(0),
             },
+            targets: reserved.contains("targets").then(ReservedTable::default),
+            destinations: reserved
+                .contains("destinations")
+                .then(ReservedTable::default),
+            signing: reserved.contains("signing").then(ReservedTable::default),
+            unstable: reserved.contains("unstable").then(ReservedTable::default),
         })
+    }
+
+    /// The manifest's typed values, flattened to the dotted config keys
+    /// the layered configuration resolves over (HM-20). The optional
+    /// fields appear only when set; this mapping is the type-side half
+    /// of the A4 schema drift test.
+    #[must_use]
+    pub fn config_entries(&self) -> BTreeMap<String, ConfigValue> {
+        let mut entries = BTreeMap::new();
+        entries.insert(
+            "project.name".to_owned(),
+            ConfigValue::Text(self.project.name.clone()),
+        );
+        entries.insert(
+            "project.platforms".to_owned(),
+            ConfigValue::List(
+                self.project
+                    .platforms
+                    .iter()
+                    .map(Platform::to_string)
+                    .collect(),
+            ),
+        );
+        entries.insert(
+            "project.min_os".to_owned(),
+            ConfigValue::Text(self.project.min_os.clone()),
+        );
+        if let Some(identifier) = &self.project.bundle_identifier {
+            entries.insert(
+                "project.bundle_identifier".to_owned(),
+                ConfigValue::Text(identifier.clone()),
+            );
+        }
+        if let Some(developer_dir) = self
+            .toolchain
+            .as_ref()
+            .and_then(|toolchain| toolchain.developer_dir.as_deref())
+        {
+            entries.insert(
+                "toolchain.developer_dir".to_owned(),
+                ConfigValue::Text(developer_dir.to_owned()),
+            );
+        }
+        entries.insert(
+            "link.backend".to_owned(),
+            ConfigValue::Text(self.link.backend.as_str().to_owned()),
+        );
+        entries.insert(
+            "link.peregrine".to_owned(),
+            ConfigValue::Text(self.link.peregrine.clone()),
+        );
+        entries.insert(
+            "cache.dir".to_owned(),
+            ConfigValue::Text(self.cache.dir.clone()),
+        );
+        entries.insert(
+            "cache.verify".to_owned(),
+            ConfigValue::Flag(self.cache.verify),
+        );
+        entries.insert(
+            "build.jobs".to_owned(),
+            ConfigValue::Integer(i64::from(self.build.jobs)),
+        );
+        entries
     }
 
     /// Loads and parses the manifest from a path.
@@ -231,6 +336,128 @@ impl Manifest {
             .map_err(|error| invalid(format!("could not read {}: {error}", path.display())))?;
         Self::from_toml_str(&text)
     }
+}
+
+/// Parses a partial configuration document into the dotted typed entries
+/// it sets (HM-20: the layered text layers carry sections independently —
+/// the user config layer has no `[project]`). Unlike
+/// [`Manifest::from_toml_str`] this requires no `[project]`; everything
+/// that IS present is validated the same way (platforms, backend,
+/// reserved tables fail closed).
+///
+/// # Errors
+///
+/// [`ModelError::Manifest`] (`HBR-0401`) on parse or value failures,
+/// [`ModelError::UnknownPlatform`] (`HBR-0404`) for unknown platforms,
+/// [`ModelError::ConfigInvalidValue`] (`HBR-0417`) for reserved-table
+/// content.
+pub(crate) fn partial_entries(text: &str) -> ModelResult<BTreeMap<String, ConfigValue>> {
+    let raw: ManifestToml =
+        toml::from_str(text).map_err(|error| invalid(format!("TOML parse failed: {error}")))?;
+    check_reserved_tables(text)?;
+    let mut entries = BTreeMap::new();
+    if let Some(project) = &raw.project {
+        if let Some(name) = project.name.as_deref().filter(|name| !name.is_empty()) {
+            entries.insert(
+                "project.name".to_owned(),
+                ConfigValue::Text(name.to_owned()),
+            );
+        }
+        if let Some(platforms) = &project.platforms {
+            let mut values = Vec::with_capacity(platforms.len());
+            for platform in platforms {
+                values.push(Platform::from_name(platform)?.to_string());
+            }
+            entries.insert("project.platforms".to_owned(), ConfigValue::List(values));
+        }
+        if let Some(min_os) = project
+            .min_os
+            .as_deref()
+            .filter(|min_os| !min_os.is_empty())
+        {
+            entries.insert(
+                "project.min_os".to_owned(),
+                ConfigValue::Text(min_os.to_owned()),
+            );
+        }
+        if let Some(identifier) = project
+            .bundle_identifier
+            .as_deref()
+            .filter(|identifier| !identifier.is_empty())
+        {
+            entries.insert(
+                "project.bundle_identifier".to_owned(),
+                ConfigValue::Text(identifier.to_owned()),
+            );
+        }
+    }
+    if let Some(developer_dir) = raw
+        .toolchain
+        .as_ref()
+        .and_then(|toolchain| toolchain.developer_dir.as_deref())
+    {
+        entries.insert(
+            "toolchain.developer_dir".to_owned(),
+            ConfigValue::Text(developer_dir.to_owned()),
+        );
+    }
+    if let Some(backend) = raw.link.backend.as_deref() {
+        entries.insert(
+            "link.backend".to_owned(),
+            ConfigValue::Text(
+                LinkBackend::from_manifest_text(backend)?
+                    .as_str()
+                    .to_owned(),
+            ),
+        );
+    }
+    if let Some(peregrine) = raw.link.peregrine.as_deref() {
+        entries.insert(
+            "link.peregrine".to_owned(),
+            ConfigValue::Text(peregrine.to_owned()),
+        );
+    }
+    if let Some(dir) = raw.cache.dir.as_deref() {
+        entries.insert("cache.dir".to_owned(), ConfigValue::Text(dir.to_owned()));
+    }
+    if let Some(verify) = raw.cache.verify {
+        entries.insert("cache.verify".to_owned(), ConfigValue::Flag(verify));
+    }
+    if let Some(jobs) = raw.build.jobs {
+        entries.insert(
+            "build.jobs".to_owned(),
+            ConfigValue::Integer(i64::from(jobs)),
+        );
+    }
+    Ok(entries)
+}
+
+/// The reserved-table contract (HM-20): present-but-empty is legal, any
+/// content fails closed with the table named. Returns the set of tables
+/// present in the document.
+fn check_reserved_tables(text: &str) -> ModelResult<BTreeSet<String>> {
+    let raw_table: toml::Table =
+        toml::from_str(text).map_err(|error| invalid(format!("TOML parse failed: {error}")))?;
+    let mut reserved = BTreeSet::new();
+    for table in RESERVED_TABLES {
+        let Some(value) = raw_table.get(table) else {
+            continue;
+        };
+        let contents = value
+            .as_table()
+            .ok_or_else(|| invalid(format!("[{table}] must be a table")))?;
+        if !contents.is_empty() {
+            return Err(ModelError::ConfigInvalidValue {
+                detail: format!(
+                    "[{table}] is a reserved table and carries no keys until its milestone \
+                     lands; remove the {} key(s) inside it",
+                    contents.len()
+                ),
+            });
+        }
+        reserved.insert((*table).to_owned());
+    }
+    Ok(reserved)
 }
 
 #[cfg(test)]
