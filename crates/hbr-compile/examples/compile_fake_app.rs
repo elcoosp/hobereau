@@ -129,7 +129,10 @@ fn main() {
     let target = Target {
         name: "HelloApp".to_owned(),
         product: Product::Application,
-        platform: Platform::MacOs,
+        platforms: vec![Platform::MacOs],
+        headers: Vec::new(),
+        phases: Vec::new(),
+        provenance: None,
         min_os: "13.0".to_owned(),
         sources: vec![
             "src/bridge.c".to_owned(),
