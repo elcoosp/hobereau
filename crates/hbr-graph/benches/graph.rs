@@ -11,8 +11,8 @@ use hbr_cas::{ActionCache, ActionKey, ArgToken, CasStore, Domain, KeyBuilder};
 use hbr_diag::Diagnostic;
 use hbr_events::{BuildId, Journal};
 use hbr_graph::{
-    Action, ActionGraph, ActionId, ActionKind, ActionOutput, CacheProvider, CasCache, ExecCtx,
-    Scheduler, plan_dot, plan_json,
+    Action, ActionGraph, ActionId, ActionKind, ActionOutput, CacheProvider, CasCache,
+    DepfileParser, DiscoveryConfig, ExecCtx, ResolvedKey, Scheduler, plan_dot, plan_json,
 };
 
 static SEQ: AtomicU32 = AtomicU32::new(0);
@@ -228,5 +228,88 @@ fn bench_hm13(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_plan, bench_schedule, bench_hm13);
+criterion_group!(benches, bench_plan, bench_schedule, bench_hm13, bench_hm14);
 criterion_main!(benches);
+
+/// HM-14 benchmarks (HM-14 Performance: the two-level lookup is on the
+/// no-op rebuild path, so both the depfile parse and the manifest verify
+/// must stay cheap): a 1000-prerequisite depfile parse and a 512-input
+/// manifest verify that ends in a concrete-key hit over a warm stat cache.
+fn bench_hm14(c: &mut Criterion) {
+    let mut group = c.benchmark_group("graph_manifest_hm14");
+    group.sample_size(10);
+
+    // The T1 side: make-syntax parsing plus token rewriting of a
+    // 1000-prerequisite rule (reverse-sorted so the sorted inserts do real
+    // work).
+    let parse_root = scratch("hm14-parse");
+    let parser = DepfileParser::new(DiscoveryConfig::new(&parse_root));
+    let mut text = String::from("build/out.o: \\\n");
+    for index in (0..1000).rev() {
+        let line = format!("  src/file_{index:04}.c \\\n");
+        text.push_str(&line);
+    }
+    group.throughput(criterion::Throughput::Elements(1000));
+    group.bench_function("depfile_parse_1k_inputs", |b| {
+        b.iter(|| {
+            let parsed = parser.parse(black_box(&text)).expect("parses");
+            assert_eq!(black_box(parsed).inputs().len(), 1000);
+        });
+    });
+
+    // The phase-2 side: record a 512-repo-input manifest once, seed the
+    // CAS under the concrete key, then measure the warm verify (stat-cache
+    // re-hash of every input against the recorded digests) that ends in a
+    // hit - the steady-state incremental cost of the two-level lookup.
+    let verify_root = scratch("hm14-verify");
+    std::fs::create_dir_all(verify_root.join("src")).expect("src dir");
+    let mut depfile = String::from("build/out.o: \\\n");
+    for index in 0..512 {
+        std::fs::write(
+            verify_root.join(format!("src/file_{index:04}.c")),
+            format!("content {index}"),
+        )
+        .expect("fixture file");
+        let line = format!("  src/file_{index:04}.c \\\n");
+        depfile.push_str(&line);
+    }
+    let cache_dir = scratch("hm14-verify-cache");
+    let cache = CasCache::new(
+        std::sync::Arc::new(CasStore::open(&cache_dir).expect("store opens")),
+        ActionCache::open(&cache_dir).expect("action cache opens"),
+    )
+    .with_discovery(&cache_dir, DiscoveryConfig::new(&verify_root))
+    .expect("manifest store opens");
+    let preimage = KeyBuilder::new(Domain::Clang)
+        .toolchain_fingerprint("bench-toolchain")
+        .sdk_fingerprint("bench-sdk")
+        .arg(ArgToken::lit("clang"))
+        .input(
+            hbr_fs::PathToken::new("src/file_0000.c").expect("token"),
+            hbr_fs::Digest::of_file(&verify_root.join("src/file_0000.c")).expect("readable"),
+        )
+        .build();
+    let prekey = preimage.key();
+    let concrete = CacheProvider::record(&cache, &prekey, &preimage, Some(depfile.as_str()))
+        .expect("the manifest records");
+    CacheProvider::store(
+        &cache,
+        &concrete,
+        &ActionOutput {
+            payload: b"bench output".to_vec(),
+        },
+        1,
+    )
+    .expect("seeds the CAS");
+    group.throughput(criterion::Throughput::Elements(512));
+    group.bench_function("manifest_verify_512_hit", |b| {
+        b.iter(|| {
+            let resolved = CacheProvider::resolve(&cache, black_box(&prekey), &preimage);
+            assert!(
+                matches!(resolved, ResolvedKey::Hit(ref key) if key == &concrete),
+                "the verify resolves to the concrete key"
+            );
+        });
+    });
+    group.finish();
+}
