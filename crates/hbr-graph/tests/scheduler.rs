@@ -136,6 +136,8 @@ fn fake_with(
 
 struct Fixture {
     cas: Arc<CasStore>,
+    /// The provider the scheduler consumes (HM-13 `CacheProvider` seam).
+    provider: Arc<hbr_graph::CasCache>,
     journal: Arc<Journal>,
     cache: PathBuf,
 }
@@ -147,6 +149,10 @@ fn fixture(label: &str) -> Fixture {
         Journal::open(&cache, &BuildId::parse("sched-test").expect("id")).expect("journal opens"),
     );
     Fixture {
+        provider: Arc::new(hbr_graph::CasCache::new(
+            Arc::clone(&cas),
+            hbr_cas::ActionCache::open(&cache).expect("action cache opens"),
+        )),
         cas,
         journal,
         cache,
@@ -177,7 +183,7 @@ async fn a1_cached_action_run_is_never_called() {
     graph.add(Arc::new(action)).expect("action added");
     let report = Scheduler::new(
         Arc::new(graph),
-        Arc::clone(&fx.cas),
+        Arc::clone(&fx.provider) as Arc<dyn hbr_graph::CacheProvider>,
         Arc::clone(&fx.journal),
         2,
         BuildId::parse("cached-build").expect("id"),
@@ -205,7 +211,7 @@ async fn a1_cache_hit_short_circuits_before_run_and_journals_the_key() {
     graph.add(Arc::new(action)).expect("added");
     Scheduler::new(
         Arc::new(graph),
-        Arc::clone(&fx.cas),
+        Arc::clone(&fx.provider) as Arc<dyn hbr_graph::CacheProvider>,
         Arc::clone(&fx.journal),
         2,
         BuildId::parse("hit-build").expect("id"),
@@ -244,7 +250,7 @@ async fn a2_diamond_executes_each_action_once_deps_before_dependents() {
     }
     let report = Scheduler::new(
         Arc::new(graph),
-        Arc::clone(&fx.cas),
+        Arc::clone(&fx.provider) as Arc<dyn hbr_graph::CacheProvider>,
         Arc::clone(&fx.journal),
         2,
         BuildId::parse("diamond-build").expect("id"),
@@ -328,7 +334,7 @@ async fn a2_failed_action_cancels_downstream_and_emits_hbr_coded_diagnostic() {
     }
     let report = Scheduler::new(
         Arc::new(graph),
-        Arc::clone(&fx.cas),
+        Arc::clone(&fx.provider) as Arc<dyn hbr_graph::CacheProvider>,
         Arc::clone(&fx.journal),
         2,
         BuildId::parse("fail-build").expect("id"),
@@ -389,7 +395,7 @@ async fn scheduler_rejects_unknown_deps_with_hbr_0201() {
 
     let error = Scheduler::new(
         Arc::new(graph),
-        Arc::clone(&fx.cas),
+        Arc::clone(&fx.provider) as Arc<dyn hbr_graph::CacheProvider>,
         Arc::clone(&fx.journal),
         2,
         BuildId::parse("unknown-dep-build").expect("id"),
