@@ -7,10 +7,10 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use hbr_cas::{ActionKey, ArgToken, CasStore, Domain, KeyBuilder};
+use hbr_cas::{ActionCache, ActionKey, ArgToken, CasStore, Domain, KeyBuilder};
 use hbr_diag::Diagnostic;
 use hbr_events::{BuildId, Event, EventSink, Journal, JournalReader};
-use hbr_graph::{Action, ActionGraph, ActionId, ActionOutput, ExecCtx, Scheduler};
+use hbr_graph::{Action, ActionGraph, ActionId, ActionOutput, CasCache, ExecCtx, Scheduler};
 
 fn scratch(label: &str) -> std::path::PathBuf {
     let dir =
@@ -125,7 +125,10 @@ fn scheduler_journals_every_state_change_as_typed_events() {
         .block_on(async {
             Scheduler::new(
                 Arc::new(graph),
-                Arc::new(CasStore::open(&cache).expect("store opens")),
+                Arc::new(CasCache::new(
+                    Arc::new(CasStore::open(&cache).expect("store opens")),
+                    ActionCache::open(&cache).expect("action cache opens"),
+                )),
                 Arc::new(journal),
                 2,
                 id.clone(),
