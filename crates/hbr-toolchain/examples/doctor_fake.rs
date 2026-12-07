@@ -1,63 +1,119 @@
-//! HM-06 demo: doctor over a fake developer-dir layout built with the
-//! HM-05 fixture builders — zero real Apple tools, zero real Xcode
-//! (docs/ARCHITECTURE.md §12, HM-06 A3).
+//! HM-17 demo: the SDK model + doctor over a fake developer-dir layout
+//! built with the HM-08/HM-17 fixture builders — zero real Apple tools,
+//! zero real Xcode, zero real peregrine. The doctor runs the HM-17
+//! nine-check list (A1: per-check ok|warn|fail with HBR codes and
+//! remediation) over a data-driven [`DoctorContext`], renders the
+//! schema-versioned JSON (A3) and prints the SDK model the doctor parsed.
 //!
 //! Run: `cargo run -p hbr-toolchain --example doctor_fake`
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use hbr_exec::EnvPolicy;
-use hbr_fixtures::{FakeDriver, PlistValue, macho_object};
-use hbr_toolchain::doctor::DoctorReport;
+use hbr_exec::ToolResponse;
+use hbr_fixtures::{FakeDriver, ScriptStep, fake_sdk, fake_toolchain};
+use hbr_toolchain::doctor::{DoctorContext, DoctorReport, MIN_FREE_BYTES};
+use hbr_toolchain::sdk::{SdkFingerprintDepth, discover_sdks, sdk_fingerprint};
 
 fn main() {
-    // A deterministic fake developer dir: tool binaries are tiny Mach-O
-    // fixture objects, the SDK carries a canonical Info-style plist.
+    // A deterministic fake developer dir: tool binaries, a full-Xcode
+    // marker (`usr/bin/xcodebuild`), one macOS SDK with parseable
+    // SDKSettings.json and one iOS SDK to show the multi-platform
+    // discovery.
     let developer_dir = PathBuf::from("/tmp/hbr-toolchain-doctor_fake");
-    let bin = developer_dir.join("Toolchains/XcodeDefault.xctoolchain/usr/bin");
-    std::fs::create_dir_all(&bin).expect("toolchain bin is creatable");
-    let tool_bytes =
-        macho_object(b"; deterministic fake tool payload\n").expect("fixture tool bytes build");
-    for tool in ["swiftc", "clang", "ld"] {
-        std::fs::write(bin.join(tool), &tool_bytes).expect("fake tool written");
-    }
-    let sdk = developer_dir.join("Platforms/MacOSX.platform/Developer/SDKs/MacOSX14.0.sdk");
-    std::fs::create_dir_all(&sdk).expect("sdk is creatable");
-    let settings = PlistValue::dict([
-        (
-            "CFBundleIdentifier",
-            PlistValue::String("com.apple.platform.macosx".into()),
-        ),
-        ("MinimumOSVersion", PlistValue::String("13.0".into())),
-        ("Version", PlistValue::String("14.0".into())),
-    ]);
+    let _ = std::fs::remove_dir_all(&developer_dir);
+    let fake = fake_toolchain(&developer_dir, b"deterministic fake tool payload")
+        .expect("fake layout builds");
+    std::fs::create_dir_all(developer_dir.join("usr/bin")).expect("developer usr/bin");
     std::fs::write(
-        sdk.join("SDKSettings.plist"),
-        settings.to_xml().expect("plist renders"),
+        developer_dir.join("usr/bin/xcodebuild"),
+        b"xcodebuild marker",
     )
-    .expect("sdk settings written");
+    .expect("marker written");
+    let _macosx_sdk = fake_sdk(
+        &fake.developer_dir,
+        "MacOSX.platform",
+        "MacOSX15.0.sdk",
+        concat!(
+            "{\"CanonicalName\":\"macosx15.0\",\"Version\":\"15.0\",",
+            "\"ProductBuildVersion\":\"24A335\",",
+            "\"SupportedTargets\":{\"macosx\":{\"TargetArchitecture\":\"arm64\",",
+            "\"TargetPlatform\":\"macosx\"}},",
+            "\"DefaultDeploymentTarget\":{\"macosx\":\"13.0\"},",
+            "\"DefaultProperties\":{\"PLATFORM_NAME\":\"macosx\",",
+            "\"AD_HOC_CODE_SIGNING_ALLOWED\":\"YES\"}}"
+        ),
+    )
+    .expect("macosx sdk written");
+    let _iphone_sdk = fake_sdk(
+        &fake.developer_dir,
+        "iPhoneOS.platform",
+        "iPhoneOS18.0.sdk",
+        "{\"CanonicalName\":\"iphoneos18.0\",\"Version\":\"18.0\"}",
+    )
+    .expect("iphone sdk written");
 
-    // DEVELOPER_DIR is set, so the probe reads it directly: the doctor
-    // never spawns xcode-select, let alone xcrun (HM-06 A1).
+    // DEVELOPER_DIR is set, so the probe reads it directly; the license and
+    // peregrine probes are scripted — nothing spawns a real process.
     let mut env = BTreeMap::new();
     env.insert(
         "DEVELOPER_DIR".to_string(),
         developer_dir.display().to_string(),
     );
-    let driver = FakeDriver::new(Vec::new());
+    let driver = FakeDriver::new(vec![
+        ScriptStep::new(
+            &["xcodebuild", "-checkFirstLaunchStatus"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        ),
+        ScriptStep::new(
+            &["pgr", "--version"],
+            ToolResponse::plain(0, b"peregrine 0.22.0\n".to_vec(), Vec::new()),
+        ),
+    ]);
 
     let tmp = PathBuf::from("/tmp/hbr-toolchain-doctor_fake-tmp");
-    let report = DoctorReport::run(&env, &driver, &tmp);
+    let mut context = DoctorContext::minimal(&env, &driver, &tmp);
+    context.free_bytes = Some(MIN_FREE_BYTES * 8);
+    let report = DoctorReport::run(&context);
 
     println!("{}", report.render_human());
+
+    println!("\nSDK model (discovery over Platforms/*.platform/Developer/SDKs):");
+    for sdk in discover_sdks(&developer_dir) {
+        match sdk.settings() {
+            Ok(settings) => {
+                let fingerprint = sdk_fingerprint(&sdk, SdkFingerprintDepth::Settings)
+                    .expect("settings fingerprint");
+                println!(
+                    "  [{}] {} @ {}",
+                    sdk.platform,
+                    settings.describe(),
+                    sdk.root.display()
+                );
+                println!("    fingerprint (settings): {fingerprint}");
+                println!(
+                    "    deployment targets: {:?}",
+                    settings
+                        .default_deployment_target
+                        .iter()
+                        .map(|(platform, version)| format!("{platform}={version}"))
+                        .collect::<Vec<_>>()
+                );
+            }
+            Err(error) => println!(
+                "  [{}] unparsable: {}",
+                sdk.platform,
+                error.diagnostic().message()
+            ),
+        }
+    }
+
     println!(
-        "tool child env whitelist (§6): {:?}",
-        EnvPolicy::from_env(&env, &tmp).scrub()
+        "\nJSON render (schema-versioned, HM-17 A3):\n{}",
+        report.render_json()
     );
     println!(
         "\ninvocations through ToolDriver: {} (0 real tools)",
         driver.invocations().len()
     );
-    println!("\nJSON render:\n{}", report.render_json());
 }
