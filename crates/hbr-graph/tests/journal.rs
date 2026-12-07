@@ -146,12 +146,15 @@ fn scheduler_journals_every_state_change_as_typed_events() {
     assert_eq!(
         kinds,
         [
-            "cache_miss",   // clang:main.o (cold store)
-            "action_start", // clang:main.o
-            "action_end",   // clang:main.o
-            "cache_miss",   // swiftc:App.swift
-            "action_start", // swiftc:App.swift (deps sorted)
-            "diagnostic",   // swiftc:App.swift failed
+            "action_reason", // clang:main.o (HM-15: every executed action
+            // carries a Reason — first_build)
+            "cache_miss",    // clang:main.o (cold store)
+            "action_start",  // clang:main.o
+            "action_end",    // clang:main.o
+            "action_reason", // swiftc:App.swift (first_build)
+            "cache_miss",    // swiftc:App.swift
+            "action_start",  // swiftc:App.swift (deps sorted)
+            "diagnostic",    // swiftc:App.swift failed
         ],
         "typed events cover the whole run: {kinds:?}"
     );
@@ -160,8 +163,8 @@ fn scheduler_journals_every_state_change_as_typed_events() {
 
     // The action_start event carries the sorted dependency ids (the trace
     // exporter's flow input).
-    let Event::ActionStart { deps, .. } = &entries[4].event else {
-        panic!("action_start at index 4");
+    let Event::ActionStart { deps, .. } = &entries[6].event else {
+        panic!("action_start at index 6");
     };
     assert_eq!(
         deps.iter().map(String::as_str).collect::<Vec<_>>(),
@@ -169,8 +172,8 @@ fn scheduler_journals_every_state_change_as_typed_events() {
     );
 
     // The failure surfaces with its HBR code.
-    let Event::Diagnostic { code, .. } = &entries[5].event else {
-        panic!("diagnostic at index 5");
+    let Event::Diagnostic { code, .. } = &entries[7].event else {
+        panic!("diagnostic at index 7");
     };
     assert_eq!(code, "HBR-0204");
 }
