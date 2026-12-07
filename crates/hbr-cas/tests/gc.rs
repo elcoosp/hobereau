@@ -1,14 +1,13 @@
-//! HM-03 garbage-collection contract test (docs/ARCHITECTURE.md §12).
+//! GC contract test (milestones/HM-10.md pin A2).
 //!
-//! Plan pin (A3, GC half): "GC keeps reachable blobs and removes unreachable
-//! ones; get on a missing key returns Miss, never panics."
+//! Plan pin (HM-10 A2): "GC keeps reachable blobs and removes unreachable
+//! ones."
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use hbr_cas::{ActionKey, CasStore, Domain, Get, KeyInput};
-use hbr_fs::PathToken;
+use hbr_cas::{ActionKey, ArgToken, CasStore, Domain, Get, KeyBuilder};
+use hbr_fs::{Digest, PathToken};
 
 static SCRATCH_SEQ: AtomicU32 = AtomicU32::new(0);
 
@@ -20,18 +19,19 @@ fn scratch(label: &str) -> PathBuf {
 }
 
 fn key_for(domain: Domain, tag: &str) -> ActionKey {
-    let input = KeyInput {
-        domain,
-        toolchain_fingerprint: "gc-test-toolchain".to_owned(),
-        sdk_fingerprint: "gc-test-sdk".to_owned(),
-        argv: vec!["tool".to_owned(), format!("@repo/{tag}.bin")],
-        inputs: BTreeMap::from([(
+    let preimage = KeyBuilder::new(domain)
+        .toolchain_fingerprint("gc-test-toolchain")
+        .sdk_fingerprint("gc-test-sdk")
+        .arg(ArgToken::lit("tool"))
+        .arg(ArgToken::Path(
             PathToken::new(format!("{tag}.bin")).expect("valid token"),
-            blake3::hash(tag.as_bytes()).to_hex().to_string(),
-        )]),
-        settings: BTreeMap::new(),
-    };
-    ActionKey::build(&input, &scratch("key-root")).expect("key builds")
+        ))
+        .input(
+            PathToken::new(format!("{tag}.bin")).expect("valid token"),
+            Digest::of_bytes(tag.as_bytes()),
+        )
+        .build();
+    ActionKey::of(&preimage)
 }
 
 #[test]
