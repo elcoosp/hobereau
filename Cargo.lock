@@ -729,6 +729,7 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "hbr-diag",
+ "hbr-fixtures",
  "serde",
  "serde_json",
  "thiserror",
