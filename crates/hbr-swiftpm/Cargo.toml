@@ -23,6 +23,8 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
+hbr-fixtures = { path = "../hbr-fixtures" }
+proptest = { workspace = true }
 
 [[bench]]
 name = "swiftpm"
