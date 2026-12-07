@@ -333,6 +333,41 @@ message = "toolchain fingerprint failed: {path}"
 remediation = "check that the toolchain and SDK contents are readable; fingerprints hash every file"
 
 [[diag]]
+code = "HBR-0309"
+name = "sdk_settings_invalid"
+crate = "hbr-toolchain"
+message = "SDK settings are missing or invalid: {root}"
+remediation = "reinstall the platform SDK or ship an SDKSettings.json next to the SDK root"
+
+[[diag]]
+code = "HBR-0310"
+name = "license_not_accepted"
+crate = "hbr-toolchain"
+message = "the Xcode license is not accepted: {detail}"
+remediation = "accept the Xcode license with xcodebuild -license accept, then rerun hobereau doctor"
+
+[[diag]]
+code = "HBR-0311"
+name = "first_launch_incomplete"
+crate = "hbr-toolchain"
+message = "first-launch components are not installed: {detail}"
+remediation = "install the platform components with xcodebuild -runFirstLaunch"
+
+[[diag]]
+code = "HBR-0312"
+name = "disk_space_low"
+crate = "hbr-toolchain"
+message = "free disk space {free} is below the required {required}"
+remediation = "free space on the volume that holds the cache dir or point HBR_CACHE_DIR at a volume with enough room"
+
+[[diag]]
+code = "HBR-0313"
+name = "cache_dir_unwritable"
+crate = "hbr-toolchain"
+message = "cache dir is not writable: {path}"
+remediation = "create the cache directory or point HBR_CACHE_DIR at a writable location"
+
+[[diag]]
 code = "HBR-0401"
 name = "manifest_invalid"
 crate = "hbr-model"
@@ -387,6 +422,34 @@ name = "product_type_unsupported"
 crate = "hbr-pbxproj"
 message = "unsupported product type: {detail}"
 remediation = "map the productType to a §5.6 product or reject the target; unknown product types fail closed, never silently skip"
+
+[[diag]]
+code = "HBR-0409"
+name = "dependency_cycle"
+crate = "hbr-model"
+message = "target dependency cycle: {path}"
+remediation = "break the cycle between the named targets; the message carries the path"
+
+[[diag]]
+code = "HBR-0410"
+name = "duplicate_name"
+crate = "hbr-model"
+message = "duplicate name: {detail}"
+remediation = "rename one of the duplicated projects or targets; names are unique per workspace (projects) and per project (targets)"
+
+[[diag]]
+code = "HBR-0411"
+name = "sources_missing"
+crate = "hbr-model"
+message = "target has no sources: {target}"
+remediation = "add source files to the target or remove it; aggregate-only targets arrive with their own milestones"
+
+[[diag]]
+code = "HBR-0412"
+name = "dependency_unknown"
+crate = "hbr-model"
+message = "unknown target dependency: {target} depends on {dependency}"
+remediation = "add the named target to the project or change the dependency kind; only target-kind edges resolve locally"
 
 [[diag]]
 code = "HBR-0501"
@@ -817,8 +880,18 @@ first = "HBR-0401"
 last = "HBR-0404"
 
 [[block]]
+crate = "hbr-model"
+first = "HBR-0409"
+last = "HBR-0419"
+
+[[block]]
 crate = "hbr-pbxproj"
 first = "HBR-0405"
+last = "HBR-0408"
+
+[[block]]
+crate = "hbr-pbxproj"
+first = "HBR-0420"
 last = "HBR-0499"
 
 [[block]]
