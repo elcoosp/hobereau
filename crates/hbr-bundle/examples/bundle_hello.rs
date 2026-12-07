@@ -25,7 +25,10 @@ fn hello_target() -> Target {
     Target {
         name: "HelloApp".to_owned(),
         product: Product::Application,
-        platform: Platform::MacOs,
+        platforms: vec![Platform::MacOs],
+        headers: Vec::new(),
+        phases: Vec::new(),
+        provenance: None,
         min_os: "13.0".to_owned(),
         sources: vec!["Sources/HelloApp/main.swift".to_owned()],
         resources: vec![
@@ -116,7 +119,11 @@ fn main() {
         resources,
         info_plist_digest: plan.info_plist.digest_hex().expect("plist digest"),
         product: target.product.to_string(),
-        platform: target.platform.as_str().to_owned(),
+        platform: target
+            .primary_platform()
+            .expect("the demo target carries a platform")
+            .as_str()
+            .to_owned(),
         min_os: target.min_os.clone(),
     })
     .expect("state key");
