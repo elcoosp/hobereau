@@ -648,9 +648,11 @@ dependencies = [
  "hbr-diag",
  "hbr-exec",
  "hbr-fs",
+ "object",
  "proptest",
  "serde_json",
  "thiserror",
+ "walkdir",
 ]
 
 [[package]]
