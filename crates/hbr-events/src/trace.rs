@@ -168,6 +168,7 @@ fn action_id_of(event: &Event) -> Option<&str> {
         | Event::CacheMiss { action_id, .. }
         | Event::Fallback { action_id, .. }
         | Event::Diagnostic { action_id, .. }
+        | Event::ActionReason { action_id, .. }
         | Event::ToolExec { action_id, .. } => Some(action_id),
         Event::BuildStart
         | Event::BuildEnd { .. }
@@ -293,6 +294,16 @@ fn args_for(event: &Event) -> Map<String, Value> {
             args.insert("code".to_owned(), Value::from(code.clone()));
             args.insert("message".to_owned(), Value::from(message.clone()));
         }
+        Event::ActionReason {
+            action_id,
+            reason,
+            detail,
+            ..
+        } => {
+            args.insert("action_id".to_owned(), Value::from(action_id.clone()));
+            args.insert("reason".to_owned(), Value::from(reason.clone()));
+            args.insert("detail".to_owned(), Value::from(detail.clone()));
+        }
         Event::ToolExec {
             action_id,
             argv_digest,
@@ -328,7 +339,9 @@ fn args_for(event: &Event) -> Map<String, Value> {
 fn cat_for(event: &Event) -> &'static str {
     match event {
         Event::BuildStart | Event::BuildEnd { .. } => "build",
-        Event::ActionStart { .. } | Event::ActionEnd { .. } => "action",
+        Event::ActionStart { .. } | Event::ActionEnd { .. } | Event::ActionReason { .. } => {
+            "action"
+        }
         Event::CacheHit { .. } | Event::CacheMiss { .. } => "cache",
         Event::Fallback { .. } => "policy",
         Event::Diagnostic { .. } => "diagnostic",
