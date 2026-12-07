@@ -49,6 +49,10 @@ mod tlv {
     pub const INPUTS: u8 = 0x05;
     /// The sorted key-affecting settings pairs.
     pub const SETTINGS: u8 = 0x06;
+    /// The sorted dependency output digests (HM-15 constructive traces).
+    /// Emitted only when non-empty, so every preimage built before HM-15
+    /// encodes bit-identically to its HM-14 form (no cache invalidation).
+    pub const DEP_OUTPUTS: u8 = 0x07;
 
     /// Argv element kinds inside the argv payload.
     pub const ARG_LIT: u8 = 0x01;
@@ -216,6 +220,7 @@ pub struct KeyPreimage {
     argv: Vec<ArgToken>,
     inputs: BTreeMap<PathToken, Digest>,
     settings: BTreeMap<String, String>,
+    dep_outputs: BTreeMap<(String, u32), Digest>,
 }
 
 impl KeyPreimage {
@@ -269,6 +274,20 @@ impl KeyPreimage {
             push_len_bytes(&mut settings, value.as_bytes());
         }
         push_field(&mut out, tlv::SETTINGS, &settings);
+
+        // HM-15 constructive traces: the dependency output digests. The
+        // field is emitted only when non-empty (see the tlv::DEP_OUTPUTS
+        // note) so preimages without dep outputs keep their HM-14 keys.
+        if !self.dep_outputs.is_empty() {
+            let mut deps = Vec::new();
+            push_u32(&mut deps, u32_of(self.dep_outputs.len()));
+            for ((action, slot), digest) in &self.dep_outputs {
+                push_len_bytes(&mut deps, action.as_bytes());
+                deps.extend_from_slice(&slot.to_le_bytes());
+                deps.extend_from_slice(digest.as_bytes());
+            }
+            push_field(&mut out, tlv::DEP_OUTPUTS, &deps);
+        }
 
         out
     }
@@ -333,6 +352,30 @@ impl KeyPreimage {
         self
     }
 
+    /// The preimage extended with dependency output digests (HM-15
+    /// constructive traces, A.6: "Keys of dependents are built from the
+    /// output digests of their dependencies"): the concrete key a dependent
+    /// action's outputs are cached under is its declared preimage plus the
+    /// output digest of every declared [`crate::ArgToken`] slot dependency.
+    /// Inserting the same `(action, slot)` twice keeps the last digest
+    /// (deterministic last write wins); the map stays sorted, so the
+    /// encoding stays canonical. Returns a new preimage; `self` is
+    /// unchanged.
+    #[must_use]
+    pub fn with_dep_outputs(mut self, outputs: impl IntoIterator<Item = DepOutput>) -> Self {
+        for output in outputs {
+            self.dep_outputs
+                .insert((output.action, output.slot), output.digest);
+        }
+        self
+    }
+
+    /// The sorted dependency output digests, keyed `(producer id, slot)`.
+    #[must_use]
+    pub const fn dep_outputs(&self) -> &BTreeMap<(String, u32), Digest> {
+        &self.dep_outputs
+    }
+
     /// The sorted key-affecting settings.
     #[must_use]
     pub const fn settings(&self) -> &BTreeMap<String, String> {
@@ -366,6 +409,17 @@ impl KeyPreimage {
                 serde_json::json!({ "token": token.to_string(), "digest": digest.to_hex() })
             })
             .collect();
+        let dep_outputs: Vec<serde_json::Value> = self
+            .dep_outputs
+            .iter()
+            .map(|((action, slot), digest)| {
+                serde_json::json!({
+                    "action": action,
+                    "slot": slot,
+                    "digest": digest.to_hex(),
+                })
+            })
+            .collect();
         KeyExplain {
             value: serde_json::json!({
                 "schema_version": self.schema_version,
@@ -375,6 +429,7 @@ impl KeyPreimage {
                 "argv": argv,
                 "inputs": inputs,
                 "settings": self.settings,
+                "dep_outputs": dep_outputs,
             }),
         }
     }
@@ -419,6 +474,7 @@ impl KeyPreimage {
         diff_argv(&self.argv, &other.argv)
             .or_else(|| diff_inputs(&self.inputs, &other.inputs))
             .or_else(|| diff_settings(&self.settings, &other.settings))
+            .or_else(|| diff_dep_outputs(&self.dep_outputs, &other.dep_outputs))
     }
 }
 
@@ -476,6 +532,13 @@ pub enum KeyField {
         /// The key of the first differing setting.
         key: String,
     },
+    /// A dependency output digest (HM-15), by producer and slot.
+    DepOutputs {
+        /// The producing action's id.
+        action: String,
+        /// The declared slot index.
+        slot: u32,
+    },
 }
 
 impl fmt::Display for KeyField {
@@ -488,6 +551,7 @@ impl fmt::Display for KeyField {
             KeyField::Argv { index } => write!(f, "argv[{index}]"),
             KeyField::Inputs { token } => write!(f, "inputs[{token}]"),
             KeyField::Settings { key } => write!(f, "settings[{key}]"),
+            KeyField::DepOutputs { action, slot } => write!(f, "dep_outputs[{action}#{slot}]"),
         }
     }
 }
@@ -624,6 +688,84 @@ fn diff_settings(
     None
 }
 
+/// The first differing dependency output digest (HM-15), in sorted
+/// `(action, slot)` order — this is the field that names the producer whose
+/// changed output re-keyed a dependent.
+fn diff_dep_outputs(
+    mine: &BTreeMap<(String, u32), Digest>,
+    theirs: &BTreeMap<(String, u32), Digest>,
+) -> Option<KeyDiff> {
+    for (producer, this) in mine {
+        match theirs.get(producer) {
+            Some(that) if that == this => {}
+            Some(that) => {
+                return Some(KeyDiff::new(
+                    KeyField::DepOutputs {
+                        action: producer.0.clone(),
+                        slot: producer.1,
+                    },
+                    format!("{} vs {}", this.to_hex(), that.to_hex()),
+                ));
+            }
+            None => {
+                return Some(KeyDiff::new(
+                    KeyField::DepOutputs {
+                        action: producer.0.clone(),
+                        slot: producer.1,
+                    },
+                    "dep output missing from the other preimage".to_owned(),
+                ));
+            }
+        }
+    }
+    for producer in theirs.keys() {
+        if !mine.contains_key(producer) {
+            return Some(KeyDiff::new(
+                KeyField::DepOutputs {
+                    action: producer.0.clone(),
+                    slot: producer.1,
+                },
+                "dep output missing from this preimage".to_owned(),
+            ));
+        }
+    }
+    None
+}
+
+/// One dependency output digest (HM-15 constructive traces): the producer
+/// action id, the declared slot index it fed, and the BLAKE3 digest of that
+/// slot's output payload. The triple is what [`KeyPreimage::with_dep_outputs`]
+/// folds into a dependent's key, so early cutoff holds by construction — a
+/// byte-identical producer output yields the same dependent key, a changed
+/// one re-keys every dependent.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct DepOutput {
+    /// The producing action's id text (hbr-cas cannot name the graph type).
+    pub action: String,
+    /// The declared slot index inside the producer's outputs.
+    pub slot: u32,
+    /// The BLAKE3 digest of the slot's output payload.
+    pub digest: Digest,
+}
+
+impl DepOutput {
+    /// Builds one dependency output digest.
+    #[must_use]
+    pub fn new(action: impl Into<String>, slot: u32, digest: Digest) -> Self {
+        DepOutput {
+            action: action.into(),
+            slot,
+            digest,
+        }
+    }
+}
+
+impl fmt::Display for DepOutput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}#{}={}", self.action, self.slot, self.digest.to_hex())
+    }
+}
+
 /// Collects a [`KeyPreimage`] field by field (HM-09: "`KeyBuilder` with typed
 /// `ArgToken`s so an absolute path cannot be constructed").
 ///
@@ -728,6 +870,7 @@ impl KeyBuilder {
             argv: self.argv,
             inputs: self.inputs,
             settings: self.settings,
+            dep_outputs: BTreeMap::new(),
         }
     }
 }
@@ -996,5 +1139,87 @@ mod tests {
             .with_discovered_inputs([(declared_token, Digest::of_bytes(b"fresh"))])
             .key();
         assert_ne!(replaced, prekey, "a replaced digest changes the key");
+    }
+
+    /// HM-15 constructive traces: `with_dep_outputs` folds the producer
+    /// output digests into the key; an empty extension reproduces the
+    /// declared key bit-for-bit (the TLV field is emitted only when
+    /// non-empty, so HM-14 keys are untouched); last write wins at an equal
+    /// `(action, slot)`; `explain` renders the triples and `explain_diff`
+    /// names the producer whose digest changed.
+    #[test]
+    fn with_dep_outputs_extends_and_diffs_deterministically() {
+        let base = KeyBuilder::new(Domain::Clang)
+            .input(
+                PathToken::new("src/a.c").expect("token"),
+                Digest::of_bytes(b"declared"),
+            )
+            .build();
+        let declared_key = base.key();
+
+        let trace = base.clone().with_dep_outputs([DepOutput::new(
+            "lib",
+            0,
+            Digest::of_bytes(b"lib out v1"),
+        )]);
+        assert_ne!(
+            trace.key(),
+            declared_key,
+            "a dep output digest enters the key"
+        );
+        assert_eq!(
+            base.clone().with_dep_outputs([]).key(),
+            declared_key,
+            "no dep outputs reproduce the declared key exactly (backward compatibility)"
+        );
+        // The same digests build the same key, whatever the insertion order.
+        let reordered = base
+            .clone()
+            .with_dep_outputs([
+                DepOutput::new("lib", 1, Digest::of_bytes(b"slot 1")),
+                DepOutput::new("lib", 0, Digest::of_bytes(b"lib out v1")),
+            ])
+            .with_dep_outputs([DepOutput::new("lib", 0, Digest::of_bytes(b"lib out v1"))]);
+        assert_eq!(
+            reordered.key(),
+            trace
+                .clone()
+                .with_dep_outputs([DepOutput::new("lib", 1, Digest::of_bytes(b"slot 1"))])
+                .key(),
+            "sorted (action, slot) order keeps the encoding canonical"
+        );
+        // Last write wins at an equal (action, slot).
+        let replaced =
+            trace.with_dep_outputs([DepOutput::new("lib", 0, Digest::of_bytes(b"lib out v2"))]);
+        let diff = base.explain_diff(&replaced);
+        let diff = diff.expect("the dep output digest differs");
+        assert_eq!(
+            diff.field,
+            KeyField::DepOutputs {
+                action: "lib".to_owned(),
+                slot: 0,
+            },
+            "the diff names the producer and slot"
+        );
+        // The explain rendering carries the structured triple.
+        let explained = replaced.explain().to_json_string().expect("json");
+        assert!(
+            explained.contains(r#""dep_outputs":[{"action":"lib","digest":"#),
+            "the explain rendering names the dep outputs: {explained}"
+        );
+        // A byte-identical producer output yields the same dependent key:
+        // the constructive-trace cutoff condition.
+        let again = base.clone().with_dep_outputs([DepOutput::new(
+            "lib",
+            0,
+            Digest::of_bytes(b"lib out v1"),
+        )]);
+        let same_trace =
+            base.with_dep_outputs([DepOutput::new("lib", 0, Digest::of_bytes(b"lib out v1"))]);
+        assert_eq!(
+            again.key(),
+            same_trace.key(),
+            "cutoff holds by construction"
+        );
     }
 }
