@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 hbr-cas = { path = "../hbr-cas" }
 hbr-diag = { path = "../hbr-diag" }
+hbr-events = { path = "../hbr-events" }
 hbr-exec = { path = "../hbr-exec" }
 hbr-fs = { path = "../hbr-fs" }
 hbr-graph = { path = "../hbr-graph" }
