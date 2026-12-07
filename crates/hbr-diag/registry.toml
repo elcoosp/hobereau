@@ -120,7 +120,7 @@ code = "HBR-0101"
 name = "key_invalid"
 crate = "hbr-cas"
 message = "action key is invalid: {detail}"
-remediation = "build keys through hbr_cas::KeyInput so the format stays hbr:v1:<domain>:<blake3-hex>"
+remediation = "build keys through hbr_cas::KeyBuilder (and the KeyRewriter for raw argv) so the format stays hbr:v1:<domain>:<blake3-hex>"
 
 [[diag]]
 code = "HBR-0102"
@@ -170,6 +170,27 @@ name = "clone_out"
 crate = "hbr-cas"
 message = "CAS clone-out failed: {key} -> {dst}"
 remediation = "check the destination directory permissions and free space"
+
+[[diag]]
+code = "HBR-0109"
+name = "verify_mismatch"
+crate = "hbr-cas"
+message = "CAS blob failed verification and was quarantined: {digest}"
+remediation = "rebuild the action or re-put the content to regenerate the blob; the quarantined copy is kept under the CAS quarantine directory for inspection"
+
+[[diag]]
+code = "HBR-0110"
+name = "manifest_invalid"
+crate = "hbr-cas"
+message = "action cache manifest is invalid: {path}"
+remediation = "rebuild the action so the manifest is regenerated; manifests are observational caches keyed by the action key"
+
+[[diag]]
+code = "HBR-0111"
+name = "replay"
+crate = "hbr-cas"
+message = "CAS manifest replay failed: {path}"
+remediation = "check destination directory permissions and free space; ensure every manifest entry is in the store before replaying"
 
 [[diag]]
 code = "HBR-0201"
