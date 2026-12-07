@@ -1,6 +1,9 @@
 //! T1 pure-logic tests for the hbr-exec value types (no process spawns):
-//! request defaults, output limits, the env policy whitelist, the
-//! recording record shape and the running-handle lifecycle over fakes.
+//! request defaults, output limits, the env-policy construction contract,
+//! object safety, the invalid-request refusal, the error-code mapping and
+//! the recording record shape. The A2/A3/A4 spawn-level pins live in
+//! `tests/pins.rs`; the repository-wide spawn seam lives in
+//! `tests/repo_spawn_seam.rs`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -8,51 +11,66 @@ use std::sync::Arc;
 
 use hbr_diag::Diagnostic;
 use hbr_exec::{
-    EnvPolicy, ExecError, OutputLimits, RealDriver, RecordingDriver, RunningTool, ToolDriver,
-    ToolRequest, ToolResponse,
+    EnvPolicy, ExecError, Limits, RealDriver, RecordingDriver, ToolDriver, ToolRequest,
+    ToolResponse,
 };
 
 /// HM-07 scope: "`ToolRequest` {argv, env, cwd, stdin, timeout, limits, tag}"
-/// with hermetic defaults — no timeout, no stdin, unlimited output, empty
-/// tag.
+/// with neutral defaults — empty env, no stdin, no timeout, default limits;
+/// the tag is the constructor's stable log label.
 #[test]
 fn tool_request_defaults_are_hermetic() {
-    let request = ToolRequest::new(["swiftc", "-v"], "/repo");
+    let request = ToolRequest::new(&["swiftc", "-v"], "/repo", "compile");
     assert_eq!(request.argv, vec!["swiftc", "-v"]);
     assert!(request.env.is_empty(), "the default env is empty");
     assert_eq!(request.cwd, PathBuf::from("/repo"));
     assert_eq!(request.stdin, None);
     assert_eq!(request.timeout, None);
-    assert_eq!(request.limits, OutputLimits::unlimited());
-    assert_eq!(request.tag, "");
+    assert_eq!(request.limits, Limits::default());
+    assert_eq!(request.tag, "compile");
 }
 
-/// Output caps always carry a spill directory: the constructor signature
-/// makes a silent-discard configuration unrepresentable (P2).
+/// Output caps default to 64 MiB per stream with no spill directory
+/// (truncation instead), and an explicit spill configuration round-trips
+/// through the public fields — the orchestrator decides where full streams
+/// land (HM-07 scope: "output caps with spill-to-file beyond limits").
 #[test]
-fn output_limits_cap_requires_a_spill_dir() {
-    let limits = OutputLimits::capped(1024, "/cache/tmp/spill");
-    assert_eq!(limits.cap_stdout(), 1024);
-    assert_eq!(limits.cap_stderr(), 1024);
-    assert_eq!(limits.spill_dir(), Some(Path::new("/cache/tmp/spill")));
+fn output_limits_default_to_caps_without_spill() {
+    let default = Limits::default();
+    assert_eq!(default.stdout_max_bytes, 64 * 1024 * 1024);
+    assert_eq!(default.stderr_max_bytes, 64 * 1024 * 1024);
+    assert_eq!(default.spill_dir, None, "no spill configured by default");
+
+    let with_spill = Limits {
+        stdout_max_bytes: 1024,
+        stderr_max_bytes: 2048,
+        spill_dir: Some(PathBuf::from("/cache/tmp/spill")),
+    };
+    assert_eq!(with_spill.stdout_max_bytes, 1024);
+    assert_eq!(with_spill.stderr_max_bytes, 2048);
     assert_eq!(
-        OutputLimits::unlimited(),
-        OutputLimits::default(),
-        "unlimited is the default: legacy requests keep their behavior"
+        with_spill.spill_dir.as_deref(),
+        Some(Path::new("/cache/tmp/spill"))
     );
 }
 
 /// HM-07 scope: "`EnvPolicy` value type: `PATH` constructed, `DEVELOPER_DIR`,
 /// `SDKROOT`, `TMPDIR` under `cache/tmp`, `LANG=C`, `ZERO_AR_DATE=1`;
-/// `HBR_*` never leaks."
+/// `HBR_*` never leaks." The live constructor is `from_env` plus the
+/// `with_*` overrides; `scrub` emits exactly the whitelist.
 #[test]
 fn env_policy_builds_the_whitelist_exactly() {
-    let policy = EnvPolicy::builder()
-        .path_entries(["/toolchain/usr/bin", "/usr/bin", "/bin"])
-        .developer_dir("/Applications/Xcode.app")
-        .sdk_root("/Applications/Xcode.app/Platforms/MacOSX.platform/SDKs/MacOSX.sdk")
-        .tmp_dir(Path::new("/cache/hobereau/tmp/build-7"))
-        .build();
+    let raw: BTreeMap<String, String> = [
+        ("PATH", "/toolchain/usr/bin:/usr/bin:/bin"),
+        ("DEVELOPER_DIR", "/Applications/Xcode.app"),
+        ("HBR_SECRET", "must-not-leak"),
+        ("GOMAXPROCS", "4"),
+    ]
+    .into_iter()
+    .map(|(key, value)| (key.to_owned(), value.to_owned()))
+    .collect();
+    let policy = EnvPolicy::from_env(&raw, Path::new("/cache/hobereau/tmp/build-7"))
+        .with_sdk_root("/Applications/Xcode.app/Platforms/MacOSX.platform/SDKs/MacOSX.sdk");
     let expected: BTreeMap<String, String> = [
         ("PATH", "/toolchain/usr/bin:/usr/bin:/bin"),
         ("DEVELOPER_DIR", "/Applications/Xcode.app"),
@@ -67,43 +85,29 @@ fn env_policy_builds_the_whitelist_exactly() {
     .into_iter()
     .map(|(key, value)| (key.to_owned(), value.to_owned()))
     .collect();
-    assert_eq!(policy.env(), &expected, "the whitelist exactly");
+    assert_eq!(policy.scrub(), expected, "the whitelist exactly");
 
-    let minimal = EnvPolicy::builder()
-        .path_entries(["/usr/bin", "/bin"])
-        .tmp_dir(Path::new("/cache/tmp"))
-        .build();
+    // Everything the orchestrator uses itself (`HBR_*`) and every other
+    // unlisted variable is dropped at construction: they cannot leak.
+    let scrubbed = policy.scrub();
     assert!(
-        !minimal.env().contains_key("DEVELOPER_DIR"),
-        "DEVELOPER_DIR is absent when the builder did not set it"
+        !scrubbed.keys().any(|key| key.starts_with("HBR_")),
+        "HBR_* never reaches a tool child: {scrubbed:?}"
     );
-    assert!(!minimal.env().contains_key("SDKROOT"));
-}
+    assert!(!scrubbed.contains_key("GOMAXPROCS"));
 
-/// HBR_* keys are refused with a typed diagnostic wherever a caller might
-/// inject them into a tool environment (HM-07 scope: "HBR_* never leaks").
-#[test]
-fn env_policy_rejects_hbr_keys() {
-    let mut policy = EnvPolicy::builder()
-        .path_entries(["/usr/bin", "/bin"])
-        .tmp_dir(Path::new("/cache/tmp"))
-        .build();
-    let error = policy
-        .insert("HBR_SECRET", "leak")
-        .expect_err("HBR_* keys are refused");
+    let minimal = EnvPolicy::from_env(&BTreeMap::new(), Path::new("/cache/tmp"));
+    let env = minimal.scrub();
+    assert!(
+        !env.contains_key("DEVELOPER_DIR"),
+        "DEVELOPER_DIR is absent when the probe did not resolve one"
+    );
+    assert!(!env.contains_key("SDKROOT"));
     assert_eq!(
-        error.diagnostic().code().to_string(),
-        "HBR-1010",
-        "the refusal is a typed diagnostic: {error:?}"
+        env.get("PATH").map(String::as_str),
+        Some("/usr/bin:/bin"),
+        "an empty raw env falls back to the conservative PATH"
     );
-    assert!(
-        !policy.env().contains_key("HBR_SECRET"),
-        "the refused key never enters the whitelist"
-    );
-    policy
-        .insert("GOMAXPROCS", "4")
-        .expect("non-whitelist but harmless keys can be added explicitly");
-    assert_eq!(policy.get("GOMAXPROCS"), Some("4"));
 }
 
 /// The trait stays object-safe and sync: downstream crates (hbr-swiftpm,
@@ -116,64 +120,81 @@ fn tool_driver_is_object_safe_and_sync() {
     assert_send_sync::<RecordingDriver>();
 }
 
-/// The default `spawn` of a plain `ToolDriver` returns an already-completed
-/// handle: `wait` replays the response and `kill_group` is a no-op, so the
-/// HM-13 scheduler can drive any `ToolDriver` uniformly.
+/// `ToolDriver::run` is the uniform one-shot seam: any driver behind
+/// `Arc<dyn ToolDriver>` returns the response directly (the HM-13
+/// scheduler parallelizes on its worker pool, not with handles).
 #[test]
-fn default_spawn_returns_a_completed_handle() {
+fn trait_object_run_is_the_uniform_seam() {
     struct Echo;
     impl ToolDriver for Echo {
         fn run(&self, req: &ToolRequest) -> Result<ToolResponse, Diagnostic> {
-            Ok(ToolResponse {
-                exit: 7,
-                stdout: req.argv.join(" ").into_bytes(),
-                ..Default::default()
-            })
+            Ok(ToolResponse::plain(7, req.argv.join(" "), ""))
         }
     }
-    let driver = Echo;
-    let request = ToolRequest::new(["fake", "tool"], "/repo");
-    let running: RunningTool = driver.spawn(&request).expect("spawn never fails for Echo");
-    assert_eq!(running.id(), None, "a completed handle has no live pid");
-    running
-        .kill_group()
-        .expect("killing a completed handle is a no-op");
-    let response = running.wait().expect("the response replays");
+    let driver: Arc<dyn ToolDriver> = Arc::new(Echo);
+    let request = ToolRequest::new(&["fake", "tool"], "/repo", "test");
+    let response = driver.run(&request).expect("spawn never fails for Echo");
     assert_eq!(response.exit, 7);
     assert_eq!(response.stdout, b"fake tool");
+    assert_eq!(response.signal, None, "a normal exit claims no signal");
 }
 
-/// Empty argv is an invalid request (HBR-1006), refused before any spawn.
+/// Empty argv is an invalid request (HBR-1011), refused before any spawn.
 #[test]
 fn real_driver_refuses_an_empty_argv() {
     let error = RealDriver::new()
-        .run(&ToolRequest::new(Vec::<String>::new(), "/repo"))
+        .run(&ToolRequest::new(&[], "/repo", "test"))
         .expect_err("an empty argv cannot name a tool");
     assert_eq!(
         error.code().to_string(),
-        "HBR-1006",
+        "HBR-1011",
         "typed invalid-request diagnostic: {error:?}"
     );
 }
 
+/// `ExecError` implements the registry convention: every variant maps to a
+/// registered HBR code via `diagnostic()` (§8).
+#[test]
+fn exec_error_maps_to_registered_codes() {
+    let invalid = ExecError::InvalidRequest {
+        detail: "argv is empty".to_owned(),
+    };
+    assert_eq!(invalid.diagnostic().code().to_string(), "HBR-1011");
+    let spawn = ExecError::Spawn {
+        tool: "clang".to_owned(),
+        detail: "not found on PATH".to_owned(),
+    };
+    assert_eq!(spawn.diagnostic().code().to_string(), "HBR-1006");
+    assert!(
+        spawn
+            .diagnostic()
+            .remediation()
+            .starts_with(|c: char| c.is_lowercase()),
+        "remediation starts with a lowercase verb (§8)"
+    );
+    assert_eq!(
+        spawn
+            .diagnostic()
+            .context()
+            .get("origin")
+            .map(String::as_str),
+        Some("hbr-exec")
+    );
+}
+
 /// `RecordingDriver` renders one deterministic NDJSON record per invocation:
-/// sorted env, root-relative cwd, stream lengths and BLAKE3 digests, and
-/// no wall-clock field (the log is a deterministic artifact per C.3).
+/// sorted keys, the sorted env map, stream payloads recorded by absence
+/// (only the request shape and the exit observation appear) and no
+/// wall-clock field (the log is a deterministic artifact per C.3).
 #[test]
 fn recording_render_is_stable_ndjson() {
     struct Static;
     impl ToolDriver for Static {
         fn run(&self, _req: &ToolRequest) -> Result<ToolResponse, Diagnostic> {
-            Ok(ToolResponse {
-                exit: 0,
-                stdout: b"hello".to_vec(),
-                stderr: b"note".to_vec(),
-                ..Default::default()
-            })
+            Ok(ToolResponse::plain(0, b"hello".to_vec(), b"note".to_vec()))
         }
     }
-    let root = PathBuf::from("/repo");
-    let driver = RecordingDriver::new(Arc::new(Static), root.clone());
+    let driver = RecordingDriver::new(Arc::new(Static));
     let request = ToolRequest {
         argv: vec!["clang".to_owned(), "-c".to_owned(), "a.c".to_owned()],
         env: [
@@ -184,75 +205,39 @@ fn recording_render_is_stable_ndjson() {
         .into_iter()
         .map(|(key, value)| (key.to_owned(), value.to_owned()))
         .collect::<BTreeMap<_, _>>(),
-        cwd: root.join("src"),
+        cwd: PathBuf::from("/repo/src"),
         tag: "compile".to_owned(),
         ..Default::default()
     };
     let _ = driver.run(&request).expect("Static never fails");
-    let rendered = driver.render();
-    let stdout_sha = hbr_fs::Digest::of_bytes(b"hello").to_hex();
-    let stderr_sha = hbr_fs::Digest::of_bytes(b"note").to_hex();
-    let expected = format!(
-        "{{\"event\":\"tool_invocation\",\"tag\":\"compile\",\"argv\":[\"clang\",\"-c\",\"a.c\"],\
-         \"cwd\":\"src\",\"env\":{{\"LANG\":\"C\",\"PATH\":\"/usr/bin:/bin\",\"ZERO_AR_DATE\":\"1\"}},\
-         \"exit\":0,\"signal\":null,\"stdout_len\":5,\"stdout_sha\":\"{stdout_sha}\",\
-         \"stderr_len\":4,\"stderr_sha\":\"{stderr_sha}\"}}\n"
-    );
+    let rendered = String::from_utf8(driver.log_bytes()).expect("the log is UTF-8");
+    let expected = "{\"argv\":[\"clang\",\"-c\",\"a.c\"],\
+                    \"cwd\":\"/repo/src\",\
+                    \"env\":{\"LANG\":\"C\",\"PATH\":\"/usr/bin:/bin\",\"ZERO_AR_DATE\":\"1\"},\
+                    \"exit\":0,\"signal\":null,\"stdin_len\":null,\"tag\":\"compile\"}\n";
     assert_eq!(rendered, expected, "one stable NDJSON line per invocation");
     // Two renders of the same log are byte-identical.
-    assert_eq!(driver.render(), rendered);
+    assert_eq!(driver.log_bytes(), rendered.as_bytes());
 }
 
-/// `ExecError` implements the registry convention: every variant maps to a
-/// registered HBR code via `diagnostic()` (§8).
+/// Stream payloads never enter the record: only the request shape and the
+/// exit observation do, so a recording leaks no tool output content.
 #[test]
-fn exec_error_maps_to_registered_codes() {
-    let error = ExecError::invalid_request("argv is empty");
-    assert_eq!(error.diagnostic().code().to_string(), "HBR-1006");
-    let error = ExecError::tool_missing("clang", "not found on PATH");
-    assert_eq!(error.diagnostic().code().to_string(), "HBR-1008");
-    assert!(
-        error
-            .diagnostic()
-            .remediation()
-            .starts_with(|c: char| c.is_lowercase()),
-        "remediation starts with a lowercase verb (§8)"
-    );
-}
-
-/// A recording of an outside-root cwd keeps the absolute path (documented
-/// limitation) instead of panicking; an inside-root cwd renders relative.
-#[test]
-fn recording_renders_cwd_relative_to_the_root() {
-    struct Record;
-    impl ToolDriver for Record {
+fn recording_record_never_carries_stream_payloads() {
+    struct Loud;
+    impl ToolDriver for Loud {
         fn run(&self, _req: &ToolRequest) -> Result<ToolResponse, Diagnostic> {
-            Ok(ToolResponse::default())
+            Ok(ToolResponse::plain(0, "SECRET-STDOUT", "SECRET-STDERR"))
         }
     }
-    let root = PathBuf::from("/repo");
-    let driver = RecordingDriver::new(Arc::new(Record), root.clone());
-    let inside = ToolRequest {
-        argv: vec!["a".to_owned()],
-        cwd: root.join("build"),
-        ..Default::default()
-    };
-    let _ = driver.run(&inside).expect("Record never fails");
+    let driver = RecordingDriver::new(Arc::new(Loud));
+    let request = ToolRequest::new(&["tool"], "/repo", "test").with_stdin("SECRET-STDIN");
+    let _ = driver.run(&request).expect("Loud never fails");
+    let rendered = String::from_utf8(driver.log_bytes()).expect("the log is UTF-8");
+    assert!(!rendered.contains("SECRET"), "no payload leaks: {rendered}");
     assert!(
-        driver.render().contains("\"cwd\":\"build\""),
-        "inside-root cwd renders root-relative: {}",
-        driver.render()
-    );
-    let outside = ToolRequest {
-        argv: vec!["b".to_owned()],
-        cwd: PathBuf::from("/elsewhere"),
-        ..Default::default()
-    };
-    let _ = driver.run(&outside).expect("Record never fails");
-    assert!(
-        driver.render().contains("\"cwd\":\"/elsewhere\""),
-        "outside-root cwd renders verbatim: {}",
-        driver.render()
+        rendered.contains("\"stdin_len\":12"),
+        "stdin is recorded by length only: {rendered}"
     );
 }
 
@@ -266,10 +251,10 @@ fn recording_accumulates_whole_lines() {
             Ok(ToolResponse::default())
         }
     }
-    let driver = RecordingDriver::new(Arc::new(Ok1), PathBuf::from("/repo"));
-    let request = ToolRequest::new(["tool"], "/repo");
+    let driver = RecordingDriver::new(Arc::new(Ok1));
+    let request = ToolRequest::new(&["tool"], "/repo", "test");
     let _ = driver.run(&request).expect("Ok1 never fails");
-    let rendered = driver.render();
+    let rendered = String::from_utf8(driver.log_bytes()).expect("the log is UTF-8");
     let lines: Vec<&str> = rendered.lines().collect();
     assert_eq!(lines.len(), 1, "one invocation, one NDJSON line");
     serde_json::from_str::<serde_json::Value>(lines[0]).expect("each recorded line parses as JSON");
