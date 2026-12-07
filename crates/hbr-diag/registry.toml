@@ -536,6 +536,13 @@ message = "package target graph is invalid: {detail}"
 remediation = "check for duplicate target names and dependencies that reference undeclared targets or products"
 
 [[diag]]
+code = "HBR-0507"
+name = "manifest_outside_subset"
+crate = "hbr-swiftpm"
+message = "Package.swift is outside the declarative subset: {construct} at {span}: {detail}"
+remediation = "move the manifest inside the declarative subset or let the dump-package fallback take over; the fallback needs a swift toolchain and runs hermetically"
+
+[[diag]]
 code = "HBR-0601"
 name = "input_unreadable"
 crate = "hbr-compile"
