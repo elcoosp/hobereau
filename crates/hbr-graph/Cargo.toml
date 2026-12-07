@@ -28,6 +28,9 @@ tokio = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
+# proptest is named by HM-14 itself ("Depfile parsing is total: malformed
+# input is a diagnostic, never a panic (proptest)" - acceptance pin A4).
+proptest = { workspace = true }
 
 [[bench]]
 name = "graph"
