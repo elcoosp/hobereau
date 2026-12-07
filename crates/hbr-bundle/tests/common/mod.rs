@@ -24,14 +24,17 @@ pub fn hello_target() -> Target {
     Target {
         name: "HelloApp".to_owned(),
         product: Product::Application,
-        platform: Platform::MacOs,
+        platforms: vec![Platform::MacOs],
+        headers: Vec::new(),
+        phases: Vec::new(),
+        provenance: None,
         min_os: "13.0".to_owned(),
         sources: vec!["Sources/HelloApp/main.swift".to_owned()],
         resources: vec![
             "Sources/HelloApp/Assets/carrot.txt".to_owned(),
             "Sources/HelloApp/Assets/docs/readme.md".to_owned(),
         ],
-        deps: vec!["FruitKit".to_owned()],
+        deps: vec![hbr_model::Dependency::target("FruitKit")],
         settings: [
             (
                 "INFOPLIST_KEY_CFBundleIdentifier".to_owned(),
