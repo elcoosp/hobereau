@@ -1,0 +1,122 @@
+{
+  "projects": [
+    {
+      "name": "HelloAppProject",
+      "provenance": {
+        "importer": "manifest",
+        "source": null,
+        "spans": {}
+      },
+      "settings": {
+        "MACOSX_DEPLOYMENT_TARGET": "13.0",
+        "SWIFT_VERSION": "6.0"
+      },
+      "targets": [
+        {
+          "deps": [
+            {
+              "kind": "target",
+              "name": "HelloCore"
+            },
+            {
+              "kind": "sdk-lib",
+              "name": "libz"
+            }
+          ],
+          "headers": [],
+          "min_os": "13.0",
+          "name": "HelloApp",
+          "phases": [
+            {
+              "inputs": [
+                "Sources/HelloApp/Assets/carrot.txt"
+              ],
+              "kind": "resources"
+            }
+          ],
+          "platforms": [
+            "macos"
+          ],
+          "product": "Application",
+          "provenance": {
+            "importer": "manifest",
+            "source": "hobereau.toml",
+            "spans": {}
+          },
+          "resources": [],
+          "settings": {},
+          "sources": [
+            "Sources/HelloApp/Hello.swift"
+          ]
+        },
+        {
+          "deps": [],
+          "headers": [],
+          "min_os": "13.0",
+          "name": "HelloCore",
+          "phases": [],
+          "platforms": [
+            "macos"
+          ],
+          "product": "StaticLib",
+          "provenance": {
+            "importer": "manifest",
+            "source": "hobereau.toml",
+            "spans": {}
+          },
+          "resources": [],
+          "settings": {},
+          "sources": [
+            "Sources/HelloCore/Core.swift"
+          ]
+        },
+        {
+          "deps": [],
+          "headers": [],
+          "min_os": "13.0",
+          "name": "hello-cli",
+          "phases": [],
+          "platforms": [
+            "macos"
+          ],
+          "product": "CommandLineTool",
+          "provenance": {
+            "importer": "manifest",
+            "source": "hobereau.toml",
+            "spans": {}
+          },
+          "resources": [],
+          "settings": {},
+          "sources": [
+            "Sources/hello-cli/main.swift"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "KitProject",
+      "provenance": null,
+      "settings": {},
+      "targets": [
+        {
+          "deps": [],
+          "headers": [],
+          "min_os": "13.0",
+          "name": "HelloKit",
+          "phases": [],
+          "platforms": [
+            "macos"
+          ],
+          "product": "XCFramework",
+          "provenance": null,
+          "resources": [],
+          "settings": {},
+          "sources": [
+            "Sources/HelloKit/Kit.swift"
+          ]
+        }
+      ]
+    }
+  ],
+  "schema_version": "hbr-model-workspace/v1"
+}
