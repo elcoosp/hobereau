@@ -1,10 +1,11 @@
 //! The swiftc/clang action factories (docs/ARCHITECTURE.md §12 HM-09):
 //! per-translation-unit compile actions whose [`ActionKey`]s are built from
-//! the §5.2 preimage (toolchain fingerprint, normalized argv, sorted input
-//! digests), the scan action behind the §5.4 [`ToolDriver`] seam, and the
-//! explicit-module actions scheduled from the scan graph (A2).
+//! the A.6 TLV preimage via the HM-09 [`KeyBuilder`]/[`KeyRewriter`]
+//! (toolchain fingerprint, tokenized argv, sorted typed input digests), the
+//! scan action behind the A.6 [`ToolDriver`] seam, and the explicit-module
+//! actions scheduled from the scan graph (A2).
 //!
-//! All tool invocations ride [`ToolDriver`] with a §6-scrubbed env; the
+//! All tool invocations ride [`ToolDriver`] with a scrubbed env; the
 //! action output is the compile product's bytes, stored into the CAS under
 //! the action key.
 
@@ -12,10 +13,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hbr_cas::{ActionKey, Domain, KeyInput};
+use hbr_cas::{ActionKey, Domain, KeyBuilder, KeyRewriter};
 use hbr_diag::Diagnostic;
 use hbr_exec::{EnvPolicy, ToolDriver, ToolRequest, ToolResponse};
-use hbr_fs::{PathToken, StatCache, write_atomic};
+use hbr_fs::{Digest, PathToken, StatCache, write_atomic};
 use hbr_graph::{Action, ActionId, ActionOutput, ExecCtx};
 
 use crate::error::{CompileError, CompileResult};
@@ -246,25 +247,46 @@ fn base_settings(module_name: &str, platform: &str, min_os: &str) -> BTreeMap<St
 }
 
 /// Digests one input file through a fresh [`StatCache`], mapping `HBR-0004`
-/// /`HBR-0005` to `HBR-0601` (the input is unreadable at plan time). The key
-/// preimage keeps consuming the hex rendering (HM-04: [`Digest`] is the
-/// public type; the v1 JSON preimage renders hex).
-fn digest_input(root: &Path, token: &PathToken) -> CompileResult<String> {
+/// /`HBR-0005` to `HBR-0601` (the input is unreadable at plan time). The
+/// preimage consumes the typed [`Digest`] (HM-04: `Digest` is the public
+/// type; the HM-09 TLV preimage encodes the raw 32 bytes).
+fn digest_input(root: &Path, token: &PathToken) -> CompileResult<Digest> {
     StatCache::new()
         .digest(root, token)
-        .map(|digest| digest.to_hex())
         .map_err(|e| CompileError::SourceUnreadable {
             path: token.as_str().to_owned(),
             detail: e.to_string(),
         })
 }
 
-/// Builds an [`ActionKey`], mapping the §5.2 preimage rules' violations to
-/// `HBR-0608`.
-fn build_key(input: &KeyInput, root: &Path) -> CompileResult<ActionKey> {
-    ActionKey::build(input, root).map_err(|e| CompileError::KeyInvalid {
-        detail: e.to_string(),
-    })
+/// Keys a compile action through the HM-09 binary TLV preimage (ADR-0002):
+/// raw argv is tokenized by the [`KeyRewriter`] (absolute paths become
+/// `@repo` tokens, prefix-map flags are rewritten), inputs ride as typed
+/// `(PathToken, Digest)` pairs; preimage violations map to `HBR-0608`.
+fn build_key(
+    config: &CompileConfig,
+    domain: Domain,
+    argv: &[String],
+    inputs: BTreeMap<PathToken, Digest>,
+    settings: BTreeMap<String, String>,
+) -> CompileResult<ActionKey> {
+    let rewriter = KeyRewriter::new(&config.root);
+    let tokens = rewriter
+        .rewrite_argv(argv)
+        .map_err(|e| CompileError::KeyInvalid {
+            detail: e.to_string(),
+        })?;
+    let mut builder = KeyBuilder::new(domain)
+        .toolchain_fingerprint(config.toolchain_fingerprint.clone())
+        .sdk_fingerprint(config.sdk_fingerprint.clone().unwrap_or_default())
+        .args(tokens);
+    for (token, digest) in inputs {
+        builder = builder.input(token, digest);
+    }
+    for (key, value) in settings {
+        builder = builder.setting(key, value);
+    }
+    Ok(ActionKey::of(&builder.build()))
 }
 
 /// Builds one clang compile action (HM-09 A1/A3): the key inputs are the
@@ -287,7 +309,7 @@ pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<C
     let source_token = PathToken::new(&unit.source).map_err(|_| CompileError::DepPathOutside {
         path: unit.source.clone(),
     })?;
-    let mut headers: BTreeMap<PathToken, String> = BTreeMap::new();
+    let mut headers: BTreeMap<PathToken, Digest> = BTreeMap::new();
     for header in &unit.headers {
         let token = PathToken::new(header).map_err(|_| CompileError::DepPathOutside {
             path: header.clone(),
@@ -312,15 +334,13 @@ pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<C
         "-o".to_owned(),
         root.join(&unit.out_object).display().to_string(),
     ];
-    let input = KeyInput {
-        domain: Domain::Clang,
-        toolchain_fingerprint: config.toolchain_fingerprint.clone(),
-        sdk_fingerprint: config.sdk_fingerprint.clone().unwrap_or_default(),
-        argv: argv.clone(),
+    let key = build_key(
+        config,
+        Domain::Clang,
+        &argv,
         inputs,
-        settings: base_settings(&unit.module_name, &unit.platform, &unit.min_os),
-    };
-    let key = build_key(&input, root)?;
+        base_settings(&unit.module_name, &unit.platform, &unit.min_os),
+    )?;
     let id = ActionId::new(format!("clang:{}", unit.source)).expect("source ids are non-empty");
     Ok(ClangAction {
         id,
@@ -394,15 +414,13 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
         ));
     }
 
-    let input = KeyInput {
-        domain: Domain::Swiftc,
-        toolchain_fingerprint: config.toolchain_fingerprint.clone(),
-        sdk_fingerprint: config.sdk_fingerprint.clone().unwrap_or_default(),
-        argv: argv.clone(),
+    let key = build_key(
+        config,
+        Domain::Swiftc,
+        &argv,
         inputs,
-        settings: base_settings(&unit.module_name, "macos", &unit.min_os),
-    };
-    let key = build_key(&input, root)?;
+        base_settings(&unit.module_name, "macos", &unit.min_os),
+    )?;
     let id = ActionId::new(format!("swiftc:{}", unit.source)).expect("source ids are non-empty");
     Ok(SwiftcAction {
         id,
@@ -457,16 +475,13 @@ pub fn scan_action(
         inputs.insert(token.clone(), digest_input(root, &token)?);
         argv.push(root.join(source).display().to_string());
     }
-    let input = KeyInput {
-        domain: Domain::Scan,
-        toolchain_fingerprint: config.toolchain_fingerprint.clone(),
-        sdk_fingerprint: config.sdk_fingerprint.clone().unwrap_or_default(),
-        argv,
+    let key = build_key(
+        config,
+        Domain::Scan,
+        &argv,
         inputs,
-        settings: BTreeMap::from([("module".to_owned(), module_name.to_owned())]),
-    };
-    let argv = input.argv.clone();
-    let key = build_key(&input, root)?;
+        BTreeMap::from([("module".to_owned(), module_name.to_owned())]),
+    )?;
     let id = ActionId::new(format!("scan:{module_name}")).expect("module names are non-empty");
     Ok(ScanAction {
         id,
@@ -548,15 +563,7 @@ pub fn swift_module_actions(
 
             let mut settings = base_settings(name, &config.platform, &config.min_os);
             settings.extend(dep_keys);
-            let input = KeyInput {
-                domain: Domain::Module,
-                toolchain_fingerprint: config.toolchain_fingerprint.clone(),
-                sdk_fingerprint: config.sdk_fingerprint.clone().unwrap_or_default(),
-                argv: argv.clone(),
-                inputs,
-                settings,
-            };
-            let key = build_key(&input, root)?;
+            let key = build_key(config, Domain::Module, &argv, inputs, settings)?;
             let id = ActionId::new(format!("module:{name}")).expect("module ids are valid");
             let action = SwiftModuleAction {
                 id,
