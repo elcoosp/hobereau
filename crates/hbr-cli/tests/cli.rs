@@ -141,17 +141,19 @@ fn a2_no_change_rebuild_performs_zero_tool_invocations() {
     assert!(
         events
             .iter()
-            .any(|event| event["event"] == "cache_hit" && event["domain"] == "swiftc"),
+            .any(|event| event["kind"] == "cache_hit" && event["tier"] == "local"),
         "compile actions short-circuit from the CAS: {events:?}"
     );
     assert!(
-        events
-            .iter()
-            .any(|event| event["event"] == "cache_hit" && event["domain"] == "link"),
+        events.iter().any(|event| event["kind"] == "cache_hit"
+            && event["action_id"]
+                .as_str()
+                .unwrap_or_default()
+                .starts_with("link:")),
         "the link stage short-circuits from the CAS"
     );
     assert!(
-        !events.iter().any(|event| event["event"] == "action_start"
+        !events.iter().any(|event| event["kind"] == "action_start"
             && matches!(
                 event["domain"].as_str(),
                 Some("swiftc" | "clang" | "scan" | "link")
@@ -403,13 +405,13 @@ fn hm13_a_resource_only_mutation_re_seals_the_bundle() {
     assert!(
         events
             .iter()
-            .any(|event| event["event"] == "action_start" && event["domain"] == "sign"),
+            .any(|event| event["kind"] == "action_start" && event["domain"] == "sign"),
         "the sign stage journals action_start: {events:?}"
     );
     assert!(
         events
             .iter()
-            .any(|event| event["event"] == "action_end" && event["domain"] == "sign"),
+            .any(|event| event["kind"] == "action_end" && event["domain"] == "sign"),
         "the sign stage journals action_end"
     );
 }
