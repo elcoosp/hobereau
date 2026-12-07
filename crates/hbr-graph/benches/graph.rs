@@ -9,8 +9,10 @@ use criterion::{Criterion, criterion_group, criterion_main};
 
 use hbr_cas::{ActionKey, ArgToken, CasStore, Domain, KeyBuilder};
 use hbr_diag::Diagnostic;
+use hbr_events::{BuildId, Journal};
 use hbr_graph::{
-    Action, ActionGraph, ActionId, ActionOutput, ExecCtx, Journal, Scheduler, plan_json,
+    Action, ActionGraph, ActionId, ActionKind, ActionOutput, ExecCtx, Scheduler, plan_dot,
+    plan_json,
 };
 
 static SEQ: AtomicU32 = AtomicU32::new(0);
@@ -60,6 +62,10 @@ impl Action for BenchAction {
         self.id.clone()
     }
 
+    fn kind(&self) -> ActionKind {
+        ActionKind::compile()
+    }
+
     fn key(&self) -> ActionKey {
         self.key.clone()
     }
@@ -99,6 +105,9 @@ fn bench_plan(c: &mut Criterion) {
     group.bench_function("plan_json_24_chain", |b| {
         b.iter(|| plan_json(black_box(&graph)).expect("plan emits"));
     });
+    group.bench_function("plan_dot_24_chain", |b| {
+        b.iter(|| plan_dot(black_box(&graph)).expect("dot emits"));
+    });
     group.finish();
 }
 
@@ -110,8 +119,10 @@ fn bench_schedule(c: &mut Criterion) {
             || scratch("run"),
             |cache| {
                 let cas = std::sync::Arc::new(CasStore::open(&cache).expect("store opens"));
-                let journal =
-                    std::sync::Arc::new(Journal::open(&cache, "bench-build").expect("journal"));
+                let journal = std::sync::Arc::new(
+                    Journal::open(&cache, &BuildId::parse("bench-build").expect("id"))
+                        .expect("journal"),
+                );
                 let report = tokio::runtime::Runtime::new()
                     .expect("runtime")
                     .block_on(async {
@@ -120,7 +131,7 @@ fn bench_schedule(c: &mut Criterion) {
                             cas,
                             journal,
                             4,
-                            "bench-build",
+                            BuildId::parse("bench-build").expect("id"),
                             &cache,
                         )
                         .run()
