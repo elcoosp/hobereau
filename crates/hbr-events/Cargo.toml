@@ -1,0 +1,28 @@
+[package]
+name = "hbr-events"
+description = "Single observability seam: versioned event model, NDJSON journal, redactor, Perfetto export (hobereau)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hbr-diag = { path = "../hbr-diag" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+hbr-fixtures = { path = "../hbr-fixtures" }
+
+[[bench]]
+name = "events"
+harness = false
