@@ -80,5 +80,64 @@ fn bench_manifest_parse(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_expand, bench_manifest_parse);
+/// The HM-19 composed-stack workload: the canonical five-layer stack over
+/// the IR nodes, with conditionals, `$(inherited)` chains, builtin macro
+/// chains and modifiers.
+fn hm19_stack() -> (hbr_model::SettingsStack, hbr_model::SettingsContext) {
+    use hbr_model::{Platform, Product, Project, SettingsContext, Target, target_settings_stack};
+    let project = Project::new("HelloApp");
+    let target = Target::new(
+        "HelloApp",
+        Product::Application,
+        vec!["Sources/HelloApp/Hello.swift".to_owned()],
+    )
+    .with_settings(BTreeMap::from([
+        ("OTHER_LDFLAGS".to_owned(), "$(inherited) -lobjc".to_owned()),
+        (
+            "OTHER_LDFLAGS[sdk=macosx][arch=arm64]".to_owned(),
+            "$(inherited) -lPeregrineSupport".to_owned(),
+        ),
+        (
+            "PRODUCT_MODULE_NAME".to_owned(),
+            "$(PRODUCT_NAME:c99extidentifier)".to_owned(),
+        ),
+    ]));
+    let context = SettingsContext::new("HelloApp", "HelloApp", "Debug", Platform::MacOs)
+        .with_sdk("macosx")
+        .with_arch("arm64");
+    (
+        target_settings_stack(&project, &target, &context, &BTreeMap::new()),
+        context,
+    )
+}
+
+fn bench_settings_hm19(c: &mut Criterion) {
+    let (stack, context) = hm19_stack();
+    let mut group = c.benchmark_group("model_settings_hm19");
+    group.sample_size(10);
+    group.bench_function("resolve_conditional_inherited_chain", |b| {
+        b.iter(|| {
+            stack
+                .resolve_for(black_box("OTHER_LDFLAGS"), &context)
+                .expect("resolves");
+        });
+    });
+    group.bench_function("expand_builtin_macro_chain", |b| {
+        b.iter(|| {
+            stack
+                .expand(black_box(
+                    "$(BUILT_PRODUCTS_DIR)/$(PRODUCT_MODULE_NAME:lower)",
+                ))
+                .expect("expands");
+        });
+    });
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    bench_expand,
+    bench_manifest_parse,
+    bench_settings_hm19
+);
 criterion_main!(benches);
