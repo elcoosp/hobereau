@@ -11,14 +11,16 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use hbr_bundle::{BundlePlan, assemble, bundle_digest};
-use hbr_cas::{ActionKey, CasStore, Domain, Get, KeyBuilder, KeyRewriter};
+use hbr_cas::{ActionCache, ActionKey, CasStore, Domain, Get, KeyBuilder, KeyRewriter};
 use hbr_compile::{CompileConfig, target_compile_actions};
 use hbr_diag::Diagnostic;
 use hbr_events::{BuildId, CacheTier, Event, EventSink, Journal};
 use hbr_exec::ToolDriver;
 use hbr_fixtures::FixtureSet;
 use hbr_fs::{Digest, FileCopy, PathToken, StatCache, write_atomic};
-use hbr_graph::{Action, ActionGraph, ExecCtx, RunReport, Scheduler, plan_json};
+use hbr_graph::{
+    Action, ActionGraph, CancelToken, CasCache, ExecCtx, RunReport, Scheduler, plan_json,
+};
 use hbr_link::{
     BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkRequest, LinkSession, OutputKind,
     PeregrineLinker, build_ld64_argv,
@@ -362,8 +364,9 @@ fn compile_graph(pipeline: &Pipeline, context: &BuildContext) -> CliResult<Compi
 /// executable's repo-relative path.
 type LinkedTarget = (String, String, String);
 
-/// Runs the §5.3 scheduler over the graph (topological waves, bounded
-/// concurrency, CAS short-circuit).
+/// Runs the §5.3 scheduler over the graph (ready-queue, bounded
+/// concurrency, `CacheProvider` short-circuit, cancellation and a
+/// jobserver when one is configured — HM-13).
 fn run_scheduler(
     pipeline: &Pipeline,
     context: &BuildContext,
@@ -381,9 +384,14 @@ fn run_scheduler(
         .map_err(|error| CliError::Orchestration {
             detail: format!("scheduler runtime failed: {error}"),
         })?;
+    let cache = CasCache::new(
+        Arc::clone(&context.cas),
+        ActionCache::open(&pipeline.cache_dir)
+            .map_err(|error| CliError::Failure(error.diagnostic()))?,
+    );
     let scheduler = Scheduler::new(
         Arc::new(graph),
-        Arc::clone(&context.cas),
+        Arc::new(cache),
         journal,
         jobs,
         build_id,
@@ -412,6 +420,15 @@ fn open_journal(pipeline: &Pipeline) -> (BuildId, Arc<Journal>) {
     (build_id, Arc::new(journal))
 }
 
+/// A no-op event sink for the verify path: re-runs are verified against
+/// the CAS, not journalled as build events (they are not part of the
+/// build the journal belongs to).
+struct NullSink;
+
+impl EventSink for NullSink {
+    fn emit(&self, _event: Event) {}
+}
+
 /// The §5.2 `--verify-cas` check: re-executes cache-hit compile actions
 /// and compares the re-run payload digests against the CAS blobs; a
 /// mismatch is a hard error.
@@ -424,6 +441,9 @@ fn verify_cached_compile_actions(
     let ctx = ExecCtx {
         build_id: build_id.to_owned(),
         scratch_dir: pipeline.cache_dir.join("tmp/verify"),
+        driver: Arc::clone(&pipeline.driver),
+        sink: Arc::new(NullSink),
+        cancel: CancelToken::new(),
     };
     for action in actions {
         let key = action.key();
