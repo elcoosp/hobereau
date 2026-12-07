@@ -33,7 +33,10 @@ fn package_type(product: Product) -> BundleResult<&'static str> {
         Product::Application | Product::AppExtension => Ok("APPL"),
         Product::Framework => Ok("FMWK"),
         Product::Bundle | Product::TestBundle => Ok("BNDL"),
-        Product::StaticLib | Product::DynamicLib => Err(BundleError::ProductNotBundle {
+        // Non-bundle products fail closed; the product set is
+        // non_exhaustive (HM-18), so new kinds reject here until their
+        // owning milestone teaches the bundle stage about them.
+        _ => Err(BundleError::ProductNotBundle {
             product: product.to_string(),
         }),
     }
@@ -211,7 +214,13 @@ impl BundlePlan {
         let plan = BundlePlan::from_entries(
             name,
             target.product,
-            target.platform.as_str().to_owned(),
+            target
+                .primary_platform()
+                .ok_or(BundleError::PlanInvalid {
+                    detail: format!("target {} declares no platform to bundle for", target.name),
+                })?
+                .as_str()
+                .to_owned(),
             target.min_os.clone(),
             executable_source,
             resources,
@@ -270,6 +279,12 @@ impl BundlePlan {
     }
 
     /// The bundle directory name (`HelloApp.app`).
+    ///
+    /// # Panics
+    ///
+    /// Only for a plan constructed directly with a non-bundle product
+    /// (construction paths validate through
+    /// [`BundleError::ProductNotBundle`] first).
     #[must_use]
     pub fn app_dir_name(&self) -> String {
         match self.product {
@@ -277,9 +292,7 @@ impl BundlePlan {
             Product::Framework => format!("{}.framework", self.name),
             Product::Bundle => format!("{}.bundle", self.name),
             Product::TestBundle => format!("{}.xctest", self.name),
-            Product::StaticLib | Product::DynamicLib => {
-                unreachable!("non-bundle products are rejected at construction")
-            }
+            _ => unreachable!("non-bundle products are rejected at construction"),
         }
     }
 
@@ -326,7 +339,10 @@ mod tests {
         let target = Target {
             name: "HelloApp".to_owned(),
             product: Product::Application,
-            platform: Platform::MacOs,
+            platforms: vec![Platform::MacOs],
+            headers: Vec::new(),
+            phases: Vec::new(),
+            provenance: None,
             min_os: "13.0".to_owned(),
             sources: Vec::new(),
             resources: Vec::new(),
@@ -370,7 +386,10 @@ mod tests {
         let target = Target {
             name: "Core".to_owned(),
             product: Product::StaticLib,
-            platform: Platform::MacOs,
+            platforms: vec![Platform::MacOs],
+            headers: Vec::new(),
+            phases: Vec::new(),
+            provenance: None,
             min_os: "13.0".to_owned(),
             sources: Vec::new(),
             resources: Vec::new(),
