@@ -52,7 +52,8 @@ mod tlv {
 
     /// Argv element kinds inside the argv payload.
     pub const ARG_LIT: u8 = 0x01;
-    /// A validated path token (canonical `@repo/...` / `@cas/...` text).
+    /// A validated path token (canonical `@repo/...`, `@cas/...`,
+    /// `@sdk/...` or `@toolchain/...` text).
     pub const ARG_PATH: u8 = 0x02;
     /// A CAS-resident input: 32 raw digest bytes.
     pub const ARG_CAS: u8 = 0x03;
@@ -160,7 +161,8 @@ impl FromStr for ActionKey {
 pub enum ArgToken {
     /// A literal argument (flags, tool names, rewritten prefix-map flags).
     Lit(String),
-    /// A validated hermetic path token (`@repo/...` or `@cas/...`).
+    /// A validated hermetic path token (`@repo/...`, `@cas/...`,
+    /// `@sdk/...` or `@toolchain/...`).
     Path(PathToken),
     /// A CAS-resident input identified by content digest.
     Cas(Digest),
@@ -311,6 +313,24 @@ impl KeyPreimage {
     #[must_use]
     pub const fn inputs(&self) -> &BTreeMap<PathToken, Digest> {
         &self.inputs
+    }
+
+    /// The preimage extended with discovered inputs (HM-14 two-level keys,
+    /// ADR-0003): the concrete key an action's outputs are cached under is
+    /// the declared-input preimage plus every depfile-discovered input.
+    /// Inserting a token that is already declared replaces its digest (last
+    /// write wins, deterministically, like [`KeyBuilder::input`]); the map
+    /// stays sorted, so the encoding stays canonical. Returns a new
+    /// preimage; `self` is unchanged.
+    #[must_use]
+    pub fn with_discovered_inputs(
+        mut self,
+        discovered: impl IntoIterator<Item = (PathToken, Digest)>,
+    ) -> Self {
+        for (token, digest) in discovered {
+            self.inputs.insert(token, digest);
+        }
+        self
     }
 
     /// The sorted key-affecting settings.
@@ -940,5 +960,41 @@ mod tests {
         assert!(json.contains("\"kind\":\"output_slot\""), "{json}");
         assert!(json.contains("\"slot\":3"), "{json}");
         assert!(json.contains("\"schema_version\":1"), "{json}");
+    }
+
+    /// HM-14: `with_discovered_inputs` extends the sorted inputs with
+    /// depfile-discovered pairs; the concrete key differs from the declared
+    /// pre-key, an equal token replaces its digest, and the encoding stays
+    /// canonical (sorted map).
+    #[test]
+    fn with_discovered_inputs_extends_and_replaces_deterministically() {
+        let declared_token = PathToken::new("src/a.c").expect("token");
+        let sdk_token = PathToken::sdk("usr/include/assert.h").expect("token");
+        let base = KeyBuilder::new(Domain::Clang)
+            .input(declared_token.clone(), Digest::of_bytes(b"declared"))
+            .build();
+        let prekey = base.key();
+
+        let concrete = base
+            .clone()
+            .with_discovered_inputs([
+                (sdk_token.clone(), Digest::of_bytes(b"sdk")),
+                (declared_token.clone(), Digest::of_bytes(b"declared")),
+            ])
+            .key();
+        assert_ne!(
+            concrete, prekey,
+            "discovered inputs change the key even when a digest is unchanged"
+        );
+        assert_eq!(
+            base.clone().with_discovered_inputs([]).key(),
+            prekey,
+            "no discovered inputs reproduce the declared key exactly"
+        );
+        // Last write wins at an equal token, deterministically.
+        let replaced = base
+            .with_discovered_inputs([(declared_token, Digest::of_bytes(b"fresh"))])
+            .key();
+        assert_ne!(replaced, prekey, "a replaced digest changes the key");
     }
 }
