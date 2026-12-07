@@ -4,7 +4,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use hbr_cas::ActionKey;
+use hbr_cas::{ActionKey, KeyPreimage};
 use hbr_diag::Diagnostic;
 use hbr_events::EventSink;
 use hbr_exec::ToolDriver;
@@ -268,6 +268,25 @@ pub trait Action: Send + Sync {
     fn kind(&self) -> ActionKind;
     /// The content-addressed key this action's output is cached under.
     fn key(&self) -> ActionKey;
+    /// The declared-input preimage behind [`Action::key`] (HM-14): the
+    /// two-level lookup extends it with verified discovered inputs to
+    /// compute the concrete key an output is cached under. Returning
+    /// `Some` opts the action into two-level (discovered-input) caching;
+    /// the default `None` keeps the HM-13 single-level behavior. When
+    /// `Some`, `key()` must equal `ActionKey::of(&preimage)`.
+    fn preimage(&self) -> Option<KeyPreimage> {
+        None
+    }
+    /// The depfile this action writes into its scratch directory on every
+    /// successful run, as a scratch-relative token (HM-14). The scheduler
+    /// reads it after `run` and hands it to the cache provider's record
+    /// step; declaring one and not writing it is an `HBR-0208` diagnostic
+    /// note and skips caching (a lying tool cannot poison the cache). The
+    /// default `None` means the action discovers nothing beyond its
+    /// declared inputs.
+    fn depfile(&self) -> Option<PathToken> {
+        None
+    }
     /// The ids of the actions this one depends on.
     fn deps(&self) -> &[ActionId];
     /// The declared inputs: files, CAS blobs and other actions' output
