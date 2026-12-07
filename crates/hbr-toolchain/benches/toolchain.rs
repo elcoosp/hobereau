@@ -59,5 +59,48 @@ fn bench_probe_and_fingerprint(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_probe_and_fingerprint);
+/// HM-16 Performance: "Warm probe target: single-digit milliseconds" —
+/// the fingerprint through a persisted probe cache (the cold probe hashes
+/// every fake tool once, persists, and the measured iteration is the warm
+/// call that must re-hash nothing).
+fn bench_warm_probe(c: &mut Criterion) {
+    let mut group = c.benchmark_group("toolchain_warm_hm16");
+    group.sample_size(10);
+
+    let root =
+        std::env::temp_dir().join(format!("hbr-toolchain-bench-hm16-{}", std::process::id()));
+    let fake =
+        hbr_fixtures::fake_toolchain(&root, b"fake tool bytes for the bench").expect("fake layout");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+
+    let layout = {
+        let driver = hbr_fixtures::FakeDriver::new(Vec::new());
+        let mut env = std::collections::BTreeMap::new();
+        env.insert(
+            "DEVELOPER_DIR".to_owned(),
+            fake.developer_dir.to_string_lossy().to_string(),
+        );
+        hbr_toolchain::probe(&env, &driver).expect("probe")
+    };
+    let meta_dir = root.parent().unwrap().join("toolchain-meta");
+    std::fs::create_dir_all(&meta_dir).expect("meta dir");
+
+    let cold_cache = hbr_toolchain::ProbeCache::open(&meta_dir);
+    let cold = hbr_toolchain::fingerprint_cached(&layout, &cold_cache).expect("cold fingerprint");
+    cold_cache.persist().expect("persist");
+    drop(cold_cache);
+
+    group.bench_function("warm_fingerprint", |b| {
+        b.iter(|| {
+            let cache = hbr_toolchain::ProbeCache::open(&meta_dir);
+            let fingerprints =
+                hbr_toolchain::fingerprint_cached(black_box(&layout), &cache).expect("warm");
+            assert_eq!(black_box(fingerprints), cold, "the warm probe is stable");
+        });
+    });
+    group.finish();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+criterion_group!(benches, bench_probe_and_fingerprint, bench_warm_probe);
 criterion_main!(benches);
