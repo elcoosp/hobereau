@@ -162,6 +162,16 @@ pub const GRAPH_OUTPUT_CONFLICT: u16 = 205;
 /// The message template of `HBR-0205` from the registry.
 pub const GRAPH_OUTPUT_CONFLICT_MESSAGE: &str = "two actions declare the same output: {detail}";
 
+/// `HBR-0206` message template.
+pub const GRAPH_JOBSERVER_IO: u16 = 206;
+/// The message template of `HBR-0206` from the registry.
+pub const GRAPH_JOBSERVER_IO_MESSAGE: &str = "jobserver token pipe failed: {detail}";
+
+/// `HBR-0207` message template.
+pub const GRAPH_SCRATCH_IO: u16 = 207;
+/// The message template of `HBR-0207` from the registry.
+pub const GRAPH_SCRATCH_IO_MESSAGE: &str = "scratch directory io failed: {detail}";
+
 /// `HBR-0301` message template.
 pub const FIXTURES_NO_SCRIPTED_RESPONSE: u16 = 301;
 /// The message template of `HBR-0301` from the registry.
