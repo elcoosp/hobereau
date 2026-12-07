@@ -1,0 +1,16 @@
+{
+  "resolved": {
+    "BUILT_PRODUCTS_DIR": ".hobereau/build/Debug",
+    "CONFIGURATION_BUILD_DIR": ".hobereau/build/Debug",
+    "DERIVED_FILE_DIR": ".hobereau/build/Debug/obj/HelloApp/DerivedSources",
+    "MACOSX_DEPLOYMENT_TARGET": "13.0",
+    "OBJROOT": ".hobereau/build/Debug/obj",
+    "OTHER_LDFLAGS": "-framework AppKit -lPeregrineSupport",
+    "PRODUCT_BUNDLE_IDENTIFIER": "dev.example.HelloApp",
+    "PRODUCT_MODULE_NAME": "HelloApp",
+    "PRODUCT_NAME": "HelloApp",
+    "SRCROOT": ".",
+    "SWIFT_VERSION": "6.0",
+    "TEMP_DIR": ".hobereau/build/Debug/obj/HelloApp"
+  }
+}
