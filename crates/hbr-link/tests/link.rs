@@ -85,7 +85,6 @@ fn a1_forced_peregrine_never_falls_back_on_probe_failure() {
             Arc::clone(&common.driver) as Arc<dyn ToolDriver>,
         )),
         journal: &common.journal,
-        build_id: "a1".to_owned(),
     };
 
     // The fake pgr's version probe exits 1 (red): forced peregrine fails
@@ -96,13 +95,14 @@ fn a1_forced_peregrine_never_falls_back_on_probe_failure() {
         .expect_err("red peregrine probe fails closed");
     assert_eq!(error.code().to_string(), "HBR-0703");
     assert!(!error.remediation().is_empty(), "remediation is present");
-    let events = common.journal_events();
+    drop(session);
+    let events = common.close_journal_and_parse();
     assert!(
-        !events.iter().any(|event| event["event"] == "fallback"),
+        !events.iter().any(|event| event["kind"] == "fallback"),
         "forced peregrine never falls back (A1): {events:?}"
     );
     assert!(
-        events.iter().any(|event| event["event"] == "diagnostic"),
+        events.iter().any(|event| event["kind"] == "diagnostic"),
         "the failure is journalled"
     );
 
@@ -120,7 +120,6 @@ fn a1_forced_peregrine_never_falls_back_on_probe_failure() {
             Arc::clone(&green.driver) as Arc<dyn ToolDriver>,
         )),
         journal: &green.journal,
-        build_id: "a1-green".to_owned(),
     };
     let req = request(&green.root, "build/bin/app");
     let output = session
@@ -157,20 +156,20 @@ fn a2_auto_journals_the_chosen_backend_and_fallback_reason() {
             Arc::clone(&green.driver) as Arc<dyn ToolDriver>,
         )),
         journal: &green.journal,
-        build_id: "a2-green".to_owned(),
     };
     let req = request(&green.root, "build/bin/app");
     session
         .link(BackendConfig::Auto, &req, &fx)
         .expect("auto links via peregrine");
-    let events = green.journal_events();
+    drop(session);
+    let events = green.close_journal_and_parse();
     assert!(
         events
             .iter()
-            .any(|event| event["event"] == "action_start" && event["backend"] == "peregrine"),
+            .any(|event| event["kind"] == "link_backend" && event["backend"] == "peregrine"),
         "the chosen backend is journalled (A2): {events:?}"
     );
-    assert!(!events.iter().any(|event| event["event"] == "fallback"));
+    assert!(!events.iter().any(|event| event["kind"] == "fallback"));
 
     // Red peregrine: auto falls back to ld64 with an explicit reason event.
     let red = common::setup("a2-red", false);
@@ -186,16 +185,16 @@ fn a2_auto_journals_the_chosen_backend_and_fallback_reason() {
             Arc::clone(&red.driver) as Arc<dyn ToolDriver>,
         )),
         journal: &red.journal,
-        build_id: "a2-red".to_owned(),
     };
     let req = request(&red.root, "build/bin/app");
     session
         .link(BackendConfig::Auto, &req, &fx)
         .expect("auto falls back to ld64");
-    let events = red.journal_events();
+    drop(session);
+    let events = red.close_journal_and_parse();
     let fallback = events
         .iter()
-        .find(|event| event["event"] == "fallback")
+        .find(|event| event["kind"] == "fallback")
         .expect("the fallback is journalled (A2)");
     assert_eq!(fallback["backend"], "ld64");
     assert!(
@@ -208,7 +207,7 @@ fn a2_auto_journals_the_chosen_backend_and_fallback_reason() {
     assert!(
         events
             .iter()
-            .any(|event| event["event"] == "action_end" && event["backend"] == "ld64"),
+            .any(|event| event["kind"] == "link_backend" && event["backend"] == "ld64"),
         "every link journals its backend (A2)"
     );
 }
@@ -217,7 +216,7 @@ fn a2_auto_journals_the_chosen_backend_and_fallback_reason() {
 fn a3_verify_double_links_and_compares_digests() {
     let fx = FixtureSet::build().expect("fixtures build");
     let common = common::setup("a3-equal", true);
-    let session = common.session("a3");
+    let session = common.session();
     let req_a = request(&common.root, "build/verify/a/app");
     let req_b = request(&common.root, "build/verify/b/app");
 
@@ -233,7 +232,7 @@ fn a3_verify_double_links_and_compares_digests() {
 
     // Differing outputs → HBR error (A3).
     let differing = common::setup_differing("a3-differing", true);
-    let session = differing.session("a3-differing");
+    let session = differing.session();
     let req_a = request(&differing.root, "build/verify/a/app");
     let req_b = request(&differing.root, "build/verify/b/app");
     let Err(error) = verify_identity(&session, BackendConfig::Auto, &req_a, &req_b, &fx) else {
