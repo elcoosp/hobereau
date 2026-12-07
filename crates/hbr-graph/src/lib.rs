@@ -29,6 +29,7 @@ mod jobserver;
 mod manifest;
 mod plan;
 mod schedule;
+mod state;
 
 pub use action::{
     Action, ActionId, ActionInput, ActionKind, ActionOutput, ActionWeight, ExecCtx, OutputSlot,
@@ -45,3 +46,4 @@ pub use manifest::{
 };
 pub use plan::{plan_dot, plan_json};
 pub use schedule::{FailurePolicy, RunReport, Scheduler};
+pub use state::{ActionRecord, Reason, StateLoad, StateStore};
