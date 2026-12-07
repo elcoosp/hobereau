@@ -384,7 +384,10 @@ fn target_compile_actions_partition_sources_and_reject_unknown_types() {
     let target = Target {
         name: "HelloApp".to_owned(),
         product: Product::Application,
-        platform: Platform::MacOs,
+        platforms: vec![Platform::MacOs],
+        headers: Vec::new(),
+        phases: Vec::new(),
+        provenance: None,
         min_os: "13.0".to_owned(),
         sources: vec![
             "Sources/App/main.swift".to_owned(),
