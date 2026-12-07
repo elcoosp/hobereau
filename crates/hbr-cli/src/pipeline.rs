@@ -14,12 +14,11 @@ use hbr_bundle::{BundlePlan, assemble, bundle_digest};
 use hbr_cas::{ActionKey, CasStore, Domain, Get, KeyBuilder, KeyRewriter};
 use hbr_compile::{CompileConfig, target_compile_actions};
 use hbr_diag::Diagnostic;
+use hbr_events::{BuildId, CacheTier, Event, EventSink, Journal};
 use hbr_exec::ToolDriver;
 use hbr_fixtures::FixtureSet;
 use hbr_fs::{Digest, FileCopy, PathToken, StatCache, write_atomic};
-use hbr_graph::{
-    Action, ActionGraph, ExecCtx, Journal, JournalEvent, RunReport, Scheduler, plan_json,
-};
+use hbr_graph::{Action, ActionGraph, ExecCtx, RunReport, Scheduler, plan_json};
 use hbr_link::{
     BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkRequest, LinkSession, OutputKind,
     PeregrineLinker, build_ld64_argv,
@@ -158,7 +157,7 @@ pub fn build(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
         graph,
         Arc::clone(&journal),
         pipeline.jobs,
-        build_id.as_str(),
+        build_id.clone(),
     )?;
     if !report.is_success() {
         let diagnostic = report.diagnostics.first().cloned().unwrap_or_else(|| {
@@ -173,11 +172,11 @@ pub fn build(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
     if pipeline.verify_cas {
         verify_cached_compile_actions(&context, &actions, build_id.as_str(), pipeline)?;
     }
-    let linked = link_targets(pipeline, &context, &journal, build_id.as_str(), &objects)?;
-    let bundled = bundle_targets(pipeline, &context, &journal, build_id.as_str(), &linked)?;
+    let linked = link_targets(pipeline, &context, &journal, &objects)?;
+    let bundled = bundle_targets(pipeline, &context, &journal, &linked)?;
     Ok(serde_json::json!({
         "command": "build",
-        "build_id": build_id,
+        "build_id": build_id.as_str(),
         "journal": journal.path().display().to_string(),
         "ran": report.ran,
         "cached": report.cached,
@@ -196,7 +195,7 @@ pub fn link_cmd(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
     let context = prepare(pipeline)?;
     let (_, objects, _) = compile_graph(pipeline, &context)?;
     let (build_id, journal) = open_journal(pipeline);
-    let linked = link_targets(pipeline, &context, &journal, build_id.as_str(), &objects)?;
+    let linked = link_targets(pipeline, &context, &journal, &objects)?;
     let outputs: Vec<TargetOutputs> = linked
         .iter()
         .map(|(name, digest, _)| {
@@ -220,7 +219,7 @@ pub fn link_cmd(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
         .collect();
     Ok(serde_json::json!({
         "command": "link",
-        "build_id": build_id,
+        "build_id": build_id.as_str(),
         "journal": journal.path().display().to_string(),
         "targets": target_output_summaries(&outputs),
     }))
@@ -371,7 +370,7 @@ fn run_scheduler(
     graph: ActionGraph,
     journal: Arc<Journal>,
     jobs: usize,
-    build_id: &str,
+    build_id: BuildId,
 ) -> CliResult<RunReport> {
     let jobs = jobs.max(1);
     let scratch = scratch_dir_for(pipeline)?;
@@ -404,15 +403,10 @@ fn scratch_dir_for(pipeline: &Pipeline) -> CliResult<PathBuf> {
     Ok(dir)
 }
 
-/// Opens the §9 journal for one build.
-fn open_journal(pipeline: &Pipeline) -> (String, Arc<Journal>) {
-    let build_id = format!(
-        "b{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|duration| duration.as_nanos())
-            .unwrap_or_default()
-    );
+/// Opens the journal for one build (ADR-0007): a time-sortable
+/// `hbr-events` build id, one NDJSON file under `<cache>/journals`.
+fn open_journal(pipeline: &Pipeline) -> (BuildId, Arc<Journal>) {
+    let build_id = BuildId::now();
     let journal = Journal::open(&pipeline.cache_dir, &build_id)
         .expect("the journal opens under the cache dir");
     (build_id, Arc::new(journal))
@@ -466,7 +460,6 @@ fn link_targets(
     pipeline: &Pipeline,
     context: &BuildContext,
     journal: &Journal,
-    build_id: &str,
     objects: &[ObjectEntry],
 ) -> CliResult<Vec<LinkedTarget>> {
     let fx = FixtureSet::build().map_err(|error| CliError::Failure(error.diagnostic()))?;
@@ -486,7 +479,6 @@ fn link_targets(
         ),
         peregrine,
         journal,
-        build_id: build_id.to_owned(),
     };
 
     let mut linked = Vec::new();
@@ -522,11 +514,11 @@ fn link_targets(
                 .map_err(|error| CliError::Failure(error.diagnostic()))?;
             journal_event(
                 journal,
-                build_id,
-                "cache_hit",
-                "link",
-                &target.name,
-                &key.to_string(),
+                Event::CacheHit {
+                    action_id: format!("link:{}", target.name),
+                    key: key.to_string(),
+                    tier: CacheTier::Local,
+                },
             );
             linked.push((
                 target.name.clone(),
@@ -535,7 +527,15 @@ fn link_targets(
             ));
             continue;
         }
-        journal_event(journal, build_id, "action_start", "link", &target.name, "");
+        journal_event(
+            journal,
+            Event::ActionStart {
+                action_id: format!("link:{}", target.name),
+                domain: "link".to_owned(),
+                key: String::new(),
+                deps: Vec::new(),
+            },
+        );
         let output = session
             .link(pipeline.backend, &request, &fx)
             .map_err(CliError::Failure)?;
@@ -546,7 +546,15 @@ fn link_targets(
             .cas
             .put(&key, &bytes, output.dur_ms)
             .map_err(|error| CliError::Failure(error.diagnostic()))?;
-        journal_event(journal, build_id, "action_end", "link", &target.name, "");
+        journal_event(
+            journal,
+            Event::ActionEnd {
+                action_id: format!("link:{}", target.name),
+                domain: "link".to_owned(),
+                key: String::new(),
+                dur_ms: 0,
+            },
+        );
         linked.push((
             target.name.clone(),
             output.digest,
@@ -563,7 +571,6 @@ fn bundle_targets(
     pipeline: &Pipeline,
     context: &BuildContext,
     journal: &Journal,
-    build_id: &str,
     linked: &[(String, String, String)],
 ) -> CliResult<Vec<TargetOutputs>> {
     let copy = FileCopy::new();
@@ -577,22 +584,54 @@ fn bundle_targets(
             .ok_or_else(|| CliError::Orchestration {
                 detail: format!("linked target {name} vanished from the model"),
             })?;
-        journal_event(journal, build_id, "action_start", "bundle", name, "");
+        journal_event(
+            journal,
+            Event::ActionStart {
+                action_id: format!("bundle:{name}"),
+                domain: "bundle".to_owned(),
+                key: String::new(),
+                deps: Vec::new(),
+            },
+        );
         let plan = BundlePlan::for_target(target, executable_rel.clone())
             .map_err(|error| CliError::Failure(error.diagnostic()))?;
         let out = assemble(&plan, &pipeline.root, &copy)
             .map_err(|error| CliError::Failure(error.diagnostic()))?;
-        journal_event(journal, build_id, "action_end", "bundle", name, "");
+        journal_event(
+            journal,
+            Event::ActionEnd {
+                action_id: format!("bundle:{name}"),
+                domain: "bundle".to_owned(),
+                key: String::new(),
+                dur_ms: 0,
+            },
+        );
 
         // The HM-13 re-seal: after every mutation (re-link, resource
         // edit, plist edit) the assembled tree re-seals deterministically
         // and with zero tool invocations (docs/HM-13-SIGN.md §4). The
         // reported bundle digest covers the SEALED tree.
-        journal_event(journal, build_id, "action_start", "sign", name, "");
+        journal_event(
+            journal,
+            Event::ActionStart {
+                action_id: format!("sign:{name}"),
+                domain: "sign".to_owned(),
+                key: String::new(),
+                deps: Vec::new(),
+            },
+        );
         let seal = reseal(&out.app_dir).map_err(|error| CliError::Failure(error.diagnostic()))?;
         let digest =
             bundle_digest(&out.app_dir).map_err(|error| CliError::Failure(error.diagnostic()))?;
-        journal_event(journal, build_id, "action_end", "sign", name, "");
+        journal_event(
+            journal,
+            Event::ActionEnd {
+                action_id: format!("sign:{name}"),
+                domain: "sign".to_owned(),
+                key: String::new(),
+                dur_ms: 0,
+            },
+        );
         outputs.push(TargetOutputs {
             name: name.clone(),
             product: target.product.to_string(),
@@ -737,16 +776,10 @@ fn link_key(
 }
 
 /// Journals one pipeline-stage event (§9 schema).
-fn journal_event(
-    journal: &Journal,
-    build_id: &str,
-    event: &'static str,
-    domain: &str,
-    action: &str,
-    key: &str,
-) {
-    let entry = JournalEvent::new(build_id, event, format!("{domain}:{action}"), domain, key);
-    let _ = journal.write(&entry);
+/// Emits one typed journal event through the hbr-events sink (ADR-0007;
+/// the v1 §9 string schema migrated into hbr-events at HM-11).
+fn journal_event(journal: &Journal, event: Event) {
+    journal.emit(event);
 }
 
 /// Mirrors the repo inputs into a fresh scratch root (§6.5): every file
