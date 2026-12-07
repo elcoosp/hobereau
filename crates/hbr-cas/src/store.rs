@@ -1,20 +1,29 @@
-//! The blob store (docs/ARCHITECTURE.md §5.2): blobs at
+//! The blob store (docs/ARCHITECTURE.md A.6): blobs at
 //! `<cache>/cas/v1/<hash[0..2]>/<hash>` plus observational `<hash>.meta`
-//! sidecars, reflink-preferred clone-out, and mark-sweep GC.
+//! sidecars, reflink-preferred clone-out, verify-with-quarantine, stats and
+//! mark-sweep GC under an advisory lock.
+//!
+//! Two blob families share the one layout: action-key blobs (an action's
+//! output, addressed by its [`ActionKey`] digest — HM-13's short-circuit
+//! seam) and content blobs (addressed by the content's own BLAKE3 digest,
+//! the replay target of an [`crate::OutputManifest`]). Both are written by
+//! unique-temp + atomic rename, so concurrent puts of the same bytes leave
+//! exactly one valid blob (HM-10 A3).
 
 use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use hbr_fs::{CopyMechanism, FileCopy, walk_sorted, write_atomic};
+use hbr_fs::{CopyMechanism, Digest, FileCopy, walk_sorted, write_atomic};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CasError, CasResult, io_gc, io_meta, io_of_fs, io_read, io_write};
 use crate::key::ActionKey;
 
-/// The outcome of a [`CasStore::get`]: either the stored bytes or a miss.
-/// A missing key returns [`Get::Miss`] — never a panic (HM-03 A3).
+/// The outcome of a [`CasStore::get`] or [`CasStore::get_content`]: either
+/// the stored bytes or a miss. A missing key returns [`Get::Miss`] — never
+/// a panic (HM-10 A1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Get {
     /// The bytes stored under the key.
@@ -25,7 +34,7 @@ pub enum Get {
 
 /// Observational metadata written alongside every blob. It documents the
 /// producer domain, the observed action cost and the creation time; none of
-/// it is keyed or feeds behavior (§5.2: "metadata is observational, never
+/// it is keyed or feeds behavior (A.6: "metadata is observational, never
 /// keyed").
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CasMeta {
@@ -34,7 +43,7 @@ pub struct CasMeta {
     /// Observed cost of the producing action, in milliseconds.
     pub cost_ms: u64,
     /// Wall-clock creation timestamp (unix seconds) — observational only,
-    /// never keyed (§6: no wall-clock in keyed artifacts).
+    /// never keyed (A.6: no wall-clock in keyed artifacts).
     pub created_at: u64,
 }
 
@@ -49,7 +58,30 @@ pub struct SweepReport {
     pub kept_blobs: usize,
 }
 
-/// The content-addressed store rooted at `<cache>/cas/v1` (§5.2).
+/// The result of one verify pass (HM-10: "`--verify-cas` sampling re-executes
+/// cache hits and compares digests; mismatch quarantines the blob and is a
+/// hard error").
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VerifyReport {
+    /// Blobs whose bytes hash to their name: intact.
+    pub verified: usize,
+    /// The digests of blobs that failed verification and were quarantined
+    /// (moved under `<root>/quarantine/`), in sorted order.
+    pub quarantined: Vec<String>,
+}
+
+/// Store-level totals for the stats API (HM-10 scope: "Library API for
+/// cache stats, gc, verify").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CasStats {
+    /// The number of blob files in the store (action-key and content
+    /// blobs; quarantined copies excluded).
+    pub blobs: usize,
+    /// Their total size in bytes.
+    pub bytes: u64,
+}
+
+/// The content-addressed store rooted at `<cache>/cas/v1` (A.6).
 #[derive(Debug, Clone)]
 pub struct CasStore {
     root: PathBuf,
@@ -159,7 +191,7 @@ impl CasStore {
     }
 
     /// Materializes the blob under `key` at `dst`, preferring a reflink and
-    /// falling back to `std::fs::copy` (§5.2). The [`FileCopy`] is injectable
+    /// falling back to `std::fs::copy` (A.6). The [`FileCopy`] is injectable
     /// so tests can fake the reflink probe (HM-02 A3 pattern).
     ///
     /// # Errors
@@ -188,9 +220,13 @@ impl CasStore {
             })
     }
 
-    /// Mark-sweep garbage collection: keeps every blob whose key appears in
-    /// `reachable`, removes every other blob and its meta sidecar. Store
-    /// iteration is sorted (§5.1) so sweep decisions are deterministic.
+    /// Mark-sweep garbage collection over action-key blobs: keeps every
+    /// blob whose key appears in `reachable`, removes every other blob and
+    /// its meta sidecar. Store iteration is sorted (A.6) so sweep decisions
+    /// are deterministic. The sweep holds the store's advisory lock (HM-10
+    /// scope: "`File::lock` advisory lock for GC"), so concurrent sweeps
+    /// serialize; quarantined copies under `<root>/quarantine/` are
+    /// unreachable garbage and are swept like any other unmarked blob.
     ///
     /// # Errors
     ///
@@ -203,11 +239,160 @@ impl CasStore {
         for key in reachable {
             marks.insert(key.digest_hex().to_owned());
         }
+        self.sweep_hex(&marks)
+    }
+
+    /// Mark-sweep garbage collection over content blobs: the same sweep as
+    /// [`CasStore::mark_sweep`], marking by content [`Digest`]. Marks from
+    /// both families combine only by calling the two methods in sequence —
+    /// a content blob and an action blob never share a name.
+    ///
+    /// # Errors
+    ///
+    /// [`CasError::Gc`] (`HBR-0107`) when the walk or a removal fails.
+    pub fn mark_sweep_content<'a>(
+        &self,
+        reachable: impl IntoIterator<Item = &'a Digest>,
+    ) -> CasResult<SweepReport> {
+        let mut marks = BTreeSet::new();
+        for digest in reachable {
+            marks.insert(digest.to_hex());
+        }
+        self.sweep_hex(&marks)
+    }
+
+    /// Stores content-addressed bytes: the blob name is the BLAKE3 digest
+    /// of `bytes` itself, written via unique-temp + atomic rename — so two
+    /// processes putting the same bytes concurrently leave exactly one
+    /// valid blob (HM-10 A3). Putting the same content again is idempotent.
+    ///
+    /// # Errors
+    ///
+    /// [`CasError::Write`] (`HBR-0103`) on IO failure.
+    pub fn put_content(&self, bytes: &[u8]) -> CasResult<Digest> {
+        let digest = Digest::of_bytes(bytes);
+        let hex = digest.to_hex();
+        let blob = self.content_path(&digest);
+        if blob.is_file() {
+            return Ok(digest); // the name proves the bytes: idempotent re-put
+        }
+        let bucket = self.root.join(&hex[0..2]);
+        std::fs::create_dir_all(&bucket).map_err(|e| io_write(&bucket, e))?;
+        write_atomic(&blob, bytes).map_err(|e| io_write(&blob, io_of_fs(e)))?;
+        Ok(digest)
+    }
+
+    /// Reads the content blob for `digest`. A missing blob is
+    /// [`Get::Miss`], never a panic (the HM-10 A1 convention, content
+    /// family).
+    ///
+    /// # Errors
+    ///
+    /// [`CasError::Read`] (`HBR-0104`) for IO failures other than a missing
+    /// blob.
+    pub fn get_content(&self, digest: &Digest) -> CasResult<Get> {
+        match read_blob_opt(&self.content_path(digest))? {
+            Some(bytes) => Ok(Get::Hit(bytes)),
+            None => Ok(Get::Miss),
+        }
+    }
+
+    /// Verifies that each named content blob still hashes to its name
+    /// (HM-10: "`--verify-cas` sampling re-executes cache hits and compares
+    /// digests; mismatch quarantines the blob and is a hard error"). A
+    /// corrupted blob is moved under `<root>/quarantine/<hex>` for
+    /// inspection, so the next get is a Miss (HM-10 A4); the CLI surfaces
+    /// the quarantine as the hard `HBR-0109` error.
+    ///
+    /// # Errors
+    ///
+    /// [`CasError::Read`] (`HBR-0104`) when a blob cannot be read;
+    /// [`CasError::Write`] (`HBR-0103`) when the quarantine move fails.
+    pub fn verify<'a>(
+        &self,
+        digests: impl IntoIterator<Item = &'a Digest>,
+    ) -> CasResult<VerifyReport> {
+        let mut report = VerifyReport::default();
+        for digest in digests {
+            let path = self.content_path(digest);
+            let Some(bytes) = read_blob_opt(&path)? else {
+                continue; // nothing stored under the name: nothing to verify
+            };
+            if Digest::of_bytes(&bytes).as_bytes() == digest.as_bytes() {
+                report.verified += 1;
+            } else {
+                self.quarantine_content(digest)?;
+                report.quarantined.push(digest.to_hex());
+            }
+        }
+        report.quarantined.sort();
+        Ok(report)
+    }
+
+    /// Moves a content blob out of the addressed layout into the quarantine
+    /// directory (same volume, so the rename is atomic). The next
+    /// [`CasStore::get_content`] is a Miss.
+    ///
+    /// # Errors
+    ///
+    /// [`CasError::Write`] (`HBR-0103`) when the quarantine directory or
+    /// the move itself fails.
+    pub fn quarantine_content(&self, digest: &Digest) -> CasResult<()> {
+        let blob = self.content_path(digest);
+        let dir = self.root.join("quarantine");
+        std::fs::create_dir_all(&dir).map_err(|e| io_write(&dir, e))?;
+        let dst = dir.join(digest.to_hex());
+        std::fs::rename(&blob, &dst).map_err(|e| io_write(&blob, e))?;
+        Ok(())
+    }
+
+    /// Store totals (HM-10 scope: "Library API for cache stats, gc,
+    /// verify"): the blob count and their total size in bytes, from a
+    /// sorted walk that skips meta sidecars.
+    ///
+    /// # Errors
+    ///
+    /// [`CasError::Gc`] (`HBR-0107`) when the walk or a stat fails.
+    pub fn stats(&self) -> CasResult<CasStats> {
+        let mut stats = CasStats::default();
+        for token in walk_sorted(&self.root).map_err(|e| io_gc(&self.root, io_of_fs(e)))? {
+            let Some((_, file)) = token.as_str().split_once('/') else {
+                continue;
+            };
+            if file.strip_suffix(".meta").is_some() {
+                continue;
+            }
+            let path = self.root.join(token.as_path());
+            let metadata = std::fs::metadata(&path).map_err(|e| io_gc(&path, e))?;
+            stats.blobs += 1;
+            stats.bytes += metadata.len();
+        }
+        Ok(stats)
+    }
+
+    /// The content blob path for a digest: `<root>/<hex[0..2]>/<hex>`.
+    fn content_path(&self, digest: &Digest) -> PathBuf {
+        let hex = digest.to_hex();
+        self.root.join(&hex[0..2]).join(&hex)
+    }
+
+    /// The locked sweep core: holds the advisory GC lock for the whole
+    /// walk, then removes every blob (and meta sidecar) whose hex name is
+    /// not in `marks`. Blob files put concurrently land under new names the
+    /// walk has not seen, so they are never swept.
+    ///
+    /// # Errors
+    ///
+    /// [`CasError::Gc`] (`HBR-0107`) when the lock, walk or a removal
+    /// fails.
+    fn sweep_hex(&self, marks: &BTreeSet<String>) -> CasResult<SweepReport> {
+        let _lock = GcLock::acquire(&self.root)?;
 
         let mut report = SweepReport::default();
         for token in walk_sorted(&self.root).map_err(|e| io_gc(&self.root, io_of_fs(e)))? {
             // Tokens below the root are "<2-hex bucket>/<digest>[.meta]";
-            // bucket directories themselves carry no '/' and are skipped.
+            // root-level files (the lock itself) carry no '/' and are
+            // skipped, as do bucket directories.
             let Some((_, file)) = token.as_str().split_once('/') else {
                 continue;
             };
@@ -230,6 +415,33 @@ impl CasStore {
             }
         }
         Ok(report)
+    }
+}
+
+/// The advisory GC lock (`<root>/.gc.lock`, `File::lock`), held for the
+/// duration of one sweep: concurrent sweeps serialize instead of racing
+/// each other's removals (HM-10 scope). Released on drop.
+struct GcLock {
+    _file: std::fs::File,
+}
+
+impl GcLock {
+    /// Opens (and creates) the lock file and takes its blocking lock.
+    ///
+    /// # Errors
+    ///
+    /// [`CasError::Gc`] (`HBR-0107`) when the file cannot be opened or the
+    /// lock cannot be taken.
+    fn acquire(root: &Path) -> CasResult<Self> {
+        let path = root.join(".gc.lock");
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .map_err(|e| io_gc(&path, e))?;
+        file.lock().map_err(|e| io_gc(&path, e))?;
+        Ok(GcLock { _file: file })
     }
 }
 
