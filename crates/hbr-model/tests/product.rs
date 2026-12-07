@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
-use hbr_model::{ModelError, Platform, Product, Target};
+use hbr_model::{Dependency, ModelError, Platform, Product, Target};
 
 #[test]
 fn section_5_6_product_set_parses_from_canonical_names() {
@@ -59,11 +59,14 @@ fn target_is_a_plain_ir_record_with_public_fields() {
     let target = Target {
         name: "HelloApp".to_owned(),
         product: Product::Application,
-        platform: Platform::MacOs,
+        platforms: vec![Platform::MacOs],
+        headers: Vec::new(),
+        phases: Vec::new(),
+        provenance: None,
         min_os: "13.0".to_owned(),
         sources: vec!["src/app/main.swift".to_owned()],
         resources: vec!["src/app/Assets/x.txt".to_owned()],
-        deps: vec!["HelloCore".to_owned()],
+        deps: vec![Dependency::target("HelloCore")],
         settings: BTreeMap::default(),
     };
     assert_eq!(target.name, "HelloApp");
