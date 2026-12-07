@@ -1,16 +1,54 @@
-//! The doctor (docs/ARCHITECTURE.md §12 HM-06): per-check ok|warn|fail
-//! emission with HBR codes and remediation. A missing SDK yields a failed
-//! check with `HBR-0307` — never a panic (A3).
+//! The doctor (HM-17 scope: "`DoctorReport` checks `ok|warn|fail` with HBR
+//! codes and remediation"): the v2 check list — Xcode present, license
+//! accepted, first-launch components, SDK present, command line tools,
+//! disk space, cache dir writable, APFS reflink, peregrine presence and
+//! version — each emitting a [`DoctorCheck`] in fixed order over a
+//! data-driven [`DoctorContext`]. Host-y signals (disk space, reflink,
+//! peregrine, license) ride injectable inputs and the [`ToolDriver`] seam,
+//! so every verdict is testable on Linux with fakes; a missing SDK yields
+//! a failed check with its HBR code, never a panic (HM-17 A1).
+//!
+//! Signal contract per check (documented, not invented):
+//! - `xcode`: the full-Xcode marker `<developer_dir>/usr/bin/xcodebuild`;
+//!   its absence with a resolved developer dir is the Command Line Tools
+//!   layout (warn, not fail — CLT builds are supported).
+//! - `license`: one scripted `xcodebuild -checkFirstLaunchStatus` call
+//!   through the driver (exit 0 = accepted) for full Xcode; CLT-only
+//!   layouts warn that no Xcode license gate applies.
+//! - `first_launch`: the platform component layer
+//!   (`<developer_dir>/Platforms` carries at least one `*.platform`).
+//! - `sdk`: the [`crate::sdk`] model over every platform; missing = fail
+//!   (`HBR-0307`), unparsable settings = fail (`HBR-0309`).
+//! - `clt`: the toolchain's `usr/bin` required tools
+//!   ([`crate::probe::REQUIRED_TOOLS`]).
+//! - `disk_space`: caller-provided free bytes ([`DoctorContext::free_bytes`];
+//!   `None` = unknown → warn, the CLI wires a host probe later).
+//! - `cache_dir`: an unpredictable-named write-and-remove probe in the
+//!   cache dir.
+//! - `reflink`: the per-volume capability probe ([`VolumeCache`], HM-05).
+//! - `peregrine`: one scripted `pgr --version` call; absent → warn (the
+//!   `auto` link backend falls back to ld64), never fail.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use hbr_diag::Diagnostic;
-use hbr_exec::{EnvPolicy, ToolDriver};
+use hbr_exec::{EnvPolicy, ToolDriver, ToolRequest};
+use hbr_fs::VolumeCache;
 
 use crate::error::ToolchainError;
 use crate::probe::{ToolchainLayout, probe};
+use crate::sdk::{Sdk, SdkSettings, discover_sdks};
+
+/// The schema version carried by [`DoctorReport::render_json`] (HM-17 A3:
+/// "doctor --json output matches a schema-versioned golden").
+pub const REPORT_SCHEMA: &str = "hbr-doctor-report/v1";
+
+/// The disk-space floor the doctor requires on the cache volume: builds
+/// hold toolchain caches, object stores and bundles; below this the run
+/// fails loudly instead of dying mid-link.
+pub const MIN_FREE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
 /// One doctor check's verdict.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,39 +77,89 @@ impl CheckStatus {
 /// registered diagnostic carrying code + remediation.
 #[derive(Debug)]
 pub struct DoctorCheck {
-    /// The stable check name (`developer_dir`, `toolchain_layout`,
-    /// `required_tools`, `sdk`).
+    /// The stable check name (`xcode`, `license`, `first_launch`, `sdk`,
+    /// `clt`, `disk_space`, `cache_dir`, `reflink`, `peregrine`).
     pub name: String,
     /// The verdict.
     pub status: CheckStatus,
     /// Human note for ok/warn states (kept short, no codes).
     pub note: String,
-    /// The registered diagnostic for a non-ok verdict.
+    /// The registered diagnostic for a non-ok verdict with a condition.
     pub diagnostic: Option<Diagnostic>,
 }
 
+/// The data-driven doctor inputs (HM-17 risk mitigation: "data-driven
+/// probes"): everything the host must supply beyond the probe seam, so
+/// every check is reproducible with fakes.
+pub struct DoctorContext<'a> {
+    /// The candidate environment (`DEVELOPER_DIR`, …), read-only.
+    pub env: &'a BTreeMap<String, String>,
+    /// The tool seam for the license and peregrine probes.
+    pub driver: &'a dyn ToolDriver,
+    /// Scratch cwd for driver requests and the default env-scrub TMPDIR.
+    pub tmp_dir: &'a Path,
+    /// The cache directory whose writability (and volume) is probed.
+    pub cache_dir: PathBuf,
+    /// Free bytes on the cache volume; `None` = no source → warn.
+    pub free_bytes: Option<u64>,
+    /// The required floor (defaults to [`MIN_FREE_BYTES`]).
+    pub min_free_bytes: u64,
+    /// The per-volume capability cache for the reflink check; `None`
+    /// probes the cache dir's volume with the real probe.
+    pub volumes: Option<&'a VolumeCache>,
+}
+
+impl<'a> DoctorContext<'a> {
+    /// A context with the default cache dir (a fixed subdir of `tmp_dir`),
+    /// unknown disk space and the real volume probe — the minimal wiring
+    /// for examples and the CLI before host probes land there.
+    #[must_use]
+    pub fn minimal(
+        env: &'a BTreeMap<String, String>,
+        driver: &'a dyn ToolDriver,
+        tmp_dir: &'a Path,
+    ) -> Self {
+        let cache_dir = tmp_dir.join("hobereau-cache");
+        DoctorContext {
+            env,
+            driver,
+            tmp_dir,
+            cache_dir,
+            free_bytes: None,
+            min_free_bytes: MIN_FREE_BYTES,
+            volumes: None,
+        }
+    }
+}
+
 /// The doctor report: checks in fixed order, renderable to deterministic
-/// human text and JSON.
+/// human text and schema-versioned JSON.
 #[derive(Debug)]
 pub struct DoctorReport {
     checks: Vec<DoctorCheck>,
 }
 
-/// The fixed check order (deterministic renders rely on it).
-const CHECK_NAMES: [&str; 4] = ["developer_dir", "toolchain_layout", "required_tools", "sdk"];
+/// The fixed check order (deterministic renders and the HM-17 check list
+/// rely on it).
+const CHECK_NAMES: [&str; 9] = [
+    "xcode",
+    "license",
+    "first_launch",
+    "sdk",
+    "clt",
+    "disk_space",
+    "cache_dir",
+    "reflink",
+    "peregrine",
+];
 
 impl DoctorReport {
-    /// Runs the doctor: probe the layout from `env` (via `driver`) and
-    /// evaluate every check against it. A probe failure fails all four
-    /// checks with the probe's diagnostic — nothing panics.
+    /// Runs the doctor over `context`: probe the layout, evaluate every
+    /// check. A probe failure fails all checks with the probe's
+    /// diagnostic — nothing panics (HM-16 A3 behavior, kept).
     #[must_use]
-    pub fn run(
-        env: &BTreeMap<String, String>,
-        driver: &dyn ToolDriver,
-        tmp_dir: &Path,
-    ) -> DoctorReport {
-        let mut scrubbed = EnvPolicy::from_env(env, tmp_dir);
-        let layout = match probe(env, driver) {
+    pub fn run(context: &DoctorContext<'_>) -> DoctorReport {
+        let layout = match probe(context.env, context.driver) {
             Ok(layout) => layout,
             Err(error) => {
                 let diagnostic = error.diagnostic();
@@ -87,18 +175,29 @@ impl DoctorReport {
                 return DoctorReport { checks };
             }
         };
+        let sdks = discover_sdks(&layout.developer_dir);
+        let volumes = context
+            .volumes
+            .cloned()
+            .unwrap_or_else(|| VolumeCache::new_in(&context.cache_dir));
+        // The scrub map is part of the report's evidence (A.13 whitelist).
+        let mut scrubbed = EnvPolicy::from_env(context.env, context.tmp_dir);
         if let Some(sdk_root) = &layout.sdk_root {
             scrubbed = scrubbed.with_sdk_root(sdk_root.display().to_string());
         }
-        // The scrub map is part of the report's evidence (§6 whitelist).
         let _ = scrubbed.scrub();
 
         DoctorReport {
             checks: vec![
-                developer_dir_check(&layout),
-                toolchain_layout_check(&layout),
-                required_tools_check(&layout),
-                sdk_check(&layout),
+                xcode_check(&layout),
+                license_check(&layout, context),
+                first_launch_check(&layout),
+                sdk_check(&sdks, &layout),
+                clt_check(&layout),
+                disk_space_check(context),
+                cache_dir_check(context),
+                reflink_check(&context.cache_dir, &volumes),
+                peregrine_check(context),
             ],
         }
     }
@@ -121,9 +220,9 @@ impl DoctorReport {
     /// indented below).
     #[must_use]
     pub fn render_human(&self) -> String {
-        let mut out = String::from("doctor:\n");
+        let mut out = format!("doctor ({REPORT_SCHEMA}):\n");
         for check in &self.checks {
-            let _ = writeln!(out, "  {:<17} {:<5}", check.name, check.status.name());
+            let _ = writeln!(out, "  {:<12} {:<5}", check.name, check.status.name());
             if let Some(diagnostic) = &check.diagnostic {
                 let _ = writeln!(out, "    {} {}", diagnostic.code(), diagnostic.message());
                 let _ = writeln!(out, "    remediation: {}", diagnostic.remediation());
@@ -135,9 +234,9 @@ impl DoctorReport {
         out
     }
 
-    /// Deterministic JSON render (with `serde_json`'s sorted object keys), one
-    /// final object — the shape `hobereau doctor --json` will emit at
-    /// HM-12.
+    /// Deterministic, schema-versioned JSON render (sorted keys via
+    /// `serde_json`'s BTreeMap-backed object): the shape `hobereau doctor
+    /// --json` emits, golden-pinned by the HM-17 A3 test.
     ///
     /// # Panics
     ///
@@ -147,6 +246,7 @@ impl DoctorReport {
     #[must_use]
     pub fn render_json(&self) -> String {
         let value = serde_json::json!({
+            "schema": REPORT_SCHEMA,
             "healthy": self.is_healthy(),
             "checks": self.checks.iter().map(|check| serde_json::json!({
                 "name": check.name,
@@ -161,34 +261,110 @@ impl DoctorReport {
     }
 }
 
-/// The developer-dir check: the probe already resolved it, so ok.
-fn developer_dir_check(layout: &ToolchainLayout) -> DoctorCheck {
-    DoctorCheck {
-        name: "developer_dir".to_owned(),
-        status: CheckStatus::Ok,
-        note: layout.developer_dir.display().to_string(),
-        diagnostic: None,
-    }
-}
-
-/// The toolchain-layout check: `Toolchains/XcodeDefault.xctoolchain` exists.
-fn toolchain_layout_check(layout: &ToolchainLayout) -> DoctorCheck {
-    if layout.toolchain_dir.is_dir() {
+/// The full-Xcode check: the `usr/bin/xcodebuild` marker inside the
+/// developer dir. A resolved developer dir without it is the Command Line
+/// Tools layout — a warn (CLT builds are supported), not a failure.
+fn xcode_check(layout: &ToolchainLayout) -> DoctorCheck {
+    if layout.developer_dir.join("usr/bin/xcodebuild").is_file() {
         DoctorCheck {
-            name: "toolchain_layout".to_owned(),
+            name: "xcode".to_owned(),
             status: CheckStatus::Ok,
-            note: layout.toolchain_dir.display().to_string(),
+            note: "full Xcode".to_owned(),
             diagnostic: None,
         }
     } else {
-        let error = ToolchainError::Probe {
-            detail: format!(
-                "toolchain directory is missing: {}",
-                layout.toolchain_dir.display()
-            ),
+        DoctorCheck {
+            name: "xcode".to_owned(),
+            status: CheckStatus::Warn,
+            note: "Command Line Tools only (no full Xcode marker)".to_owned(),
+            diagnostic: None,
+        }
+    }
+}
+
+/// The license check: one scripted `xcodebuild -checkFirstLaunchStatus`
+/// through the driver for full Xcode; CLT-only layouts warn. A non-zero
+/// exit fails with `HBR-0310`, a driver failure fails with the same code
+/// and the driver's diagnostic detail.
+fn license_check(layout: &ToolchainLayout, context: &DoctorContext<'_>) -> DoctorCheck {
+    if !layout.developer_dir.join("usr/bin/xcodebuild").is_file() {
+        return DoctorCheck {
+            name: "license".to_owned(),
+            status: CheckStatus::Warn,
+            note: "no Xcode license gate for the Command Line Tools".to_owned(),
+            diagnostic: None,
+        };
+    }
+    let request = ToolRequest::new(
+        &["xcodebuild", "-checkFirstLaunchStatus"],
+        context.tmp_dir,
+        "doctor-license",
+    );
+    match context.driver.run(&request) {
+        Ok(response) if response.exit == 0 => DoctorCheck {
+            name: "license".to_owned(),
+            status: CheckStatus::Ok,
+            note: "Xcode license accepted".to_owned(),
+            diagnostic: None,
+        },
+        Ok(response) => {
+            let error = ToolchainError::License {
+                detail: format!(
+                    "xcodebuild -checkFirstLaunchStatus exited {} (stderr: {})",
+                    response.exit,
+                    String::from_utf8_lossy(&response.stderr).trim()
+                ),
+            };
+            DoctorCheck {
+                name: "license".to_owned(),
+                status: CheckStatus::Fail,
+                note: String::new(),
+                diagnostic: Some(error.diagnostic()),
+            }
+        }
+        Err(diagnostic) => {
+            let error = ToolchainError::License {
+                detail: format!("license probe failed: {}", diagnostic.message()),
+            };
+            DoctorCheck {
+                name: "license".to_owned(),
+                status: CheckStatus::Fail,
+                note: String::new(),
+                diagnostic: Some(error.diagnostic()),
+            }
+        }
+    }
+}
+
+/// The first-launch check: the platform component layer carries at least
+/// one `*.platform` directory (the component `xcodebuild -runFirstLaunch`
+/// installs).
+fn first_launch_check(layout: &ToolchainLayout) -> DoctorCheck {
+    let platforms_dir = layout.developer_dir.join("Platforms");
+    let platforms = std::fs::read_dir(&platforms_dir).map_or(0, |entries| {
+        entries
+            .filter_map(std::result::Result::ok)
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|name| name.to_ascii_lowercase().ends_with(".platform"))
+            })
+            .count()
+    });
+    if platforms > 0 {
+        DoctorCheck {
+            name: "first_launch".to_owned(),
+            status: CheckStatus::Ok,
+            note: format!("{platforms} platform(s) installed"),
+            diagnostic: None,
+        }
+    } else {
+        let error = ToolchainError::FirstLaunch {
+            detail: format!("no *.platform components under {}", platforms_dir.display()),
         };
         DoctorCheck {
-            name: "toolchain_layout".to_owned(),
+            name: "first_launch".to_owned(),
             status: CheckStatus::Fail,
             note: String::new(),
             diagnostic: Some(error.diagnostic()),
@@ -196,12 +372,50 @@ fn toolchain_layout_check(layout: &ToolchainLayout) -> DoctorCheck {
     }
 }
 
-/// The required-tools check: every [`crate::probe::REQUIRED_TOOLS`] entry
-/// exists; the failure message lists all missing tools at once.
-fn required_tools_check(layout: &ToolchainLayout) -> DoctorCheck {
+/// The SDK check over the [`crate::sdk`] model: no SDK at all fails with
+/// `HBR-0307`; an SDK whose settings fail to parse fails with `HBR-0309`
+/// (the first failing SDK in discovery order, so the report is
+/// deterministic). A parsed model passes with its canonical name.
+fn sdk_check(sdks: &[Sdk], layout: &ToolchainLayout) -> DoctorCheck {
+    if sdks.is_empty() {
+        let error = ToolchainError::SdkMissing {
+            root: layout.developer_dir.join("Platforms"),
+        };
+        return DoctorCheck {
+            name: "sdk".to_owned(),
+            status: CheckStatus::Fail,
+            note: String::new(),
+            diagnostic: Some(error.diagnostic()),
+        };
+    }
+    for sdk in sdks {
+        if let Err(error) = sdk.settings() {
+            return DoctorCheck {
+                name: "sdk".to_owned(),
+                status: CheckStatus::Fail,
+                note: String::new(),
+                diagnostic: Some(error.diagnostic()),
+            };
+        }
+    }
+    let first = sdks
+        .first()
+        .and_then(|sdk| sdk.settings.as_ref().ok())
+        .map_or_else(String::new, SdkSettings::describe);
+    DoctorCheck {
+        name: "sdk".to_owned(),
+        status: CheckStatus::Ok,
+        note: first,
+        diagnostic: None,
+    }
+}
+
+/// The command-line-tools check: every required tool exists under the
+/// toolchain's `usr/bin`; the failure lists all missing tools at once.
+fn clt_check(layout: &ToolchainLayout) -> DoctorCheck {
     if layout.missing_tools.is_empty() {
         DoctorCheck {
-            name: "required_tools".to_owned(),
+            name: "clt".to_owned(),
             status: CheckStatus::Ok,
             note: "swiftc, clang, ld".to_owned(),
             diagnostic: None,
@@ -215,7 +429,7 @@ fn required_tools_check(layout: &ToolchainLayout) -> DoctorCheck {
             ),
         };
         DoctorCheck {
-            name: "required_tools".to_owned(),
+            name: "clt".to_owned(),
             status: CheckStatus::Fail,
             note: String::new(),
             diagnostic: Some(error.diagnostic()),
@@ -223,25 +437,133 @@ fn required_tools_check(layout: &ToolchainLayout) -> DoctorCheck {
     }
 }
 
-/// The SDK check: a `MacOSX*.sdk` was discovered; missing yields `HBR-0307`.
-fn sdk_check(layout: &ToolchainLayout) -> DoctorCheck {
-    let Some(sdk_root) = &layout.sdk_root else {
-        let error = ToolchainError::SdkMissing {
-            root: layout
-                .developer_dir
-                .join("Platforms/MacOSX.platform/Developer/SDKs"),
-        };
-        return DoctorCheck {
-            name: "sdk".to_owned(),
-            status: CheckStatus::Fail,
-            note: String::new(),
-            diagnostic: Some(error.diagnostic()),
-        };
-    };
-    DoctorCheck {
-        name: "sdk".to_owned(),
-        status: CheckStatus::Ok,
-        note: sdk_root.display().to_string(),
-        diagnostic: None,
+/// The disk-space check: `None` (no source) warns; a floor violation
+/// fails with `HBR-0312`.
+fn disk_space_check(context: &DoctorContext<'_>) -> DoctorCheck {
+    match context.free_bytes {
+        None => DoctorCheck {
+            name: "disk_space".to_owned(),
+            status: CheckStatus::Warn,
+            note: "unknown (no disk-space source)".to_owned(),
+            diagnostic: None,
+        },
+        Some(free) if free >= context.min_free_bytes => DoctorCheck {
+            name: "disk_space".to_owned(),
+            status: CheckStatus::Ok,
+            note: format!("{free} bytes free"),
+            diagnostic: None,
+        },
+        Some(free) => {
+            let error = ToolchainError::DiskSpace {
+                free,
+                required: context.min_free_bytes,
+            };
+            DoctorCheck {
+                name: "disk_space".to_owned(),
+                status: CheckStatus::Fail,
+                note: String::new(),
+                diagnostic: Some(error.diagnostic()),
+            }
+        }
+    }
+}
+
+/// The cache-dir writability check: create the dir, then an
+/// unpredictable-named `create_new` probe file, then remove both. Any
+/// failure is `HBR-0313` with the offending step, never a silent pass.
+fn cache_dir_check(context: &DoctorContext<'_>) -> DoctorCheck {
+    let probe_path = context
+        .cache_dir
+        .join(format!("hbr-doctor-probe-{}", std::process::id()));
+    let outcome = (|| -> Result<(), String> {
+        std::fs::create_dir_all(&context.cache_dir)
+            .map_err(|error| format!("create_dir_all failed: {error}"))?;
+        std::fs::File::create_new(&probe_path)
+            .map_err(|error| format!("create_new failed: {error}"))?;
+        std::fs::remove_file(&probe_path).map_err(|error| format!("remove failed: {error}"))?;
+        Ok(())
+    })();
+    match outcome {
+        Ok(()) => DoctorCheck {
+            name: "cache_dir".to_owned(),
+            status: CheckStatus::Ok,
+            note: context.cache_dir.display().to_string(),
+            diagnostic: None,
+        },
+        Err(detail) => {
+            let error = ToolchainError::CacheDir {
+                path: context.cache_dir.clone(),
+                detail,
+            };
+            DoctorCheck {
+                name: "cache_dir".to_owned(),
+                status: CheckStatus::Fail,
+                note: String::new(),
+                diagnostic: Some(error.diagnostic()),
+            }
+        }
+    }
+}
+
+/// The reflink check via the HM-05 per-volume capability probe: no
+/// reflink is a warn (the copy fallback stays correct), not a failure.
+fn reflink_check(cache_dir: &Path, volumes: &VolumeCache) -> DoctorCheck {
+    let caps = volumes.probe_once(cache_dir);
+    if caps.reflink {
+        DoctorCheck {
+            name: "reflink".to_owned(),
+            status: CheckStatus::Ok,
+            note: "reflink available".to_owned(),
+            diagnostic: None,
+        }
+    } else {
+        DoctorCheck {
+            name: "reflink".to_owned(),
+            status: CheckStatus::Warn,
+            note: "no reflink on this volume (copies fall back to byte-wise)".to_owned(),
+            diagnostic: None,
+        }
+    }
+}
+
+/// The peregrine check: one scripted `pgr --version` through the driver.
+/// Absent/unusable peregrine is a warn — the `auto` link backend falls
+/// back to ld64 — never a failure.
+fn peregrine_check(context: &DoctorContext<'_>) -> DoctorCheck {
+    let request = ToolRequest::new(&["pgr", "--version"], context.tmp_dir, "doctor-peregrine");
+    match context.driver.run(&request) {
+        Ok(response) if response.exit == 0 => {
+            let version = String::from_utf8_lossy(&response.stdout)
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
+            DoctorCheck {
+                name: "peregrine".to_owned(),
+                status: CheckStatus::Ok,
+                note: if version.is_empty() {
+                    "present (no version line)".to_owned()
+                } else {
+                    version
+                },
+                diagnostic: None,
+            }
+        }
+        Ok(response) => DoctorCheck {
+            name: "peregrine".to_owned(),
+            status: CheckStatus::Warn,
+            note: format!(
+                "pgr --version exited {} (link falls back to ld64)",
+                response.exit
+            ),
+            diagnostic: None,
+        },
+        Err(_) => DoctorCheck {
+            name: "peregrine".to_owned(),
+            status: CheckStatus::Warn,
+            note: "peregrine not found (link falls back to ld64)".to_owned(),
+            diagnostic: None,
+        },
     }
 }
