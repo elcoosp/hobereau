@@ -1,6 +1,6 @@
 [package]
 name = "hbr-model"
-description = "Canonical build IR: Product, Platform, Target, settings stack with $(VAR) expansion and the hobereau.toml manifest (hobereau)"
+description = "Canonical build IR: Workspace, Project, Target with typed dependencies and phases, ImportProvenance, validation and the deterministic dump (hobereau)"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -14,11 +14,13 @@ workspace = true
 [dependencies]
 hbr-diag = { path = "../hbr-diag" }
 serde = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 toml = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
+hbr-fixtures = { path = "../hbr-fixtures" }
 serde_json = { workspace = true }
 
 [[bench]]
