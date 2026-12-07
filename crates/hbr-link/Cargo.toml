@@ -14,12 +14,14 @@ workspace = true
 [dependencies]
 blake3 = { workspace = true }
 hbr-diag = { path = "../hbr-diag" }
+hbr-events = { path = "../hbr-events" }
 hbr-exec = { path = "../hbr-exec" }
 hbr-fixtures = { path = "../hbr-fixtures" }
 hbr-fs = { path = "../hbr-fs" }
 hbr-graph = { path = "../hbr-graph" }
 hbr-toolchain = { path = "../hbr-toolchain" }
 object = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
