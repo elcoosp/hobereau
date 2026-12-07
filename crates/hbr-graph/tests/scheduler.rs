@@ -4,12 +4,11 @@
 //! - A1: "A cached action's `run()` is never called (invocation-counter test)."
 //! - A2: "A diamond DAG executes each action exactly once, deps before dependents; a failed action cancels downstream and emits an HBR-coded diagnostic."
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use hbr_cas::{ActionKey, CasStore, Domain, KeyInput};
+use hbr_cas::{ActionKey, ArgToken, CasStore, Domain, KeyBuilder};
 use hbr_diag::{Code, Diagnostic};
 use hbr_graph::{Action, ActionGraph, ActionId, ActionOutput, ExecCtx, Journal, Scheduler};
 
@@ -22,15 +21,13 @@ fn scratch(label: &str) -> PathBuf {
 /// A deterministic key for a fake action (no filesystem access: the argv is
 /// already token-shaped, so the rewrite root is irrelevant).
 fn key_for(id: &str) -> ActionKey {
-    let input = KeyInput {
-        domain: Domain::Module,
-        toolchain_fingerprint: "scheduler-test-toolchain".to_owned(),
-        sdk_fingerprint: "scheduler-test-sdk".to_owned(),
-        argv: vec!["fake".to_owned(), format!("@repo/{id}")],
-        inputs: BTreeMap::new(),
-        settings: BTreeMap::new(),
-    };
-    ActionKey::build(&input, Path::new("/")).expect("key builds")
+    let preimage = KeyBuilder::new(Domain::Module)
+        .toolchain_fingerprint("scheduler-test-toolchain")
+        .sdk_fingerprint("scheduler-test-sdk")
+        .arg(ArgToken::lit("fake"))
+        .arg(ArgToken::lit(format!("@repo/{id}")))
+        .build();
+    ActionKey::of(&preimage)
 }
 
 /// What a fake action does when run.
