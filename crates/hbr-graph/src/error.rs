@@ -1,8 +1,7 @@
 //! The `hbr-graph` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0201`…`HBR-0203`, docs/ARCHITECTURE.md §8).
-
-use std::io;
-use std::path::{Path, PathBuf};
+//! (`HBR-0201`…`HBR-0205`, docs/ARCHITECTURE.md A.10). Journal failures
+//! are not graph errors: the journal lives in `hbr-events` (ADR-0007) and
+//! reports its own `HBR-1102` diagnostics.
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -12,9 +11,9 @@ pub(crate) mod codes {
     pub const INVALID_GRAPH: u16 = 201;
     /// `HBR-0202`: action graph has a dependency cycle.
     pub const CYCLE: u16 = 202;
-    /// `HBR-0203`: journal write failed.
-    pub const JOURNAL: u16 = 203;
-    /// `HBR-0204`: action panicked.
+    /// `HBR-0205`: two actions declare the same output.
+    pub const OUTPUT_CONFLICT: u16 = 205;
+    /// `HBR-0204`: an action panicked inside the scheduler.
     pub const ACTION_PANIC: u16 = 204;
 }
 
@@ -27,37 +26,38 @@ mod remediations {
     /// `HBR-0202`
     pub const CYCLE: &str =
         "break the cycle between the listed actions; the scheduler requires a DAG";
-    /// `HBR-0203`
-    pub const JOURNAL: &str =
-        "check cache directory permissions and free space for the journals directory";
+    /// `HBR-0205`
+    pub const OUTPUT_CONFLICT: &str = "give every declared output a unique path; a shared \
+                                      artifact must be produced by one action and consumed \
+                                      through an output-slot input";
 }
 
 /// Errors raised by `hbr-graph` operations. Every variant maps to a
-/// registered HBR code via [`GraphError::diagnostic`] (§8 convention).
+/// registered HBR code via [`GraphError::diagnostic`] (A.10 convention).
 /// Action failures are not `GraphError`s: they surface as the action's own
 /// [`Diagnostic`], journalled by the scheduler.
 #[derive(Debug, thiserror::Error)]
 pub enum GraphError {
     /// The action graph violates a DAG invariant: a duplicate action id, an
-    /// empty id, or a dependency on an action that was never added.
+    /// empty id, a dependency on an action that was never added, or an
+    /// output path that is not a repo-relative token.
     #[error("action graph is invalid: {detail}")]
     InvalidGraph {
         /// What is wrong and which action id is involved.
         detail: String,
     },
     /// The dependency edges form a cycle; the scheduler requires a DAG.
+    /// The message names the cycle path in edge order, back to its start.
     #[error("action graph has a dependency cycle: {cycle}")]
     Cycle {
-        /// The sorted action ids that make up the cycle.
+        /// The cycle path, e.g. `a -> b -> a`.
         cycle: String,
     },
-    /// Writing a journal event failed.
-    #[error("journal write failed: {path}")]
-    Journal {
-        /// The journal file path.
-        path: PathBuf,
-        /// The underlying OS error.
-        source: io::Error,
+    /// Two actions declare the same output path (HM-12 A3).
+    #[error("two actions declare the same output: {detail}")]
+    OutputConflict {
+        /// The output path token and the two conflicting action ids.
+        detail: String,
     },
 }
 
@@ -65,7 +65,8 @@ impl GraphError {
     /// Maps this error into its registered [`Diagnostic`].
     ///
     /// Codes (append-only registry, `crates/hbr-diag/registry.toml`):
-    /// `HBR-0201` invalid graph, `HBR-0202` cycle, `HBR-0203` journal write.
+    /// `HBR-0201` invalid graph, `HBR-0202` cycle, `HBR-0205` output
+    /// conflict.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, remediation, message, context) = match self {
@@ -81,14 +82,11 @@ impl GraphError {
                 format!("action graph has a dependency cycle: {cycle}"),
                 vec![("cycle", cycle.clone())],
             ),
-            GraphError::Journal { path, source } => (
-                codes::JOURNAL,
-                remediations::JOURNAL,
-                format!("journal write failed: {}", path.display()),
-                vec![
-                    ("path", path.display().to_string()),
-                    ("source", source.to_string()),
-                ],
+            GraphError::OutputConflict { detail } => (
+                codes::OUTPUT_CONFLICT,
+                remediations::OUTPUT_CONFLICT,
+                format!("two actions declare the same output: {detail}"),
+                vec![("detail", detail.clone())],
             ),
         };
         let mut diagnostic = Diagnostic::new(Code::new(code), message, remediation)
@@ -102,13 +100,6 @@ impl GraphError {
 
 /// Convenience alias for `hbr-graph` results.
 pub type GraphResult<T> = Result<T, GraphError>;
-
-pub(crate) fn io_journal(path: &Path, source: io::Error) -> GraphError {
-    GraphError::Journal {
-        path: path.to_path_buf(),
-        source,
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -130,11 +121,10 @@ mod tests {
                 "HBR-0202",
             ),
             (
-                GraphError::Journal {
-                    path: PathBuf::from("j.ndjson"),
-                    source: io::Error::other("x"),
+                GraphError::OutputConflict {
+                    detail: "@repo/build/out.o (a, b)".to_owned(),
                 },
-                "HBR-0203",
+                "HBR-0205",
             ),
         ];
         for (error, code) in cases {
