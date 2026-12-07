@@ -1,4 +1,7 @@
-//! HM-06 toolchain benchmarks (criterion, `sample_size(10)` per §10).
+//! Toolchain benchmarks (criterion, `sample_size(10)` per A.12): the
+//! probe/fingerprint/scrub group, the HM-16 warm-probe group and the
+//! HM-17 SDK-fingerprint group (settings-only vs deep over a 256-header
+//! SDK).
 
 use std::collections::BTreeMap;
 use std::hint::black_box;
@@ -102,5 +105,55 @@ fn bench_warm_probe(c: &mut Criterion) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-criterion_group!(benches, bench_probe_and_fingerprint, bench_warm_probe);
+/// HM-17 Performance: the SDK fingerprint is cheap by default — "SDK
+/// fingerprint from `SDKSettings`, version and product build version (not
+/// every header); optional deep fingerprint". The measured SDK carries 256
+/// header files the shallow fingerprint must never read: the settings-only
+/// mode is O(settings bytes), the deep mode is the opt-in full walk.
+fn bench_sdk_fingerprint_hm17(c: &mut Criterion) {
+    use hbr_toolchain::sdk::{Sdk, SdkFingerprintDepth, sdk_fingerprint};
+
+    let mut group = c.benchmark_group("toolchain_sdk_hm17");
+    group.sample_size(10);
+
+    let root =
+        std::env::temp_dir().join(format!("hbr-toolchain-bench-hm17-{}", std::process::id()));
+    let settings = hbr_fixtures::fake_toolchain(&root, b"fake tool bytes").expect("fake layout");
+    let sdk_root = hbr_fixtures::fake_sdk(
+        &settings.developer_dir,
+        "MacOSX.platform",
+        "MacOSX15.0.sdk",
+        concat!(
+            "{\"CanonicalName\":\"macosx15.0\",\"Version\":\"15.0\",",
+            "\"ProductBuildVersion\":\"24A335\",",
+            "\"DefaultDeploymentTarget\":{\"macosx\":\"13.0\"},",
+            "\"DefaultProperties\":{\"PLATFORM_NAME\":\"macosx\"}}"
+        ),
+    )
+    .expect("fake sdk");
+    for index in 0..256 {
+        let header = sdk_root.join(format!("usr/include/Header{index:03}.h"));
+        std::fs::create_dir_all(header.parent().expect("parent")).expect("header dir");
+        std::fs::write(header, format!("header {index}")).expect("header written");
+    }
+    let sdk = Sdk::open("MacOSX", &sdk_root);
+
+    group.bench_function("sdk_fingerprint_settings", |b| {
+        b.iter(|| {
+            sdk_fingerprint(black_box(&sdk), SdkFingerprintDepth::Settings).expect("shallow")
+        });
+    });
+    group.bench_function("sdk_fingerprint_deep_256", |b| {
+        b.iter(|| sdk_fingerprint(black_box(&sdk), SdkFingerprintDepth::Deep).expect("deep"));
+    });
+    group.finish();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+criterion_group!(
+    benches,
+    bench_probe_and_fingerprint,
+    bench_warm_probe,
+    bench_sdk_fingerprint_hm17
+);
 criterion_main!(benches);
