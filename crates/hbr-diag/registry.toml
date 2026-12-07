@@ -242,6 +242,27 @@ message = "scratch directory io failed: {detail}"
 remediation = "check cache directory permissions and free space for the build scratch root"
 
 [[diag]]
+code = "HBR-0208"
+name = "depfile_invalid"
+crate = "hbr-graph"
+message = "depfile is invalid: {detail}"
+remediation = "check the tool's -MF output; a depfile must be make-syntax with one or more `target: prerequisite` rules, and an action that declares a depfile must write it on every successful run"
+
+[[diag]]
+code = "HBR-0209"
+name = "depfile_path_unkeyable"
+crate = "hbr-graph"
+message = "depfile path is not keyable: {path}"
+remediation = "keep dependencies inside the worktree, SDK and toolchain roots, and configure the SDK and toolchain roots so absolute dependency paths can be keyed"
+
+[[diag]]
+code = "HBR-0210"
+name = "manifest_io"
+crate = "hbr-graph"
+message = "discovered-input manifest io failed: {detail}"
+remediation = "check cache directory permissions and free space; discovered-input manifests are observational caches and never invalidate a run"
+
+[[diag]]
 code = "HBR-0301"
 name = "no_scripted_response"
 crate = "hbr-fixtures"
