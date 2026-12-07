@@ -1,5 +1,5 @@
 //! The `hbr-toolchain` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0305`…`HBR-0308`, docs/ARCHITECTURE.md §8).
+//! (`HBR-0305`…`HBR-0313`, docs/ARCHITECTURE.md A.10).
 
 use std::path::PathBuf;
 
@@ -15,11 +15,21 @@ pub(crate) mod codes {
     pub const SDK_MISSING: u16 = 307;
     /// `HBR-0308`: toolchain fingerprint failed.
     pub const FINGERPRINT: u16 = 308;
+    /// `HBR-0309`: SDK settings missing or invalid.
+    pub const SDK_SETTINGS: u16 = 309;
+    /// `HBR-0310`: the Xcode license is not accepted.
+    pub const LICENSE_NOT_ACCEPTED: u16 = 310;
+    /// `HBR-0311`: first-launch components are not installed.
+    pub const FIRST_LAUNCH_INCOMPLETE: u16 = 311;
+    /// `HBR-0312`: free disk space is below the required floor.
+    pub const DISK_SPACE_LOW: u16 = 312;
+    /// `HBR-0313`: the cache directory is not writable.
+    pub const CACHE_DIR_UNWRITABLE: u16 = 313;
 }
 
 /// Errors raised by `hbr-toolchain` operations. Every variant maps to a
-/// registered HBR code via [`ToolchainError::diagnostic`] (§8 convention).
-#[derive(Debug, thiserror::Error)]
+/// registered HBR code via [`ToolchainError::diagnostic`] (A.10 convention).
+#[derive(Clone, Debug, thiserror::Error)]
 pub enum ToolchainError {
     /// The developer-dir probe failed: `DEVELOPER_DIR` is set to a missing
     /// path, or `xcode-select -p` failed/returned nothing.
@@ -51,6 +61,44 @@ pub enum ToolchainError {
         /// What exactly failed.
         detail: String,
     },
+    /// An SDK's `SDKSettings.json`/`SDKSettings.plist` is missing,
+    /// unreadable, or carries a shape the model does not support (HM-17).
+    #[error("SDK settings are missing or invalid: {root}")]
+    SdkSettings {
+        /// The SDK root or settings file the failure belongs to.
+        root: PathBuf,
+        /// What exactly was wrong.
+        detail: String,
+    },
+    /// The Xcode license is not accepted (HM-17 doctor check).
+    #[error("the Xcode license is not accepted: {detail}")]
+    License {
+        /// The scripted probe's failure detail.
+        detail: String,
+    },
+    /// The first-launch components (platform layer) are not installed
+    /// (HM-17 doctor check).
+    #[error("first-launch components are not installed: {detail}")]
+    FirstLaunch {
+        /// What was probed and what is missing.
+        detail: String,
+    },
+    /// Free disk space is below the required floor (HM-17 doctor check).
+    #[error("free disk space {free} is below the required {required}")]
+    DiskSpace {
+        /// Free bytes observed on the cache volume.
+        free: u64,
+        /// The required floor in bytes ([`crate::doctor::MIN_FREE_BYTES`]).
+        required: u64,
+    },
+    /// The cache directory is not writable (HM-17 doctor check).
+    #[error("cache dir is not writable: {path}")]
+    CacheDir {
+        /// The cache directory that failed the write probe.
+        path: PathBuf,
+        /// What exactly failed.
+        detail: String,
+    },
 }
 
 impl ToolchainError {
@@ -58,7 +106,9 @@ impl ToolchainError {
     ///
     /// Codes (append-only registry, `crates/hbr-diag/registry.toml`):
     /// `HBR-0305` probe, `HBR-0306` missing tool, `HBR-0307` SDK missing,
-    /// `HBR-0308` fingerprint.
+    /// `HBR-0308` fingerprint, `HBR-0309` SDK settings, `HBR-0310` license
+    /// not accepted, `HBR-0311` first-launch incomplete, `HBR-0312` disk
+    /// space low, `HBR-0313` cache dir unwritable.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, remediation, message, context) = match self {
@@ -89,6 +139,47 @@ impl ToolchainError {
                 "check that the toolchain and SDK contents are readable; fingerprints hash \
                  every file",
                 format!("toolchain fingerprint failed: {}", path.display()),
+                vec![
+                    ("path", path.display().to_string()),
+                    ("detail", detail.clone()),
+                ],
+            ),
+            ToolchainError::SdkSettings { root, detail } => (
+                codes::SDK_SETTINGS,
+                "reinstall the platform SDK or ship an SDKSettings.json next to the SDK root",
+                format!("SDK settings are missing or invalid: {}", root.display()),
+                vec![
+                    ("root", root.display().to_string()),
+                    ("detail", detail.clone()),
+                ],
+            ),
+            ToolchainError::License { detail } => (
+                codes::LICENSE_NOT_ACCEPTED,
+                "accept the Xcode license with xcodebuild -license accept, then rerun hobereau \
+                 doctor",
+                format!("the Xcode license is not accepted: {detail}"),
+                vec![("detail", detail.clone())],
+            ),
+            ToolchainError::FirstLaunch { detail } => (
+                codes::FIRST_LAUNCH_INCOMPLETE,
+                "install the platform components with xcodebuild -runFirstLaunch",
+                format!("first-launch components are not installed: {detail}"),
+                vec![("detail", detail.clone())],
+            ),
+            ToolchainError::DiskSpace { free, required } => (
+                codes::DISK_SPACE_LOW,
+                "free space on the volume that holds the cache dir or point HBR_CACHE_DIR at a \
+                 volume with enough room",
+                format!("free disk space {free} is below the required {required}"),
+                vec![
+                    ("free", free.to_string()),
+                    ("required", required.to_string()),
+                ],
+            ),
+            ToolchainError::CacheDir { path, detail } => (
+                codes::CACHE_DIR_UNWRITABLE,
+                "create the cache directory or point HBR_CACHE_DIR at a writable location",
+                format!("cache dir is not writable: {}", path.display()),
                 vec![
                     ("path", path.display().to_string()),
                     ("detail", detail.clone()),
@@ -128,8 +219,26 @@ mod tests {
                 path: PathBuf::from("/fake"),
                 detail: "io".to_owned(),
             },
+            ToolchainError::SdkSettings {
+                root: PathBuf::from("/fake/MacOSX.sdk"),
+                detail: "no settings".to_owned(),
+            },
+            ToolchainError::License {
+                detail: "exit 69".to_owned(),
+            },
+            ToolchainError::FirstLaunch {
+                detail: "no platforms".to_owned(),
+            },
+            ToolchainError::DiskSpace {
+                free: 1,
+                required: 2,
+            },
+            ToolchainError::CacheDir {
+                path: PathBuf::from("/fake/cache"),
+                detail: "read-only".to_owned(),
+            },
         ];
-        let expected = [305, 306, 307, 308];
+        let expected = [305, 306, 307, 308, 309, 310, 311, 312, 313];
         for (error, code) in variants.iter().zip(expected) {
             assert_eq!(error.diagnostic().code(), Code::new(code));
         }
