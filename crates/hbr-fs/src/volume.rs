@@ -74,14 +74,6 @@ impl VolumeCache {
     }
 }
 
-impl Default for VolumeCache {
-    /// The default cache probes volumes with a scratch dir under the
-    /// process temp dir (the same default `new` picks).
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl VolumeCache {
     /// A cache with an injected probe (tests, or callers with their own
     /// capability source).
@@ -97,28 +89,15 @@ impl VolumeCache {
     /// The capabilities of the volume with this device id, probed on first
     /// use and memoized afterwards.
     ///
-    /// Probe failures degrade to `reflink: false` / `case_sensitive: true`
-    /// (the conservative combination), never an error. The `FsResult` keeps
-    /// the door open for probes that can legitimately fail hard.
-    ///
-    /// # Panics
-    ///
     /// # Errors
     ///
     /// Returns the probe's [`FsError`] when the real capability attempt
-    /// fails I/O-wise for this device.
+    /// fails I/O-wise for this device (never a silent default).
     ///
     /// # Panics
     ///
     /// Panics only if the capability map mutex was poisoned by a panicking
     /// concurrent caller; single-threaded use never trips it.
-    /// The memoized capability probe for one device.
-    ///
-    /// # Errors
-    ///
-    /// The registered fs probe diagnostic when the scratch dir cannot be
-    /// created or the probe attempt fails I/O-wise (never a silent
-    /// default).
     pub fn caps_for(&self, dev: u64) -> FsResult<VolumeCaps> {
         if let Some(caps) = self.caps.lock().expect("volume cache lock").get(&dev) {
             return Ok(*caps);
