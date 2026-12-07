@@ -172,6 +172,21 @@ pub const GRAPH_SCRATCH_IO: u16 = 207;
 /// The message template of `HBR-0207` from the registry.
 pub const GRAPH_SCRATCH_IO_MESSAGE: &str = "scratch directory io failed: {detail}";
 
+/// `HBR-0208` message template.
+pub const GRAPH_DEPFILE_INVALID: u16 = 208;
+/// The message template of `HBR-0208` from the registry.
+pub const GRAPH_DEPFILE_INVALID_MESSAGE: &str = "depfile is invalid: {detail}";
+
+/// `HBR-0209` message template.
+pub const GRAPH_DEPFILE_PATH_UNKEYABLE: u16 = 209;
+/// The message template of `HBR-0209` from the registry.
+pub const GRAPH_DEPFILE_PATH_UNKEYABLE_MESSAGE: &str = "depfile path is not keyable: {path}";
+
+/// `HBR-0210` message template.
+pub const GRAPH_MANIFEST_IO: u16 = 210;
+/// The message template of `HBR-0210` from the registry.
+pub const GRAPH_MANIFEST_IO_MESSAGE: &str = "discovered-input manifest io failed: {detail}";
+
 /// `HBR-0301` message template.
 pub const FIXTURES_NO_SCRIPTED_RESPONSE: u16 = 301;
 /// The message template of `HBR-0301` from the registry.
