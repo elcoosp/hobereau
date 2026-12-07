@@ -9,8 +9,10 @@ use std::sync::Arc;
 
 use hbr_cas::{ActionKey, ArgToken, CasStore, Domain, KeyBuilder};
 use hbr_diag::Diagnostic;
+use hbr_events::{BuildId, Journal};
 use hbr_graph::{
-    Action, ActionGraph, ActionId, ActionOutput, ExecCtx, Journal, RunReport, Scheduler, plan_json,
+    Action, ActionGraph, ActionId, ActionKind, ActionOutput, ExecCtx, RunReport, Scheduler,
+    plan_dot, plan_json,
 };
 
 /// A pure fake action (no real tools, §10 T1/T2): the output payload is
@@ -43,6 +45,10 @@ impl FakeAction {
 impl Action for FakeAction {
     fn id(&self) -> ActionId {
         self.id.clone()
+    }
+
+    fn kind(&self) -> ActionKind {
+        ActionKind::compile()
     }
 
     fn key(&self) -> ActionKey {
@@ -79,6 +85,7 @@ fn run_once(
     graph: ActionGraph,
     cas: Arc<CasStore>,
     journal: Arc<Journal>,
+    build_id: BuildId,
     cache: &Path,
 ) -> RunReport {
     tokio::runtime::Builder::new_current_thread()
@@ -86,7 +93,7 @@ fn run_once(
         .build()
         .expect("runtime builds")
         .block_on(async {
-            Scheduler::new(Arc::new(graph), cas, journal, 2, "diamond-build", cache)
+            Scheduler::new(Arc::new(graph), cas, journal, 2, build_id, cache)
                 .run()
                 .await
                 .expect("the scheduler runs")
@@ -95,16 +102,25 @@ fn run_once(
 
 fn main() {
     let cache = std::env::temp_dir().join(format!("hbr-graph-example-{}", std::process::id()));
+    let build_id = BuildId::now();
 
-    // `plan --dry-run` wire format: deterministic sorted JSON (A3).
+    // `plan --dry-run` wire formats: deterministic sorted JSON (HM-12 A4)
+    // plus the DOT rendering.
     println!("plan:\n{}\n", plan_json(&diamond()).expect("plan emits"));
+    println!("dot:\n{}\n", plan_dot(&diamond()).expect("dot emits"));
 
     let cas = Arc::new(CasStore::open(&cache).expect("store opens"));
-    let journal = Arc::new(Journal::open(&cache, "diamond-build").expect("journal opens"));
+    let journal = Arc::new(Journal::open(&cache, &build_id).expect("journal opens"));
     println!("journal: {}", journal.path().display());
 
     println!("run 1 (cache misses):");
-    let report = run_once(diamond(), Arc::clone(&cas), Arc::clone(&journal), &cache);
+    let report = run_once(
+        diamond(),
+        Arc::clone(&cas),
+        Arc::clone(&journal),
+        build_id.clone(),
+        &cache,
+    );
     println!(
         "  report: ran={} cached={} skipped={} failed={}",
         report.ran, report.cached, report.skipped, report.failed
@@ -113,7 +129,7 @@ fn main() {
     // Second run over the same CAS: every action short-circuits (A1) and no
     // run() body executes.
     println!("run 2 (cache hits, run() never called):");
-    let report = run_once(diamond(), cas, journal, &cache);
+    let report = run_once(diamond(), cas, journal, build_id, &cache);
     println!(
         "  report: ran={} cached={} skipped={} failed={}",
         report.ran, report.cached, report.skipped, report.failed
