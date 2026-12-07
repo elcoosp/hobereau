@@ -5,6 +5,7 @@ members = [
   "crates/hbr-fs",
   "crates/hbr-exec",
   "crates/hbr-cas",
+  "crates/hbr-events",
   "crates/hbr-graph",
   "crates/hbr-fixtures",
   "crates/hbr-toolchain",
@@ -84,3 +85,11 @@ reflink-copy = "0.1.34"
 # crate"): the streaming walk builds on its gitignore/.ignore matching and
 # its per-directory-sorted and parallel walkers (HM-05 scope).
 ignore = "0.4.35"
+# tracing/tracing-subscriber are named by HM-11 itself ("tracing Layer
+# bridge"): the bridge Layer converts foreign `tracing` events into
+# hbr-events Extension events so any tracing-instrumented code lands in the
+# journal (ADR-0007 single observability seam). No default features: the
+# fmt/env-filter subscriber stack stays out; only the registry types are
+# needed.
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
