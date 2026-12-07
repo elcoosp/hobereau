@@ -1,14 +1,13 @@
 //! HM-04 graph benchmarks (criterion, `sample_size(10)` per §10): the
 //! deterministic plan dump and a scheduler run over a chain DAG.
 
-use std::collections::BTreeMap;
 use std::hint::black_box;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use criterion::{Criterion, criterion_group, criterion_main};
 
-use hbr_cas::{ActionKey, CasStore, Domain, KeyInput};
+use hbr_cas::{ActionKey, ArgToken, CasStore, Domain, KeyBuilder};
 use hbr_diag::Diagnostic;
 use hbr_graph::{
     Action, ActionGraph, ActionId, ActionOutput, ExecCtx, Journal, Scheduler, plan_json,
@@ -27,15 +26,13 @@ fn scratch(label: &str) -> PathBuf {
 }
 
 fn key_for(id: &str) -> ActionKey {
-    let input = KeyInput {
-        domain: Domain::Module,
-        toolchain_fingerprint: "bench-toolchain".to_owned(),
-        sdk_fingerprint: "bench-sdk".to_owned(),
-        argv: vec!["fake".to_owned(), format!("@repo/{id}")],
-        inputs: BTreeMap::new(),
-        settings: BTreeMap::new(),
-    };
-    ActionKey::build(&input, Path::new("/")).expect("key builds")
+    let preimage = KeyBuilder::new(Domain::Module)
+        .toolchain_fingerprint("bench-toolchain")
+        .sdk_fingerprint("bench-sdk")
+        .arg(ArgToken::lit("fake"))
+        .arg(ArgToken::lit(format!("@repo/{id}")))
+        .build();
+    ActionKey::of(&preimage)
 }
 
 /// A no-op action whose output is its own id (cheap, deterministic).
