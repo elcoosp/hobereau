@@ -1,5 +1,5 @@
 //! The `hbr-graph` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0201`…`HBR-0205`, docs/ARCHITECTURE.md A.10). Journal failures
+//! (`HBR-0201`…`HBR-0207`, docs/ARCHITECTURE.md A.10). Journal failures
 //! are not graph errors: the journal lives in `hbr-events` (ADR-0007) and
 //! reports its own `HBR-1102` diagnostics.
 
@@ -15,6 +15,10 @@ pub(crate) mod codes {
     pub const OUTPUT_CONFLICT: u16 = 205;
     /// `HBR-0204`: an action panicked inside the scheduler.
     pub const ACTION_PANIC: u16 = 204;
+    /// `HBR-0206`: a jobserver token-pipe operation failed.
+    pub const JOBSERVER_IO: u16 = 206;
+    /// `HBR-0207`: a build-scratch directory operation failed.
+    pub const SCRATCH_IO: u16 = 207;
 }
 
 /// Remediation hints for the registry codes this crate emits, kept in
@@ -30,6 +34,13 @@ mod remediations {
     pub const OUTPUT_CONFLICT: &str = "give every declared output a unique path; a shared \
                                       artifact must be produced by one action and consumed \
                                       through an output-slot input";
+    /// `HBR-0206`
+    pub const JOBSERVER_IO: &str = "check the scratch directory permissions and free space; \
+                                    the scheduler falls back to its own jobs bound without a \
+                                    jobserver";
+    /// `HBR-0207`
+    pub const SCRATCH_IO: &str =
+        "check cache directory permissions and free space for the build scratch root";
 }
 
 /// Errors raised by `hbr-graph` operations. Every variant maps to a
@@ -59,6 +70,20 @@ pub enum GraphError {
         /// The output path token and the two conflicting action ids.
         detail: String,
     },
+    /// A jobserver token-pipe operation failed (HM-13): the FIFO could
+    /// not be created, opened, read or written.
+    #[error("jobserver token pipe failed: {detail}")]
+    Jobserver {
+        /// The failing operation and the underlying io error.
+        detail: String,
+    },
+    /// The per-build scratch directory (`<cache>/tmp/<build-id>`, A.11)
+    /// could not be created (HM-13).
+    #[error("scratch directory io failed: {detail}")]
+    Scratch {
+        /// The failing operation and the underlying io error.
+        detail: String,
+    },
 }
 
 impl GraphError {
@@ -66,7 +91,7 @@ impl GraphError {
     ///
     /// Codes (append-only registry, `crates/hbr-diag/registry.toml`):
     /// `HBR-0201` invalid graph, `HBR-0202` cycle, `HBR-0205` output
-    /// conflict.
+    /// conflict, `HBR-0206` jobserver io.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, remediation, message, context) = match self {
@@ -88,6 +113,18 @@ impl GraphError {
                 format!("two actions declare the same output: {detail}"),
                 vec![("detail", detail.clone())],
             ),
+            GraphError::Jobserver { detail } => (
+                codes::JOBSERVER_IO,
+                remediations::JOBSERVER_IO,
+                format!("jobserver token pipe failed: {detail}"),
+                vec![("detail", detail.clone())],
+            ),
+            GraphError::Scratch { detail } => (
+                codes::SCRATCH_IO,
+                remediations::SCRATCH_IO,
+                format!("scratch directory io failed: {detail}"),
+                vec![("detail", detail.clone())],
+            ),
         };
         let mut diagnostic = Diagnostic::new(Code::new(code), message, remediation)
             .with_context("origin", "hbr-graph");
@@ -107,7 +144,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(GraphError, &str); 3] = [
+        let cases: [(GraphError, &str); 5] = [
             (
                 GraphError::InvalidGraph {
                     detail: "duplicate action id a".to_owned(),
@@ -125,6 +162,18 @@ mod tests {
                     detail: "@repo/build/out.o (a, b)".to_owned(),
                 },
                 "HBR-0205",
+            ),
+            (
+                GraphError::Jobserver {
+                    detail: "cannot create <scratch>/jobserver.fifo: EACCES".to_owned(),
+                },
+                "HBR-0206",
+            ),
+            (
+                GraphError::Scratch {
+                    detail: "cannot create <cache>/tmp/b1: EACCES".to_owned(),
+                },
+                "HBR-0207",
             ),
         ];
         for (error, code) in cases {
