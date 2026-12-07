@@ -157,6 +157,11 @@ pub const GRAPH_ACTION_PANICKED: u16 = 204;
 /// The message template of `HBR-0204` from the registry.
 pub const GRAPH_ACTION_PANICKED_MESSAGE: &str = "action panicked: {action_id}";
 
+/// `HBR-0205` message template.
+pub const GRAPH_OUTPUT_CONFLICT: u16 = 205;
+/// The message template of `HBR-0205` from the registry.
+pub const GRAPH_OUTPUT_CONFLICT_MESSAGE: &str = "two actions declare the same output: {detail}";
+
 /// `HBR-0301` message template.
 pub const FIXTURES_NO_SCRIPTED_RESPONSE: u16 = 301;
 /// The message template of `HBR-0301` from the registry.
@@ -486,3 +491,39 @@ pub const EXEC_GROUP_KILL_MESSAGE: &str = "process group kill failed for pid {pi
 pub const EXEC_INVALID_REQUEST: u16 = 1011;
 /// The message template of `HBR-1011` from the registry.
 pub const EXEC_INVALID_REQUEST_MESSAGE: &str = "tool request is invalid: {detail}";
+
+/// `HBR-1101` message template.
+pub const EVENTS_JOURNAL_OPEN: u16 = 1101;
+/// The message template of `HBR-1101` from the registry.
+pub const EVENTS_JOURNAL_OPEN_MESSAGE: &str = "journal open failed: {path}";
+
+/// `HBR-1102` message template.
+pub const EVENTS_JOURNAL_WRITE: u16 = 1102;
+/// The message template of `HBR-1102` from the registry.
+pub const EVENTS_JOURNAL_WRITE_MESSAGE: &str = "journal write failed: {path}";
+
+/// `HBR-1103` message template.
+pub const EVENTS_JOURNAL_INVALID_LINE: u16 = 1103;
+/// The message template of `HBR-1103` from the registry.
+pub const EVENTS_JOURNAL_INVALID_LINE_MESSAGE: &str = "journal line is not a valid entry: {detail}";
+
+/// `HBR-1104` message template.
+pub const EVENTS_EVENT_INVALID: u16 = 1104;
+/// The message template of `HBR-1104` from the registry.
+pub const EVENTS_EVENT_INVALID_MESSAGE: &str = "event payload does not match its kind: {detail}";
+
+/// `HBR-1105` message template.
+pub const EVENTS_BUILD_ID_INVALID: u16 = 1105;
+/// The message template of `HBR-1105` from the registry.
+pub const EVENTS_BUILD_ID_INVALID_MESSAGE: &str = "build id is not journal-file-safe: {detail}";
+
+/// `HBR-1106` message template.
+pub const EVENTS_REDACTOR_INVALID: u16 = 1106;
+/// The message template of `HBR-1106` from the registry.
+pub const EVENTS_REDACTOR_INVALID_MESSAGE: &str = "redactor registration is invalid: {detail}";
+
+/// `HBR-1107` message template.
+pub const EVENTS_TRACE_INVALID: u16 = 1107;
+/// The message template of `HBR-1107` from the registry.
+pub const EVENTS_TRACE_INVALID_MESSAGE: &str =
+    "trace document is not a valid Trace Event Format document: {detail}";
