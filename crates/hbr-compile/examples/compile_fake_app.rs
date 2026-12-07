@@ -22,10 +22,11 @@ use hbr_compile::{
     ClangUnit, CompileConfig, clang_action, normalize_depfile, parse_scan_dependencies,
     scan_action, swift_module_actions, target_compile_actions,
 };
+use hbr_events::{BuildId, Journal};
 use hbr_exec::ToolDriver;
 use hbr_exec::ToolResponse;
 use hbr_fixtures::{FakeDriver, ScriptStep};
-use hbr_graph::{Action, ActionGraph, ActionId, Journal, Scheduler};
+use hbr_graph::{Action, ActionGraph, ActionId, Scheduler};
 use hbr_model::{Platform, Product, Target};
 
 /// A tiny deterministic Mach-O payload for the fake compile products.
@@ -214,7 +215,7 @@ fn header_edit_demo(root: &Path, config: &CompileConfig) -> bool {
 /// reporting the outcome as a compact string.
 fn schedule(root: &Path, cache: &Path, actions: &[Arc<dyn Action>]) -> String {
     let store = Arc::new(CasStore::open(cache).expect("the CAS opens"));
-    let build_id = "example-build".to_owned();
+    let build_id = BuildId::parse("example-build").expect("valid id");
     let journal = Arc::new(Journal::open(cache, &build_id).expect("the journal opens"));
     let mut graph = ActionGraph::default();
     for action in actions {
