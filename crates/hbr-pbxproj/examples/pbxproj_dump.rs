@@ -110,7 +110,12 @@ fn main() {
     for target in &targets {
         println!(
             "\ntarget {} ({}, {}, min macOS {})",
-            target.name, target.product, target.platform, target.min_os
+            target.name,
+            target.product,
+            target
+                .primary_platform()
+                .map_or("?".to_owned(), |platform| platform.to_string()),
+            target.min_os
         );
         println!("  sources:   {:?}", target.sources);
         println!("  resources: {:?}", target.resources);
