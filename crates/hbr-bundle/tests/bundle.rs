@@ -50,7 +50,11 @@ fn hello_key(
         resources,
         info_plist_digest: info_plist_digest.to_owned(),
         product: target.product.to_string(),
-        platform: target.platform.as_str().to_owned(),
+        platform: target
+            .primary_platform()
+            .expect("the fixture target carries a platform")
+            .as_str()
+            .to_owned(),
         min_os: target.min_os.clone(),
     })
 }
