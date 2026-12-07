@@ -1,0 +1,558 @@
+//! The versioned [`Event`] model (ADR-0007): one enum for everything
+//! observable, serialized as an internally tagged JSON object with unknown
+//! kinds and fields preserved (HM-11 A2).
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::{Map, Value};
+
+use crate::error::EventsError;
+
+/// The JSON object key carrying the event kind tag. Reserved: producers
+/// cannot put it into [`Event::Extension`] fields (the reader strips it
+/// before building the extension payload).
+pub(crate) const KIND_KEY: &str = "kind";
+
+/// Where a cached action's output came from. The string form is the
+/// journal wire value; the set is additive (append-only schema), so newer
+/// producers may introduce tiers an older reader rejects with
+/// [`EventsError::EventInvalid`] — the line itself stays on disk untouched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CacheTier {
+    /// The local on-disk CAS (`<cache>/cas/v1`).
+    Local,
+    /// A remote cache backend (lands with hbr-remote, HM-97+).
+    Remote,
+}
+
+impl CacheTier {
+    /// The wire string.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CacheTier::Local => "local",
+            CacheTier::Remote => "remote",
+        }
+    }
+}
+
+impl fmt::Display for CacheTier {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl CacheTier {
+    /// Parses the wire string.
+    ///
+    /// # Errors
+    ///
+    /// [`EventsError::EventInvalid`] when the text is not a known tier.
+    pub fn parse(text: &str) -> Result<Self, EventsError> {
+        match text {
+            "local" => Ok(CacheTier::Local),
+            "remote" => Ok(CacheTier::Remote),
+            other => Err(EventsError::EventInvalid {
+                detail: format!("unknown cache tier {other:?}"),
+            }),
+        }
+    }
+}
+
+/// One observable build occurrence. The set of native kinds is the HM-11
+/// superset of the v1 journal schema (docs/archive/ARCHITECTURE-v1.md §9):
+/// `build_start`/`build_end`, `action_start`/`action_end`,
+/// `cache_hit`/`cache_miss` with tier, `fallback`, `diagnostic`,
+/// `tool_exec` (argv digest, exit, duration, max rss), `phase` and
+/// `resource_sample`. Every kind serializes under its `snake_case` name in
+/// the `kind` field.
+///
+/// Foreign kinds — written by future producers, or forwarded from other
+/// observability systems — ride in [`Event::Extension`], whose fields are
+/// preserved verbatim in both directions (A2). Wall-clock time never lives
+/// inside an event: it is stamped once per entry by the journal envelope
+/// (`ts_ms`), and build ids carry it only in the time-sortable form (see
+/// [`crate::BuildId::now`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// A build started.
+    BuildStart,
+    /// A build ended; `ok` summarizes the verdict.
+    BuildEnd {
+        /// `true` when every action was cached, ran or was skipped
+        /// cleanly.
+        ok: bool,
+    },
+    /// An action is about to run (or was just decided to run). Carries the
+    /// sorted dependency ids so traces can draw dependency flows.
+    ActionStart {
+        /// The action this event is about.
+        action_id: String,
+        /// The producer domain (e.g. `swiftc`).
+        domain: String,
+        /// The action key, `hbr:v1:<domain>:<blake3-hex>`.
+        key: String,
+        /// Sorted ids of the actions this one depends on (may be empty).
+        deps: Vec<String>,
+    },
+    /// An action finished successfully.
+    ActionEnd {
+        /// The action this event is about.
+        action_id: String,
+        /// The producer domain (e.g. `swiftc`).
+        domain: String,
+        /// The action key.
+        key: String,
+        /// Observed duration of the action, milliseconds.
+        dur_ms: u64,
+    },
+    /// The action's output came from a cache; `run` was never called.
+    CacheHit {
+        /// The action this event is about.
+        action_id: String,
+        /// The action key that hit.
+        key: String,
+        /// Which cache tier served the output.
+        tier: CacheTier,
+    },
+    /// The action's key is not in the cache; it will run.
+    CacheMiss {
+        /// The action this event is about.
+        action_id: String,
+        /// The action key that missed.
+        key: String,
+        /// Which cache tier was consulted.
+        tier: CacheTier,
+    },
+    /// A tool fell back from its preferred backend; the reason names why
+    /// (journaled fallback reasons, A.6 Linkers contract).
+    Fallback {
+        /// The action this event is about.
+        action_id: String,
+        /// The backend that was chosen (e.g. `ld64`).
+        backend: String,
+        /// The reason the preferred backend was refused.
+        reason: String,
+    },
+    /// A diagnostic surfaced during the build; `code` is the HBR code.
+    Diagnostic {
+        /// The action this event is about (may be empty for build-wide
+        /// diagnostics).
+        action_id: String,
+        /// The registered HBR code, e.g. `HBR-0204`.
+        code: String,
+        /// The rendered diagnostic message.
+        message: String,
+    },
+    /// One tool invocation observed through the driver seam.
+    ToolExec {
+        /// The action that invoked the tool.
+        action_id: String,
+        /// The BLAKE3 digest of the tool argv (the argv itself never
+        /// enters the event; P1 hermeticity).
+        argv_digest: String,
+        /// The tool's exit status (`-1` marks "no exit observed").
+        exit: i32,
+        /// Observed duration, milliseconds.
+        dur_ms: u64,
+        /// Peak resident set size in KiB, when the platform reports it.
+        maxrss_kb: Option<u64>,
+    },
+    /// A pipeline phase boundary (`plan`, `compile`, `link`, …).
+    Phase {
+        /// The phase name.
+        phase: String,
+    },
+    /// A resource sample taken during the build (observational only).
+    ///
+    /// JSON cannot represent NaN or infinities: producers must pass finite
+    /// values, and a non-finite sample fails the read side with
+    /// [`EventsError::EventInvalid`].
+    ResourceSample {
+        /// CPU utilization percent, 0.0-100.0.
+        cpu_pct: f64,
+        /// Resident memory, KiB.
+        mem_kb: u64,
+    },
+    /// An event whose kind this schema version does not know. The fields
+    /// map preserves everything the producer wrote except the `kind` tag
+    /// itself, so a newer reader can recover the full payload (A2). The
+    /// journal round-trips extensions losslessly (A1).
+    Extension {
+        /// The unknown kind string.
+        kind: String,
+        /// The preserved payload fields (never contains `kind`).
+        fields: BTreeMap<String, Value>,
+    },
+}
+
+impl Event {
+    /// The kind tag this event serializes under.
+    #[must_use]
+    pub fn kind(&self) -> &str {
+        match self {
+            Event::BuildStart => "build_start",
+            Event::BuildEnd { .. } => "build_end",
+            Event::ActionStart { .. } => "action_start",
+            Event::ActionEnd { .. } => "action_end",
+            Event::CacheHit { .. } => "cache_hit",
+            Event::CacheMiss { .. } => "cache_miss",
+            Event::Fallback { .. } => "fallback",
+            Event::Diagnostic { .. } => "diagnostic",
+            Event::ToolExec { .. } => "tool_exec",
+            Event::Phase { .. } => "phase",
+            Event::ResourceSample { .. } => "resource_sample",
+            Event::Extension { kind, .. } => kind,
+        }
+    }
+
+    /// Renders the event as the tagged JSON object (`kind` plus fields).
+    /// The map is a `serde_json::Map`, which serializes keys in sorted
+    /// order — the wire form is golden-stable.
+    #[must_use]
+    pub fn to_map(&self) -> Map<String, Value> {
+        let mut map = match self {
+            Event::BuildStart => Map::new(),
+            Event::BuildEnd { ok } => single("ok", Value::from(*ok)),
+            Event::ActionStart {
+                action_id,
+                domain,
+                key,
+                deps,
+            } => {
+                let mut map = identity(action_id, domain, key);
+                map.insert("deps".to_owned(), Value::from(deps.clone()));
+                map
+            }
+            Event::ActionEnd {
+                action_id,
+                domain,
+                key,
+                dur_ms,
+            } => {
+                let mut map = identity(action_id, domain, key);
+                map.insert("dur_ms".to_owned(), Value::from(*dur_ms));
+                map
+            }
+            Event::CacheHit {
+                action_id,
+                key,
+                tier,
+            }
+            | Event::CacheMiss {
+                action_id,
+                key,
+                tier,
+            } => {
+                let mut map = Map::new();
+                map.insert("action_id".to_owned(), Value::from(action_id.clone()));
+                map.insert("key".to_owned(), Value::from(key.clone()));
+                map.insert("tier".to_owned(), Value::from(tier.as_str()));
+                map
+            }
+            Event::Fallback {
+                action_id,
+                backend,
+                reason,
+            } => {
+                let mut map = Map::new();
+                map.insert("action_id".to_owned(), Value::from(action_id.clone()));
+                map.insert("backend".to_owned(), Value::from(backend.clone()));
+                map.insert("reason".to_owned(), Value::from(reason.clone()));
+                map
+            }
+            Event::Diagnostic {
+                action_id,
+                code,
+                message,
+            } => {
+                let mut map = Map::new();
+                map.insert("action_id".to_owned(), Value::from(action_id.clone()));
+                map.insert("code".to_owned(), Value::from(code.clone()));
+                map.insert("message".to_owned(), Value::from(message.clone()));
+                map
+            }
+            Event::ToolExec {
+                action_id,
+                argv_digest,
+                exit,
+                dur_ms,
+                maxrss_kb,
+            } => {
+                let mut map = Map::new();
+                map.insert("action_id".to_owned(), Value::from(action_id.clone()));
+                map.insert("argv_digest".to_owned(), Value::from(argv_digest.clone()));
+                map.insert("dur_ms".to_owned(), Value::from(*dur_ms));
+                map.insert("exit".to_owned(), Value::from(*exit));
+                map.insert(
+                    "maxrss_kb".to_owned(),
+                    maxrss_kb.map_or(Value::Null, Value::from),
+                );
+                map
+            }
+            Event::Phase { phase } => single("phase", Value::from(phase.clone())),
+            Event::ResourceSample { cpu_pct, mem_kb } => {
+                let mut map = Map::new();
+                map.insert("cpu_pct".to_owned(), Value::from(*cpu_pct));
+                map.insert("mem_kb".to_owned(), Value::from(*mem_kb));
+                map
+            }
+            Event::Extension { fields, .. } => Map::from_iter(fields.clone()),
+        };
+        // Fields never carry the reserved kind tag (the reader strips it;
+        // producers cannot rebuild it through this enum). Sorted-map
+        // serialization keeps the wire form stable.
+        map.insert(KIND_KEY.to_owned(), Value::from(self.kind()));
+        map
+    }
+
+    /// Builds an event from the tagged JSON object (the `kind` field names
+    /// the variant). Unknown kinds decode into [`Event::Extension`] with
+    /// every field preserved (A2); known kinds ignore unknown extra fields
+    /// instead of rejecting the line.
+    ///
+    /// # Errors
+    ///
+    /// [`EventsError::EventInvalid`] when the map has no `kind` tag, or a
+    /// known kind's required field is missing or has the wrong JSON type.
+    pub fn try_from_map(map: &Map<String, Value>) -> Result<Self, EventsError> {
+        let Some(kind) = map.get(KIND_KEY).and_then(Value::as_str) else {
+            return Err(EventsError::EventInvalid {
+                detail: "missing kind tag".to_owned(),
+            });
+        };
+        match kind {
+            "build_start" => Ok(Event::BuildStart),
+            "build_end" => Ok(Event::BuildEnd {
+                ok: get_bool(map, "ok")?,
+            }),
+            "action_start" => Ok(Event::ActionStart {
+                action_id: get_str(map, "action_id")?,
+                domain: get_str(map, "domain")?,
+                key: get_str(map, "key")?,
+                deps: map.get("deps").map_or(Ok(Vec::new()), deps_from_value)?,
+            }),
+            "action_end" => Ok(Event::ActionEnd {
+                action_id: get_str(map, "action_id")?,
+                domain: get_str(map, "domain")?,
+                key: get_str(map, "key")?,
+                dur_ms: get_u64(map, "dur_ms")?,
+            }),
+            "cache_hit" => Ok(Event::CacheHit {
+                action_id: get_str(map, "action_id")?,
+                key: get_str(map, "key")?,
+                tier: get_tier(map)?,
+            }),
+            "cache_miss" => Ok(Event::CacheMiss {
+                action_id: get_str(map, "action_id")?,
+                key: get_str(map, "key")?,
+                tier: get_tier(map)?,
+            }),
+            "fallback" => Ok(Event::Fallback {
+                action_id: get_str(map, "action_id")?,
+                backend: get_str(map, "backend")?,
+                reason: get_str(map, "reason")?,
+            }),
+            "diagnostic" => Ok(Event::Diagnostic {
+                action_id: get_str(map, "action_id")?,
+                code: get_str(map, "code")?,
+                message: get_str(map, "message")?,
+            }),
+            "tool_exec" => Ok(Event::ToolExec {
+                action_id: get_str(map, "action_id")?,
+                argv_digest: get_str(map, "argv_digest")?,
+                exit: get_i32(map, "exit")?,
+                dur_ms: get_u64(map, "dur_ms")?,
+                maxrss_kb: opt_u64(map, "maxrss_kb")?,
+            }),
+            "phase" => Ok(Event::Phase {
+                phase: get_str(map, "phase")?,
+            }),
+            "resource_sample" => Ok(Event::ResourceSample {
+                cpu_pct: get_f64(map, "cpu_pct")?,
+                mem_kb: get_u64(map, "mem_kb")?,
+            }),
+            unknown => {
+                let mut fields: Map<String, Value> = map.clone();
+                fields.remove(KIND_KEY);
+                Ok(Event::Extension {
+                    kind: unknown.to_owned(),
+                    fields: BTreeMap::from_iter(fields),
+                })
+            }
+        }
+    }
+}
+
+/// A map with one entry — the single-field variant payloads.
+fn single(key: &str, value: Value) -> Map<String, Value> {
+    Map::from_iter([(key.to_owned(), value)])
+}
+
+/// The action identity every action-scoped variant carries.
+fn identity(action_id: &str, domain: &str, key: &str) -> Map<String, Value> {
+    Map::from_iter([
+        ("action_id".to_owned(), Value::from(action_id)),
+        ("domain".to_owned(), Value::from(domain)),
+        ("key".to_owned(), Value::from(key)),
+    ])
+}
+
+fn field_missing(key: &str) -> EventsError {
+    EventsError::EventInvalid {
+        detail: format!("required field {key:?} is missing"),
+    }
+}
+
+fn get_str(map: &Map<String, Value>, key: &str) -> Result<String, EventsError> {
+    match map.get(key) {
+        Some(Value::String(text)) => Ok(text.clone()),
+        Some(other) => Err(EventsError::EventInvalid {
+            detail: format!("field {key:?} must be a string, got {other}"),
+        }),
+        None => Err(field_missing(key)),
+    }
+}
+
+fn get_bool(map: &Map<String, Value>, key: &str) -> Result<bool, EventsError> {
+    match map.get(key) {
+        Some(Value::Bool(flag)) => Ok(*flag),
+        Some(other) => Err(EventsError::EventInvalid {
+            detail: format!("field {key:?} must be a bool, got {other}"),
+        }),
+        None => Err(field_missing(key)),
+    }
+}
+
+fn get_u64(map: &Map<String, Value>, key: &str) -> Result<u64, EventsError> {
+    match map.get(key) {
+        Some(value) => u64::try_from(as_i128(value, key)?).map_err(|_| EventsError::EventInvalid {
+            detail: format!("field {key:?} must be a non-negative integer"),
+        }),
+        None => Err(field_missing(key)),
+    }
+}
+
+fn get_i32(map: &Map<String, Value>, key: &str) -> Result<i32, EventsError> {
+    match map.get(key) {
+        Some(value) => i32::try_from(as_i128(value, key)?).map_err(|_| EventsError::EventInvalid {
+            detail: format!("field {key:?} must fit a 32-bit integer"),
+        }),
+        None => Err(field_missing(key)),
+    }
+}
+
+fn get_f64(map: &Map<String, Value>, key: &str) -> Result<f64, EventsError> {
+    match map.get(key) {
+        Some(Value::Number(number)) => number.as_f64().map_or_else(
+            || {
+                Err(EventsError::EventInvalid {
+                    detail: format!("field {key:?} must be a finite number"),
+                })
+            },
+            Ok,
+        ),
+        Some(other) => Err(EventsError::EventInvalid {
+            detail: format!("field {key:?} must be a number, got {other}"),
+        }),
+        None => Err(field_missing(key)),
+    }
+}
+
+fn opt_u64(map: &Map<String, Value>, key: &str) -> Result<Option<u64>, EventsError> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(_) => get_u64(map, key).map(Some),
+    }
+}
+
+fn get_tier(map: &Map<String, Value>) -> Result<CacheTier, EventsError> {
+    let key = "tier";
+    match map.get(key) {
+        Some(Value::String(text)) => CacheTier::parse(text),
+        Some(other) => Err(EventsError::EventInvalid {
+            detail: format!("field {key:?} must be a string, got {other}"),
+        }),
+        None => Err(field_missing(key)),
+    }
+}
+
+fn as_i128(value: &Value, key: &str) -> Result<i128, EventsError> {
+    value.as_i64().map_or_else(
+        || {
+            Err(EventsError::EventInvalid {
+                detail: format!("field {key:?} must be an integer, got {value}"),
+            })
+        },
+        |number| Ok(i128::from(number)),
+    )
+}
+
+fn deps_from_value(value: &Value) -> Result<Vec<String>, EventsError> {
+    let Some(deps) = value.as_array() else {
+        return Err(EventsError::EventInvalid {
+            detail: format!("field \"deps\" must be an array, got {value}"),
+        });
+    };
+    deps.iter()
+        .map(|dep| {
+            dep.as_str().map_or_else(
+                || {
+                    Err(EventsError::EventInvalid {
+                        detail: format!("\"deps\" entries must be strings, got {dep}"),
+                    })
+                },
+                |text| Ok(text.to_owned()),
+            )
+        })
+        .collect()
+}
+
+impl Serialize for Event {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Value::Object(self.to_map()).serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Event {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let map = Map::<String, Value>::deserialize(deserializer)?;
+        Event::try_from_map(&map).map_err(serde::de::Error::custom)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kinds_render_as_snake_case_tags() {
+        assert_eq!(Event::BuildStart.kind(), "build_start");
+        assert_eq!(Event::BuildEnd { ok: true }.kind(), "build_end");
+        assert_eq!(
+            Event::Extension {
+                kind: "future".to_owned(),
+                fields: BTreeMap::new(),
+            }
+            .kind(),
+            "future"
+        );
+    }
+
+    #[test]
+    fn serialization_is_sorted_and_tagged() {
+        let map = Event::BuildEnd { ok: false }.to_map();
+        let keys: Vec<&str> = map.keys().map(String::as_str).collect();
+        assert_eq!(keys, ["kind", "ok"]);
+        let rendered = serde_json::to_string(&Event::BuildEnd { ok: false }).expect("serializes");
+        assert_eq!(rendered, r#"{"kind":"build_end","ok":false}"#);
+    }
+
+    #[test]
+    fn missing_kind_is_rejected() {
+        let error = Event::try_from_map(&Map::new()).expect_err("no kind");
+        assert!(error.diagnostic().message().contains("missing kind tag"));
+    }
+}
