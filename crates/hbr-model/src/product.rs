@@ -1,13 +1,20 @@
-//! The closed §5.6 product and platform sets. Unknown names fail closed
-//! with typed diagnostics (HM-07 A3), never a silent skip.
+//! The product and platform sets of the canonical IR (HM-18; the archived
+//! v1 §5.6 sketch grew a `non_exhaustive` nine-kind product set and the
+//! platform set stays phase-1 macOS until HM-66 lifts the fence). Unknown
+//! names fail closed with typed diagnostics (HM-18 A2), never a silent
+//! skip.
 
 use std::fmt;
 use std::str::FromStr;
 
 use crate::error::ModelError;
 
-/// The closed product set of the canonical IR (docs/ARCHITECTURE.md §5.6).
+/// The product set of the canonical IR (HM-18 scope; A.5/A.6). The set is
+/// `non_exhaustive`: downstream matches need a wildcard arm — Apple adds
+/// product kinds, and an unknown one must produce a diagnostic (HM-18 A2),
+/// never a silent guess.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum Product {
     /// A `.app` bundle (executable + resources, linked with `MH_EXECUTE`).
     Application,
@@ -23,11 +30,17 @@ pub enum Product {
     AppExtension,
     /// A unit-test bundle (`.xctest`).
     TestBundle,
+    /// A command-line executable (HM-18: `SwiftPM` executable targets lower
+    /// here instead of being folded into `Application`).
+    CommandLineTool,
+    /// An `XCFramework` product (consumed or produced; creation lands with
+    /// HM-69).
+    XCFramework,
 }
 
 impl Product {
-    /// All products in §5.6 declaration order.
-    pub const ALL: [Product; 7] = [
+    /// All products in declaration order (HM-18: nine kinds).
+    pub const ALL: [Product; 9] = [
         Product::Application,
         Product::Framework,
         Product::StaticLib,
@@ -35,9 +48,11 @@ impl Product {
         Product::Bundle,
         Product::AppExtension,
         Product::TestBundle,
+        Product::CommandLineTool,
+        Product::XCFramework,
     ];
 
-    /// The canonical §5.6 name (`"Application"`, `"StaticLib"`, …).
+    /// The canonical product name (`"Application"`, `"StaticLib"`, …).
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -48,16 +63,18 @@ impl Product {
             Product::Bundle => "Bundle",
             Product::AppExtension => "AppExtension",
             Product::TestBundle => "TestBundle",
+            Product::CommandLineTool => "CommandLineTool",
+            Product::XCFramework => "XCFramework",
         }
     }
 
-    /// Parses a canonical §5.6 product name.
+    /// Parses a canonical product name.
     ///
     /// # Errors
     ///
     /// [`ModelError::UnknownProduct`] (`HBR-0403`) for every name outside
-    /// the closed set — unknown product types produce a diagnostic, never a
-    /// silent skip (HM-07 A3).
+    /// the set — unknown product types produce a diagnostic, never a
+    /// silent skip (HM-18 A2).
     pub fn from_name(name: &str) -> Result<Self, ModelError> {
         match name {
             "Application" => Ok(Product::Application),
@@ -67,8 +84,10 @@ impl Product {
             "Bundle" => Ok(Product::Bundle),
             "AppExtension" => Ok(Product::AppExtension),
             "TestBundle" => Ok(Product::TestBundle),
+            "CommandLineTool" => Ok(Product::CommandLineTool),
+            "XCFramework" => Ok(Product::XCFramework),
             other => Err(ModelError::UnknownProduct {
-                detail: format!("{other:?} is not one of the seven §5.6 product names"),
+                detail: format!("{other:?} is not one of the nine product names"),
             }),
         }
     }
@@ -140,8 +159,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn product_names_are_exactly_the_section_5_6_set() {
-        assert_eq!(Product::ALL.len(), 7);
+    fn product_names_are_exactly_the_v2_set() {
+        assert_eq!(Product::ALL.len(), 9);
         for product in Product::ALL {
             assert_eq!(Product::from_name(product.as_str()), Ok(product));
         }
