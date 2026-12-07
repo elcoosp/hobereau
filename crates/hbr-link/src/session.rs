@@ -4,12 +4,14 @@
 //! `backend = "peregrine"` fails closed (A1); every link journals its
 //! backend (A2); `verify` double-links and compares digests (A3).
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::str::FromStr;
 
 use hbr_diag::Diagnostic;
+use hbr_events::{Event, EventSink, Journal};
 use hbr_fixtures::FixtureSet;
-use hbr_graph::{Journal, JournalEvent};
+use serde_json::Value;
 
 use crate::error::LinkError;
 use crate::ld64::Ld64Linker;
@@ -50,40 +52,81 @@ impl FromStr for BackendConfig {
     }
 }
 
-/// One journaled linking context: both linkers, the §9 journal and the
-/// build id. The policy (§5.5) lives in [`LinkSession::link`].
+/// One journaled linking context: both linkers and the hbr-events journal
+/// (ADR-0007). The policy (§5.5) lives in [`LinkSession::link`].
 pub struct LinkSession<'a> {
     /// The Apple ld64 backend.
     pub ld64: Ld64Linker,
     /// The peregrine backend, when a `pgr` binary was located.
     pub peregrine: Option<PeregrineLinker>,
-    /// The §9 journal sink for this build.
+    /// The journal sink for this build (the build id rides on the
+    /// journal's envelope, not on the session).
     pub journal: &'a Journal,
-    /// The build id the journal events correlate with.
-    pub build_id: String,
 }
 
 impl LinkSession<'_> {
-    /// Writes one §9 event with the backend (and, for fallbacks and
-    /// failures, the reason/code). Journal write failures are observational
-    /// notes (§5.3 convention) and never change the link verdict.
-    fn journal_event(
-        &self,
-        event: &'static str,
-        backend: &str,
-        reason: &str,
-        code: &str,
-        output: &Path,
-    ) {
-        let action_id = output.file_name().map_or_else(
+    /// The action id a link event is about: `link:<output file name>`.
+    fn action_id(output: &Path) -> String {
+        output.file_name().map_or_else(
             || "link".to_owned(),
             |name| format!("link:{}", name.to_string_lossy()),
-        );
-        let mut event = JournalEvent::new(&self.build_id, event, action_id, "link", "");
-        backend.clone_into(&mut event.backend);
-        reason.clone_into(&mut event.reason);
-        code.clone_into(&mut event.code);
-        let _ = self.journal.write(&event);
+        )
+    }
+
+    /// The `link_backend` extension event carrying the chosen backend (A2
+    /// evidence; the typed start/end events have no backend field, and
+    /// unknown kinds are preserved by the tolerant reader, HM-11 A2).
+    fn journal_backend(&self, backend: &str, phase: &str, output: &Path) {
+        self.journal.emit(Event::Extension {
+            kind: "link_backend".to_owned(),
+            fields: BTreeMap::from([
+                ("action_id".to_owned(), Value::from(Self::action_id(output))),
+                ("backend".to_owned(), Value::from(backend)),
+                ("phase".to_owned(), Value::from(phase)),
+            ]),
+        });
+    }
+
+    /// Emits the typed start event plus the backend evidence. Journal
+    /// emits never fail; io failures are observational (`HBR-1102`) and
+    /// never change the link verdict.
+    fn journal_start(&self, backend: &str, output: &Path) {
+        self.journal.emit(Event::ActionStart {
+            action_id: Self::action_id(output),
+            domain: "link".to_owned(),
+            key: String::new(),
+            deps: Vec::new(),
+        });
+        self.journal_backend(backend, "start", output);
+    }
+
+    /// Emits the typed end event plus the backend evidence (A2).
+    fn journal_end(&self, backend: &str, output: &Path) {
+        self.journal.emit(Event::ActionEnd {
+            action_id: Self::action_id(output),
+            domain: "link".to_owned(),
+            key: String::new(),
+            dur_ms: 0,
+        });
+        self.journal_backend(backend, "end", output);
+    }
+
+    /// Emits the typed fallback event with the explicit reason (A2).
+    fn journal_fallback(&self, backend: &str, reason: &str, output: &Path) {
+        self.journal.emit(Event::Fallback {
+            action_id: Self::action_id(output),
+            backend: backend.to_owned(),
+            reason: reason.to_owned(),
+        });
+    }
+
+    /// Emits the typed diagnostic event with its HBR code.
+    fn journal_diagnostic(&self, code: &str, message: &str, output: &Path) {
+        self.journal.emit(Event::Diagnostic {
+            action_id: Self::action_id(output),
+            code: code.to_owned(),
+            message: message.to_owned(),
+        });
     }
 
     /// Runs `linker` with the backend journalled on start and end (A2:
@@ -94,18 +137,16 @@ impl LinkSession<'_> {
         linker: &dyn Linker,
         req: &LinkRequest,
     ) -> Result<LinkOutput, Diagnostic> {
-        self.journal_event("action_start", backend, "", "", &req.output);
+        self.journal_start(backend, &req.output);
         match linker.link(req) {
             Ok(output) => {
-                self.journal_event("action_end", backend, "", "", &req.output);
+                self.journal_end(backend, &req.output);
                 Ok(output)
             }
             Err(diagnostic) => {
-                self.journal_event(
-                    "diagnostic",
-                    backend,
-                    diagnostic.message(),
+                self.journal_diagnostic(
                     &diagnostic.code().to_string(),
+                    diagnostic.message(),
                     &req.output,
                 );
                 Err(diagnostic)
@@ -135,11 +176,9 @@ impl LinkSession<'_> {
                     Ok(_) => self.run(LinkerId::Peregrine.as_str(), peregrine, req),
                     // Fallback carries an explicit reason event (A2).
                     Err(probe_error) => {
-                        self.journal_event(
-                            "fallback",
+                        self.journal_fallback(
                             LinkerId::Ld64.as_str(),
                             probe_error.message(),
-                            "",
                             &req.output,
                         );
                         self.run(LinkerId::Ld64.as_str(), &self.ld64, req)
@@ -158,11 +197,9 @@ impl LinkSession<'_> {
                 };
                 // A1: probe failure fails closed, NEVER falls back.
                 if let Err(probe_error) = peregrine.probe(fx) {
-                    self.journal_event(
-                        "diagnostic",
-                        LinkerId::Peregrine.as_str(),
-                        probe_error.message(),
+                    self.journal_diagnostic(
                         &probe_error.code().to_string(),
+                        probe_error.message(),
                         &req.output,
                     );
                     return Err(probe_error);
