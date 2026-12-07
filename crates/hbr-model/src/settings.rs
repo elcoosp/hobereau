@@ -1,5 +1,7 @@
 //! The ordered [`SettingsStack`] and the `$(VAR)` / `$(VAR:identifier)`
-//! expansion subset (docs/ARCHITECTURE.md §5.6, HM-07 A2).
+//! expansion subset (the v1 HM-07 A2 contract, kept verbatim; the v2
+//! plan carries it under A.6/A.11 until the settings milestones rewrite
+//! it).
 
 use std::collections::BTreeMap;
 
