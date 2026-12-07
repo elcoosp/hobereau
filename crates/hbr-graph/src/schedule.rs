@@ -1,6 +1,7 @@
-//! The DAG scheduler (docs/ARCHITECTURE.md §5.3): topological waves under
-//! tokio, bounded concurrency, cache short-circuit, cancellation, and a
-//! journal of every state change.
+//! The DAG scheduler (docs/ARCHITECTURE.md A.6): topological waves under
+//! tokio, bounded concurrency, cache short-circuit, cancellation, and an
+//! `hbr-events` journal of every state change (ADR-0007: the journal is
+//! the event model's NDJSON sink).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -9,12 +10,12 @@ use std::time::Instant;
 
 use hbr_cas::CasStore;
 use hbr_diag::{Code, Diagnostic};
+use hbr_events::{BuildId, CacheTier, Event, EventSink, Journal};
 use tokio::sync::Semaphore;
 
-use crate::action::{Action, ActionId, ExecCtx};
+use crate::action::{Action, ActionId, ActionOutput, ExecCtx};
 use crate::error::{GraphResult, codes};
 use crate::graph::ActionGraph;
-use crate::journal::{Journal, JournalEvent};
 
 /// The scheduler-visible execution status of one action. Absent from the
 /// map means pending; the map only records terminal states.
@@ -50,12 +51,12 @@ struct ExecEnv {
     cas: Arc<CasStore>,
     journal: Arc<Journal>,
     status: Arc<Mutex<BTreeMap<ActionId, Status>>>,
-    build_id: String,
+    build_id: BuildId,
     scratch_dir: PathBuf,
 }
 
 /// The result of one scheduler run. Success means `failed == 0` and no
-/// diagnostics; the CLI layer (HM-12) turns the rest into exit code 1.
+/// diagnostics; the CLI layer (HM-30) turns the rest into exit code 1.
 #[derive(Debug, Clone)]
 pub struct RunReport {
     /// The build id the run belongs to.
@@ -80,10 +81,11 @@ impl RunReport {
     }
 }
 
-/// Executes an [`ActionGraph`] (§5.3): cache hits short-circuit before
+/// Executes an [`ActionGraph`] (A.6): cache hits short-circuit before
 /// `run()`, actions run in topological waves under bounded concurrency, a
 /// failed action cancels its downstream while independent branches finish,
-/// and every state change lands in the NDJSON journal.
+/// and every state change lands in the `hbr-events` journal as a typed
+/// [`Event`].
 pub struct Scheduler {
     graph: Arc<ActionGraph>,
     env: Arc<ExecEnv>,
@@ -92,18 +94,18 @@ pub struct Scheduler {
 
 impl Scheduler {
     /// Builds a scheduler over a graph. `jobs` bounds the concurrency per
-    /// wave; values below 1 are raised to 1.
+    /// wave; values below 1 are raised to 1. The journal is the
+    /// `hbr-events` NDJSON sink for `build_id`.
     #[must_use]
     pub fn new(
         graph: Arc<ActionGraph>,
         cas: Arc<CasStore>,
         journal: Arc<Journal>,
         jobs: usize,
-        build_id: impl Into<String>,
+        build_id: BuildId,
         scratch_root: &Path,
     ) -> Self {
-        let build_id = build_id.into();
-        let scratch_dir = scratch_root.join(&build_id);
+        let scratch_dir = scratch_root.join(build_id.as_str());
         Scheduler {
             graph,
             env: Arc::new(ExecEnv {
@@ -122,8 +124,8 @@ impl Scheduler {
     ///
     /// # Errors
     ///
-    /// [`crate::error::GraphError`] (`HBR-0201`/`HBR-0202`) when the graph is invalid —
-    /// before any action runs.
+    /// [`crate::error::GraphError`] (`HBR-0201`/`HBR-0202`/`HBR-0205`) when
+    /// the graph is invalid — before any action runs.
     ///
     /// # Panics
     ///
@@ -135,7 +137,7 @@ impl Scheduler {
         let waves = self.graph.waves()?;
 
         let mut report = RunReport {
-            build_id: self.env.build_id.clone(),
+            build_id: self.env.build_id.as_str().to_owned(),
             ran: 0,
             cached: 0,
             skipped: 0,
@@ -179,12 +181,23 @@ impl Scheduler {
             }
         }
 
+        // Journal write failures are observational notes, not run
+        // failures; they are drained once at the end (the writer thread
+        // may lag behind the emits during the run).
+        report.diagnostics.extend(
+            self.env
+                .journal
+                .take_write_errors()
+                .into_iter()
+                .map(|error| error.diagnostic()),
+        );
+
         Ok(report)
     }
 }
 
 /// Executes one action: dep check → cache short-circuit → run → CAS put,
-/// with a journal event per state change.
+/// with a typed journal event per state change.
 async fn execute(action: &Arc<dyn Action>, env: &ExecEnv) -> Outcome {
     let id = action.id();
     let key = action.key();
@@ -208,30 +221,40 @@ async fn execute(action: &Arc<dyn Action>, env: &ExecEnv) -> Outcome {
     let domain = key.domain().to_string();
     let key_text = key.to_string();
     if env.cas.contains(&key) {
-        // Cache hits short-circuit BEFORE run() is called (§5.3).
-        let event = JournalEvent::new(&env.build_id, "cache_hit", id.as_str(), &domain, &key_text);
-        let notes = journal_notes(env, &event);
+        // Cache hits short-circuit BEFORE run() is called (A.6); the tier
+        // is local until the remote tiers land (HM-97+).
+        env.journal.emit(Event::CacheHit {
+            action_id: id.to_string(),
+            key: key_text,
+            tier: CacheTier::Local,
+        });
         mark(env, &id, Status::Cached);
         return Outcome {
             verdict: Verdict::Cached,
-            notes,
+            notes: Vec::new(),
         };
     }
 
-    let miss = JournalEvent::new(&env.build_id, "cache_miss", id.as_str(), &domain, &key_text);
-    let mut notes = journal_notes(env, &miss);
-    let start = JournalEvent::new(
-        &env.build_id,
-        "action_start",
-        id.as_str(),
-        &domain,
-        &key_text,
-    );
-    notes.extend(journal_notes(env, &start));
+    let notes = drain_journal_errors(env);
+    env.journal.emit(Event::CacheMiss {
+        action_id: id.to_string(),
+        key: key_text.clone(),
+        tier: CacheTier::Local,
+    });
+    env.journal.emit(Event::ActionStart {
+        action_id: id.to_string(),
+        domain: domain.clone(),
+        key: key_text.clone(),
+        deps: {
+            let mut deps: Vec<String> = action.deps().iter().map(ToString::to_string).collect();
+            deps.sort();
+            deps
+        },
+    });
 
     let started = Instant::now();
     let ctx = ExecCtx {
-        build_id: env.build_id.clone(),
+        build_id: env.build_id.as_str().to_owned(),
         scratch_dir: env.scratch_dir.clone(),
     };
     let action_for_run = Arc::clone(action);
@@ -239,52 +262,84 @@ async fn execute(action: &Arc<dyn Action>, env: &ExecEnv) -> Outcome {
     let dur_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
 
     match result {
-        Ok(Ok(output)) => {
-            if let Err(error) = env.cas.put(&key, &output.payload, dur_ms) {
-                let diagnostic = error.diagnostic();
-                notes.extend(journal_failure(env, &id, &domain, &key_text, &diagnostic));
-                mark(env, &id, Status::Failed);
-                return Outcome {
-                    verdict: Verdict::Failed(diagnostic),
-                    notes,
-                };
-            }
-            let mut end =
-                JournalEvent::new(&env.build_id, "action_end", id.as_str(), &domain, &key_text);
-            end.dur_ms = dur_ms;
-            notes.extend(journal_notes(env, &end));
-            mark(env, &id, Status::Ran);
-            Outcome {
-                verdict: Verdict::Ran,
-                notes,
-            }
-        }
-        Ok(Err(diagnostic)) => {
-            notes.extend(journal_failure(env, &id, &domain, &key_text, &diagnostic));
-            mark(env, &id, Status::Failed);
-            Outcome {
-                verdict: Verdict::Failed(diagnostic),
-                notes,
-            }
-        }
-        Err(join_error) => {
-            // The action's run() panicked inside spawn_blocking: report it as
-            // HBR-0204, never as a scheduler crash.
-            let diagnostic = Diagnostic::new(
-                Code::new(codes::ACTION_PANIC),
-                format!("action panicked: {id}"),
-                "the action implementation panicked; fix the bug reported in the detail context",
-            )
-            .with_context("origin", "hbr-graph")
-            .with_context("action_id", id.as_str())
-            .with_context("detail", join_error.to_string());
-            notes.extend(journal_failure(env, &id, &domain, &key_text, &diagnostic));
-            mark(env, &id, Status::Failed);
-            Outcome {
-                verdict: Verdict::Failed(diagnostic),
-                notes,
-            }
-        }
+        Ok(Ok(output)) => ran_outcome(env, &id, &key, &output, dur_ms, notes),
+        Ok(Err(diagnostic)) => failed_outcome(env, &id, diagnostic, notes),
+        Err(join_error) => panic_outcome(env, &id, &join_error, notes),
+    }
+}
+
+/// The successful-run outcome: CAS put, end event, status mark.
+fn ran_outcome(
+    env: &ExecEnv,
+    id: &ActionId,
+    key: &hbr_cas::ActionKey,
+    output: &ActionOutput,
+    dur_ms: u64,
+    mut notes: Vec<Diagnostic>,
+) -> Outcome {
+    if let Err(error) = env.cas.put(key, &output.payload, dur_ms) {
+        let diagnostic = error.diagnostic();
+        journal_failure(env, id, &diagnostic);
+        notes.extend(drain_journal_errors(env));
+        mark(env, id, Status::Failed);
+        return Outcome {
+            verdict: Verdict::Failed(diagnostic),
+            notes,
+        };
+    }
+    env.journal.emit(Event::ActionEnd {
+        action_id: id.to_string(),
+        domain: key.domain().to_string(),
+        key: key.to_string(),
+        dur_ms,
+    });
+    notes.extend(drain_journal_errors(env));
+    mark(env, id, Status::Ran);
+    Outcome {
+        verdict: Verdict::Ran,
+        notes,
+    }
+}
+
+/// The action-failure outcome: the action's own diagnostic is journalled
+/// and every downstream action is cancelled.
+fn failed_outcome(
+    env: &ExecEnv,
+    id: &ActionId,
+    diagnostic: Diagnostic,
+    mut notes: Vec<Diagnostic>,
+) -> Outcome {
+    journal_failure(env, id, &diagnostic);
+    notes.extend(drain_journal_errors(env));
+    mark(env, id, Status::Failed);
+    Outcome {
+        verdict: Verdict::Failed(diagnostic),
+        notes,
+    }
+}
+
+/// The panic-in-`run` outcome: reported as HBR-0204, never as a scheduler
+/// crash.
+fn panic_outcome(
+    env: &ExecEnv,
+    id: &ActionId,
+    join_error: &tokio::task::JoinError,
+    mut notes: Vec<Diagnostic>,
+) -> Outcome {
+    let diagnostic = Diagnostic::new(
+        Code::new(codes::ACTION_PANIC),
+        format!("action panicked: {id}"),
+        "the action implementation panicked; fix the bug reported in the detail context",
+    )
+    .with_context("origin", "hbr-graph")
+    .with_context("action_id", id.as_str())
+    .with_context("detail", join_error.to_string());
+    journal_failure(env, id, &diagnostic);
+    notes.extend(drain_journal_errors(env));
+    mark(env, id, Status::Failed);
+    Outcome {
+        verdict: Verdict::Failed(diagnostic),
+        notes,
     }
 }
 
@@ -296,26 +351,23 @@ fn mark(env: &ExecEnv, id: &ActionId, status: Status) {
         .insert(id.clone(), status);
 }
 
-/// Writes one journal event, converting a write failure into a note
-/// (HBR-0203) instead of crashing the scheduler.
-fn journal_notes(env: &ExecEnv, event: &JournalEvent) -> Vec<Diagnostic> {
-    let Err(error) = env.journal.write(event) else {
-        return Vec::new();
-    };
-    vec![error.diagnostic()]
+/// Emits the `diagnostic` journal event for an action failure.
+fn journal_failure(env: &ExecEnv, id: &ActionId, diagnostic: &Diagnostic) {
+    env.journal.emit(Event::Diagnostic {
+        action_id: id.to_string(),
+        code: diagnostic.code().to_string(),
+        message: diagnostic.message().to_owned(),
+    });
 }
 
-/// Journals a `diagnostic` event for an action failure and returns it as a
-/// note if the journal itself is unwritable.
-fn journal_failure(
-    env: &ExecEnv,
-    id: &ActionId,
-    domain: &str,
-    key: &str,
-    diagnostic: &Diagnostic,
-) -> Vec<Diagnostic> {
-    let mut event = JournalEvent::new(&env.build_id, "diagnostic", id.as_str(), domain, key);
-    event.code = diagnostic.code().to_string();
-    diagnostic.message().clone_into(&mut event.reason);
-    journal_notes(env, &event)
+/// Converts journal write failures recorded so far into observational
+/// notes (`HBR-1102`), instead of crashing the scheduler. Emits never
+/// fail, so notes only appear when the journal file itself became
+/// unwritable mid-build.
+fn drain_journal_errors(env: &ExecEnv) -> Vec<Diagnostic> {
+    env.journal
+        .take_write_errors()
+        .into_iter()
+        .map(|error| error.diagnostic())
+        .collect()
 }
