@@ -3,7 +3,7 @@
 //! Plan pin (docs/ARCHITECTURE.md §12, HM-08 A3): "The `SwiftPM` target graph
 //! lowers into `hbr-model` including testTarget and resource bundles."
 
-use hbr_model::Product;
+use hbr_model::{Dependency, DependencyKind, Platform, Product};
 use hbr_swiftpm::{PackageManifest, PackageResolved, lower_package, parse_manifest};
 
 /// Declarative manifest with all three target kinds, resources and a local
@@ -62,12 +62,19 @@ fn a3_executable_targets_lower_to_applications() {
     let targets = lower_package(&manifest(), Some(&resolved)).expect("lowers");
     let app = &targets[0];
     assert_eq!(app.product, Product::Application);
-    assert_eq!(app.platform.to_string(), "macos");
+    assert_eq!(
+        app.platforms,
+        vec![Platform::MacOs],
+        "the platform set carries macOS in phase 1"
+    );
     assert_eq!(app.min_os, "13.0", "the .macOS(.v13) pin becomes min_os");
     assert_eq!(
         app.deps,
-        vec!["ArgumentParser".to_owned(), "HelloCore".to_owned()],
-        "dependencies lower as names, sorted for determinism"
+        vec![
+            Dependency::from_kind(DependencyKind::Product, "ArgumentParser"),
+            Dependency::target("HelloCore"),
+        ],
+        "dependencies lower typed, sorted for determinism"
     );
 }
 
@@ -77,10 +84,10 @@ fn a3_library_targets_lower_to_static_libraries() {
     let targets = lower_package(&manifest(), Some(&resolved)).expect("lowers");
     let core = &targets[1];
     assert_eq!(core.product, Product::StaticLib);
-    assert_eq!(core.deps, vec!["Util".to_owned()]);
+    assert_eq!(core.deps, vec![Dependency::target("Util")]);
     let util = &targets[3];
     assert_eq!(util.product, Product::StaticLib);
-    assert_eq!(util.deps, Vec::<String>::new());
+    assert_eq!(util.deps, Vec::<Dependency>::new());
 }
 
 #[test]
@@ -93,7 +100,7 @@ fn a3_test_targets_lower_to_test_bundles() {
         Product::TestBundle,
         "testTarget → TestBundle"
     );
-    assert_eq!(tests.deps, vec!["HelloCore".to_owned()]);
+    assert_eq!(tests.deps, vec![Dependency::target("HelloCore")]);
 }
 
 #[test]
