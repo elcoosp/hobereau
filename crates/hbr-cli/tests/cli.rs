@@ -280,8 +280,10 @@ fn a4_exit_codes_and_json_per_command() {
     }
 }
 
-/// The doctor is healthy against the fake layout (HM-06 A3 contract at the
-/// CLI level): four ok checks, exit 0.
+/// The doctor is healthy against the fake layout (HM-17 A1 contract at the
+/// CLI level): nine named checks, none failing — the warn paths (CLT-only
+/// xcode/license, unknown disk space, absent peregrine, host reflink) do
+/// not fail the report.
 #[test]
 fn doctor_reports_per_check_and_exits_zero_when_healthy() {
     let root = scratch("doctor");
@@ -292,8 +294,30 @@ fn doctor_reports_per_check_and_exits_zero_when_healthy() {
     let report = pipeline::doctor(&pipeline).expect("doctor");
     assert_eq!(report["command"], "doctor");
     let checks = report["checks"].as_array().expect("checks");
-    assert_eq!(checks.len(), 4);
-    assert!(checks.iter().all(|check| check["status"] == "ok"));
+    assert_eq!(checks.len(), 9, "the HM-17 nine-check list");
+    let names: Vec<&str> = checks
+        .iter()
+        .map(|check| check["name"].as_str().expect("named"))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "xcode",
+            "license",
+            "first_launch",
+            "sdk",
+            "clt",
+            "disk_space",
+            "cache_dir",
+            "reflink",
+            "peregrine"
+        ]
+    );
+    assert!(
+        checks.iter().all(|check| check["status"] != "fail"),
+        "warn does not fail the report: {checks:?}"
+    );
+    assert_eq!(report["healthy"], true, "the fake layout is healthy");
 }
 
 /// `plan --dry-run` emits deterministic sorted JSON, stable across runs
