@@ -228,6 +228,20 @@ message = "two actions declare the same output: {detail}"
 remediation = "give every declared output a unique path; a shared artifact must be produced by one action and consumed through an output-slot input"
 
 [[diag]]
+code = "HBR-0206"
+name = "jobserver_io"
+crate = "hbr-graph"
+message = "jobserver token pipe failed: {detail}"
+remediation = "check the scratch directory permissions and free space; the scheduler falls back to its own jobs bound without a jobserver"
+
+[[diag]]
+code = "HBR-0207"
+name = "scratch_io"
+crate = "hbr-graph"
+message = "scratch directory io failed: {detail}"
+remediation = "check cache directory permissions and free space for the build scratch root"
+
+[[diag]]
 code = "HBR-0301"
 name = "no_scripted_response"
 crate = "hbr-fixtures"
