@@ -100,7 +100,7 @@ fn main() {
     );
     assert!(driver.invocations().is_empty(), "assembly never re-links");
 
-    // The bundle state key in the CAS bundle domain (§5.2).
+    // The bundle state key in the CAS bundle domain (A.6, HM-09 TLV preimage).
     let exe_token = hbr_fs::PathToken::new("build/bin/HelloApp").expect("token");
     let exe_bytes = std::fs::read(root.join("build/bin/HelloApp")).expect("exe read");
     let mut resources = BTreeMap::new();
@@ -109,19 +109,16 @@ fn main() {
         let bytes = std::fs::read(root.join(resource)).expect("resource read");
         resources.insert(token, blake3::hash(&bytes).to_hex().to_string());
     }
-    let key = state_key(
-        &BundleKeyInput {
-            toolchain_fingerprint: "demo-toolchain".to_owned(),
-            sdk_fingerprint: String::new(),
-            executable: (exe_token, blake3::hash(&exe_bytes).to_hex().to_string()),
-            resources,
-            info_plist_digest: plan.info_plist.digest_hex().expect("plist digest"),
-            product: target.product.to_string(),
-            platform: target.platform.as_str().to_owned(),
-            min_os: target.min_os.clone(),
-        },
-        &root,
-    )
+    let key = state_key(&BundleKeyInput {
+        toolchain_fingerprint: "demo-toolchain".to_owned(),
+        sdk_fingerprint: String::new(),
+        executable: (exe_token, blake3::hash(&exe_bytes).to_hex().to_string()),
+        resources,
+        info_plist_digest: plan.info_plist.digest_hex().expect("plist digest"),
+        product: target.product.to_string(),
+        platform: target.platform.as_str().to_owned(),
+        min_os: target.min_os.clone(),
+    })
     .expect("state key");
     println!("state key → {key}");
 
