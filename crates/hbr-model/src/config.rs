@@ -8,7 +8,7 @@
 //! The layers carry the A.11 phase-1 schema (the §7 manifest schema plus
 //! the reserved tables). Values from text layers come typed out of
 //! [`Manifest::config_entries`]; env and CLI layers carry raw strings
-//! that are coerced per the KNOWN_KEYS types and fail closed with
+//! that are coerced per the `KNOWN_KEYS` types and fail closed with
 //! `HBR-0417`. Unknown keys never abort resolution: they warn (severity
 //! Warning, `HBR-0416`) with a span into the layer text — P2 (never
 //! silently skip) without P2-as-error for additive files.
