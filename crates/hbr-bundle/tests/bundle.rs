@@ -28,7 +28,8 @@ fn hello_plan(target: &Target) -> hbr_bundle::BundleResult<BundlePlan> {
     BundlePlan::for_target(target, "build/bin/HelloApp")
 }
 
-/// The bundle state key for an assembled tree (`Domain::Bundle`, §5.2).
+/// The bundle state key for an assembled tree (`Domain::Bundle`, A.6):
+/// keyed through the HM-09 TLV preimage, so no root is needed.
 fn hello_key(
     root: &Path,
     target: &Target,
@@ -42,19 +43,16 @@ fn hello_key(
         let bytes = std::fs::read(root.join(resource)).expect("resource read");
         resources.insert(token, blake3::hash(&bytes).to_hex().to_string());
     }
-    state_key(
-        &BundleKeyInput {
-            toolchain_fingerprint: "tc-fp".to_owned(),
-            sdk_fingerprint: String::new(),
-            executable: (executable, blake3::hash(&exe_bytes).to_hex().to_string()),
-            resources,
-            info_plist_digest: info_plist_digest.to_owned(),
-            product: target.product.to_string(),
-            platform: target.platform.as_str().to_owned(),
-            min_os: target.min_os.clone(),
-        },
-        root,
-    )
+    state_key(&BundleKeyInput {
+        toolchain_fingerprint: "tc-fp".to_owned(),
+        sdk_fingerprint: String::new(),
+        executable: (executable, blake3::hash(&exe_bytes).to_hex().to_string()),
+        resources,
+        info_plist_digest: info_plist_digest.to_owned(),
+        product: target.product.to_string(),
+        platform: target.platform.as_str().to_owned(),
+        min_os: target.min_os.clone(),
+    })
 }
 
 /// HM-11 A1: "Identical inputs produce an identical bundle-tree digest
