@@ -391,6 +391,12 @@ pub const SWIFTPM_TARGET_GRAPH_INVALID: u16 = 506;
 /// The message template of `HBR-0506` from the registry.
 pub const SWIFTPM_TARGET_GRAPH_INVALID_MESSAGE: &str = "package target graph is invalid: {detail}";
 
+/// `HBR-0507` message template.
+pub const SWIFTPM_MANIFEST_OUTSIDE_SUBSET: u16 = 507;
+/// The message template of `HBR-0507` from the registry.
+pub const SWIFTPM_MANIFEST_OUTSIDE_SUBSET_MESSAGE: &str =
+    "Package.swift is outside the declarative subset: {construct} at {span}: {detail}";
+
 /// `HBR-0601` message template.
 pub const COMPILE_INPUT_UNREADABLE: u16 = 601;
 /// The message template of `HBR-0601` from the registry.
