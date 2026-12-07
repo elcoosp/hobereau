@@ -329,6 +329,38 @@ pub const MODEL_DEPENDENCY_UNKNOWN: u16 = 412;
 pub const MODEL_DEPENDENCY_UNKNOWN_MESSAGE: &str =
     "unknown target dependency: {target} depends on {dependency}";
 
+/// `HBR-0413` message template.
+pub const MODEL_SETTINGS_MODIFIER_UNKNOWN: u16 = 413;
+/// The message template of `HBR-0413` from the registry.
+pub const MODEL_SETTINGS_MODIFIER_UNKNOWN_MESSAGE: &str = "unknown settings modifier: {detail}";
+
+/// `HBR-0414` message template.
+pub const MODEL_SETTINGS_CYCLE: u16 = 414;
+/// The message template of `HBR-0414` from the registry.
+pub const MODEL_SETTINGS_CYCLE_MESSAGE: &str = "settings expansion cycle: {path}";
+
+/// `HBR-0415` message template.
+pub const MODEL_SETTINGS_CONDITION_INVALID: u16 = 415;
+/// The message template of `HBR-0415` from the registry.
+pub const MODEL_SETTINGS_CONDITION_INVALID_MESSAGE: &str =
+    "conditional setting is invalid: {detail}";
+
+/// `HBR-0416` message template.
+pub const MODEL_CONFIG_UNKNOWN_KEY: u16 = 416;
+/// The message template of `HBR-0416` from the registry.
+pub const MODEL_CONFIG_UNKNOWN_KEY_MESSAGE: &str = "unknown config key: {detail}";
+
+/// `HBR-0417` message template.
+pub const MODEL_CONFIG_INVALID_VALUE: u16 = 417;
+/// The message template of `HBR-0417` from the registry.
+pub const MODEL_CONFIG_INVALID_VALUE_MESSAGE: &str = "config value is invalid: {detail}";
+
+/// `HBR-0418` message template.
+pub const MODEL_CONFIG_SCHEMA_VERSION_UNSUPPORTED: u16 = 418;
+/// The message template of `HBR-0418` from the registry.
+pub const MODEL_CONFIG_SCHEMA_VERSION_UNSUPPORTED_MESSAGE: &str =
+    "config schema version is unsupported: {detail}";
+
 /// `HBR-0501` message template.
 pub const SWIFTPM_MANIFEST_UNREADABLE: u16 = 501;
 /// The message template of `HBR-0501` from the registry.
