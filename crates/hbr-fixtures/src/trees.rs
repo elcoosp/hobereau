@@ -75,11 +75,6 @@ impl FixtureTree {
     ///
     /// # Panics
     ///
-    /// Panics only if the fixed manifest template fails to render — which
-    /// the fixed inputs cannot trigger.
-    ///
-    /// # Panics
-    ///
     /// Panics only if the fixed inputs fail to render, which the
     /// fixed template set cannot trigger.
     #[must_use]
@@ -101,11 +96,6 @@ impl FixtureTree {
     /// The deterministic `xcodeproj` tree for `name`: one `project.pbxproj`
     /// text (a minimal object graph rendered from the pbxproj builder) and
     /// an Info.plist inside the project directory.
-    ///
-    /// # Panics
-    ///
-    /// Panics only if the fixed pbxproj object graph fails to parse or
-    /// render — which the fixed inputs cannot trigger.
     ///
     /// # Panics
     ///
