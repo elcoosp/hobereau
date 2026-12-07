@@ -143,7 +143,7 @@ fn load_manifest(root: &Path) -> CliResult<Manifest> {
 /// backend, zero jobs = `num_cpus`).
 fn default_manifest() -> Manifest {
     Manifest {
-        project: hbr_model::Project {
+        project: hbr_model::ProjectSection {
             name: "App".to_owned(),
             platforms: vec![Platform::MacOs],
             min_os: "13.0".to_owned(),
