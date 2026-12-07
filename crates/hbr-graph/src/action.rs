@@ -1,16 +1,16 @@
 //! The [`Action`] trait and its supporting types
-//! (docs/ARCHITECTURE.md §5.3).
+//! (docs/ARCHITECTURE.md A.6 Graph contract).
 
 use std::fmt;
-use std::path::PathBuf;
 
 use hbr_cas::ActionKey;
 use hbr_diag::Diagnostic;
+use hbr_fs::{Digest, PathToken};
 
 use crate::error::GraphError;
 
 /// A stable, human-readable action identity, e.g. `swiftc:App/Foo.swift`
-/// (§5.3). Ids are non-empty and appear in the plan dump, the journal and
+/// (A.6). Ids are non-empty and appear in the plan dump, the journal and
 /// diagnostics, so they must be meaningful.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ActionId(String);
@@ -55,28 +55,217 @@ pub struct ActionOutput {
 
 /// The execution context handed to every [`Action::run`]: the build the
 /// action belongs to and a scratch directory it may use for temporary files
-/// (`<cache>/tmp/<build-id>` per §7). Tool drivers arrive with hbr-fixtures
-/// (HM-05) and ride on this context; for now it stays minimal by design.
+/// (`<cache>/tmp/<build-id>` per A.11). Tool drivers arrive with hbr-exec;
+/// the context stays minimal by design.
 #[derive(Clone, Debug)]
 pub struct ExecCtx {
     /// The build this execution belongs to (journal correlation).
     pub build_id: String,
     /// Scratch directory for temporary files of this build.
-    pub scratch_dir: PathBuf,
+    pub scratch_dir: std::path::PathBuf,
 }
 
-/// One node of the build DAG (§5.3). All tool invocations inside `run`
-/// belong behind the `ToolDriver` seam (§5.4, HM-05); the scheduler owns
-/// caching, journalling and cancellation around `run`.
+/// The declared kind of an action. The set is deliberately small: kinds
+/// drive the plan dump and the future scheduler's cost model, not
+/// dispatch — every action's behavior lives behind [`Action::run`].
+///
+/// The enum is `#[non_exhaustive]` (HM-12 risk mitigation): matches must
+/// carry a wildcard arm so future kinds never break consumers. Outside
+/// impls construct kinds through the provided constructors
+/// ([`ActionKind::compile`], …, [`ActionKind::custom`]); variant
+/// construction stays in this crate.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ActionKind {
+    /// A compile action (clang, swiftc; HM-24+).
+    Compile,
+    /// A link action (ld64, peregrine; HM-26+).
+    Link,
+    /// An archive or fat-library action (`ar`, lipo; HM-28).
+    Archive,
+    /// A bundle assembly action (HM-29+).
+    Bundle,
+    /// A resource compilation action (actool, ibtool, …; HM-72+).
+    Resource,
+    /// A code signing action (HM-78+).
+    Sign,
+    /// A runner-defined kind outside the closed set above.
+    Custom(String),
+}
+
+impl ActionKind {
+    /// A compile action.
+    #[must_use]
+    pub fn compile() -> Self {
+        ActionKind::Compile
+    }
+
+    /// A link action.
+    #[must_use]
+    pub fn link() -> Self {
+        ActionKind::Link
+    }
+
+    /// An archive action.
+    #[must_use]
+    pub fn archive() -> Self {
+        ActionKind::Archive
+    }
+
+    /// A bundle action.
+    #[must_use]
+    pub fn bundle() -> Self {
+        ActionKind::Bundle
+    }
+
+    /// A resource action.
+    #[must_use]
+    pub fn resource() -> Self {
+        ActionKind::Resource
+    }
+
+    /// A signing action.
+    #[must_use]
+    pub fn sign() -> Self {
+        ActionKind::Sign
+    }
+
+    /// A runner-defined kind.
+    #[must_use]
+    pub fn custom(name: impl Into<String>) -> Self {
+        ActionKind::Custom(name.into())
+    }
+
+    /// The plan-dump rendering of the kind.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            ActionKind::Compile => "compile",
+            ActionKind::Link => "link",
+            ActionKind::Archive => "archive",
+            ActionKind::Bundle => "bundle",
+            ActionKind::Resource => "resource",
+            ActionKind::Sign => "sign",
+            ActionKind::Custom(name) => name,
+        }
+    }
+}
+
+impl fmt::Display for ActionKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// One declared input of an action (A.6: "inputs (files, CAS blobs,
+/// outputs of other actions)"). Tokens and digests only — an absolute path
+/// is unrepresentable here (P1 hermeticity).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ActionInput {
+    /// A declared source file, as a repo-relative token.
+    File(PathToken),
+    /// A content-addressed blob the action reads.
+    Blob(Digest),
+    /// The output slot of another action (constructive-trace keying: the
+    /// slot's digest enters this action's key once it exists).
+    Output {
+        /// The action that owns the slot.
+        action: ActionId,
+        /// The slot index inside that action's outputs.
+        slot: u32,
+    },
+}
+
+/// One declared output slot of an action: its index (referenced by
+/// dependents' [`ActionInput::Output`]) and its build-relative path, which
+/// must be unique across the graph (HM-12 A3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputSlot {
+    /// The slot index, referenced by [`ActionInput::Output`].
+    pub index: u32,
+    /// The output path as a repo-relative token (tokens only in plans and
+    /// dumps — never an absolute path).
+    pub path: PathToken,
+}
+
+impl OutputSlot {
+    /// Declares one output slot; the path must be a repo-relative token.
+    ///
+    /// # Errors
+    ///
+    /// [`GraphError::InvalidGraph`] (`HBR-0201`) when the path is not a
+    /// valid token (absolute, `..`, or outside the token vocabulary).
+    pub fn new(index: u32, path: &str) -> Result<Self, GraphError> {
+        let path = PathToken::new(path).map_err(|error| GraphError::InvalidGraph {
+            detail: format!("output slot {index} path is not a repo-relative token: {error}"),
+        })?;
+        Ok(OutputSlot { index, path })
+    }
+
+    /// The output path as token text (`@repo/<rel>`).
+    #[must_use]
+    pub fn path_str(&self) -> &str {
+        self.path.as_str()
+    }
+}
+
+/// The scheduler-facing resource weight of an action (A.6: memory/cpu
+/// weights). Defaulted on the trait (HM-12 risk mitigation), so existing
+/// actions keep compiling; the real scheduler (HM-13) consumes it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ActionWeight {
+    /// Approximate number of cores the action saturates.
+    pub cpu: u32,
+    /// Approximate peak memory in MiB.
+    pub mem_mb: u32,
+}
+
+impl ActionWeight {
+    /// A weight for single-core, memory-light actions.
+    #[must_use]
+    pub const fn single_core() -> Self {
+        ActionWeight { cpu: 1, mem_mb: 0 }
+    }
+}
+
+/// One node of the build DAG (A.6). All tool invocations inside `run`
+/// belong behind the `ToolDriver` seam; the scheduler owns caching,
+/// journalling and cancellation around `run`. The declared surface
+/// (`kind`, `inputs`, `outputs`, `weight`, `cost_hint`) feeds the plan
+/// dump, the output-conflict validation and the HM-13 scheduler; all but
+/// `id`/`kind`/`key`/`deps`/`run` have defaults so existing actions keep
+/// compiling.
 pub trait Action: Send + Sync {
     /// Stable, human-readable id (e.g. `swiftc:App/Foo.swift`).
     fn id(&self) -> ActionId;
+    /// The declared kind (plan dump, cost model).
+    fn kind(&self) -> ActionKind;
     /// The content-addressed key this action's output is cached under.
     fn key(&self) -> ActionKey;
     /// The ids of the actions this one depends on.
     fn deps(&self) -> &[ActionId];
+    /// The declared inputs: files, CAS blobs and other actions' output
+    /// slots. Defaulted empty for actions that read nothing.
+    fn inputs(&self) -> Vec<ActionInput> {
+        Vec::new()
+    }
+    /// The declared output slots, each with a graph-unique path. Defaulted
+    /// empty for actions whose output is only their CAS payload.
+    fn outputs(&self) -> Vec<OutputSlot> {
+        Vec::new()
+    }
+    /// The resource weight the scheduler reserves for this action
+    /// (defaulted: single-core, no memory claim).
+    fn weight(&self) -> ActionWeight {
+        ActionWeight::single_core()
+    }
+    /// The expected duration in milliseconds, from recorded costs; used as
+    /// the critical-path priority hint (HM-13). Defaulted zero.
+    fn cost_hint(&self) -> u64 {
+        0
+    }
     /// Executes the action. A cached action's `run` is never called (the
-    /// scheduler short-circuits before invocation, §5.3).
+    /// scheduler short-circuits before invocation, A.6).
     ///
     /// # Errors
     ///
