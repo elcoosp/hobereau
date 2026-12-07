@@ -1,14 +1,14 @@
 //! The `hbr-model` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0401`…`HBR-0412`, docs/ARCHITECTURE.md A.10).
+//! (`HBR-0401`…`HBR-0418`, docs/ARCHITECTURE.md A.10).
 
 use hbr_diag::{Code, Diagnostic};
 
 /// The 1-based diagnostic codes for this crate, per the append-only registry.
-mod codes {
+pub(crate) mod codes {
     /// `HBR-0401`: the `hobereau.toml` manifest is invalid.
     pub const MANIFEST: u16 = 401;
-    /// `HBR-0402`: settings expansion failed (unknown variable, unsupported
-    /// modifier, unterminated reference).
+    /// `HBR-0402`: settings expansion failed (unknown variable,
+    /// unterminated reference, expansion depth exceeded).
     pub const SETTINGS_EXPANSION: u16 = 402;
     /// `HBR-0403`: unknown product type.
     pub const UNKNOWN_PRODUCT: u16 = 403;
@@ -22,6 +22,19 @@ mod codes {
     pub const SOURCES_MISSING: u16 = 411;
     /// `HBR-0412`: a target-kind dependency naming no local target (HM-18).
     pub const DEPENDENCY_UNKNOWN: u16 = 412;
+    /// `HBR-0413`: an unsupported settings modifier (HM-19).
+    pub const SETTINGS_MODIFIER_UNKNOWN: u16 = 413;
+    /// `HBR-0414`: a settings expansion cycle, named by its path (HM-19).
+    pub const SETTINGS_CYCLE: u16 = 414;
+    /// `HBR-0415`: an invalid conditional settings key (HM-19).
+    pub const SETTINGS_CONDITION_INVALID: u16 = 415;
+    /// `HBR-0416`: an unknown configuration key (HM-20 warning).
+    pub const CONFIG_UNKNOWN_KEY: u16 = 416;
+    /// `HBR-0417`: an invalid configuration value or reserved-table
+    /// content (HM-20).
+    pub const CONFIG_INVALID_VALUE: u16 = 417;
+    /// `HBR-0418`: an unsupported config schema version (HM-20).
+    pub const CONFIG_SCHEMA_VERSION: u16 = 418;
 }
 
 /// Errors raised by `hbr-model` lowering and expansion. Every variant maps
@@ -35,11 +48,45 @@ pub enum ModelError {
         /// What was wrong and where.
         detail: String,
     },
-    /// A `$(VAR)` / `$(VAR:identifier)` reference failed to expand
-    /// (unknown variable, unsupported modifier, unterminated reference).
+    /// A `$(VAR)` / `$(VAR:modifier)` reference failed to expand (unknown
+    /// variable, unterminated reference, expansion depth exceeded).
     #[error("settings expansion failed: {detail}")]
     SettingsExpansion {
         /// The failing reference and why it failed.
+        detail: String,
+    },
+    /// A settings modifier outside the HM-19 documented set (HM-19 A2:
+    /// fail closed, never a silent skip).
+    #[error("unknown settings modifier: {detail}")]
+    SettingsModifierUnknown {
+        /// The failing reference and the unsupported modifier.
+        detail: String,
+    },
+    /// A settings expansion cycle, reported with its path (HM-19 A5).
+    #[error("settings expansion cycle: {path}")]
+    SettingsCycle {
+        /// The cycle path (`A -> B -> A`).
+        path: String,
+    },
+    /// A conditional settings key outside the HM-19 condition syntax (an
+    /// unknown parameter or a malformed bracket).
+    #[error("conditional setting is invalid: {detail}")]
+    SettingsConditionInvalid {
+        /// The offending key and why it is invalid.
+        detail: String,
+    },
+    /// A configuration value that cannot be coerced to the schema type,
+    /// or content inside a reserved table (HM-20).
+    #[error("config value is invalid: {detail}")]
+    ConfigInvalidValue {
+        /// The offending key and why the value is invalid.
+        detail: String,
+    },
+    /// A configuration document whose `schema_version` is newer than
+    /// this build understands (HM-20).
+    #[error("config schema version is unsupported: {detail}")]
+    ConfigSchemaVersion {
+        /// The offending version and the supported one.
         detail: String,
     },
     /// A product name outside the closed §5.6 set (A3: never a silent
@@ -91,7 +138,11 @@ impl ModelError {
     /// `HBR-0401` manifest, `HBR-0402` settings expansion, `HBR-0403`
     /// unknown product, `HBR-0404` unknown platform, `HBR-0409`
     /// dependency cycle, `HBR-0410` duplicate name, `HBR-0411` sources
-    /// missing, `HBR-0412` dependency unknown.
+    /// missing, `HBR-0412` dependency unknown, `HBR-0413` unknown
+    /// settings modifier, `HBR-0414` settings cycle, `HBR-0415`
+    /// invalid conditional setting, `HBR-0416` unknown config key
+    /// (warning), `HBR-0417` invalid config value, `HBR-0418`
+    /// unsupported config schema version.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation) = match self {
@@ -105,8 +156,46 @@ impl ModelError {
             ModelError::SettingsExpansion { detail } => (
                 codes::SETTINGS_EXPANSION,
                 format!("settings expansion failed: {detail}"),
-                "use $(VAR) or $(VAR:identifier) referencing a variable defined on the settings \
-                 stack; unsupported modifiers fail closed"
+                "use $(VAR) or $(VAR:modifier) referencing a variable defined on the settings \
+                 stack; unknown variables and unterminated references fail closed"
+                    .to_owned(),
+            ),
+            ModelError::SettingsModifierUnknown { detail } => (
+                codes::SETTINGS_MODIFIER_UNKNOWN,
+                format!("unknown settings modifier: {detail}"),
+                "use one of the documented modifiers: identifier, c99extidentifier, \
+                 rfc1034identifier, lower, upper, base, dir, file, suffix, standardizepath, \
+                 quote or default=value; unknown modifiers fail closed"
+                    .to_owned(),
+            ),
+            ModelError::SettingsCycle { path } => (
+                codes::SETTINGS_CYCLE,
+                format!("settings expansion cycle: {path}"),
+                "break the self-referencing setting; the message names the cycle path and \
+                 $(inherited) pulls the lower-layer value explicitly"
+                    .to_owned(),
+            ),
+            ModelError::SettingsConditionInvalid { detail } => (
+                codes::SETTINGS_CONDITION_INVALID,
+                format!("conditional setting is invalid: {detail}"),
+                "write conditions as key[sdk=pattern][arch=pattern] with fnmatch-style \
+                 patterns; only the sdk and arch parameters are supported until the platform \
+                 model widens with HM-66"
+                    .to_owned(),
+            ),
+            ModelError::ConfigInvalidValue { detail } => (
+                codes::CONFIG_INVALID_VALUE,
+                format!("config value is invalid: {detail}"),
+                "fix the value type or content per the schema (booleans are true/false, jobs \
+                 is a non-negative integer); reserved tables stay empty until their milestone \
+                 lands"
+                    .to_owned(),
+            ),
+            ModelError::ConfigSchemaVersion { detail } => (
+                codes::CONFIG_SCHEMA_VERSION,
+                format!("config schema version is unsupported: {detail}"),
+                "pin schema_version = 1 or upgrade hobereau; the migration framework reports \
+                 the current version and its steps"
                     .to_owned(),
             ),
             ModelError::UnknownProduct { detail } => (
@@ -174,9 +263,39 @@ mod tests {
             ),
             (
                 ModelError::SettingsExpansion {
-                    detail: "$(A:B) unsupported".to_owned(),
+                    detail: "$(A:B) unterminated".to_owned(),
                 },
                 "HBR-0402",
+            ),
+            (
+                ModelError::SettingsModifierUnknown {
+                    detail: "$(A:not-a-modifier)".to_owned(),
+                },
+                "HBR-0413",
+            ),
+            (
+                ModelError::SettingsCycle {
+                    path: "A -> B -> A".to_owned(),
+                },
+                "HBR-0414",
+            ),
+            (
+                ModelError::SettingsConditionInvalid {
+                    detail: "FLAGS[bogus=x]".to_owned(),
+                },
+                "HBR-0415",
+            ),
+            (
+                ModelError::ConfigInvalidValue {
+                    detail: "build.jobs = \"many\"".to_owned(),
+                },
+                "HBR-0417",
+            ),
+            (
+                ModelError::ConfigSchemaVersion {
+                    detail: "99 > 1".to_owned(),
+                },
+                "HBR-0418",
             ),
             (
                 ModelError::UnknownProduct {
