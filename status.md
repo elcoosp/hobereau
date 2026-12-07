@@ -1,214 +1,187 @@
-# STATUS.md — hobereau handoff (session of 2026-12-07, sixth session)
+# STATUS.md — hobereau handoff (session of 2026-12-07, seventh session)
 
-> Session six summary: **HM-17 and HM-18 both shipped** (the plan-ordered
-> pair, green end-to-end, tree left dirty). HM-17 = the v2 SDK model
-> (`src/sdk.rs`, `src/plist.rs`) + the nine-check doctor rewrite over a
-> data-driven `DoctorContext` (legacy v1 four-check doctor torn down) +
-> HBR-0309..0313 + `fake_sdk` fixture builder + `doctor_fake` example +
-> the 682 ns/3.3 ms fingerprint bench. HM-18 = the canonical IR refactor
-> (`Workspace`/`Project`/typed `Dependency`/phases/`ImportProvenance`,
-> nine-kind `non_exhaustive` `Product`, validation with cycle paths
-> HBR-0409..0412, deterministic `dump_json` golden) + consumer re-pins
-> across pbxproj/swiftpm/compile/bundle/cli/sign. A pre-existing flaky
-> hbr-cas gc test was fixed (test bug, over-asserted a thread
-> interleaving). `milestones/HM-17.md` and `milestones/HM-18.md` are
-> done. **Next milestone: HM-19 (hbr-model II: BuildSettings stack and
-> expansion, size L)** — HM-18 just rewrote `hbr-model`, so HM-19 starts
-> exactly there; no registry or DAG blockers. `ship validate` exits 0
-> (54 commit blocks).
+> Session seven summary: **HM-19 and HM-20 both shipped** (the plan-ordered
+> pair, green end-to-end, tree left dirty, no commits). HM-19 = the
+> settings-stack refactor (`settings.rs` 162-line v1 subset torn down →
+> `settings/` module: recursive expansion engine with cycle guard, the
+> Swift Build–pinned 12-modifier set, conditional settings with
+> specificity + lexicographic tie-break, hermetic builtins under
+> `.hobereau/build`, attributed settings catalog, `HBR-0413..0415`,
+> spike S9 → ADR-0016). HM-20 = the layered configuration
+> (`config.rs`: defaults < user < repo < local < env < CLI with per-key
+> origins, unknown-key warnings with span + did-you-mean, reserved
+> manifest tables, JSON Schema + drift test + golden,
+> `schema_version` migration framework, `HBR-0416..0418`). Registry now
+> 124 constants. Next milestone: **HM-21 (hbr-swiftpm I: Package.swift
+> parser; depends HM-18+HM-16+HM-10, all done in code)** — different
+> crate, no blockers. `ship validate` must be run on the dirty tree.
 
 ## What was completed this session
 
-Two milestones, full TDD per pin, all gates green:
+Two milestones, full TDD per pin, all gates green, tree dirty:
 
-- **HM-17 — hbr-toolchain II: SDK model and doctor** (was
-  `missing + needs-refactor`: SDKSettings was never parsed anywhere —
-  grep matched only opaque fixture bytes — and the doctor was the v1
-  four-check `§12 HM-06` implementation):
-  - `crates/hbr-toolchain/src/sdk.rs`: `SdkSettings` (five modeled
-    fields + `ignored_keys` observability), `SdkValue`, `discover_sdks`
-    over `Platforms/*.platform/Developer/SDKs` (all platforms, sorted),
-    `Sdk::open` (JSON preferred, XML plist fallback, fail-closed),
-    `sdk_fingerprint` (domain-separated BLAKE3 over canonical settings
-    bytes; `SdkFingerprintDepth::Deep` adds the sorted rel-path+content
-    tree hash). Shallow ≈682 ns (stat-free), deep ≈3.26 ms over a
-    256-header SDK (`toolchain_sdk_hm17` bench group).
-  - `crates/hbr-toolchain/src/plist.rs`: minimal XML plist reader
-    (dict/array/string/integer/real/bool; binary plists and data/date
-    fail closed with `HBR-0309`).
-  - `crates/hbr-toolchain/src/doctor.rs`: full rewrite. Nine checks in
-    fixed order — `xcode`, `license`, `first_launch`, `sdk`, `clt`,
-    `disk_space`, `cache_dir`, `reflink`, `peregrine` — over
-    `DoctorContext { env, driver, tmp_dir, cache_dir, free_bytes,
-    min_free_bytes, volumes }` with `DoctorContext::minimal`. Probe
-    failure still fails every check with the probe diagnostic (HM-16 A3
-    kept verbatim). `render_json` carries
-    `"schema": "hbr-doctor-report/v1"` (A3 golden).
-  - Registry: HBR-0309 sdk_settings_invalid, 0310 license_not_accepted,
-    0311 first_launch_incomplete, 0312 disk_space_low, 0313
-    cache_dir_unwritable → codegen 114 (later 118 with HM-18).
-  - Pins A1-A3 verbatim in `crates/hbr-toolchain/tests/hm17_pins.rs`
-    (5 tests); committed golden `tests/goldens/doctor_report_v1.json`
-    (path-normalized scratch roots, injected reflink so the golden is
-    host-FS-independent).
-  - Fixtures: `fake_sdk(developer_dir, platform, sdk_name,
-    settings_json)` + `fake_toolchain` now writes a valid
-    `SDKSettings.json` into the stub SDK.
-  - Example `examples/doctor_fake.rs` rewritten (v1 HM-06 header gone);
-    `hbr-cli` `pipeline::doctor` and its test re-pinned to the
-    nine-check contract.
-- **HM-18 — hbr-model I: canonical IR** (was `missing + needs-refactor`:
-  no Workspace/Project/DependencyKind/phases/ImportProvenance/
-  schema_version anywhere; legacy `Target` single-platform with
-  `deps: Vec<String>`; closed 7-variant `Product` citing v1 "§5.6"):
-  - New modules: `workspace.rs` (`Workspace::validate` + `dump_json` +
-    `WORKSPACE_SCHEMA = "hbr-model-workspace/v1"`), `project.rs`
-    (`Project`), `dependency.rs` (`Dependency` + six `DependencyKind`s),
-    `provenance.rs` (`Importer`/`Span`/`ImportProvenance`).
-  - `target.rs` rewritten: `{name, product, platforms: Vec<Platform>,
-    min_os, sources, resources, headers, deps: Vec<Dependency>,
-    settings, phases: Vec<BuildPhase>, provenance}` + `Target::new`
-    (phase-1 macOS defaults) + `primary_platform()`.
-  - `product.rs`: `#[non_exhaustive]`, nine kinds (+ `CommandLineTool`,
-    `XCFramework`), `ALL.len() == 9`.
-  - Validation (HM-18 scope, each with its own code): duplicate names
-    HBR-0410 (projects across workspace, targets per project), missing
-    sources HBR-0411, unknown target-kind edge HBR-0412, dependency
-    cycle HBR-0409 with the full path in the message
-    (`App -> Lib -> Tool -> App`) via module-level DFS (`visit`).
-  - Dump determinism: projects/targets name-sorted; sources/resources/
-    headers/deps/phases keep importer order (semantic); no absolute
-    paths; committed golden `tests/golden/model_dump_v1.json`.
-  - **Manifest section rename**: `manifest::Project` →
-    `manifest::ProjectSection` (no consumer imported the type by name);
-    the IR `Project` now owns the root export. `Manifest.project` field
-    unchanged in name/type-shape.
-  - Registry: HBR-0409..0412 appended for hbr-model; block table
-    amended — model blocks 0401-0404 + 0409-0419, pbxproj 0405-0408 +
-    0420-0499 (A.5 row "HBR-04xx+30xx"); no code renumbered; codegen 118
-    constants.
-  - Consumers re-pinned (compile-only, no behavior change beyond the new
-    fields): pbxproj `import.rs` (typed target edges, platforms vec),
-    swiftpm `lower.rs` (`validate_dependency` now returns typed
-    `Dependency` — Target vs Product resolved by name sets), bundle
-    `plan.rs` (wildcard product arms → `ProductNotBundle` for the two
-    new kinds; `primary_platform()`), compile `target.rs`, cli
-    `project.rs`/`pipeline.rs`, sign example/bench/common, all affected
-    examples/tests/benches.
-  - Pins A1-A4 verbatim in `crates/hbr-model/tests/hm18_pins.rs`
-    (7 tests); example `examples/model_dump.rs`.
-- **Flaky hbr-cas test fixed** (micro-debt, test bug): 
-  `crates/hbr-cas/tests/action_cache.rs::gc_takes_the_advisory_lock...`
-  asserted one lucky thread interleaving (`removed_blobs == 1` AND "the
-  concurrent put survives") while HM-10 A2 ("GC keeps reachable blobs
-  and removes unreachable ones") is ordering-agnostic. Rewritten to pin
-  A2 verbatim + the lock's real contract (kept blob always Hit, dropped
-  blob always Miss, concurrently-put blob observed whole or cleanly
-  absent). Failed 3/3 on this host before; 5/5 green after.
+- **HM-19 — hbr-model II: settings stack and expansion** (was
+  `needs-refactor`: v1 `settings.rs` had only `$(VAR)` + `identifier`,
+  flat one-level expansion, no conditionals/builtins/catalog/cycles):
+  - `crates/hbr-model/src/settings/mod.rs`: `SettingsStack` keeps the
+    v1-compatible surface and adds `resolve`/`resolve_for`/`expand_for`;
+    `layer_names` + `CANONICAL_LAYERS` pin the canonical order
+    (platform-defaults, builtins, project, project-xcconfig, target,
+    target-xcconfig, cli); `target_settings_stack(project, target,
+    context, cli)` is the composition seam over the HM-18 IR fields.
+  - `settings/expansion.rs`: `$(`/`${`, nested names innermost-first,
+    `$$`→`$` escape, `$(inherited)` lower-layer walk, chain-based cycle
+    detection (`A -> B -> A`, HBR-0414), depth cap 64 (HBR-0402),
+    balanced `$`-subexpression scanning (bare parens literal).
+  - `settings/modifiers.rs`: the 12 documented modifiers with Swift
+    Build semantics — `quote` = backslash-escaping NOT quote-wrapping,
+    `identifier` replaces a leading digit, `c99extidentifier` keeps it,
+    `rfc1034identifier` maps periods AND underscores to `-`, `suffix` =
+    `.ext`, `dir` = trailing slash, `default=` suppresses the
+    unknown-variable error. Unknown modifier → HBR-0413 (A2).
+  - `settings/condition.rs`: `KEY[sdk=pat][arch=pat]` parsing
+    (HBR-0415 fail-closed), fnmatch subset (`*`,`?`), missing param
+    matches only `*`, specificity = count, tie-break = lexicographic
+    canonical `[arch=…][sdk=…]` string (A3).
+  - `settings/builtins.rs`: `SettingsContext` (+`with_sdk`/`with_arch`)
+    → hermetic builtin layer: `SRCROOT="."`, `SYMROOT=.hobereau/build`,
+    `BUILD_DIR=.hobereau/build/<config>`, the xcspec chain
+    `CONFIGURATION_BUILD_DIR=$(BUILD_DIR)`,
+    `BUILT_PRODUCTS_DIR=$(CONFIGURATION_BUILD_DIR)`,
+    `OBJROOT=$(BUILD_DIR)/obj`, `TEMP_DIR`, `DERIVED_FILE_DIR` (A4).
+  - `settings/catalog.rs` + `settings_catalog.toml`: 16 attributed rows
+    (types string/path/pathlist, defaults, builtin flag); the
+    platform-defaults layer is seeded from it.
+  - Pins A1–A5 verbatim in `tests/hm19_pins.rs` (29 tests incl. the
+    golden `tests/golden/settings_expand_v1.json`); v1 contract tests
+    re-pinned in `tests/settings.rs` (the two superseded v1 pins —
+    one-level expansion and literal `$$` — replaced per ADR-0016).
+  - Spike S9 executed first: Swift Build sources read
+    (`SWBMacro/MacroEvaluationProgram.swift`,
+    `MacroExpressionParsing.swift`, `SWBUtil/String.swift`,
+    `SWBCore/Specs/CoreBuildSystem.xcspec`) at
+    `d266bfc7940e3634e2411e308d5338aa885b0872`; ADR-0016 in
+    `docs/adr/0016-s9-settings-expansion-semantics.md`. The oracle
+    capture half needs macOS hardware → HM-39.
+- **HM-20 — hbr-model III: layered configuration** (was `partial`:
+  manifest loader only, no layers/origins/schema/migration):
+  - `crates/hbr-model/src/config.rs`: `LayeredConfig`
+    (`push_defaults_layer`/`push_text_layer`/`push_env_layer`/
+    `push_cli_layer`) → `resolve()` → `ConfigResolution { effective,
+    warnings }`; `EffectiveConfig`/`EffectiveEntry`/`ConfigOrigin`/
+    `ConfigValue` with `render_origin()` (the future
+    `config show --origin` seam); unknown keys/sections → `HBR-0416`
+    warnings (severity Warning, span, Levenshtein did-you-mean ≤ 3);
+    env/CLI coercion fails closed `HBR-0417`; env mapping table
+    (`HBR_CACHE_DIR`, `HBR_CACHE_VERIFY`, `HBR_BUILD_JOBS`,
+    `HBR_DEVELOPER_DIR`, `HBR_LINK_BACKEND`, `HBR_PGR`).
+  - `manifest.rs`: reserved tables `[targets]`/`[destinations]`/
+    `[signing]`/`[unstable]` (empty legal, content → `HBR-0417` naming
+    the table); `Manifest::config_entries()` typed→flattened bridge;
+    `LinkBackend::as_str`; `pub(crate) partial_entries` (partial
+    documents for non-repo layers — a layer without `[project]` parses).
+  - JSON Schema: `config_json_schema()` + `schema_config_keys()`; A4
+    drift test pins schema ↔ golden
+    (`tests/golden/config_schema_v1.json`) ↔ typed keys both ways.
+  - Migration: `CONFIG_SCHEMA_VERSION = 1`, `migrate_config` (future
+    version → `HBR-0418`), `MigrationStep`/`MigrationChange`/
+    `MigrationReport::render_diff` (step registry empty — no historical
+    versions; rendering pinned by test).
+  - Pins A1–A4 verbatim in `tests/hm20_pins.rs` (14 tests).
+  - Consumer re-pin: `hbr-cli/src/project.rs` Manifest literal gained
+    the 4 reserved fields.
+- Registry: HBR-0413..0415 (HM-19) + HBR-0416..0418 (HM-20); `cargo
+  xtask codegen` → 124 constants; block order kept ascending.
 
 ## Architectural decisions made
 
-- The doctor's host-y signals are **data-driven, not invented**:
-  license = scripted `xcodebuild -checkFirstLaunchStatus`, first-launch
-  = installed `Platforms/*.platform` layer, xcode = the
-  `<dd>/usr/bin/xcodebuild` marker, peregrine = scripted `pgr --version`
-  (absent → warn, `auto` falls back to ld64), disk space = caller
-  supplied `free_bytes: Option<u64>` (None → warn; a real statvfs source
-  is HM-30 CLI work), reflink = `VolumeCache` (HM-05 seam, injectable so
-  the golden is host-independent).
-- The SDK fingerprint hashes **the model, not the install**:
-  `ignored_keys` are excluded from the canonical bytes by construction,
-  so a new Apple top-level key never moves the digest; deep mode
-  composes shallow + tree so both depths ignore mtimes/paths (A2).
-- The IR `Project` takes the plan's name at the crate root; the
-  manifest's `[project]` section is `ProjectSection` (B.2 names the IR,
-  and no consumer imported the section type).
-- Validation is **opt-in** via `Workspace::validate`; importers still
-  produce targets directly, so the v0.1 pipeline path is untouched.
-  Provenance stays unpopulated by importers (HM-18 FENCE: no importer
-  work) — HM-35+ owns spans.
-- SwiftPM executable → `Application` mapping **kept** from v1; now that
-  `CommandLineTool` exists, HM-23 should revisit (the bundle stage owns
-  the `.app` wrapper decision).
+- Semantics are pinned to the open-source Swift Build sources, not
+  invented (ADR-0016): the ADR names the exact files/behaviors and the
+  phase-1 subset that fails closed.
+- Self-reference without `$(inherited)` is a typed cycle here (Swift
+  Build resolves it to the inherited value) — explicit `$(inherited)` is
+  the sanctioned form; drift recorded in ADR-0016 decision 3 and the PR.
+- Builtins are **layers**, not hidden context: `target_settings_stack`
+  bakes the context into a `builtins` layer so context-free `expand()`
+  still resolves builtins, and only conditional matching needs the
+  `sdk`/`arch` values at resolve time.
+- Text layers parse **partial documents** (`partial_entries`): the user/
+  local layers have no `[project]`; only the full `Manifest`
+  (`from_toml_str`) keeps the required-project contract.
+- Reserved tables fail closed on content but are observable on the
+  manifest (`manifest.signing.is_some()`) so HM-38/HM-70/HM-80 can detect
+  authored intent.
+- The settings catalog is manually ingested (reviewed TOML), not an
+  automated Swift Build spec importer (ADR-0016 decision 6).
 
 ## Gate state (verified this session)
 
-`cargo fmt --all --check` clean; `cargo clippy --workspace
---all-targets --all-features -- -D warnings -W clippy::pedantic` 0
-errors; allow/expect grep over crates/ xtask/ tests/ benches/ examples/
-= 0; `cargo test --workspace --all-features` 93 targets ok, 0 failed;
-`cargo test --workspace --benches` 20 targets ok;
+`cargo fmt --all --check` clean; `cargo clippy --workspace --all-targets
+--all-features -- -D warnings -W clippy::pedantic` 0 errors; allow/expect
+grep over crates/ xtask/ tests/ benches/ examples/ = 0;
+`cargo test --workspace --all-features` 605 passed / 0 failed;
+`cargo test --workspace --benches` 195 targets ok;
 `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` clean;
-`cargo xtask docs-check` 129/129; bench numbers above; both examples
-run. **G4 `cargo deny` NOT run** (cargo-deny not installed in this
-sandbox; the only dependency delta is `serde_json` moving from
-hbr-model's dev-deps to regular deps — already workspace-approved and
-used in production by hbr-toolchain). Build env: rustup/rustc 1.99.1
-freshly installed this session; export `PATH="$HOME/.cargo/bin:$PATH"
-CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`. Gotchas: (1) the stat
-cache racy window (1 s) is settled at record time — sleep BEFORE the
-first hash of a file (the HM-17 A2 deep test does exactly that); (2)
-`cargo install --git https://github.com/elcoosp/ship` needs
-`$HOME/.cargo/bin` on PATH; (3) registry entries must stay globally
-ascending — insert new codes at the right position, not at the top;
-(4) clippy pedantic `doc_markdown` fires on Apple-ish CamelCase in doc
-comments — backtick them (`SDKSettings`, `SwiftPM`, field names); (5)
-`Product` is `#[non_exhaustive]` — new matches outside hbr-model need a
-wildcard arm, inside hbr-model they must be exhaustive.
+`cargo xtask docs-check` 129/129. Bench: `model_settings/expand_4_refs_4_layers`
+≈ 1.2 µs; `model_settings_hm19/resolve_conditional_inherited_chain` ≈
+8.4 µs; `expand_builtin_macro_chain` ≈ 8.5 µs. **G4 `cargo deny` NOT run**
+(cargo-deny not installed; no new external dependencies — the catalog and
+ADR are first-party files). Both new examples run. Build env: rustup/rustc
+1.99.1 freshly installed this session; export
+`PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`.
+Gotchas: (1) `${VAR}` inside a Rust **format string** is a named-arg
+placeholder — use `${{VAR}}`; (2) clippy pedantic wants `BTreeSet` not
+`BTreeMap<_, ()>` and backticks around `SwiftPM`/`BUILT_PRODUCTS_DIR`
+in doc comments; (3) `LayeredConfig::push_text_layer` layer names must be
+the canonical constants; (4) golden updates only with
+`HBR_UPDATE_GOLDENS=1`; (5) registry entries must stay globally
+ascending — 0413..0418 are taken, next model codes start at 0419
+(the model block reserves 0409..0419).
 
 ## Explicitly left undone (next milestones)
 
-- **HM-19 (hbr-model II: BuildSettings stack and expansion, size L) is
-  next and eligible** (HM-18 done in code). Read
-  `milestones/HM-19.md` first, then `crates/hbr-model/src/settings.rs`
-  (the existing `SettingsStack` + `$(VAR)`/`$(VAR:identifier)` expansion
-  from v1 HM-07 A2) and `crates/hbr-model/src/manifest.rs` — HM-19's
-  pins must be checked against what already exists there before writing
-  the red tests (the settings stack may be partially done; expect
-  needs-refactor rather than missing).
-- HM-20 (hobereau.toml + layered config) depends on HM-19; HM-21
-  (swiftpm parser) depends on HM-18 (now done) + HM-16 + HM-10 —
-  eligible in parallel but touches a different crate.
-- The pbxproj/swiftpm importers still construct
-  `provenance: None`, empty `headers`/`phases` (HM-18 FENCE); HM-23
-  (lowering) and HM-35+ own populating them and migrating SwiftPM
-  executables off the `Application` mapping.
-- HM-07..HM-10 front matter still says `todo` (code done) — stale-plan
-  drift, reported in the PR body, untouched per C.8.
-- HM-24's hbr-compile still carries the v1 depfile normalizer
-  (`crates/hbr-compile/src/depfile.rs`) — needs-refactor for HM-24.
-- CLI `--paranoid` flag, SDK/toolchain root wiring and a real disk-space
-  source land with HM-30 (`DoctorContext` already models the inputs).
-- Binary-plist SDKSettings fail closed (HBR-0309) — grow a `bplist00`
-  branch only if a corpus SDK needs it.
-- `cargo deny` not run this session (see above).
+- **HM-21 (hbr-swiftpm I: Package.swift parser + dump-package fallback,
+  size L) is next and eligible** — depends on HM-18+HM-16+HM-10, all done
+  in code. It touches a different crate (hbr-swiftpm); read
+  `milestones/HM-21.md` then inventory the v1-era
+  `crates/hbr-swiftpm/src/` (parser exists from v1; expect
+  needs-refactor like HM-19).
+- HM-23 (lowering) and HM-24 (compile factories) now both have their
+  HM-19 dependency satisfied (settings stack); HM-23 also needs HM-20
+  (done) and HM-22.
+- HM-34 (xcconfig) fills the `project-xcconfig`/`target-xcconfig` layer
+  slots; until then callers push those layers themselves.
+- HM-30 (CLI) surfaces `config show --origin` via
+  `EffectiveEntry::render_origin`; the real `HBR_*` env source and a
+  disk-space source for the doctor also land there.
+- The pbxproj/swiftpm importers still construct `provenance: None` and
+  empty `headers`/`phases` (HM-18 FENCE; HM-35+ own spans).
+- Milestone front matter drift untouched per C.8: HM-07..HM-10 say
+  `todo` but are implemented; HM-19/HM-20 still say `todo` (this
+  session's work is the evidence — mark them in the plan docs only via a
+  docs milestone or the human merge step).
+- `cargo deny` not run this session (tool unavailable in sandbox).
 
 ## Where the next session should start
 
 1. Set `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
    CARGO_PROFILE_DEV_DEBUG=0`. Read `ROADMAP.md` Part C, then
-   `milestones/HM-19.md` fully, then
-   `crates/hbr-model/src/settings.rs` + `manifest.rs` and the settings
-   pins in `crates/hbr-model/tests/settings.rs` — inventory what the v1
-   settings stack already does vs HM-19's pins (expect: some pins are
-   already green; quote each pin verbatim and mark done/partial/missing
-   before writing code).
+   `milestones/HM-21.md` fully, then `crates/hbr-swiftpm/src/` (parser,
+   lower, dump) and its tests — inventory what the v1-era parser does vs
+   HM-21's pins before writing the red tests (quote each pin verbatim
+   and mark done/partial/missing first).
 2. First micro-step (TDD red): create
-   `crates/hbr-model/tests/hm19_pins.rs` quoting HM-19's pins; the
-   not-yet-implemented ones must fail before any change lands. HM-19's
-   "build settings stack" likely composes `SettingsStack` with the new
-   IR `Target.settings`/`Project.settings` layers (HM-18 fields) — the
-   composition seam is the milestone's real new work.
-3. Registry: next hbr-model codes continue at HBR-0413+ (the block
-   table now reserves 0409-0419 for the model); run
-   `cargo xtask codegen` after any append; keep entries globally
-   ascending in `crates/hbr-diag/registry.toml`.
+   `crates/hbr-swiftpm/tests/hm21_pins.rs` quoting HM-21's pins; the
+   not-yet-implemented ones must fail before any change lands.
+3. Registry: hbr-swiftpm owns 05xx; codes currently end at HBR-0506
+   (verify with `grep -c '\[\[diag\]\]' crates/hbr-diag/registry.toml`);
+   append inside the block and run `cargo xtask codegen`.
 4. Gates before handoff: fmt, clippy pedantic (`-D warnings -W
    clippy::pedantic`), `cargo test --workspace --all-features`,
-   `cargo test --workspace --benches`, the allow/expect grep,
-   `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`,
-   `cargo xtask docs-check`, run every touched example once. Leave the
-   tree dirty; refresh `ship.toml` (one [[commit]] per dirty file,
-   `base_commit` = `git rev-parse HEAD`), `.github/pr-body.md`, and
-   this file. Zip = full tracked tree + explicit untracked enumeration
-   (never `git ls-files --others --exclude-standard` alone).
+   `cargo test --workspace --benches`, the allow/expect grep, the
+   `-D warnings` doc build, `cargo xtask docs-check`, run every touched
+   example once. Leave the tree dirty; refresh `ship.toml` (one
+   [[commit]] per dirty file, `base_commit` = `git rev-parse HEAD`),
+   `.github/pr-body.md`, and this file. Zip = full tracked tree +
+   explicit untracked enumeration (never
+   `git ls-files --others --exclude-standard` alone).
