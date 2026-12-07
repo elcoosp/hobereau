@@ -1,13 +1,16 @@
-//! HM-04 journal contract tests (docs/ARCHITECTURE.md §12, §9 schema).
-//!
-//! Pins the NDJSON journal: one file per build at
-//! `<cache>/journals/<build-id>.ndjson`, whose lines follow the append-only
-//! §9 event schema with the documented field order. The journal is the
-//! evidence source for gates and benches (§5.3).
+//! Journal contract tests after the HM-11/ADR-0007 migration: the journal
+//! lives in `hbr-events`, one file per build at
+//! `<cache>/journals/<build-id>.ndjson`, and the scheduler emits typed
+//! [`hbr_events::Event`]s — the v1 §9 string schema is superseded
+//! (superset reported in the PR drift section).
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
-use hbr_graph::{Journal, JournalEvent};
+use hbr_cas::{ActionKey, ArgToken, CasStore, Domain, KeyBuilder};
+use hbr_diag::Diagnostic;
+use hbr_events::{BuildId, Event, EventSink, Journal, JournalReader};
+use hbr_graph::{Action, ActionGraph, ActionId, ActionOutput, ExecCtx, Scheduler};
 
 fn scratch(label: &str) -> std::path::PathBuf {
     let dir =
@@ -16,133 +19,191 @@ fn scratch(label: &str) -> std::path::PathBuf {
     dir
 }
 
-const SECTION9_ORDER: [&str; 10] = [
-    "ts_ms",
-    "build_id",
-    "event",
-    "action_id",
-    "domain",
-    "key",
-    "dur_ms",
-    "backend",
-    "reason",
-    "code",
-];
+/// A fake action whose output payload derives from its id.
+struct FakeAction {
+    id: ActionId,
+    key: ActionKey,
+    deps: Vec<ActionId>,
+    behavior: Result<&'static [u8], Diagnostic>,
+    log: Arc<Mutex<Vec<String>>>,
+}
+
+impl FakeAction {
+    fn new(id: &str, deps: &[&str], log: Arc<Mutex<Vec<String>>>) -> Self {
+        let preimage = KeyBuilder::new(Domain::Module)
+            .toolchain_fingerprint("journal-test-toolchain")
+            .sdk_fingerprint("journal-test-sdk")
+            .arg(ArgToken::lit("fake"))
+            .arg(ArgToken::lit(format!("@repo/{id}")))
+            .build();
+        FakeAction {
+            id: ActionId::new(id).expect("valid id"),
+            key: ActionKey::of(&preimage),
+            deps: deps
+                .iter()
+                .map(|d| ActionId::new(*d).expect("valid dep id"))
+                .collect(),
+            behavior: Ok(b"payload"),
+            log,
+        }
+    }
+
+    fn failing(mut self, diagnostic: Diagnostic) -> Self {
+        self.behavior = Err(diagnostic);
+        self
+    }
+}
+
+impl Action for FakeAction {
+    fn id(&self) -> ActionId {
+        self.id.clone()
+    }
+
+    fn kind(&self) -> hbr_graph::ActionKind {
+        hbr_graph::ActionKind::compile()
+    }
+
+    fn key(&self) -> ActionKey {
+        self.key.clone()
+    }
+
+    fn deps(&self) -> &[ActionId] {
+        &self.deps
+    }
+
+    fn run(&self, _ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
+        self.log.lock().expect("log lock").push(self.id.to_string());
+        match self.behavior {
+            Ok(payload) => Ok(ActionOutput {
+                payload: payload.to_vec(),
+            }),
+            Err(ref diagnostic) => Err(diagnostic.clone()),
+        }
+    }
+}
+
+fn build_id(label: &str) -> BuildId {
+    BuildId::parse(label).expect("valid test build id")
+}
 
 #[test]
 fn journal_lives_at_cache_journals_build_id_ndjson() {
     let cache = scratch("path");
-    let journal = Journal::open(&cache, "build-42").expect("journal opens");
+    let id = build_id("build-42");
+    let journal = Journal::open(&cache, &id).expect("journal opens");
     let expected: PathBuf = cache.join("journals").join("build-42.ndjson");
-    assert_eq!(journal.path(), expected, "§5.3 journal layout");
+    assert_eq!(journal.path(), expected, "the journal layout is unchanged");
     assert!(expected.is_file(), "the journal file exists after open");
+    assert_eq!(journal.build_id().as_str(), "build-42");
 }
 
 #[test]
-fn every_line_follows_the_section_9_field_order() {
-    let cache = scratch("order");
-    let journal = Journal::open(&cache, "order-build").expect("journal opens");
+fn scheduler_journals_every_state_change_as_typed_events() {
+    let cache = scratch("states");
+    let id = build_id("states-build");
+    let journal = Journal::open(&cache, &id).expect("journal opens");
+    let log = Arc::new(Mutex::new(Vec::new()));
 
-    let mut event = JournalEvent::new(
-        "order-build",
-        "action_start",
-        "swiftc:App/Foo.swift",
-        "swiftc",
-        "hbr:v1:swiftc:01",
-    );
-    event.dur_ms = 0;
-    journal.write(&event).expect("write");
-    let mut end = JournalEvent::new(
-        "order-build",
-        "action_end",
-        "swiftc:App/Foo.swift",
-        "swiftc",
-        "hbr:v1:swiftc:01",
-    );
-    end.dur_ms = 12;
-    journal.write(&end).expect("write");
-    let mut diagnostic = JournalEvent::new(
-        "order-build",
-        "diagnostic",
-        "swiftc:App/Foo.swift",
-        "swiftc",
-        "hbr:v1:swiftc:01",
-    );
-    diagnostic.code = "HBR-0004".to_owned();
-    diagnostic.reason = "input file vanished".to_owned();
-    journal.write(&diagnostic).expect("write");
-
-    let text = std::fs::read_to_string(journal.path()).expect("journal readable");
-    let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 3, "one NDJSON line per event");
-
-    for line in &lines {
-        let value: serde_json::Value = serde_json::from_str(line).expect("each line is JSON");
-        assert_eq!(
-            value["build_id"], "order-build",
-            "build_id is carried on every event: {line}"
-        );
-        assert!(value["ts_ms"].is_u64(), "ts_ms is present (observational)");
-        let mut previous = 0;
-        for field in SECTION9_ORDER {
-            let quoted = format!("\"{field}\"");
-            let position = line
-                .find(&quoted)
-                .unwrap_or_else(|| panic!("{field} must appear in every journal line: {line}"));
-            assert!(
-                position >= previous,
-                "field {field} is out of §9 order in {line}"
-            );
-            previous = position;
-        }
+    let mut graph = ActionGraph::new();
+    for action in [
+        FakeAction::new("clang:main.o", &[], Arc::clone(&log)),
+        FakeAction::new("swiftc:App.swift", &["clang:main.o"], Arc::clone(&log)).failing(
+            Diagnostic::new(
+                hbr_diag::Code::new(204),
+                "action panicked: swiftc:App.swift",
+                "fix the action implementation",
+            ),
+        ),
+    ] {
+        graph.add(Arc::new(action)).expect("added");
     }
-    assert!(lines[0].contains("\"action_start\""));
-    assert!(lines[1].contains("\"action_end\""));
-    assert!(lines[2].contains("\"diagnostic\"") && lines[2].contains("HBR-0004"));
+
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime builds")
+        .block_on(async {
+            Scheduler::new(
+                Arc::new(graph),
+                Arc::new(CasStore::open(&cache).expect("store opens")),
+                Arc::new(journal),
+                2,
+                id.clone(),
+                &cache,
+            )
+            .run()
+            .await
+            .expect("the scheduler runs")
+        });
+
+    let entries = JournalReader::read_all(&cache.join("journals").join("states-build.ndjson"))
+        .expect("replay");
+    let kinds: Vec<&str> = entries.iter().map(|entry| entry.event.kind()).collect();
+    // Every state change of both actions is journalled, in order.
+    assert_eq!(
+        kinds,
+        [
+            "cache_miss",   // clang:main.o (cold store)
+            "action_start", // clang:main.o
+            "action_end",   // clang:main.o
+            "cache_miss",   // swiftc:App.swift
+            "action_start", // swiftc:App.swift (deps sorted)
+            "diagnostic",   // swiftc:App.swift failed
+        ],
+        "typed events cover the whole run: {kinds:?}"
+    );
+    assert_eq!(entries[0].build_id.as_str(), "states-build");
+    assert!(entries[0].ts_ms > 0, "the envelope carries a ts stamp");
+
+    // The action_start event carries the sorted dependency ids (the trace
+    // exporter's flow input).
+    let Event::ActionStart { deps, .. } = &entries[4].event else {
+        panic!("action_start at index 4");
+    };
+    assert_eq!(
+        deps.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["clang:main.o"]
+    );
+
+    // The failure surfaces with its HBR code.
+    let Event::Diagnostic { code, .. } = &entries[5].event else {
+        panic!("diagnostic at index 5");
+    };
+    assert_eq!(code, "HBR-0204");
 }
 
 #[test]
 fn journal_appends_across_opens() {
     let cache = scratch("append");
+    let id = build_id("append-build");
     {
-        let journal = Journal::open(&cache, "append-build").expect("opens");
-        journal
-            .write(&JournalEvent::new(
-                "append-build",
-                "cache_hit",
-                "a",
-                "scan",
-                "k1",
-            ))
-            .expect("write 1");
+        let journal = Journal::open(&cache, &id).expect("opens");
+        journal.emit(Event::BuildStart);
     }
     {
-        let journal = Journal::open(&cache, "append-build").expect("opens again");
-        journal
-            .write(&JournalEvent::new(
-                "append-build",
-                "cache_miss",
-                "b",
-                "link",
-                "k2",
-            ))
-            .expect("write 2");
+        let journal = Journal::open(&cache, &id).expect("opens again");
+        journal.emit(Event::BuildEnd { ok: true });
     }
-    let text = std::fs::read_to_string(cache.join("journals").join("append-build.ndjson"))
+    let entries = JournalReader::read_all(&cache.join("journals").join("append-build.ndjson"))
         .expect("journal readable");
-    assert_eq!(text.lines().count(), 2, "events append, never truncate");
+    assert_eq!(entries.len(), 2, "events append, never truncate");
 }
 
 #[test]
-fn journal_open_failure_is_hbr_0203() {
+fn journal_open_failure_is_hbr_1101() {
     let cache = scratch("fail");
-    let journal = Journal::open(&cache, "fail-build").expect("opens");
+    let id = build_id("fail-build");
+    let journal = Journal::open(&cache, &id).expect("opens");
     let path = journal.path().to_path_buf();
     drop(journal);
     // Replace the journal file with a directory: the next open must fail
     // with the registered code instead of panicking.
     std::fs::remove_file(&path).expect("remove journal file");
     std::fs::create_dir_all(&path).expect("blocker dir");
-    let error = Journal::open(&cache, "fail-build").expect_err("open on a directory fails");
-    assert_eq!(error.diagnostic().code().to_string(), "HBR-0203");
+    let error = Journal::open(&cache, &id).expect_err("open on a directory fails");
+    assert_eq!(
+        error.diagnostic().code().to_string(),
+        "HBR-1101",
+        "journal io errors live in hbr-events since the ADR-0007 migration"
+    );
 }
