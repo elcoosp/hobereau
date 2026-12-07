@@ -1,0 +1,212 @@
+{
+  "tools_version": "5.9",
+  "name": "RichApp",
+  "platforms": [
+    {
+      "name": "macos",
+      "version": "v13"
+    }
+  ],
+  "products": [
+    {
+      "name": "RichCore",
+      "kind": {
+        "Library": {
+          "dynamic": false
+        }
+      },
+      "targets": [
+        "RichCore"
+      ]
+    },
+    {
+      "name": "RichApp",
+      "kind": "Executable",
+      "targets": [
+        "RichApp"
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "name": null,
+      "url": null,
+      "path": "Vendor/LocalKit",
+      "requirement": null
+    }
+  ],
+  "targets": [
+    {
+      "name": "RichApp",
+      "kind": "Executable",
+      "path": null,
+      "dependencies": [
+        {
+          "ByName": "RichCore"
+        }
+      ],
+      "resources": [],
+      "exclude": [
+        "Cmd/scratch.txt"
+      ],
+      "sources": [
+        "Cmd",
+        "Cmd/Internal"
+      ],
+      "public_headers_path": null,
+      "pkg_config": null,
+      "swift_settings": [
+        {
+          "Member": {
+            "member": "enableUpcomingFeature",
+            "args": [
+              "StrictConcurrency"
+            ]
+          }
+        },
+        {
+          "Member": {
+            "member": "unsafeFlags",
+            "args": [
+              "-warnings-as-errors"
+            ]
+          }
+        }
+      ],
+      "c_settings": [
+        {
+          "Member": {
+            "member": "define",
+            "args": [
+              "BRIDGE_V2"
+            ]
+          }
+        }
+      ],
+      "cxx_settings": [],
+      "linker_settings": [
+        {
+          "Member": {
+            "member": "linkedLibrary",
+            "args": [
+              "z"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "RichCore",
+      "kind": {
+        "Library": {
+          "dynamic": false
+        }
+      },
+      "path": null,
+      "dependencies": [],
+      "resources": [],
+      "exclude": [],
+      "sources": [],
+      "public_headers_path": "include",
+      "pkg_config": null,
+      "swift_settings": [],
+      "c_settings": [],
+      "cxx_settings": [],
+      "linker_settings": []
+    },
+    {
+      "name": "RichMacros",
+      "kind": "Macro",
+      "path": null,
+      "dependencies": [],
+      "resources": [],
+      "exclude": [],
+      "sources": [],
+      "public_headers_path": null,
+      "pkg_config": null,
+      "swift_settings": [],
+      "c_settings": [],
+      "cxx_settings": [],
+      "linker_settings": []
+    },
+    {
+      "name": "RichPlugin",
+      "kind": {
+        "Plugin": {
+          "capability": "BuildTool"
+        }
+      },
+      "path": null,
+      "dependencies": [],
+      "resources": [],
+      "exclude": [],
+      "sources": [],
+      "public_headers_path": null,
+      "pkg_config": null,
+      "swift_settings": [],
+      "c_settings": [],
+      "cxx_settings": [],
+      "linker_settings": []
+    },
+    {
+      "name": "PrebuiltKit",
+      "kind": {
+        "Binary": {
+          "location": {
+            "Path": "Vendor/PrebuiltKit.xcframework"
+          }
+        }
+      },
+      "path": "Vendor/PrebuiltKit.xcframework",
+      "dependencies": [],
+      "resources": [],
+      "exclude": [],
+      "sources": [],
+      "public_headers_path": null,
+      "pkg_config": null,
+      "swift_settings": [],
+      "c_settings": [],
+      "cxx_settings": [],
+      "linker_settings": []
+    },
+    {
+      "name": "RemoteKit",
+      "kind": {
+        "Binary": {
+          "location": {
+            "Url": {
+              "url": "https://example.com/RemoteKit.xcframework.zip",
+              "checksum": "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+            }
+          }
+        }
+      },
+      "path": null,
+      "dependencies": [],
+      "resources": [],
+      "exclude": [],
+      "sources": [],
+      "public_headers_path": null,
+      "pkg_config": null,
+      "swift_settings": [],
+      "c_settings": [],
+      "cxx_settings": [],
+      "linker_settings": []
+    },
+    {
+      "name": "LibZ",
+      "kind": "SystemLibrary",
+      "path": "Vendor/LibZ",
+      "dependencies": [],
+      "resources": [],
+      "exclude": [],
+      "sources": [],
+      "public_headers_path": null,
+      "pkg_config": "libz",
+      "swift_settings": [],
+      "c_settings": [],
+      "cxx_settings": [],
+      "linker_settings": []
+    }
+  ]
+}
