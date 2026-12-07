@@ -245,6 +245,19 @@ fn kill_group(pid: u32) -> Result<(), Diagnostic> {
     })
 }
 
+/// The sanctioned group-kill seam for the scheduler's cancellation (HM-13
+/// A4): signals `SIGKILL` to the whole process group led by `pid`, exactly
+/// like [`RunHandle::kill_group`]. The scheduler registers live group ids
+/// through its cancellation token and calls this on cancel; keeping the
+/// kill inside `hbr-exec` preserves the single-spawn-site invariant (A1).
+///
+/// # Errors
+///
+/// The `HBR-1010` diagnostic when the kernel refuses the signal.
+pub fn kill_process_group(pid: u32) -> Result<(), Diagnostic> {
+    kill_group(pid)
+}
+
 /// A pid of zero cannot come from a spawned child; the type system cannot
 /// see it, so this is a defensive refusal, never a runtime condition.
 fn unreachable_pid(pid: u32) -> Diagnostic {
