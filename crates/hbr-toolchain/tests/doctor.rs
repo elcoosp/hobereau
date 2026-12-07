@@ -1,8 +1,8 @@
-//! HM-06 doctor contract tests.
-//!
-//! Plan pin (docs/ARCHITECTURE.md §12, HM-06 A3): "doctor emits per-check
-//! ok|warn|fail with HBR codes and remediation; a missing SDK yields fail,
-//! not panic."
+// HM-16 doctor contract tests (re-anchored from the archived v1 §12/HM-06
+// pins).
+//
+// Plan pin (milestones/HM-16.md A3): "A missing developer dir yields a
+// typed diagnostic with remediation, not a panic."
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

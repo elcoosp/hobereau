@@ -27,6 +27,12 @@ pub(crate) mod codes {
     pub const DEPFILE_PATH: u16 = 209;
     /// `HBR-0210`: a discovered-input manifest operation failed.
     pub const MANIFEST_IO: u16 = 210;
+    /// `HBR-0211`: persisted action-record state is corrupt or
+    /// schema-mismatched and was discarded (HM-15 A4: never trusted).
+    pub const STATE_INVALID: u16 = 211;
+    /// `HBR-0212`: a persisted action-record state read or write failed
+    /// (HM-15).
+    pub const STATE_IO: u16 = 212;
 }
 
 /// Remediation hints for the registry codes this crate emits, kept in
@@ -62,6 +68,14 @@ mod remediations {
     pub const MANIFEST_IO: &str = "check cache directory permissions and free space; \
                                    discovered-input manifests are observational caches \
                                    and never invalidate a run";
+    /// `HBR-0211`
+    pub const STATE_INVALID: &str = "rely on the rebuild: the discarded state was never \
+                                    trusted, the build continues from the cache and the \
+                                    records are rewritten at the end of the run; if this \
+                                    repeats, check the state file's writer";
+    /// `HBR-0212`
+    pub const STATE_IO: &str = "check the state directory permissions and free space; \
+                               stale state only costs rebuild reasons, never correctness";
 }
 
 /// Errors raised by `hbr-graph` operations. Every variant maps to a
@@ -126,6 +140,20 @@ pub enum GraphError {
         /// The failing operation and the underlying io error.
         detail: String,
     },
+    /// The persisted action-record state (`.hobereau/state/graph.v1`,
+    /// HM-15) is corrupt or schema-mismatched and was discarded (A4: never
+    /// trusted, rebuilt from the cache instead).
+    #[error("action-record state is invalid and was discarded: {detail}")]
+    StateInvalid {
+        /// What is wrong with the discarded frame.
+        detail: String,
+    },
+    /// A persisted action-record state read or write failed (HM-15).
+    #[error("action-record state io failed: {detail}")]
+    StateIo {
+        /// The failing operation and the underlying io error.
+        detail: String,
+    },
 }
 
 impl GraphError {
@@ -135,7 +163,7 @@ impl GraphError {
     /// `HBR-0201` invalid graph, `HBR-0202` cycle, `HBR-0205` output
     /// conflict, `HBR-0206` jobserver io, `HBR-0207` scratch io,
     /// `HBR-0208` depfile invalid, `HBR-0209` depfile path, `HBR-0210`
-    /// manifest io.
+    /// manifest io, `HBR-0211` state invalid, `HBR-0212` state io.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, remediation, message, context) = match self {
@@ -187,6 +215,18 @@ impl GraphError {
                 format!("discovered-input manifest io failed: {detail}"),
                 vec![("detail", detail.clone())],
             ),
+            GraphError::StateInvalid { detail } => (
+                codes::STATE_INVALID,
+                remediations::STATE_INVALID,
+                format!("action-record state is invalid and was discarded: {detail}"),
+                vec![("detail", detail.clone())],
+            ),
+            GraphError::StateIo { detail } => (
+                codes::STATE_IO,
+                remediations::STATE_IO,
+                format!("action-record state io failed: {detail}"),
+                vec![("detail", detail.clone())],
+            ),
         };
         let mut diagnostic = Diagnostic::new(Code::new(code), message, remediation)
             .with_context("origin", "hbr-graph");
@@ -206,7 +246,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(GraphError, &str); 8] = [
+        let cases: [(GraphError, &str); 10] = [
             (
                 GraphError::InvalidGraph {
                     detail: "duplicate action id a".to_owned(),
@@ -254,6 +294,18 @@ mod tests {
                     detail: "cannot write <cache>/manifests/v1: EACCES".to_owned(),
                 },
                 "HBR-0210",
+            ),
+            (
+                GraphError::StateInvalid {
+                    detail: "checksum mismatch".to_owned(),
+                },
+                "HBR-0211",
+            ),
+            (
+                GraphError::StateIo {
+                    detail: "cannot write .hobereau/state/graph.v1: EACCES".to_owned(),
+                },
+                "HBR-0212",
             ),
         ];
         for (error, code) in cases {

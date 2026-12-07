@@ -12,6 +12,10 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+# blake3 is on the approved list (ADR-0005; hbr-cas and hbr-fs hash with it):
+# HM-15 uses the same hash for the state frame checksum, so the record store
+# and the cache share one digest primitive.
+blake3 = { workspace = true }
 hbr-cas = { path = "../hbr-cas" }
 hbr-diag = { path = "../hbr-diag" }
 hbr-events = { path = "../hbr-events" }

@@ -148,6 +148,9 @@ fn summarize(event: &Event) -> String {
             reason,
         } => format!("action {action_id} falls back to {backend}: {reason}"),
         Event::Diagnostic { code, message, .. } => format!("diagnostic {code}: {message}"),
+        Event::ActionReason {
+            action_id, detail, ..
+        } => format!("action {action_id} runs because: {detail}"),
         Event::ToolExec {
             action_id,
             argv_digest,

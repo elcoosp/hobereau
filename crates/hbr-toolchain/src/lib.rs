@@ -19,7 +19,7 @@ mod fingerprint;
 pub mod probe;
 
 pub use error::{ToolchainError, ToolchainResult};
-pub use fingerprint::{Fingerprints, fingerprint};
+pub use fingerprint::{Fingerprints, ProbeCache, fingerprint, fingerprint_cached};
 pub use probe::{REQUIRED_TOOLS, ToolchainLayout, probe};
 
 // The §5.4 seam types live in hbr-exec (HM-07); the probe and doctor

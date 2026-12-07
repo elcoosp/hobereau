@@ -146,6 +146,30 @@ pub enum Event {
         /// The rendered diagnostic message.
         message: String,
     },
+    /// Why an executed action ran (HM-15 A3: "Every executed action carries
+    /// a Reason; `InputChanged` names the token and both digests."). Emitted
+    /// for every action the scheduler executes, never for cached ones.
+    /// The `reason` field carries the [`crate`] kind tag (`first_build`,
+    /// `input_changed`, `argv_changed`, `toolchain_changed`,
+    /// `dep_output_changed`, `manifest_miss`, `cache_miss`, `forced`); the
+    /// detail fields are filled per reason and absent otherwise.
+    ActionReason {
+        /// The action this event is about.
+        action_id: String,
+        /// The reason kind tag (see above).
+        reason: String,
+        /// The human-readable rendering of the reason.
+        detail: String,
+        /// For `input_changed`: the changed input token.
+        token: Option<String>,
+        /// For `input_changed`: the digest the previous record held.
+        old_digest: Option<String>,
+        /// For `input_changed`: the digest the current build computed.
+        new_digest: Option<String>,
+        /// For `dep_output_changed`: the producer whose output digest
+        /// changed.
+        dep_action: Option<String>,
+    },
     /// One tool invocation observed through the driver seam.
     ToolExec {
         /// The action that invoked the tool.
@@ -201,6 +225,7 @@ impl Event {
             Event::CacheMiss { .. } => "cache_miss",
             Event::Fallback { .. } => "fallback",
             Event::Diagnostic { .. } => "diagnostic",
+            Event::ActionReason { .. } => "action_reason",
             Event::ToolExec { .. } => "tool_exec",
             Event::Phase { .. } => "phase",
             Event::ResourceSample { .. } => "resource_sample",
@@ -221,11 +246,7 @@ impl Event {
                 domain,
                 key,
                 deps,
-            } => {
-                let mut map = identity(action_id, domain, key);
-                map.insert("deps".to_owned(), Value::from(deps.clone()));
-                map
-            }
+            } => action_start_map(action_id, domain, key, deps),
             Event::ActionEnd {
                 action_id,
                 domain,
@@ -256,13 +277,7 @@ impl Event {
                 action_id,
                 backend,
                 reason,
-            } => {
-                let mut map = Map::new();
-                map.insert("action_id".to_owned(), Value::from(action_id.clone()));
-                map.insert("backend".to_owned(), Value::from(backend.clone()));
-                map.insert("reason".to_owned(), Value::from(reason.clone()));
-                map
-            }
+            } => fallback_map(action_id, backend, reason),
             Event::Diagnostic {
                 action_id,
                 code,
@@ -274,6 +289,23 @@ impl Event {
                 map.insert("message".to_owned(), Value::from(message.clone()));
                 map
             }
+            Event::ActionReason {
+                action_id,
+                reason,
+                detail,
+                token,
+                old_digest,
+                new_digest,
+                dep_action,
+            } => action_reason_map(
+                action_id,
+                reason,
+                detail,
+                token.as_deref(),
+                old_digest.as_deref(),
+                new_digest.as_deref(),
+                dep_action.as_deref(),
+            ),
             Event::ToolExec {
                 action_id,
                 argv_digest,
@@ -360,6 +392,15 @@ impl Event {
                 code: get_str(map, "code")?,
                 message: get_str(map, "message")?,
             }),
+            "action_reason" => Ok(Event::ActionReason {
+                action_id: get_str(map, "action_id")?,
+                reason: get_str(map, "reason")?,
+                detail: get_str(map, "detail")?,
+                token: opt_str(map, "token")?,
+                old_digest: opt_str(map, "old_digest")?,
+                new_digest: opt_str(map, "new_digest")?,
+                dep_action: opt_str(map, "dep_action")?,
+            }),
             "tool_exec" => Ok(Event::ToolExec {
                 action_id: get_str(map, "action_id")?,
                 argv_digest: get_str(map, "argv_digest")?,
@@ -389,6 +430,58 @@ impl Event {
 /// A map with one entry — the single-field variant payloads.
 fn single(key: &str, value: Value) -> Map<String, Value> {
     Map::from_iter([(key.to_owned(), value)])
+}
+
+/// The wire map of [`Event::Fallback`] (extracted from
+/// `Event::to_map` to keep the match readable).
+fn fallback_map(action_id: &str, backend: &str, reason: &str) -> Map<String, Value> {
+    Map::from_iter([
+        ("action_id".to_owned(), Value::from(action_id)),
+        ("backend".to_owned(), Value::from(backend)),
+        ("reason".to_owned(), Value::from(reason)),
+    ])
+}
+
+/// The wire map of [`Event::ActionStart`] (extracted from
+/// `Event::to_map` to keep the match readable).
+fn action_start_map(
+    action_id: &str,
+    domain: &str,
+    key: &str,
+    deps: &[String],
+) -> Map<String, Value> {
+    let mut map = identity(action_id, domain, key);
+    map.insert("deps".to_owned(), Value::from(deps.to_vec()));
+    map
+}
+
+/// The wire map of [`Event::ActionReason`] (extracted from
+/// `Event::to_map` to keep the match readable): the three required fields
+/// plus every present optional detail field.
+fn action_reason_map(
+    action_id: &str,
+    reason: &str,
+    detail: &str,
+    token: Option<&str>,
+    old_digest: Option<&str>,
+    new_digest: Option<&str>,
+    dep_action: Option<&str>,
+) -> Map<String, Value> {
+    let mut map = Map::new();
+    map.insert("action_id".to_owned(), Value::from(action_id));
+    map.insert("reason".to_owned(), Value::from(reason));
+    map.insert("detail".to_owned(), Value::from(detail));
+    for (key, value) in [
+        ("token", token),
+        ("old_digest", old_digest),
+        ("new_digest", new_digest),
+        ("dep_action", dep_action),
+    ] {
+        if let Some(value) = value {
+            map.insert(key.to_owned(), Value::from(value));
+        }
+    }
+    map
 }
 
 /// The action identity every action-scoped variant carries.
@@ -465,6 +558,14 @@ fn opt_u64(map: &Map<String, Value>, key: &str) -> Result<Option<u64>, EventsErr
     match map.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(_) => get_u64(map, key).map(Some),
+    }
+}
+
+/// An optional string field: absent or null decodes to `None`.
+fn opt_str(map: &Map<String, Value>, key: &str) -> Result<Option<String>, EventsError> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(_) => get_str(map, key).map(Some),
     }
 }
 

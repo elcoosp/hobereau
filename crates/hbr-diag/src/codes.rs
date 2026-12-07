@@ -187,6 +187,17 @@ pub const GRAPH_MANIFEST_IO: u16 = 210;
 /// The message template of `HBR-0210` from the registry.
 pub const GRAPH_MANIFEST_IO_MESSAGE: &str = "discovered-input manifest io failed: {detail}";
 
+/// `HBR-0211` message template.
+pub const GRAPH_STATE_INVALID: u16 = 211;
+/// The message template of `HBR-0211` from the registry.
+pub const GRAPH_STATE_INVALID_MESSAGE: &str =
+    "action-record state is invalid and was discarded: {detail}";
+
+/// `HBR-0212` message template.
+pub const GRAPH_STATE_IO: u16 = 212;
+/// The message template of `HBR-0212` from the registry.
+pub const GRAPH_STATE_IO_MESSAGE: &str = "action-record state io failed: {detail}";
+
 /// `HBR-0301` message template.
 pub const FIXTURES_NO_SCRIPTED_RESPONSE: u16 = 301;
 /// The message template of `HBR-0301` from the registry.
