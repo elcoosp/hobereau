@@ -1,135 +1,143 @@
-# STATUS.md — hobereau handoff (session of 2026-12-07, second session)
+# STATUS.md — hobereau handoff (session of 2026-12-07, third session)
 
 ## What was completed this session
 
-Two milestones, both green end-to-end (G0-G6 + allow-grep + benches), executed
-on branch `feat/hbr-events-and-graph-v2` (tree left dirty, no commits):
+One milestone, green end-to-end, tree left dirty on `feat/graph-ready-queue-scheduler`
+(no commits; `ship.toml` at the repo root carries the one-commit-per-file plan):
 
-- **HM-11 — hbr-events: event model, journal, Perfetto export** (was
-  `missing`: no crate, zero commits). New crate `crates/hbr-events`:
-  - `Event` enum v1 — superset of v1 §9: `build_start`, `build_end`,
-    `action_start` (with sorted `deps` for trace flows), `action_end`,
-    `cache_hit`/`cache_miss` with `CacheTier` (Local|Remote), `fallback`,
-    `diagnostic`, `tool_exec` (argv digest, exit, dur_ms, maxrss_kb),
-    `phase`, `resource_sample`, plus **`Extension { kind, fields }`** — the
-    A2 forward-compatibility carrier (unknown kinds/fields preserved
-    verbatim, round-trip lossless).
-  - `Entry` envelope (`schema: 1`, observational `ts_ms`, `build_id`);
-    sorted-key JSON wire form; reader strips envelope keys before decoding.
-  - `Journal` = "EventSink trait over a cheap MPSC": `std::sync::mpsc` +
-    writer thread, one flushed NDJSON line per event at
-    `<cache>/journals/<build-id>.ndjson`; emits never block/fail; io errors
-    become `HBR-1102` notes via `take_write_errors`; `close()`/`Drop` drain
-    and join synchronously (tests must close before reading the file).
-  - `JournalReader::read_all` — tolerant replay (unknown → `Extension`;
-    unknown fields on known kinds ignored on decode, never stripped on
-    disk; corrupt lines = hard `HBR-1103` with line numbers).
-  - `Redactor`/`RedactingSink` (A4; HM-79 will register credentials here),
-    `export_perfetto`/`validate_trace` (A3; worker lanes per sorted action
-    id, dependency flow events from `ActionStart.deps`, exporter validates
-    its own output), `TracingBridge` (tracing Layer → `Extension` events),
-    `BuildId::now` (time-sortable: 12-hex millis + counter + pid).
-  - Registry: block `hbr-events` HBR-1101..1199 appended,
-    `cargo xtask codegen` regenerated `codes.rs` (102 constants).
-  - Pins A1-A4 in `tests/pins.rs` (quoted verbatim), golden
-    `tests/golden/perfetto.golden.json` (`HBR_UPDATE_GOLDENS=1`), bench
-    group `events_*` (~2.7 µs/event through the MPSC), example
-    `examples/journal_replay.rs`.
-- **HM-12 — hbr-graph I** (was `needs-refactor`: legacy v1 §5.3 model). The
-  legacy crate was refactored to the v2 A.6 contract, no shims kept:
-  - `Action` trait v2: `kind()` → `#[non_exhaustive] ActionKind` (pub
-    constructors `compile()…custom()` — outside impls match with wildcard),
-    `inputs()` → `ActionInput::{File(PathToken), Blob(Digest),
-    Output{action, slot}}`, `outputs()` → `OutputSlot { index, path }`
-    (token paths), defaulted `weight()`/`cost_hint()`.
-  - Validation: output-conflict detection (HM-12 A3 → **new `HBR-0205`**,
-    appended to `registry.toml` + codegen), cycle diagnostics now name the
-    **path** in edge order (`a -> c -> b -> a`, smallest-dep walk over Kahn
-    leftovers) instead of the v1 sorted-members list.
-  - `plan_dot` (deterministic DOT, sorted nodes/edges, DOT quoting) +
-    `plan_json` gained `kind`/`outputs`/`weight`/`cost_hint_ms` (golden
-    refreshed); graph bench gained `plan_dot_24_chain`.
-  - **ADR-0007 migration executed**: the scheduler journals typed events
-    through `hbr-events` (`CacheHit/CacheMiss` tier Local, `ActionStart`
-    with deps, `ActionEnd`, `Diagnostic`); the v1 `journal.rs`
-    (`JournalEvent`, §9 field order) is **deleted**; `HBR-0203` stays
-    allocated but unused (journal io is `HBR-1102` now).
-  - Consumers rewired minimally: hbr-compile action impls declare kinds;
-    hbr-link `LinkSession` emits typed events (backend evidence rides in a
-    `link_backend` **Extension** event on start+end; fallbacks/diagnostics
-    are native `Fallback`/`Diagnostic`; `build_id` field removed from the
-    session; serde_json moved to main deps); hbr-cli pipeline journals
-    typed events and opens `BuildId::now()` journals. Consumer test pins
-    updated from v1 `event`/`backend` wire keys to the typed `kind` shape.
-- Micro-debt cleaned: broken `[FsError]` intra-doc link in
-  `crates/hbr-fs/src/volume.rs` (would trip CI G6 `-D warnings`);
-  duplicated `assert_eq!(graph.len(), 0)` in `graph.rs` tests.
-- Milestone deliverables updated per C.1: `milestones/HM-11.md` and
-  `HM-12.md` status → done + one Progress-log line each. HM-07..HM-10 front
-  matter still says `todo` (done in code) — left as reported drift.
+- **HM-13 — hbr-graph II: scheduler, cache short-circuit, cancellation,
+  jobserver** (was `partial`: the HM-12 interim executor was the archived
+  v1 §5.3 topological-waves scheduler). Rebuilt to the v2 A.6 contract, no
+  shims:
+  - Ready-queue scheduler replaces waves (`crates/hbr-graph/src/schedule.rs`
+    rewritten): dependents start as soon as their last dependency succeeds;
+    `jobs` bounds concurrency across the whole run (A3); priority =
+    critical path (longest downstream `cost_hint` chain), ties by smallest
+    id; `--jobs 1` deterministic; new public `Scheduler::dry_schedule()`
+    (planning pass, no execution). `RunReport` gained `cancelled` and
+    `is_success()` now fails on cancellations. Diagnostics in the report
+    are completion-ordered (was wave-then-id) — `dry_schedule` is the
+    deterministic order of record.
+  - `CacheProvider` trait (`src/cache.rs`): `lookup`/`materialize`/`store`.
+    `Scheduler::new` takes `Arc<dyn CacheProvider>` instead of
+    `Arc<CasStore>`. `CasCache` = HM-10 blob store (`clone_out`
+    materialization to `<scratch>/<build>/<key-hex>`) + HM-10 `ActionCache`
+    (tree manifests preferred when present; HM-14 makes two-level lookup
+    primary). A cache hit now materializes outputs, not just journal lines.
+  - `CancelToken` (`src/cancel.rs`): flag + live process-group registry;
+    actions register spawned children via `ExecCtx.cancel.register_group`;
+    `cancel()` sweeps `SIGKILL` through the new public
+    `hbr_exec::kill_process_group` (single sanctioned kill site; re-exported
+    from hbr-exec). A4 measured: child group dead well inside one second.
+  - GNU jobserver, fifo style (`src/jobserver.rs`): real named FIFO
+    (`rustix::fs::mkfifoat`, `rustix` fs feature — approved list ADR-0005),
+    `jobs - 1` tokens, owner implicit slot shared by all clients of the
+    owner process, `--jobserver-auth=fifo:<path>`, `TokenSource` impl wired
+    through `RealDriver::with_token_source`, abort-only `wake_all`. Child
+    fd inheritance is NOT wired (needs hbr-exec spawn plumbing; documented).
+  - `FailurePolicy::{KeepGoing, FailFast}` (default keep-going = A2
+    semantics); `ExecCtx` carries `driver`/`sink`/`cancel` (HM-13 scope);
+    the scheduler creates `<scratch-root>/<build-id>` per A.11.
+  - Registry: `HBR-0206` jobserver_io, `HBR-0207` scratch_io appended to
+    the graph block; `cargo xtask codegen` regenerated `codes.rs`
+    (104 constants). Graph `GraphError` gained `Jobserver`/`Scratch`
+    variants mapped via `diagnostic()`.
+  - Pins A1-A4 quoted verbatim in `crates/hbr-graph/tests/hm13_pins.rs`
+    (15 tests: pins + provider round trip, fail-fast/keep-going,
+    jobserver budget/wake/auth/RealDriver bracketing, dry-schedule
+    determinism, ExecCtx contract, report shape). Example deliverable
+    `crates/hbr-graph/examples/graph_run.rs`; `graph_diamond.rs` moved to
+    the provider seam. Bench group `graph_schedule_hm13`:
+    `run_512_noop_jobs4` ≈ 283 µs/no-op action (145.15 ms / 512,
+    spawn_blocking incl.), `dry_schedule_100k` ≈ 2.9 µs/node (285.5 ms).
+  - Consumers rewired: hbr-cli `pipeline.rs` (schedules via `CasCache`,
+    verify ctx carries driver/sink/cancel + local no-op sink),
+    hbr-compile example + shared test ctx, graph tests/benches/examples.
+- Milestone deliverable updated per C.1: `milestones/HM-13.md` status →
+  done + progress-log line. HM-07..HM-10 front matter still says `todo`
+  (done in code) — reported drift, untouched per C.8.
 
 ## Architectural decisions made
 
-- No compat shim anywhere: the v1 §9 schema is deleted, not bridged.
-- `Extension` is the additive-schema mechanism: foreign/future kinds land
-  preserved; native kind strings must never be shadowed by extensions.
-- Backend evidence for links is an extension event (`link_backend`), not a
-  new native field — native fields stay the plan's closed superset.
-- The journal's MPSC is unbounded with synchronous drain-on-drop; bounded
-  backpressure is deliberately deferred to HM-13's scheduler design.
-- Perfetto ts = ms×1000 with journal order inside a millisecond; finer
-  stamps would be a schema addition (HM-65 can ask).
-- Wall clock only in `ts_ms` and `BuildId::now` (plan line respected).
+- No compat shim: the waves scheduler is deleted, not bridged; the A2
+  "failed action cancels downstream" semantics live in keep-going default.
+- `CacheProvider` is the seam; HM-14's two-level lookup plugs into it
+  without touching the scheduler. Manifest replay preferred over blob copy
+  when a manifest exists.
+- Killing stays in hbr-exec (`kill_process_group`) — the scheduler never
+  signals processes directly (single-spawn-site invariant A1 preserved).
+- One jobserver per build; the owner implicit slot is shared by all
+  clients of the owner process (GNU make semantics); `wake_all` is
+  abort-only (budget inflation acceptable only when giving up).
+- Cancellation classification: a Failed verdict completing while the token
+  is cancelled counts as `cancelled`, not `failed`; a pure-compute action
+  finishing Ok under fail-fast counts as `ran` (it really ran).
+- Fail-fast cannot interrupt pure-compute actions (no child to kill) — it
+  guarantees no new starts + kills registered groups; documented.
 
 ## Gate state (verified this session)
 
 `cargo fmt --all --check` PASS; `cargo clippy --workspace --all-targets
 --all-features -- -D warnings -W clippy::pedantic` 0 errors/0 warnings;
 allow/expect/cfg_attr grep over crates/ + xtask/ = 0 hits; `cargo test
---workspace --all-features --no-fail-fast` 87 suites ok / 0 failed;
-`cargo test --workspace --benches` exit 0; `cargo doc --workspace
---no-deps` 0 warnings. Build env tip unchanged: export
-`CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0` (sandbox disk ~10 GB).
-Gotcha discovered this session: tests that read a journal file must
-`close()` (or drop) the journal first — the writer thread drains
-asynchronously.
+--workspace --all-features --no-fail-fast` 30 suites ok / 0 failed;
+`cargo test --workspace --benches` exit 0; `cargo bench -p hbr-graph`
+numbers above. Build env: rustup toolchain 1.99.1 installed this session
+(sandbox was recycled without Rust); export `CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. Gotchas: (1) tokio tasks must always send
+their completion — a panic between spawn and send would hang the run loop
+(currently guaranteed by construction: execute() catches the
+spawn_blocking JoinError; keep this invariant); (2) tests that read a
+journal must close() it first (unchanged from last session); (3) the
+scheduler creates the per-build scratch dir — callers only need
+`<cache>/tmp`.
 
 ## Explicitly left undone (next milestones)
 
-- **HM-13 (hbr-graph II) is next**: scheduler, cache short-circuit
-  rework, cancellation, jobserver. The HM-12 waves scheduler remains the
-  interim executor. Read `milestones/HM-13.md` first; its deps (HM-12,
-  HM-10, HM-07, HM-11) are all done in code now.
-- HM-14/15 (two-level keys, early cutoff, persistent state) and the legacy
-  v1 crates (hbr-model, hbr-swiftpm, hbr-compile, hbr-link, hbr-bundle,
-  hbr-cli) still implement the archived architecture with stale
-  §-citations; they are rewritten by their own milestones — do not
-  mass-edit their docs outside a milestone (C.8).
-- HM-11 tracing bridge currently forwards foreign events as extensions
-  only; richer span→event mapping can grow with HM-64 (profile) needs.
-- Bounded journal backpressure (see decisions) — HM-13 candidate.
+- **HM-14 (hbr-graph III: two-level keys + discovered inputs) is next** —
+  size M, sliceable a/b/c: phase-1 pre-key over declared inputs, depfile
+  parser (make syntax, token rewriting, `--paranoid`), manifest storage
+  with bounded LRU, pins A1-A4 in a `tests/hm14_pins.rs`, example
+  `examples/depfile_manifest.rs`. All deps (HM-13, HM-10, HM-04) done in
+  code. Read `milestones/HM-14.md` first.
+- HM-15 (early cutoff, persistent state) after HM-14.
+- HM-16 is `partial` with drift: probe/fingerprint/doctor code exists but
+  its tests pin "HM-06 A1/A2" ids (wrong milestone) and the named example
+  `examples/probe_fake.rs` is missing; next session should re-pin and
+  complete or mark stale-plan.
+- HM-07..HM-10 milestone front matter still says `todo` (code done) —
+  stale-plan drift reported, untouched (C.8: plan changes only through a
+  docs milestone).
+- Jobserver child-tool fd inheritance (`--jobserver-auth` actually
+  inherited by spawned make) — needs hbr-exec spawn plumbing (fd keep-open
+  + CLOEXEC handling), candidate slice for the HM-24+ toolchain work.
+- Bounded journal backpressure still deferred (HM-13 candidate that was
+  not needed: the unbounded MPSC + drain-on-drop held).
 
 ## Where the next session should start
 
 1. Set `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
    CARGO_PROFILE_DEV_DEBUG=0`. Read `ROADMAP.md` Part C, then
-   `milestones/HM-13.md`, plus `crates/hbr-graph/src/schedule.rs` (the
-   interim waves scheduler you will replace) and
-   `crates/hbr-events/src/journal.rs` (the sink it emits into).
-2. First micro-step (TDD red): create `crates/hbr-graph/tests/hm13_pins.rs`
-   quoting HM-13's acceptance pins verbatim; `cargo test -p hbr-graph` must
-   fail before the scheduler rewrite lands. The scheduler emits through
-   `hbr_events::EventSink` today — keep that seam.
-3. Keep consumer churn inside hbr-graph: hbr-cli/hbr-compile/hbr-link only
-   touch the scheduler via `Scheduler::new(graph, cas, journal, jobs,
-   BuildId, scratch_root)` — if the signature changes, update those call
-   sites plus their tests in the same session.
-4. Registry codes for HM-13 belong in the graph block (HBR-0206+); run
-   `cargo xtask codegen` after any `registry.toml` append.
+   `milestones/HM-14.md`, then `crates/hbr-graph/src/cache.rs` (the
+   `CacheProvider` seam you will extend) and
+   `crates/hbr-cas/src/cache.rs` (`ActionCache`/`OutputManifest` — the
+   manifest side of the two-level lookup). `crates/hbr-fs/src/stat_cache.rs`
+   is the phase-2 verifier.
+2. First micro-step (TDD red): create `crates/hbr-graph/tests/hm14_pins.rs`
+   quoting HM-14's A1-A4 verbatim; `cargo test -p hbr-graph` must fail
+   before any two-level code lands. The depfile parser belongs in
+   hbr-graph (token rewriting uses `hbr-fs::PathToken`; keys via
+   `hbr-cas::KeyBuilder`).
+3. Extend `CacheProvider` with the manifest level rather than adding
+   scheduler call sites; keep `CasCache` the only production impl so the
+   HM-13 pin tests keep passing unchanged.
+4. Registry codes for HM-14 belong in the cas/graph blocks (HBR-0108+ /
+   HBR-0208+); run `cargo xtask codegen` after any `registry.toml` append.
 5. Gates before handoff: fmt, clippy pedantic (`-D warnings -W
-   clippy::pedantic`), `cargo test --workspace --all-features`, `cargo test
-   --workspace --benches`, the allow/expect grep, `cargo doc --workspace
-   --no-deps` (0 warnings), and every touched example run once.
+   clippy::pedantic`), `cargo test --workspace --all-features`,
+   `cargo test --workspace --benches`, the allow/expect grep, `cargo doc
+   --workspace --no-deps` (0 warnings), and every touched example run once.
 6. Leave the tree dirty; refresh `ship.toml` (one [[commit]] per dirty
    file, `base_commit` = `git rev-parse HEAD`), `.github/pr-body.md`, and
-   this file. Tests that read journals must close them first.
+   this file. Tests that read journals must close them first; jobservers
+   and journals live under per-build scratch dirs the scheduler creates.
