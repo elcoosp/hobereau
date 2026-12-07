@@ -44,6 +44,10 @@ impl Action for PlannedAction {
         self.id.clone()
     }
 
+    fn kind(&self) -> hbr_graph::ActionKind {
+        hbr_graph::ActionKind::compile()
+    }
+
     fn key(&self) -> ActionKey {
         self.key.clone()
     }
@@ -93,7 +97,7 @@ fn empty_action_ids_are_rejected() {
 }
 
 #[test]
-fn cycles_are_hbr_0202_and_list_the_members() {
+fn cycles_are_hbr_0202_and_name_the_cycle_path() {
     let mut graph = ActionGraph::new();
     for action in [
         PlannedAction::new("a", &["c"]),
@@ -105,9 +109,11 @@ fn cycles_are_hbr_0202_and_list_the_members() {
     let error = graph.validate().expect_err("cycle");
     assert_eq!(error.diagnostic().code().to_string(), "HBR-0202");
     let text = error.to_string();
+    // HM-12 A2 supersedes the v1 sorted-members rendering: the diagnostic
+    // names the cycle path in edge order, back to its start.
     assert!(
-        text.contains("a, b, c"),
-        "the cycle members are listed sorted: {text}"
+        text.contains("a -> c -> b -> a"),
+        "the cycle is named as a path: {text}"
     );
 }
 
