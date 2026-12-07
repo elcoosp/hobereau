@@ -1,8 +1,9 @@
-//! HM-06 fingerprint contract tests.
-//!
-//! Plan pin (docs/ARCHITECTURE.md §12, HM-06 A2): "The toolchain
-//! fingerprint is stable across probes of an identical fake layout and
-//! changes when any tool binary digest changes."
+// HM-16 fingerprint contract tests (re-anchored from the archived v1
+// §12/HM-06 pins).
+//
+// Plan pin (milestones/HM-16.md A2): "The toolchain fingerprint is stable
+// across probes of an identical fake layout and changes when any tool
+// binary digest changes."
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
