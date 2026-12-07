@@ -1,5 +1,5 @@
 //! The [`ActionGraph`]: a validated DAG of [`Action`]s with topological
-//! waves (docs/ARCHITECTURE.md §5.3).
+//! waves (docs/ARCHITECTURE.md A.6).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -8,8 +8,9 @@ use crate::action::{Action, ActionId};
 use crate::error::GraphError;
 
 /// A validated, acyclic collection of actions. The graph is the planning
-/// unit: it checks duplicate ids, unknown deps and cycles up front, and
-/// exposes the topological [`ActionGraph::waves`] the scheduler executes.
+/// unit: it checks duplicate ids, unknown deps, output-path conflicts and
+/// cycles up front, and exposes the topological [`ActionGraph::waves`] the
+/// scheduler executes (HM-12).
 #[derive(Default)]
 pub struct ActionGraph {
     actions: Vec<Arc<dyn Action>>,
@@ -69,13 +70,15 @@ impl ActionGraph {
     }
 
     /// Validates the DAG invariants: every dep references an added action,
-    /// and the edges are acyclic.
+    /// declared output paths are unique across the graph (HM-12 A3), and
+    /// the edges are acyclic (HM-12 A2).
     ///
     /// # Errors
     ///
     /// [`GraphError::InvalidGraph`] (`HBR-0201`) for unknown deps;
-    /// [`GraphError::Cycle`] (`HBR-0202`) for a dependency cycle, listing
-    /// the actions involved.
+    /// [`GraphError::OutputConflict`] (`HBR-0205`) for two actions
+    /// declaring the same output path; [`GraphError::Cycle`] (`HBR-0202`)
+    /// for a dependency cycle, naming the cycle path in edge order.
     ///
     /// # Panics
     ///
@@ -96,7 +99,36 @@ impl ActionGraph {
                 }
             }
         }
-        // Kahn's algorithm; leftovers sit on cycles.
+        self.validate_outputs()?;
+        self.validate_acyclic()
+    }
+
+    /// HM-12 A3: two actions declaring the same output path conflict —
+    /// one artifact must have exactly one producer.
+    fn validate_outputs(&self) -> Result<(), GraphError> {
+        let mut owners: BTreeMap<String, ActionId> = BTreeMap::new();
+        for action in &self.actions {
+            for slot in action.outputs() {
+                let path = slot.path_str().to_owned();
+                match owners.get(&path) {
+                    Some(first) => {
+                        return Err(GraphError::OutputConflict {
+                            detail: format!("{path} ({first}, {})", action.id()),
+                        });
+                    }
+                    None => {
+                        owners.insert(path, action.id());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// HM-12 A2: Kahn's algorithm finds the leftover (cyclic) nodes; a
+    /// deterministic walk then names the cycle path in edge order, back to
+    /// its starting action.
+    fn validate_acyclic(&self) -> Result<(), GraphError> {
         let mut indegree: BTreeMap<ActionId, usize> = self
             .actions
             .iter()
@@ -124,21 +156,53 @@ impl ActionGraph {
                 }
             }
         }
-        let leftover: Vec<&ActionId> = indegree
+        let leftover: BTreeSet<ActionId> = indegree
             .iter()
             .filter(|(_, count)| **count > 0)
-            .map(|(id, _)| id)
+            .map(|(id, _)| id.clone())
             .collect();
         if leftover.is_empty() {
-            Ok(())
-        } else {
-            Err(GraphError::Cycle {
-                cycle: leftover
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            })
+            return Ok(());
+        }
+        Err(GraphError::Cycle {
+            cycle: self.cycle_path(&leftover),
+        })
+    }
+
+    /// Names one cycle in edge order, back to its starting action: a
+    /// deterministic walk that always takes the smallest leftover
+    /// dependency, closing the loop at the first revisited node (HM-12
+    /// A2). Every leftover action has at least one dependency inside the
+    /// leftover set — its indegree never reached zero — so the walk always
+    /// terminates on a revisit.
+    fn cycle_path(&self, leftover: &BTreeSet<ActionId>) -> String {
+        let start = leftover
+            .iter()
+            .next()
+            .expect("leftover is non-empty")
+            .clone();
+        let mut path: Vec<ActionId> = vec![start.clone()];
+        let mut seen: BTreeMap<ActionId, usize> = BTreeMap::from_iter([(start.clone(), 0)]);
+        let mut current = start;
+        loop {
+            let next = self
+                .get(&current)
+                .expect("leftover ids were added to the graph")
+                .deps()
+                .iter()
+                .filter(|dep| leftover.contains(*dep))
+                .min()
+                .cloned()
+                .expect("a leftover action always has a leftover dependency");
+            if let Some(&position) = seen.get(&next) {
+                let mut cycle: Vec<String> =
+                    path[position..].iter().map(ToString::to_string).collect();
+                cycle.push(next.to_string());
+                return cycle.join(" -> ");
+            }
+            seen.insert(next.clone(), path.len());
+            path.push(next.clone());
+            current = next;
         }
     }
 
@@ -190,7 +254,6 @@ mod tests {
             matches!(graph.waves().expect("no waves").as_slice(), []),
             "an empty graph waves to nothing"
         );
-        assert_eq!(graph.len(), 0);
         assert_eq!(graph.len(), 0);
     }
 }
