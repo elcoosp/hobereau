@@ -1,12 +1,13 @@
-//! The key domain separator (docs/ARCHITECTURE.md §5.2).
+//! The key domain separator (docs/ARCHITECTURE.md A.6, HM-09 scope).
 
 use std::fmt;
 use std::str::FromStr;
 
 use crate::error::CasError;
 
-/// The `hbr:v1:<domain>:<blake3-hex>` domain separator set (§5.2):
-/// `scan | module | swiftc | clang | link | bundle | resource | sign`.
+/// The `hbr:v1:<domain>:<blake3-hex>` domain separator set (A.6; the
+/// closed list of HM-09's scope line): `scan | module | swiftc | clang |
+/// link | bundle | resource | sign | archive | dsym | script | plugin`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Domain {
     /// Explicit-module scan-dependency graphs
@@ -24,15 +25,23 @@ pub enum Domain {
     Bundle,
     /// Copied resources.
     Resource,
-    /// Signature blobs (phase 2, HM-13+).
+    /// Signature blobs.
     Sign,
+    /// Final archives (`xcarchive`).
+    Archive,
+    /// dSYM debug-information products.
+    Dsym,
+    /// Script-phase products (deny-by-default until the trust model).
+    Script,
+    /// Plugin products (build-tool and command plugins).
+    Plugin,
 }
 
 impl Domain {
-    /// Every domain, in §5.2 order. The set is closed; new domains are a
-    /// §5.2 contract change.
+    /// Every domain, in HM-09 scope order. The set is closed; new domains
+    /// are a contract change that appends to the end.
     #[must_use]
-    pub const fn all() -> [Domain; 8] {
+    pub const fn all() -> [Domain; 12] {
         [
             Domain::Scan,
             Domain::Module,
@@ -42,6 +51,10 @@ impl Domain {
             Domain::Bundle,
             Domain::Resource,
             Domain::Sign,
+            Domain::Archive,
+            Domain::Dsym,
+            Domain::Script,
+            Domain::Plugin,
         ]
     }
 
@@ -57,6 +70,10 @@ impl Domain {
             Domain::Bundle => "bundle",
             Domain::Resource => "resource",
             Domain::Sign => "sign",
+            Domain::Archive => "archive",
+            Domain::Dsym => "dsym",
+            Domain::Script => "script",
+            Domain::Plugin => "plugin",
         }
     }
 }
@@ -70,11 +87,11 @@ impl fmt::Display for Domain {
 impl FromStr for Domain {
     type Err = CasError;
 
-    /// Parses one of the eight canonical lowercase domain names.
+    /// Parses one of the twelve canonical lowercase domain names.
     ///
     /// # Errors
     ///
-    /// [`CasError::InvalidKey`] (`HBR-0101`) for any name outside the §5.2
+    /// [`CasError::InvalidKey`] (`HBR-0101`) for any name outside the A.6
     /// domain set.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         for domain in Domain::all() {
@@ -84,7 +101,7 @@ impl FromStr for Domain {
         }
         Err(CasError::InvalidKey {
             detail: format!(
-                "unknown domain {s:?}; expected one of scan|module|swiftc|clang|link|bundle|resource|sign"
+                "unknown domain {s:?}; expected one of scan|module|swiftc|clang|link|bundle|resource|sign|archive|dsym|script|plugin"
             ),
         })
     }
@@ -115,8 +132,9 @@ mod tests {
             names,
             vec![
                 "scan", "module", "swiftc", "clang", "link", "bundle", "resource", "sign",
+                "archive", "dsym", "script", "plugin",
             ],
-            "§5.2 lists exactly these domains in this order"
+            "A.6 / HM-09 scope lists exactly these domains in this order"
         );
     }
 
