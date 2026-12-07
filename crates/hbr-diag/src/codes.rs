@@ -121,6 +121,22 @@ pub const CAS_CLONE_OUT: u16 = 108;
 /// The message template of `HBR-0108` from the registry.
 pub const CAS_CLONE_OUT_MESSAGE: &str = "CAS clone-out failed: {key} -> {dst}";
 
+/// `HBR-0109` message template.
+pub const CAS_VERIFY_MISMATCH: u16 = 109;
+/// The message template of `HBR-0109` from the registry.
+pub const CAS_VERIFY_MISMATCH_MESSAGE: &str =
+    "CAS blob failed verification and was quarantined: {digest}";
+
+/// `HBR-0110` message template.
+pub const CAS_MANIFEST_INVALID: u16 = 110;
+/// The message template of `HBR-0110` from the registry.
+pub const CAS_MANIFEST_INVALID_MESSAGE: &str = "action cache manifest is invalid: {path}";
+
+/// `HBR-0111` message template.
+pub const CAS_REPLAY: u16 = 111;
+/// The message template of `HBR-0111` from the registry.
+pub const CAS_REPLAY_MESSAGE: &str = "CAS manifest replay failed: {path}";
+
 /// `HBR-0201` message template.
 pub const GRAPH_INVALID: u16 = 201;
 /// The message template of `HBR-0201` from the registry.
