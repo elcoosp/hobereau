@@ -4,23 +4,19 @@
 //! across runs." Also pins the §5.3 DAG invariants (duplicate ids, unknown
 //! deps, cycles) behind HBR-0201/0202.
 
-use std::collections::BTreeMap;
-use std::path::Path;
 use std::sync::Arc;
 
-use hbr_cas::{ActionKey, Domain, KeyInput};
+use hbr_cas::{ActionKey, ArgToken, Domain, KeyBuilder};
 use hbr_graph::{Action, ActionGraph, ActionId, ActionOutput, ExecCtx, plan_json};
 
 fn key_for(id: &str) -> ActionKey {
-    let input = KeyInput {
-        domain: Domain::Module,
-        toolchain_fingerprint: "plan-test-toolchain".to_owned(),
-        sdk_fingerprint: "plan-test-sdk".to_owned(),
-        argv: vec!["fake".to_owned(), format!("@repo/{id}")],
-        inputs: BTreeMap::new(),
-        settings: BTreeMap::new(),
-    };
-    ActionKey::build(&input, Path::new("/")).expect("key builds")
+    let preimage = KeyBuilder::new(Domain::Module)
+        .toolchain_fingerprint("plan-test-toolchain")
+        .sdk_fingerprint("plan-test-sdk")
+        .arg(ArgToken::lit("fake"))
+        .arg(ArgToken::lit(format!("@repo/{id}")))
+        .build();
+    ActionKey::of(&preimage)
 }
 
 /// An inert fake action: it is only ever planned, never run.
