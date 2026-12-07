@@ -24,7 +24,7 @@
 
 use std::collections::BTreeMap;
 
-use hbr_model::{Platform, Product, Target};
+use hbr_model::{Dependency, Platform, Product, Target};
 
 use crate::error::{PbxprojError, PbxprojResult};
 use crate::plist::{PlistValue, parse_document};
@@ -292,7 +292,7 @@ fn lower_target(
         )?;
         let dep_name = str_field(dep_object, "name")
             .ok_or_else(|| invalid_object(format!("dependency target {dep_target} has no name")))?;
-        deps.push(dep_name.to_owned());
+        deps.push(Dependency::target(dep_name));
     }
 
     let settings = match str_field(object, "buildConfigurationList") {
@@ -309,12 +309,15 @@ fn lower_target(
     Ok(Target {
         name,
         product,
-        platform,
+        platforms: vec![platform],
         min_os,
         sources,
         resources,
+        headers: Vec::new(),
         deps,
         settings,
+        phases: Vec::new(),
+        provenance: None,
     })
 }
 
@@ -329,7 +332,7 @@ fn product_from_type(product_type: &str) -> PbxprojResult<Product> {
         "com.apple.product-type.app-extension" => Ok(Product::AppExtension),
         "com.apple.product-type.bundle.unit-test" => Ok(Product::TestBundle),
         other => Err(PbxprojError::UnsupportedProductType {
-            detail: format!("productType {other:?} is not one of the seven §5.6 products"),
+            detail: format!("productType {other:?} is not one of the lowered products"),
         }),
     }
 }
