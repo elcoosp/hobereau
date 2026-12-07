@@ -263,6 +263,20 @@ message = "discovered-input manifest io failed: {detail}"
 remediation = "check cache directory permissions and free space; discovered-input manifests are observational caches and never invalidate a run"
 
 [[diag]]
+code = "HBR-0211"
+name = "state_invalid"
+crate = "hbr-graph"
+message = "action-record state is invalid and was discarded: {detail}"
+remediation = "rely on the rebuild: the discarded state was never trusted, the build continues from the cache and the records are rewritten at the end of the run; if this repeats, check the state file's writer"
+
+[[diag]]
+code = "HBR-0212"
+name = "state_io"
+crate = "hbr-graph"
+message = "action-record state io failed: {detail}"
+remediation = "check the state directory permissions and free space; stale state only costs rebuild reasons, never correctness"
+
+[[diag]]
 code = "HBR-0301"
 name = "no_scripted_response"
 crate = "hbr-fixtures"
