@@ -3,7 +3,7 @@
 //! Plan pin (docs/ARCHITECTURE.md §12, HM-07 A3): "Unknown product types
 //! produce a diagnostic, never a silent skip."
 
-use hbr_model::{Platform, Product};
+use hbr_model::{Dependency, Platform, Product};
 use hbr_pbxproj::{PlistValue, import_targets, parse_document};
 
 /// Two native targets (application + static library) with sources, a
@@ -147,7 +147,7 @@ fn lowers_two_native_targets_into_the_canonical_model() {
 
     let app = &targets[0];
     assert_eq!(app.product, Product::Application);
-    assert_eq!(app.platform, Platform::MacOs);
+    assert_eq!(app.platforms, vec![Platform::MacOs]);
     assert_eq!(
         app.min_os, "13.1",
         "the highest-named config wins the merge"
@@ -161,7 +161,11 @@ fn lowers_two_native_targets_into_the_canonical_model() {
         "sources follow the build-phase file order"
     );
     assert_eq!(app.resources, vec!["src/app/Assets/logo.png".to_owned()]);
-    assert_eq!(app.deps, vec!["HelloCore".to_owned()]);
+    assert_eq!(
+        app.deps,
+        vec![Dependency::target("HelloCore")],
+        "target-kind edges lower with typed kinds"
+    );
     assert_eq!(
         app.settings.get("PRODUCT_NAME").map(String::as_str),
         Some("HelloAppPro"),
@@ -184,7 +188,7 @@ fn lowers_two_native_targets_into_the_canonical_model() {
         core.resources.is_empty(),
         "no resources phase → no resources"
     );
-    assert_eq!(core.deps, Vec::<String>::new());
+    assert_eq!(core.deps, Vec::<Dependency>::new());
     assert_eq!(core.min_os, "13.0");
 }
 
