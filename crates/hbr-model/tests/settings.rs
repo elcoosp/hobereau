@@ -1,11 +1,15 @@
-//! HM-07 settings-stack contract tests.
+//! Settings-stack contract tests.
 //!
-//! Plan pin (docs/ARCHITECTURE.md §12, HM-07 A2): "Settings expansion
-//! supports $(VAR) and $(VAR:identifier); an unsupported modifier produces a
-//! typed HBR diagnostic, never a panic."
+//! The v1 HM-07 A2 subset (flat `$(VAR)` / `$(VAR:identifier)` expansion,
+//! no recursion) was refactored by HM-19 into the full build-settings
+//! stack — semantics verified against the open-source Swift Build sources
+//! (docs/adr/0016). The pins that survive the refactor are kept; the ones
+//! it supersedes (one-level expansion, `$$` as two literal dollars) are
+//! replaced here and in `tests/hm19_pins.rs`.
 
 use std::collections::BTreeMap;
 
+use hbr_diag::Code;
 use hbr_model::SettingsStack;
 
 fn layer(entries: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -15,7 +19,7 @@ fn layer(entries: &[(&str, &str)]) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// project → target → config → CLI overrides, in ascending precedence (§5.6).
+/// project → target → config → CLI overrides, in ascending precedence.
 fn stack() -> SettingsStack {
     let mut stack = SettingsStack::new();
     stack.push_layer(
@@ -32,7 +36,7 @@ fn stack() -> SettingsStack {
 }
 
 #[test]
-fn a2_plain_reference_resolves_the_highest_precedence_layer() {
+fn a_plain_reference_resolves_the_highest_precedence_layer() {
     let stack = stack();
     assert_eq!(
         stack.expand("$(PRODUCT_NAME)").expect("expands"),
@@ -52,7 +56,7 @@ fn a2_plain_reference_resolves_the_highest_precedence_layer() {
 }
 
 #[test]
-fn a2_identifier_modifier_sanitizes_the_value() {
+fn the_identifier_modifier_sanitizes_the_value() {
     let mut stack = SettingsStack::new();
     stack.push_layer("project", layer(&[("APP_NAME", "Hello App (macOS)")]));
     // $(VAR:identifier) turns the value into a C-style identifier.
@@ -66,15 +70,17 @@ fn a2_identifier_modifier_sanitizes_the_value() {
 }
 
 #[test]
-fn a2_unsupported_modifier_is_a_typed_diagnostic_not_a_panic() {
+fn an_unknown_modifier_is_a_typed_diagnostic_not_a_panic() {
     let stack = stack();
+    // `quote` is supported since HM-19; a genuinely unknown modifier fails
+    // closed with the dedicated code (HM-19 A2).
     let error = stack
-        .expand("$(PRODUCT_NAME:quote)")
+        .expand("$(PRODUCT_NAME:awkward)")
         .expect_err("unsupported modifier must fail");
     let diag = error.diagnostic();
-    assert_eq!(diag.code().to_string(), "HBR-0402", "registered code");
+    assert_eq!(diag.code(), Code::new(413), "registered HBR-0413");
     assert!(
-        diag.message().contains("PRODUCT_NAME:quote"),
+        diag.message().contains("PRODUCT_NAME:awkward"),
         "the failing reference is named: {diag:?}"
     );
     assert!(
@@ -84,12 +90,12 @@ fn a2_unsupported_modifier_is_a_typed_diagnostic_not_a_panic() {
 }
 
 #[test]
-fn a2_unknown_variable_is_a_typed_diagnostic() {
+fn an_unknown_variable_is_a_typed_diagnostic() {
     let stack = SettingsStack::new();
     let error = stack
         .expand("value=$(MISSING_VAR)")
         .expect_err("unknown variable must fail");
-    assert_eq!(error.diagnostic().code().to_string(), "HBR-0402");
+    assert_eq!(error.diagnostic().code(), Code::new(402), "HBR-0402");
     assert!(
         error.diagnostic().message().contains("MISSING_VAR"),
         "the missing variable is named: {error}"
@@ -97,42 +103,46 @@ fn a2_unknown_variable_is_a_typed_diagnostic() {
 }
 
 #[test]
-fn a2_unterminated_reference_is_a_typed_diagnostic() {
+fn an_unterminated_reference_is_a_typed_diagnostic() {
     let stack = stack();
     let error = stack
         .expand("prefix-$(PRODUCT_NAME")
         .expect_err("unterminated reference must fail");
-    assert_eq!(error.diagnostic().code().to_string(), "HBR-0402");
+    assert_eq!(error.diagnostic().code(), Code::new(402));
+    let error = stack
+        .expand("$()")
+        .expect_err("an empty macro name is a parse error");
+    assert_eq!(error.diagnostic().code(), Code::new(402));
 }
 
 #[test]
-fn a2_substituted_values_are_not_re_expanded() {
+fn substituted_values_expand_recursively() {
     let mut stack = SettingsStack::new();
     stack.push_layer(
         "project",
-        layer(&[("OUTER", "$(INNER)"), ("INNER", "kept-literal")]),
+        layer(&[("OUTER", "$(INNER)"), ("INNER", "kept")]),
     );
     assert_eq!(
         stack.expand("$(OUTER)").expect("expands"),
-        "$(INNER)",
-        "the flat subset expands one level; substituted text stays literal"
+        "kept",
+        "HM-19 replaces the v1 one-level subset with recursive expansion guarded by cycle detection"
     );
 }
 
 #[test]
-fn a2_literal_dollars_pass_through() {
+fn literal_dollars_pass_through_and_double_dollar_escapes() {
     let stack = stack();
-    // The subset introduces a reference only at `$(`; `$` followed by any
-    // other character stays literal, and there is no escape syntax.
+    // Swift Build: "$$" is an escape for "$"; a $ followed by anything
+    // other than `(`, `{` or another `$` is literal.
     assert_eq!(
         stack.expand("cost: $5 and $$ and $").expect("expands"),
-        "cost: $5 and $$ and $",
-        "a $ not followed by ( is literal"
+        "cost: $5 and $ and $",
+        "$$ escapes to a single literal $"
     );
     let error = stack
         .expand("\\$(not-a-ref)")
         .expect_err("backslash is not an escape; the reference is looked up and unknown");
-    assert_eq!(error.diagnostic().code().to_string(), "HBR-0402");
+    assert_eq!(error.diagnostic().code(), Code::new(402));
 }
 
 #[test]
