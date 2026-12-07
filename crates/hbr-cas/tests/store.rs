@@ -1,17 +1,17 @@
-//! HM-03 store contract tests (docs/ARCHITECTURE.md §12).
+//! Store contract tests (milestones/HM-10.md pin A1).
 //!
-//! Plan pin (A3, store half): "get on a missing key returns Miss, never
-//! panics." GC lives in `tests/gc.rs`. Also pins the §5.2 store layout and
-//! the reflink-preferred clone-out ("Materialization prefers reflink (`cp -c`),
-//! falls back to copy").
+//! Plan pin (HM-10 A1): "get on a missing key returns Miss, never panics."
+//! GC lives in `tests/gc.rs`. Also pins the A.6 store layout
+//! (`<cache>/cas/v1/<hh>/<hash>` + observational `.meta` sidecar) and the
+//! reflink-preferred clone-out ("Materialization prefers a reflink and
+//! falls back to a plain copy").
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use hbr_cas::{ActionKey, CasStore, Domain, Get, KeyInput};
-use hbr_fs::{CopyMechanism, FileCopy, PathToken};
+use hbr_cas::{ActionKey, ArgToken, CasStore, Domain, Get, KeyBuilder};
+use hbr_fs::{CopyMechanism, Digest, FileCopy, PathToken};
 
 static SCRATCH_SEQ: AtomicU32 = AtomicU32::new(0);
 
@@ -26,20 +26,20 @@ fn scratch(label: &str) -> PathBuf {
 }
 
 /// A deterministic key tagged by `tag` and `domain` (no filesystem needed:
-/// the input digest is derived from the tag itself).
+/// the input digest is derived from the tag itself). Built through the
+/// HM-09 [`KeyBuilder`]: typed argv tokens, a typed input digest.
 fn key_for(domain: Domain, tag: &str) -> ActionKey {
-    let input = KeyInput {
-        domain,
-        toolchain_fingerprint: "store-test-toolchain".to_owned(),
-        sdk_fingerprint: "store-test-sdk".to_owned(),
-        argv: vec!["tool".to_owned(), format!("@repo/{tag}.bin")],
-        inputs: BTreeMap::from([(
-            PathToken::new(format!("{tag}.bin")).expect("valid token"),
-            blake3::hash(tag.as_bytes()).to_hex().to_string(),
-        )]),
-        settings: BTreeMap::new(),
-    };
-    ActionKey::build(&input, &scratch("key-root")).expect("key builds")
+    let token = PathToken::new(format!("{tag}.bin")).expect("valid token");
+    let preimage = KeyBuilder::new(domain)
+        .toolchain_fingerprint("store-test-toolchain")
+        .sdk_fingerprint("store-test-sdk")
+        .arg(ArgToken::lit("tool"))
+        .arg(ArgToken::Path(
+            PathToken::new(format!("{tag}.src")).expect("valid token"),
+        ))
+        .input(token, Digest::of_bytes(tag.as_bytes()))
+        .build();
+    ActionKey::of(&preimage)
 }
 
 #[test]
