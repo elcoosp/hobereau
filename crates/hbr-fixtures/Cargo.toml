@@ -24,6 +24,10 @@ thiserror = { workspace = true }
 [dev-dependencies]
 hbr-fs = { path = "../hbr-fs" }
 criterion = { workspace = true }
+# The parseability proof reads fixtures back with the read-only `object`
+# crate (HM-08 scope); `walkdir` enumerates placed trees under two roots.
+object = { workspace = true }
+walkdir = { workspace = true }
 
 [[bench]]
 name = "fixtures"
