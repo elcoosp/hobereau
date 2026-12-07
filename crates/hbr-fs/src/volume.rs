@@ -91,7 +91,7 @@ impl VolumeCache {
     ///
     /// # Errors
     ///
-    /// Returns the probe's [`FsError`] when the real capability attempt
+    /// Returns the probe's [`crate::error::FsError`] when the real capability attempt
     /// fails I/O-wise for this device (never a silent default).
     ///
     /// # Panics
