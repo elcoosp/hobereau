@@ -1,5 +1,5 @@
 //! The `hbr-graph` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0201`…`HBR-0207`, docs/ARCHITECTURE.md A.10). Journal failures
+//! (`HBR-0201`…`HBR-0210`, docs/ARCHITECTURE.md A.10). Journal failures
 //! are not graph errors: the journal lives in `hbr-events` (ADR-0007) and
 //! reports its own `HBR-1102` diagnostics.
 
@@ -19,6 +19,14 @@ pub(crate) mod codes {
     pub const JOBSERVER_IO: u16 = 206;
     /// `HBR-0207`: a build-scratch directory operation failed.
     pub const SCRATCH_IO: u16 = 207;
+    /// `HBR-0208`: a depfile is malformed or missing (HM-14 A4: parsing is
+    /// total, malformed input is a diagnostic, never a panic).
+    pub const DEPFILE_INVALID: u16 = 208;
+    /// `HBR-0209`: a depfile path cannot be keyed (outside the worktree,
+    /// SDK and toolchain roots).
+    pub const DEPFILE_PATH: u16 = 209;
+    /// `HBR-0210`: a discovered-input manifest operation failed.
+    pub const MANIFEST_IO: u16 = 210;
 }
 
 /// Remediation hints for the registry codes this crate emits, kept in
@@ -41,6 +49,19 @@ mod remediations {
     /// `HBR-0207`
     pub const SCRATCH_IO: &str =
         "check cache directory permissions and free space for the build scratch root";
+    /// `HBR-0208`
+    pub const DEPFILE_INVALID: &str = "check the tool's -MF output; a depfile must be \
+                                       make-syntax with one or more `target: prerequisite` \
+                                       rules, and an action that declares a depfile must \
+                                       write it on every successful run";
+    /// `HBR-0209`
+    pub const DEPFILE_PATH: &str = "keep dependencies inside the worktree, SDK and \
+                                    toolchain roots, and configure the SDK and toolchain \
+                                    roots so absolute dependency paths can be keyed";
+    /// `HBR-0210`
+    pub const MANIFEST_IO: &str = "check cache directory permissions and free space; \
+                                   discovered-input manifests are observational caches \
+                                   and never invalidate a run";
 }
 
 /// Errors raised by `hbr-graph` operations. Every variant maps to a
@@ -84,6 +105,27 @@ pub enum GraphError {
         /// The failing operation and the underlying io error.
         detail: String,
     },
+    /// A depfile is malformed or an action declared one but never wrote it
+    /// (HM-14 A4: parsing is total — a diagnostic, never a panic).
+    #[error("depfile is invalid: {detail}")]
+    DepfileInvalid {
+        /// What is wrong (missing rules, absent declared file) and which
+        /// action id is involved.
+        detail: String,
+    },
+    /// A depfile path cannot be keyed (HM-14): it is absolute outside the
+    /// worktree, SDK and toolchain roots, or it escapes a root with `..`.
+    #[error("depfile path is not keyable: {path}")]
+    DepPathUnkeyable {
+        /// The unkeyable path text.
+        path: String,
+    },
+    /// A discovered-input manifest read or write failed (HM-14).
+    #[error("discovered-input manifest io failed: {detail}")]
+    ManifestIo {
+        /// The failing operation and the underlying io error.
+        detail: String,
+    },
 }
 
 impl GraphError {
@@ -91,7 +133,9 @@ impl GraphError {
     ///
     /// Codes (append-only registry, `crates/hbr-diag/registry.toml`):
     /// `HBR-0201` invalid graph, `HBR-0202` cycle, `HBR-0205` output
-    /// conflict, `HBR-0206` jobserver io.
+    /// conflict, `HBR-0206` jobserver io, `HBR-0207` scratch io,
+    /// `HBR-0208` depfile invalid, `HBR-0209` depfile path, `HBR-0210`
+    /// manifest io.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, remediation, message, context) = match self {
@@ -125,6 +169,24 @@ impl GraphError {
                 format!("scratch directory io failed: {detail}"),
                 vec![("detail", detail.clone())],
             ),
+            GraphError::DepfileInvalid { detail } => (
+                codes::DEPFILE_INVALID,
+                remediations::DEPFILE_INVALID,
+                format!("depfile is invalid: {detail}"),
+                vec![("detail", detail.clone())],
+            ),
+            GraphError::DepPathUnkeyable { path } => (
+                codes::DEPFILE_PATH,
+                remediations::DEPFILE_PATH,
+                format!("depfile path is not keyable: {path}"),
+                vec![("path", path.clone())],
+            ),
+            GraphError::ManifestIo { detail } => (
+                codes::MANIFEST_IO,
+                remediations::MANIFEST_IO,
+                format!("discovered-input manifest io failed: {detail}"),
+                vec![("detail", detail.clone())],
+            ),
         };
         let mut diagnostic = Diagnostic::new(Code::new(code), message, remediation)
             .with_context("origin", "hbr-graph");
@@ -144,7 +206,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(GraphError, &str); 5] = [
+        let cases: [(GraphError, &str); 8] = [
             (
                 GraphError::InvalidGraph {
                     detail: "duplicate action id a".to_owned(),
@@ -174,6 +236,24 @@ mod tests {
                     detail: "cannot create <cache>/tmp/b1: EACCES".to_owned(),
                 },
                 "HBR-0207",
+            ),
+            (
+                GraphError::DepfileInvalid {
+                    detail: "no `target: dependencies` rule found".to_owned(),
+                },
+                "HBR-0208",
+            ),
+            (
+                GraphError::DepPathUnkeyable {
+                    path: "/etc/passwd".to_owned(),
+                },
+                "HBR-0209",
+            ),
+            (
+                GraphError::ManifestIo {
+                    detail: "cannot write <cache>/manifests/v1: EACCES".to_owned(),
+                },
+                "HBR-0210",
             ),
         ];
         for (error, code) in cases {
