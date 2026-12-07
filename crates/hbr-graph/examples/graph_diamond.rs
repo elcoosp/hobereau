@@ -4,11 +4,10 @@
 //!
 //! Run with: `cargo run -p hbr-graph --example graph_diamond`
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hbr_cas::{ActionKey, CasStore, Domain, KeyInput};
+use hbr_cas::{ActionKey, ArgToken, CasStore, Domain, KeyBuilder};
 use hbr_diag::Diagnostic;
 use hbr_graph::{
     Action, ActionGraph, ActionId, ActionOutput, ExecCtx, Journal, RunReport, Scheduler, plan_json,
@@ -24,17 +23,15 @@ struct FakeAction {
 
 impl FakeAction {
     fn new(id: &str, deps: &[&str]) -> Self {
-        let input = KeyInput {
-            domain: Domain::Module,
-            toolchain_fingerprint: "example-toolchain".to_owned(),
-            sdk_fingerprint: "example-sdk".to_owned(),
-            argv: vec!["fake".to_owned(), format!("@repo/{id}")],
-            inputs: BTreeMap::new(),
-            settings: BTreeMap::new(),
-        };
+        let preimage = KeyBuilder::new(Domain::Module)
+            .toolchain_fingerprint("example-toolchain")
+            .sdk_fingerprint("example-sdk")
+            .arg(ArgToken::lit("fake"))
+            .arg(ArgToken::lit(format!("@repo/{id}")))
+            .build();
         FakeAction {
             id: ActionId::new(id).expect("valid id"),
-            key: ActionKey::build(&input, Path::new("/")).expect("key builds"),
+            key: ActionKey::of(&preimage),
             deps: deps
                 .iter()
                 .map(|d| ActionId::new(*d).expect("valid dep id"))
