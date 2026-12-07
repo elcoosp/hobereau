@@ -7,15 +7,16 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::sync::Arc;
 
 use hbr_bundle::{BundlePlan, assemble, bundle_digest};
-use hbr_cas::{ActionKey, CasStore, Domain, Get, KeyInput};
+use hbr_cas::{ActionKey, CasStore, Domain, Get, KeyBuilder, KeyRewriter};
 use hbr_compile::{CompileConfig, target_compile_actions};
 use hbr_diag::Diagnostic;
 use hbr_exec::ToolDriver;
 use hbr_fixtures::FixtureSet;
-use hbr_fs::{FileCopy, PathToken, StatCache, write_atomic};
+use hbr_fs::{Digest, FileCopy, PathToken, StatCache, write_atomic};
 use hbr_graph::{
     Action, ActionGraph, ExecCtx, Journal, JournalEvent, RunReport, Scheduler, plan_json,
 };
@@ -693,10 +694,11 @@ fn digest_object(
     }
 }
 
-/// The §5.2 `link`-domain key for one request: the ld64-shaped argv with
+/// The A.6 `link`-domain key for one request, keyed through the HM-09 TLV
+/// preimage: the ld64-shaped argv is tokenized by the [`KeyRewriter`] with
 /// the CANONICAL tool name `ld` (the real ld lives under the fingerprinted
 /// toolchain, so tool identity rides the fingerprint, and an absolute path
-/// outside the worktree root must never enter a preimage), the sorted
+/// outside the worktree root must never enter a preimage), the sorted typed
 /// object digests and the toolchain/SDK fingerprints.
 fn link_key(
     pipeline: &Pipeline,
@@ -704,33 +706,34 @@ fn link_key(
     request: &LinkRequest,
 ) -> CliResult<ActionKey> {
     // The SDK path sits outside the worktree root; SDK identity rides the
-    // §5.2 `sdk_fingerprint` instead, so the key argv drops `-syslibroot`.
+    // A.6 `sdk_fingerprint` instead, so the key argv drops `-syslibroot`.
     let mut key_request = request.clone();
     key_request.sdk_root = None;
     let argv = build_ld64_argv(Path::new("ld"), &key_request, &pipeline.root);
-    let mut inputs = BTreeMap::new();
+    let mut builder = KeyBuilder::new(Domain::Link)
+        .toolchain_fingerprint(context.fingerprints.toolchain.clone())
+        .sdk_fingerprint(context.fingerprints.sdk.clone().unwrap_or_default());
+    let rewriter = KeyRewriter::new(&pipeline.root);
+    builder = builder.args(
+        rewriter
+            .rewrite_argv(&argv)
+            .map_err(|error| CliError::Failure(error.diagnostic()))?,
+    );
     for input in &request.inputs {
-        inputs.insert(input.token.clone(), input.digest.clone());
+        let digest = Digest::from_str(&input.digest)
+            .map_err(|error| CliError::Failure(error.diagnostic()))?;
+        builder = builder.input(input.token.clone(), digest);
     }
     let backend = match pipeline.backend {
         BackendConfig::Auto => "auto",
         BackendConfig::Peregrine => "peregrine",
         BackendConfig::Ld64 => "ld64",
     };
-    let key_input = KeyInput {
-        domain: Domain::Link,
-        toolchain_fingerprint: context.fingerprints.toolchain.clone(),
-        sdk_fingerprint: context.fingerprints.sdk.clone().unwrap_or_default(),
-        argv,
-        inputs,
-        settings: BTreeMap::from([
-            ("platform".to_owned(), request.platform.clone()),
-            ("min_os".to_owned(), request.min_os.clone()),
-            ("backend".to_owned(), backend.to_owned()),
-        ]),
-    };
-    ActionKey::build(&key_input, &pipeline.root)
-        .map_err(|error| CliError::Failure(error.diagnostic()))
+    builder = builder
+        .setting("platform", request.platform.clone())
+        .setting("min_os", request.min_os.clone())
+        .setting("backend", backend);
+    Ok(ActionKey::of(&builder.build()))
 }
 
 /// Journals one pipeline-stage event (§9 schema).
