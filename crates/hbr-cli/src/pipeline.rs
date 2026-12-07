@@ -20,7 +20,7 @@ use hbr_fixtures::FixtureSet;
 use hbr_fs::{Digest, FileCopy, PathToken, StatCache, write_atomic};
 use hbr_graph::{
     Action, ActionGraph, CancelToken, CasCache, DiscoveryConfig, ExecCtx, RunReport, Scheduler,
-    plan_json,
+    StateStore, plan_json,
 };
 use hbr_link::{
     BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkRequest, LinkSession, OutputKind,
@@ -397,6 +397,11 @@ fn run_scheduler(
     )
     .with_discovery(&pipeline.cache_dir, DiscoveryConfig::new(&pipeline.root))
     .map_err(|error| CliError::Failure(error.diagnostic()))?;
+    // HM-15: the per-repo action-record state (`.hobereau/state`, A.11)
+    // feeds the rebuild reasons and is rewritten at the end of the run;
+    // a corrupt state file is discarded with a diagnostic, never trusted.
+    let state = StateStore::open(&pipeline.root.join(".hobereau").join("state"))
+        .map_err(|error| CliError::Failure(error.diagnostic()))?;
     let scheduler = Scheduler::new(
         Arc::new(graph),
         Arc::new(cache),
@@ -404,7 +409,8 @@ fn run_scheduler(
         jobs,
         build_id,
         &scratch,
-    );
+    )
+    .with_state(state);
     runtime
         .block_on(scheduler.run())
         .map_err(|error| CliError::Failure(error.diagnostic()))
