@@ -7,12 +7,12 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use criterion::{Criterion, criterion_group, criterion_main};
 
-use hbr_cas::{ActionKey, ArgToken, CasStore, Domain, KeyBuilder};
+use hbr_cas::{ActionCache, ActionKey, ArgToken, CasStore, Domain, KeyBuilder};
 use hbr_diag::Diagnostic;
 use hbr_events::{BuildId, Journal};
 use hbr_graph::{
-    Action, ActionGraph, ActionId, ActionKind, ActionOutput, ExecCtx, Scheduler, plan_dot,
-    plan_json,
+    Action, ActionGraph, ActionId, ActionKind, ActionOutput, CacheProvider, CasCache, ExecCtx,
+    Scheduler, plan_dot, plan_json,
 };
 
 static SEQ: AtomicU32 = AtomicU32::new(0);
@@ -118,7 +118,10 @@ fn bench_schedule(c: &mut Criterion) {
         b.iter_batched(
             || scratch("run"),
             |cache| {
-                let cas = std::sync::Arc::new(CasStore::open(&cache).expect("store opens"));
+                let provider = std::sync::Arc::new(CasCache::new(
+                    std::sync::Arc::new(CasStore::open(&cache).expect("store opens")),
+                    ActionCache::open(&cache).expect("action cache opens"),
+                )) as std::sync::Arc<dyn CacheProvider>;
                 let journal = std::sync::Arc::new(
                     Journal::open(&cache, &BuildId::parse("bench-build").expect("id"))
                         .expect("journal"),
@@ -128,7 +131,7 @@ fn bench_schedule(c: &mut Criterion) {
                     .block_on(async {
                         Scheduler::new(
                             std::sync::Arc::new(chain()),
-                            cas,
+                            provider,
                             journal,
                             4,
                             BuildId::parse("bench-build").expect("id"),
@@ -146,5 +149,84 @@ fn bench_schedule(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_plan, bench_schedule);
+/// A wide DAG of `count` independent no-op actions (HM-13 Performance:
+/// "Scheduler overhead per no-op action").
+fn wide(count: usize) -> ActionGraph {
+    let mut graph = ActionGraph::new();
+    for index in 0..count {
+        let id = format!("noop-{index:05}");
+        graph
+            .add(std::sync::Arc::new(BenchAction::new(&id, &[])))
+            .expect("added");
+    }
+    graph
+}
+
+fn bench_hm13(c: &mut Criterion) {
+    // Scheduler overhead per no-op action: a 512-node independent DAG at
+    // --jobs 4; the criterion iteration is the whole run, and the
+    // per-action cost is the reported throughput.
+    let mut group = c.benchmark_group("graph_schedule_hm13");
+    group.sample_size(10);
+    group.throughput(criterion::Throughput::Elements(512));
+    group.bench_function("run_512_noop_jobs4", |b| {
+        b.iter_batched(
+            || scratch("noop"),
+            |cache| {
+                let provider = std::sync::Arc::new(CasCache::new(
+                    std::sync::Arc::new(CasStore::open(&cache).expect("store opens")),
+                    ActionCache::open(&cache).expect("action cache opens"),
+                )) as std::sync::Arc<dyn CacheProvider>;
+                let journal = std::sync::Arc::new(
+                    Journal::open(&cache, &BuildId::parse("bench-build").expect("id"))
+                        .expect("journal"),
+                );
+                let report = tokio::runtime::Runtime::new()
+                    .expect("runtime")
+                    .block_on(async {
+                        Scheduler::new(
+                            std::sync::Arc::new(wide(512)),
+                            provider,
+                            journal,
+                            4,
+                            BuildId::parse("bench-build").expect("id"),
+                            &cache,
+                        )
+                        .run()
+                        .await
+                        .expect("runs")
+                    });
+                assert!(report.is_success(), "bench run succeeds");
+            },
+            criterion::BatchSize::LargeInput,
+        );
+    });
+
+    // The 100k-node dry schedule: the planning pass (ready-queue order
+    // with critical-path priority) over a 100k-node chain, no execution.
+    let dry_cache = scratch("dry");
+    let scheduler = Scheduler::new(
+        std::sync::Arc::new(wide(100_000)),
+        std::sync::Arc::new(CasCache::new(
+            std::sync::Arc::new(CasStore::open(&dry_cache).expect("store opens")),
+            ActionCache::open(&dry_cache).expect("action cache opens"),
+        )) as std::sync::Arc<dyn CacheProvider>,
+        std::sync::Arc::new(
+            Journal::open(&dry_cache, &BuildId::parse("bench-dry").expect("id")).expect("journal"),
+        ),
+        1,
+        BuildId::parse("bench-dry").expect("id"),
+        &dry_cache,
+    );
+    group.throughput(criterion::Throughput::Elements(100_000));
+    group.bench_function("dry_schedule_100k", |b| {
+        b.iter(|| {
+            let order = scheduler.dry_schedule().expect("dags schedule");
+            assert_eq!(black_box(order).len(), 100_000);
+        });
+    });
+    group.finish();
+}
+
+criterion_group!(benches, bench_plan, bench_schedule, bench_hm13);
 criterion_main!(benches);
