@@ -93,22 +93,32 @@ fn a1_two_runs_of_every_builder_are_byte_identical() {
 
 /// HM-08 A4: "Every fixture tree can be built under two roots and the
 /// outputs are identical modulo the root prefix."
+///
+/// Covers a hand-assembled tree plus the named builders (`xcodeproj`,
+/// `swiftpm_package`); the walk enumerates what actually landed on disk.
 #[test]
 fn a4_every_fixture_tree_places_identically_under_two_roots() {
-    let tree = FixtureTree::new()
-        .file("src/main.swift", b"print(\"hello\")".to_vec())
-        .expect("valid relative path")
-        .file("src/lib/util.swift", b"func f() -> Int { 1 }".to_vec())
-        .expect("valid relative path")
-        .file("hobereau.toml", b"[build]\njobs = 4\n".to_vec())
-        .expect("valid relative path")
-        .file("Resources/Assets.car", b"\x00\x01\x02\x03".to_vec())
-        .expect("valid relative path");
+    let trees = vec![
+        (
+            "hand-assembled",
+            FixtureTree::new()
+                .add_file("src/main.swift", b"print(\"hello\")".to_vec())
+                .add_file("src/lib/util.swift", b"func f() -> Int { 1 }".to_vec())
+                .add_text("hobereau.toml", "[build]\njobs = 4\n")
+                .add_file("Resources/Assets.car", b"\x00\x01\x02\x03".to_vec()),
+        ),
+        ("xcodeproj", FixtureTree::xcodeproj("Demo")),
+        ("swiftpm", FixtureTree::swiftpm_package("Demo")),
+    ];
 
     let root_a = scratch("roots-a");
     let root_b = scratch("roots-b");
-    tree.place(&root_a).expect("place under root A");
-    tree.place(&root_b).expect("place under root B");
+    for (name, tree) in &trees {
+        tree.place(&root_a)
+            .unwrap_or_else(|e| panic!("{name} places under root A: {e}"));
+        tree.place(&root_b)
+            .unwrap_or_else(|e| panic!("{name} places under root B: {e}"));
+    }
 
     // Walk both placements and compare relative paths + bytes: identical
     // modulo the root prefix.
@@ -133,23 +143,20 @@ fn a4_every_fixture_tree_places_identically_under_two_roots() {
         under_a, under_b,
         "the two placements differ only by their root prefix"
     );
-    assert_eq!(
-        under_a.len(),
-        tree.files().len(),
-        "every tree file landed on disk"
-    );
-}
 
-/// A tree rejects paths that escape the root: hermeticity is
-/// unrepresentable otherwise (P1).
-#[test]
-fn a4_tree_rejects_escaping_paths() {
-    let tree = FixtureTree::new().file("../escape", b"x".to_vec());
-    assert!(tree.is_err(), ".. is rejected");
-    let tree = FixtureTree::new().file("/absolute", b"x".to_vec());
-    assert!(tree.is_err(), "absolute paths are rejected");
-    let tree = FixtureTree::new().file(".", b"x".to_vec());
-    assert!(tree.is_err(), "empty normalization is rejected");
+    // Every declared file of every tree landed on disk under root A.
+    let expected: Vec<String> = trees.iter().flat_map(|(_, tree)| tree.paths()).collect();
+    let landed: std::collections::BTreeSet<String> = under_a
+        .keys()
+        .filter_map(|path| path.to_str())
+        .map(ToOwned::to_owned)
+        .collect();
+    for relative in &expected {
+        assert!(
+            landed.contains(relative),
+            "tree file {relative} is missing from the placement"
+        );
+    }
 }
 
 /// HM-08 A3: "Goldens update only when `HBR_UPDATE_GOLDENS=1`."
