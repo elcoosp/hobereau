@@ -104,7 +104,7 @@ fn journal_events(cache: &Path, build_id: &str) -> Vec<String> {
             let value: serde_json::Value = serde_json::from_str(line).expect("journal is JSON");
             format!(
                 "{} backend={} reason={}",
-                value["event"], value["backend"], value["reason"]
+                value["kind"], value["backend"], value["reason"]
             )
         })
         .collect()
@@ -125,8 +125,11 @@ fn main() {
             root.clone(),
             Arc::clone(&driver),
         )),
-        journal: &hbr_graph::Journal::open(&cache, "auto-green").expect("journal opens"),
-        build_id: "auto-green".to_owned(),
+        journal: &hbr_events::Journal::open(
+            &cache,
+            &hbr_events::BuildId::parse("auto-green").expect("id"),
+        )
+        .expect("journal opens"),
     };
 
     // A3: verify double-links the same request into two outputs and
@@ -150,7 +153,9 @@ fn main() {
 
     // A2 (fallback) and A1 (fail closed) against a red peregrine probe.
     let red_driver = Arc::new(fake_script(&root, false, &fx)) as Arc<dyn ToolDriver>;
-    let red_journal = hbr_graph::Journal::open(&cache, "auto-red").expect("journal opens");
+    let red_journal =
+        hbr_events::Journal::open(&cache, &hbr_events::BuildId::parse("auto-red").expect("id"))
+            .expect("journal opens");
     let red_session = LinkSession {
         ld64: Ld64Linker::new(ld_path(&root), root.clone(), Arc::clone(&red_driver)),
         peregrine: Some(PeregrineLinker::new(
@@ -159,7 +164,6 @@ fn main() {
             Arc::clone(&red_driver),
         )),
         journal: &red_journal,
-        build_id: "auto-red".to_owned(),
     };
     red_session
         .link(BackendConfig::Auto, &request(&root, "build/bin/app"), &fx)
