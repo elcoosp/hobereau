@@ -1,0 +1,78 @@
+{
+  "checks": [
+    {
+      "code": null,
+      "message": null,
+      "name": "xcode",
+      "note": "full Xcode",
+      "remediation": null,
+      "status": "ok"
+    },
+    {
+      "code": null,
+      "message": null,
+      "name": "license",
+      "note": "Xcode license accepted",
+      "remediation": null,
+      "status": "ok"
+    },
+    {
+      "code": null,
+      "message": null,
+      "name": "first_launch",
+      "note": "1 platform(s) installed",
+      "remediation": null,
+      "status": "ok"
+    },
+    {
+      "code": null,
+      "message": null,
+      "name": "sdk",
+      "note": "macosx15.0, 15.0, build 24A335",
+      "remediation": null,
+      "status": "ok"
+    },
+    {
+      "code": null,
+      "message": null,
+      "name": "clt",
+      "note": "swiftc, clang, ld",
+      "remediation": null,
+      "status": "ok"
+    },
+    {
+      "code": null,
+      "message": null,
+      "name": "disk_space",
+      "note": "4294968320 bytes free",
+      "remediation": null,
+      "status": "ok"
+    },
+    {
+      "code": null,
+      "message": null,
+      "name": "cache_dir",
+      "note": "@tmp/hobereau-cache",
+      "remediation": null,
+      "status": "ok"
+    },
+    {
+      "code": null,
+      "message": null,
+      "name": "reflink",
+      "note": "no reflink on this volume (copies fall back to byte-wise)",
+      "remediation": null,
+      "status": "warn"
+    },
+    {
+      "code": null,
+      "message": null,
+      "name": "peregrine",
+      "note": "peregrine 0.22.0",
+      "remediation": null,
+      "status": "ok"
+    }
+  ],
+  "healthy": true,
+  "schema": "hbr-doctor-report/v1"
+}
