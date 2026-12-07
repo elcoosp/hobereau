@@ -1,27 +1,36 @@
-//! The `hbr-model` lowering (docs/ARCHITECTURE.md §12, HM-08 A3): a parsed
-//! [`PackageManifest`] plus honored [`PackageResolved`] pins lower into
-//! [`Target`]s.
+//! The `hbr-model` lowering (milestones/HM-21.md, docs/ARCHITECTURE.md
+//! §A.6 Model contract): a parsed [`PackageManifest`] plus honored
+//! [`PackageResolved`] pins lower into [`Target`]s.
 //!
 //! Mapping decisions (documented for reviewers):
 //! - `.target` → [`Product::StaticLib`] (`SwiftPM` libraries are static by
 //!   default), `.library(type: .dynamic)` → [`Product::DynamicLib`],
 //!   `.executableTarget` → [`Product::Application`] (the phase-1 product
 //!   the bundle stage wraps), `.testTarget` → [`Product::TestBundle`];
+//! - the HM-21 target kinds map to the closest phase-1 product:
+//!   `.macro` and `.plugin` → [`Product::Bundle`] (loadable
+//!   `MH_BUNDLE` plugins), `.binaryTarget` → [`Product::XCFramework`]
+//!   (prebuilt artifacts are consumed, not rebuilt), `.systemLibrary` →
+//!   [`Product::StaticLib`];
 //! - platform/`min_os` come from the `.macos` platform declaration
-//!   (`v13` → `"13.0"`, `v13_1` → `"13.1"`), defaulting to the §7
+//!   (`v13` → `"13.0"`, `v13_1` → `"13.1"`), defaulting to the §A.11
 //!   `"13.0"`; non-macOS platform declarations are tolerated in the
-//!   manifest but not lowered (phase 1 is macOS-only, §1);
-//! - remote dependencies must be pinned (`HBR-0502` otherwise, A2); local
+//!   manifest but not lowered (phase 1 is macOS-only);
+//! - remote dependencies must be pinned (`HBR-0502` otherwise); local
 //!   path dependencies need no pin;
 //! - dependencies lower as names and are sorted for determinism;
 //!   `.product(name:, package:)` edges are validated against the declared
 //!   package dependencies, `.target/.byName` against the declared targets;
 //! - resource declarations ride into [`Target::resources`] in declaration
-//!   order (A3);
-//! - `Target::sources` stays empty: `SwiftPM` sources are implicit on disk
-//!   under the target path, and materializing file lists is the compile
-//!   stage's job (HM-09), which reads the target path from the manifest
-//!   this crate hands forward.
+//!   order; declared `sources:` directories ride into [`Target::sources`]
+//!   and `publicHeadersPath:` into [`Target::headers`] — declared data is
+//!   carried forward, while undeclared (implicit on-disk) source lists
+//!   stay empty because materializing file lists is the compile stage's
+//!   job (HM-24), which reads the target path from the manifest this
+//!   crate hands forward. The HM-21 settings arrays stay on the
+//!   declaration: settings lowering into the model stack is HM-23.
+//! - `provenance` stays `None` and `phases` empty (the HM-18 fence: HM-35+
+//!   own spans).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -93,16 +102,16 @@ pub fn lower_package(
 
         targets.push(Target {
             name: decl.name.clone(),
-            product: product_for_kind(decl.kind),
+            product: product_for_kind(&decl.kind),
             platforms: vec![Platform::MacOs],
             min_os: min_os_for(manifest)?,
-            sources: Vec::new(),
+            sources: decl.sources.clone(),
             resources: decl
                 .resources
                 .iter()
                 .map(|resource| resource.path.clone())
                 .collect(),
-            headers: Vec::new(),
+            headers: decl.public_headers_path.iter().cloned().collect(),
             deps,
             settings: BTreeMap::new(),
             phases: Vec::new(),
@@ -189,13 +198,15 @@ fn validate_dependency(
     }
 }
 
-/// The §5.6 product for a `SwiftPM` target kind.
-fn product_for_kind(kind: TargetKind) -> Product {
+/// The §5.6 product for a `SwiftPM` target kind (HM-21: the seven kinds).
+fn product_for_kind(kind: &TargetKind) -> Product {
     match kind {
-        TargetKind::Library { dynamic } if dynamic => Product::DynamicLib,
-        TargetKind::Library { .. } => Product::StaticLib,
+        TargetKind::Library { dynamic } if *dynamic => Product::DynamicLib,
+        TargetKind::Library { .. } | TargetKind::SystemLibrary => Product::StaticLib,
         TargetKind::Executable => Product::Application,
         TargetKind::Test => Product::TestBundle,
+        TargetKind::Macro | TargetKind::Plugin { .. } => Product::Bundle,
+        TargetKind::Binary { .. } => Product::XCFramework,
     }
 }
 
@@ -253,16 +264,33 @@ mod tests {
     #[test]
     fn target_kinds_map_to_products() {
         assert_eq!(
-            product_for_kind(TargetKind::Executable),
+            product_for_kind(&TargetKind::Executable),
             Product::Application
         );
-        assert_eq!(product_for_kind(TargetKind::Test), Product::TestBundle);
+        assert_eq!(product_for_kind(&TargetKind::Test), Product::TestBundle);
         assert_eq!(
-            product_for_kind(TargetKind::Library { dynamic: true }),
+            product_for_kind(&TargetKind::Library { dynamic: true }),
             Product::DynamicLib
         );
         assert_eq!(
-            product_for_kind(TargetKind::Library { dynamic: false }),
+            product_for_kind(&TargetKind::Library { dynamic: false }),
+            Product::StaticLib
+        );
+        assert_eq!(product_for_kind(&TargetKind::Macro), Product::Bundle);
+        assert_eq!(
+            product_for_kind(&TargetKind::Plugin {
+                capability: crate::manifest::PluginCapability::BuildTool
+            }),
+            Product::Bundle
+        );
+        assert_eq!(
+            product_for_kind(&TargetKind::Binary {
+                location: crate::manifest::BinaryLocation::Path("a.xcframework".to_owned())
+            }),
+            Product::XCFramework
+        );
+        assert_eq!(
+            product_for_kind(&TargetKind::SystemLibrary),
             Product::StaticLib
         );
     }
