@@ -6,10 +6,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use hbr_events::{BuildId, Journal};
 use hbr_exec::ToolDriver;
 use hbr_exec::ToolResponse;
 use hbr_fixtures::{FakeDriver, ScriptStep, macho_object};
-use hbr_graph::Journal;
 use hbr_link::{Ld64Linker, LinkSession, PeregrineLinker};
 
 /// A fresh scratch worktree rooted at `std::env::temp_dir()`.
@@ -60,7 +60,7 @@ impl Common {
     }
 
     /// A [`LinkSession`] over this environment.
-    pub fn session(&self, build_id: &str) -> LinkSession<'_> {
+    pub fn session(&self) -> LinkSession<'_> {
         LinkSession {
             ld64: Ld64Linker::new(
                 self.ld_path(),
@@ -73,13 +73,16 @@ impl Common {
                 Arc::clone(&self.driver) as Arc<dyn ToolDriver>,
             )),
             journal: &self.journal,
-            build_id: build_id.to_owned(),
         }
     }
 
-    /// Parses the journal NDJSON into JSON values (the A2 evidence).
-    pub fn journal_events(&self) -> Vec<serde_json::Value> {
-        let path = self.journal.path().to_path_buf();
+    /// Closes the journal — the MPSC writer drains and the file is
+    /// complete — and parses the NDJSON into JSON values (the A2
+    /// evidence). Consumes the environment's journal: call it last.
+    pub fn close_journal_and_parse(self) -> Vec<serde_json::Value> {
+        let journal = self.journal;
+        let path = journal.path().to_path_buf();
+        journal.close().expect("journal drains and closes");
         let text = std::fs::read_to_string(path).unwrap_or_default();
         text.lines()
             .filter(|line| !line.is_empty())
@@ -190,7 +193,8 @@ where
         );
     }
     let driver = Arc::new(FakeDriver::new(steps));
-    let journal = Journal::open(&root.join("cache"), "test").expect("journal opens");
+    let journal = Journal::open(&root.join("cache"), &BuildId::parse("test").expect("id"))
+        .expect("journal opens");
     Common {
         root,
         ld,
