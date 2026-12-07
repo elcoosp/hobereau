@@ -11,24 +11,42 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use hbr_cas::ActionKey;
+use hbr_cas::{ActionKey, DepOutput, KeyPreimage};
 use hbr_diag::{Code, Diagnostic};
 use hbr_events::{BuildId, CacheTier, Event, EventSink, Journal};
 use hbr_exec::{RealDriver, ToolDriver};
+use hbr_fs::Digest;
 use tokio::sync::mpsc;
 
-use crate::action::{Action, ActionId, ActionOutput, ExecCtx};
+use crate::action::{Action, ActionId, ActionInput, ActionOutput, ExecCtx};
 use crate::cache::{CacheLookup, CacheProvider, ResolvedKey};
 use crate::cancel::CancelToken;
 use crate::error::GraphResult;
 use crate::graph::ActionGraph;
 use crate::jobserver::Jobserver;
+use crate::state::{ActionRecord, Reason, StateStore};
+
+/// What one settled action produced (HM-15): the BLAKE3 digest of its
+/// output payload — fed into every dependent's re-keyed key (A.6:
+/// constructive traces) — and the record the state store persists (the
+/// rebuild reasons of the next build derive from it). `digest` is `None`
+/// when the provider could not name a digest (the dependents then keep
+/// their declared keys, the HM-13 behavior); `record` is always present
+/// for a settled action.
+#[derive(Clone, Debug)]
+struct Produced {
+    digest: Option<Digest>,
+    record: Option<ActionRecord>,
+}
 
 /// What one scheduled action yielded, plus any observational notes
 /// (journal write failures) that do not change the action's own verdict.
 struct Outcome {
     verdict: Verdict,
     notes: Vec<Diagnostic>,
+    /// The digest the action's output carries now (HM-15): set on a
+    /// successful run or a verified cache hit, `None` otherwise.
+    produced: Option<Produced>,
 }
 
 /// The action-level verdict the ready queue works with. Skipped is not a
@@ -167,7 +185,10 @@ impl Plan {
 /// downstream while independent branches finish (or aborts the whole run
 /// under [`FailurePolicy::FailFast`]), cancellation kills registered
 /// child process groups, and every state change lands in the
-/// `hbr-events` journal as a typed [`Event`].
+/// `hbr-events` journal as a typed [`Event`]. HM-15: a [`StateStore`]
+/// (`.hobereau/state/graph.v1`, A.11) is loaded before the run and
+/// rewritten after it (records of removed actions are GC'd on save), and
+/// every executed action journals its rebuild [`Reason`].
 pub struct Scheduler {
     graph: Arc<ActionGraph>,
     cache: Arc<dyn CacheProvider>,
@@ -179,6 +200,8 @@ pub struct Scheduler {
     cancel: CancelToken,
     driver: Option<Arc<dyn ToolDriver>>,
     jobserver: Option<Arc<Jobserver>>,
+    state: Option<StateStore>,
+    forced: BTreeSet<ActionId>,
 }
 
 impl Scheduler {
@@ -208,7 +231,30 @@ impl Scheduler {
             cancel: CancelToken::new(),
             driver: None,
             jobserver: None,
+            state: None,
+            forced: BTreeSet::new(),
         }
+    }
+
+    /// Persists per-repo action-record state (HM-15, A.11): the run loads
+    /// `.hobereau/state/graph.v1` before scheduling (the rebuild reasons
+    /// derive from it), rewrites it after the run — dropping the records
+    /// of actions the graph no longer contains — and journals a
+    /// [`Reason`] for every executed action. Corrupt state is discarded
+    /// with a diagnostic and rebuilt from the cache (A4), never trusted.
+    #[must_use]
+    pub fn with_state(mut self, state: StateStore) -> Self {
+        self.state = Some(state);
+        self
+    }
+
+    /// Forces the listed actions onto this build: their cache lookups are
+    /// skipped entirely, they always run, and they journal
+    /// [`Reason::Forced`] (HM-15 scope). Everything else is untouched.
+    #[must_use]
+    pub fn with_forced(mut self, ids: impl IntoIterator<Item = ActionId>) -> Self {
+        self.forced.extend(ids);
+        self
     }
 
     /// Sets the failure policy (default [`FailurePolicy::KeepGoing`]).
@@ -298,10 +344,22 @@ impl Scheduler {
                 detail: format!("cannot create {}: {error}", scratch_dir.display()),
             }
         })?;
+        // HM-15: load the per-repo records before scheduling. Corrupt or
+        // schema-mismatched state is discarded with a diagnostic (A4) and
+        // the build proceeds — the records are rebuilt from what the cache
+        // and the actions actually produce, never trusted.
+        let (previous_records, state_notes) = self.load_state();
         let driver = self.materialize_driver();
         let (completions_tx, mut completions_rx) = mpsc::unbounded_channel::<Completion>();
 
         let mut ready: BTreeSet<ReadyEntry> = plan.roots();
+        // The productions of the actions settled so far (HM-15): the
+        // constructive-trace map dependents' keys are built from, and the
+        // records the state store rewrites at the end. Written by the run
+        // loop when a completion reports a digest; read at spawn time (the
+        // moment a dependent becomes ready, every producer it declares has
+        // already settled).
+        let mut settled: BTreeMap<ActionId, Produced> = BTreeMap::new();
         let mut report = RunReport {
             build_id: self.build_id.as_str().to_owned(),
             ran: 0,
@@ -327,7 +385,14 @@ impl Scheduler {
                     break;
                 };
                 running += 1;
-                self.spawn(entry.id, &driver, &scratch_dir, &completions_tx);
+                self.spawn(
+                    entry.id,
+                    &driver,
+                    &scratch_dir,
+                    &settled,
+                    &previous_records,
+                    &completions_tx,
+                );
             }
             if running == 0 {
                 break;
@@ -356,6 +421,12 @@ impl Scheduler {
             }
             report.diagnostics.extend(outcome.notes);
 
+            // Record the production before unlocking dependents, so a
+            // newly ready action re-keys from every settled producer (the
+            // constructive-trace invariant).
+            if let Some(produced) = outcome.produced.take() {
+                settled.insert(completion.id.clone(), produced);
+            }
             if matches!(outcome.verdict, Verdict::Cached | Verdict::Ran) {
                 unlock_dependents(&mut plan, &completion.id, &mut ready);
             }
@@ -376,9 +447,17 @@ impl Scheduler {
         let accounted = report.ran + report.cached + report.failed + report.cancelled;
         report.skipped = total.saturating_sub(accounted);
 
-        // Journal write failures are observational notes, not run
-        // failures; drained once at the end (the writer thread may lag
-        // behind the emits during the run).
+        // HM-15: rewrite the record set (GC on save) and persist the
+        // provider's observational state (the stat pass of the next
+        // no-change rebuild, A2).
+        self.persist_state(&settled, &previous_records, &mut report);
+        self.cache.persist();
+
+        // State-load diagnostics (A4 discards) are observational notes on
+        // the run, then the journal write failures (observational too;
+        // drained once at the end — the writer thread may lag behind the
+        // emits during the run).
+        report.diagnostics.extend(state_notes);
         report.diagnostics.extend(
             self.journal
                 .take_write_errors()
@@ -388,14 +467,62 @@ impl Scheduler {
         Ok(report)
     }
 
+    /// The HM-15 state load: the records the previous build persisted plus
+    /// the diagnostics of any discard (A4). No store attached: an empty
+    /// record set, no notes.
+    fn load_state(&self) -> (BTreeMap<ActionId, ActionRecord>, Vec<Diagnostic>) {
+        let Some(state) = &self.state else {
+            return (BTreeMap::new(), Vec::new());
+        };
+        let load = state.load();
+        (load.records, load.diagnostics)
+    }
+
+    /// The HM-15 run-end state rewrite: the settled actions' fresh records
+    /// overlay the loaded ones, and the save drops every record the graph
+    /// no longer contains (state GC on save). A failed save is an
+    /// observational note: stale state only costs reasons, never
+    /// correctness.
+    fn persist_state(
+        &self,
+        settled: &BTreeMap<ActionId, Produced>,
+        previous_records: &BTreeMap<ActionId, ActionRecord>,
+        report: &mut RunReport,
+    ) {
+        let Some(state) = &self.state else {
+            return;
+        };
+        let mut final_records: BTreeMap<ActionId, ActionRecord> = BTreeMap::new();
+        for action in self.graph.actions() {
+            let id = action.id();
+            if let Some(produced) = settled.get(&id) {
+                if let Some(record) = &produced.record {
+                    final_records.insert(id, record.clone());
+                }
+            } else if let Some(record) = previous_records.get(&id) {
+                final_records.insert(id, record.clone());
+            }
+        }
+        if let Err(error) = state.save(&final_records) {
+            report.diagnostics.push(error.diagnostic());
+        }
+    }
+
     /// Spawns one scheduled task: the action runs on the blocking pool
     /// with the full [`ExecCtx`] (scratch dir, driver, sink, cancel), and
-    /// its completion returns to the run loop over the channel.
+    /// its completion returns to the run loop over the channel. The
+    /// action's declared [`ActionInput::Output`] dependencies are resolved
+    /// against `settled` here — the moment the task starts, every producer
+    /// it depends on has settled (HM-15 constructive traces) — and the
+    /// action's previous record snapshot rides along for the rebuild
+    /// reason.
     fn spawn(
         &self,
         id: ActionId,
         driver: &Arc<dyn ToolDriver>,
         scratch_dir: &Path,
+        settled: &BTreeMap<ActionId, Produced>,
+        previous_records: &BTreeMap<ActionId, ActionRecord>,
         completions: &mpsc::UnboundedSender<Completion>,
     ) {
         let action = Arc::clone(
@@ -403,6 +530,9 @@ impl Scheduler {
                 .get(&id)
                 .expect("the ready queue only references added actions"),
         );
+        let dep_outputs = dep_outputs_for(&action, settled);
+        let previous = previous_records.get(&id).cloned();
+        let forced = self.forced.contains(&id);
         let env = ExecEnv {
             cache: Arc::clone(&self.cache),
             journal: Arc::clone(&self.journal),
@@ -413,7 +543,7 @@ impl Scheduler {
         };
         let completions = completions.clone();
         tokio::task::spawn(async move {
-            let outcome = execute(action, env).await;
+            let outcome = execute(action, env, dep_outputs, previous, forced).await;
             // The completion carries the action's id: the run loop uses
             // it to unlock dependents.
             let _ = completions.send(Completion { id, outcome });
@@ -515,36 +645,228 @@ fn unlock_dependents(plan: &mut Plan, id: &ActionId, ready: &mut BTreeSet<ReadyE
     }
 }
 
-/// Executes one action: cancel check → cache resolve (HM-14 two-level when
-/// the action exposes its preimage, single-level otherwise) with
-/// materialization → run on the blocking pool → depfile record + CAS store,
-/// with a typed journal event per state change.
-async fn execute(action: Arc<dyn Action>, env: ExecEnv) -> Outcome {
+/// The `ActionInput::Output` dependencies of `action`, resolved against
+/// the settled producers' output digests (HM-15). A producer without a
+/// known digest (a provider that reports none) is skipped, so its
+/// dependent keeps the HM-13 declared-key behavior instead of guessing.
+/// Sorted by `(producer, slot)` for a deterministic fold.
+fn dep_outputs_for(
+    action: &Arc<dyn Action>,
+    settled: &BTreeMap<ActionId, Produced>,
+) -> Vec<DepOutput> {
+    let mut outputs = Vec::new();
+    for input in action.inputs() {
+        if let ActionInput::Output {
+            action: producer,
+            slot,
+        } = input
+            && let Some(produced) = settled.get(&producer)
+            && let Some(digest) = produced.digest
+        {
+            outputs.push(DepOutput::new(producer.as_str(), slot, digest));
+        }
+    }
+    outputs.sort_by(|left, right| {
+        left.action
+            .cmp(&right.action)
+            .then_with(|| left.slot.cmp(&right.slot))
+    });
+    outputs
+}
+
+/// The record a settled action leaves behind (HM-15): the declared
+/// identity, the trace preimage's inputs and fingerprints, the dependency
+/// output digests, and the output digest.
+fn build_record(
+    action: &Arc<dyn Action>,
+    declared_key: &ActionKey,
+    trace: Option<&KeyPreimage>,
+    dep_outputs: &[DepOutput],
+    digest: Option<Digest>,
+) -> ActionRecord {
+    let mut record = match trace {
+        Some(trace) => ActionRecord::from_trace(&action.id(), declared_key, trace, dep_outputs),
+        None => ActionRecord::from_declared(&action.id(), declared_key),
+    };
+    record.output_digest = digest.map(|digest| digest.to_hex()).unwrap_or_default();
+    record
+}
+
+/// The miss outcome: derive and journal the rebuild reason (HM-15 A3),
+/// journal the cache miss (unless forced — no cache was consulted), then
+/// run the action.
+async fn miss_outcome(
+    env: &ExecEnv,
+    action: Arc<dyn Action>,
+    trace: Option<&KeyPreimage>,
+    dep_outputs: &[DepOutput],
+    previous: Option<ActionRecord>,
+    forced: bool,
+) -> Outcome {
     let id = action.id();
-    let key = action.key();
+    let declared = action.key();
+    let key = match trace {
+        Some(trace) => trace.key(),
+        None => declared.clone(),
+    };
+    let forced_reason = forced.then_some(Reason::Forced);
+    let dep_triples: Vec<(String, u32, String)> = dep_outputs
+        .iter()
+        .map(|output| (output.action.clone(), output.slot, output.digest.to_hex()))
+        .collect();
+    let key_text = key.to_string();
+    let reason = forced_reason.unwrap_or_else(|| {
+        Reason::derive(
+            previous.as_ref(),
+            declared.to_string().as_str(),
+            trace,
+            &dep_triples,
+        )
+        .unwrap_or_else(|| {
+            if env.cache.manifest_candidates(&key) > 0 {
+                Reason::ManifestMiss
+            } else {
+                Reason::CacheMiss
+            }
+        })
+    });
+    journal_reason(env, &id, &reason);
+    if !forced {
+        env.journal.emit(Event::CacheMiss {
+            action_id: id.to_string(),
+            key: key_text.clone(),
+            tier: CacheTier::Local,
+        });
+    }
+    env.journal.emit(Event::ActionStart {
+        action_id: id.to_string(),
+        domain: key.domain().to_string(),
+        key: key_text,
+        deps: {
+            let mut deps: Vec<String> = action.deps().iter().map(ToString::to_string).collect();
+            deps.sort();
+            deps
+        },
+    });
+
+    let ctx = ExecCtx {
+        build_id: env.build_id.clone(),
+        scratch_dir: env.scratch_dir.clone(),
+        driver: Arc::clone(&env.driver),
+        sink: Arc::clone(&env.journal) as Arc<dyn EventSink>,
+        cancel: env.cancel.clone(),
+    };
+    let blocking_value = Arc::clone(&action);
+    let blocking = move || {
+        let started = Instant::now();
+        let run = blocking_value.run(&ctx);
+        let dur_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        (run, dur_ms)
+    };
+    let result = tokio::task::spawn_blocking(blocking).await;
+
+    match result {
+        Ok((Ok(output), dur_ms)) => {
+            let mut outcome = ran_or_recorded(env, &action, &id, &key, trace, &output, dur_ms);
+            if matches!(outcome.verdict, Verdict::Ran) {
+                outcome.produced = Some(Produced {
+                    digest: Some(Digest::of_bytes(&output.payload)),
+                    record: Some(build_record(
+                        &action,
+                        &declared,
+                        trace,
+                        dep_outputs,
+                        Some(Digest::of_bytes(&output.payload)),
+                    )),
+                });
+            }
+            outcome
+        }
+        Ok((Err(diagnostic), _dur_ms)) => failed_outcome(env, &id, diagnostic),
+        Err(join_error) => panic_outcome(env, &id, &join_error),
+    }
+}
+
+fn journal_reason(env: &ExecEnv, id: &ActionId, reason: &Reason) {
+    let (token, old_digest, new_digest, dep_action) = match reason {
+        Reason::InputChanged { token, old, new } => (
+            Some(token.clone()),
+            Some(old.clone()),
+            Some(new.clone()),
+            None,
+        ),
+        Reason::DepOutputChanged { action } => (None, None, None, Some(action.clone())),
+        _ => (None, None, None, None),
+    };
+    env.journal.emit(Event::ActionReason {
+        action_id: id.to_string(),
+        reason: reason.kind().to_owned(),
+        detail: reason.to_string(),
+        token,
+        old_digest,
+        new_digest,
+        dep_action,
+    });
+}
+
+/// Executes one action: cancel check → forced bypass or constructive-trace
+/// re-key (HM-15) → cache resolve (HM-14 two-level when the action exposes
+/// its preimage, single-level otherwise) with materialization → run on the
+/// blocking pool → depfile record + CAS store — with a typed journal event
+/// per state change, including the rebuild reason of every executed action
+/// (HM-15 A3).
+async fn execute(
+    action: Arc<dyn Action>,
+    env: ExecEnv,
+    dep_outputs: Vec<DepOutput>,
+    previous: Option<ActionRecord>,
+    forced: bool,
+) -> Outcome {
+    let id = action.id();
+    // HM-15: a dependent's key is built from the output digests of its
+    // dependencies (constructive traces). The declared `key()` stays the
+    // action's stable identity; the trace key extends its preimage with
+    // the settled producers' digests, so early cutoff holds by
+    // construction — a byte-identical producer output re-keys the
+    // dependent to the same key, a changed one re-keys it away.
+    let trace = action
+        .preimage()
+        .map(|preimage| preimage.with_dep_outputs(dep_outputs.iter().cloned()));
+    let declared = action.key();
+    let key = match &trace {
+        Some(trace) => trace.key(),
+        None => declared.clone(),
+    };
 
     if env.cancel.is_cancelled() {
         return Outcome {
             verdict: Verdict::Cancelled,
             notes: Vec::new(),
+            produced: None,
         };
     }
 
     // HM-14: an action that exposes its preimage resolves through the
     // two-level lookup (pre-key → verified discovered-input manifest →
     // concrete key); every other action keeps the HM-13 single-level seam.
-    let preimage = action.preimage();
-    let resolved = match &preimage {
-        Some(preimage) => env.cache.resolve(&key, preimage),
-        None => match env.cache.lookup(&key) {
-            CacheLookup::Hit => ResolvedKey::Hit(key.clone()),
-            CacheLookup::Miss => ResolvedKey::Miss,
-        },
+    // The lookup key is the HM-15 trace key: the manifest level and the
+    // single-level fallback both key on it, so a dependent's outputs are
+    // cached under a key that already accounts for its producers.
+    let resolved = if forced {
+        ResolvedKey::Miss
+    } else {
+        match &trace {
+            Some(trace) => env.cache.resolve(&key, trace),
+            None => match env.cache.lookup(&key) {
+                CacheLookup::Hit => ResolvedKey::Hit(key.clone()),
+                CacheLookup::Miss => ResolvedKey::Miss,
+            },
+        }
     };
 
-    // Journal events carry the pre-key: it is the action's stable identity;
-    // cache hits additionally name the concrete key their output came from.
-    let key_text = key.to_string();
+    // Journal events carry the lookup key: the trace key already folds in
+    // the producers' digests, and cache hits additionally name the
+    // concrete key their output came from.
     match resolved {
         ResolvedKey::Hit(concrete) => {
             // Materialize before reporting the hit, so the rest of the
@@ -558,9 +880,20 @@ async fn execute(action: Arc<dyn Action>, env: ExecEnv) -> Outcome {
                         key: concrete.to_string(),
                         tier: CacheTier::Local,
                     });
+                    // The cached output is as good as a fresh one: the
+                    // record it leaves names the current inputs and the
+                    // digest it was served under (HM-15).
+                    let digest = env.cache.output_digest(&concrete);
+                    let record =
+                        build_record(&action, &declared, trace.as_ref(), &dep_outputs, digest);
+                    let produced = Produced {
+                        digest,
+                        record: Some(record),
+                    };
                     Outcome {
                         verdict: Verdict::Cached,
                         notes: drain_journal_errors(&env),
+                        produced: Some(produced),
                     }
                 }
                 Err(diagnostic) => {
@@ -568,51 +901,21 @@ async fn execute(action: Arc<dyn Action>, env: ExecEnv) -> Outcome {
                     Outcome {
                         verdict: Verdict::Failed(diagnostic),
                         notes: drain_journal_errors(&env),
+                        produced: None,
                     }
                 }
             }
         }
         ResolvedKey::Miss => {
-            env.journal.emit(Event::CacheMiss {
-                action_id: id.to_string(),
-                key: key_text.clone(),
-                tier: CacheTier::Local,
-            });
-            env.journal.emit(Event::ActionStart {
-                action_id: id.to_string(),
-                domain: key.domain().to_string(),
-                key: key_text,
-                deps: {
-                    let mut deps: Vec<String> =
-                        action.deps().iter().map(ToString::to_string).collect();
-                    deps.sort();
-                    deps
-                },
-            });
-
-            let ctx = ExecCtx {
-                build_id: env.build_id.clone(),
-                scratch_dir: env.scratch_dir.clone(),
-                driver: Arc::clone(&env.driver),
-                sink: Arc::clone(&env.journal) as Arc<dyn EventSink>,
-                cancel: env.cancel.clone(),
-            };
-            let blocking_value = Arc::clone(&action);
-            let blocking = move || {
-                let started = Instant::now();
-                let run = blocking_value.run(&ctx);
-                let dur_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-                (run, dur_ms)
-            };
-            let result = tokio::task::spawn_blocking(blocking).await;
-
-            match result {
-                Ok((Ok(output), dur_ms)) => {
-                    ran_or_recorded(&env, &action, &id, &key, preimage.as_ref(), &output, dur_ms)
-                }
-                Ok((Err(diagnostic), _dur_ms)) => failed_outcome(&env, &id, diagnostic),
-                Err(join_error) => panic_outcome(&env, &id, &join_error),
-            }
+            miss_outcome(
+                &env,
+                Arc::clone(&action),
+                trace.as_ref(),
+                &dep_outputs,
+                previous,
+                forced,
+            )
+            .await
         }
     }
 }
@@ -623,39 +926,43 @@ async fn execute(action: Arc<dyn Action>, env: ExecEnv) -> Outcome {
 /// stored under the returned concrete key; a record failure is an
 /// observational note on the *successful* run and skips storing (a lying
 /// tool cannot poison the cache). Every other action stores under its
-/// declared key.
+/// (HM-15 re-keyed) lookup key.
 fn ran_or_recorded(
     env: &ExecEnv,
     action: &Arc<dyn Action>,
     id: &ActionId,
     key: &ActionKey,
-    preimage: Option<&hbr_cas::KeyPreimage>,
+    trace: Option<&KeyPreimage>,
     output: &ActionOutput,
     dur_ms: u64,
 ) -> Outcome {
-    let Some(preimage) = preimage else {
+    let Some(trace) = trace else {
         return ran_outcome(env, id, key, output, dur_ms);
     };
     let Some(depfile_token) = action.depfile() else {
         // A preimage without a declared depfile discovers nothing beyond
-        // its declared inputs: the declared key is the concrete key.
+        // its declared inputs: the lookup key is the concrete key.
         return ran_outcome(env, id, key, output, dur_ms);
     };
     let depfile_text = std::fs::read_to_string(env.scratch_dir.join(depfile_token.as_path())).ok();
-    match env.cache.record(key, preimage, depfile_text.as_deref()) {
+    match env.cache.record(key, trace, depfile_text.as_deref()) {
         Ok(concrete) => ran_outcome(env, id, &concrete, output, dur_ms),
         Err(note) => {
             let mut notes = vec![note];
             notes.extend(drain_journal_errors(env));
+            // The run itself succeeded; the caller (execute) attaches the
+            // Produced digest and record to a Ran verdict.
             Outcome {
                 verdict: Verdict::Ran,
                 notes,
+                produced: None,
             }
         }
     }
 }
 
-/// The successful-run outcome: CAS store, end event, `Ran` verdict.
+/// The successful-run outcome: CAS store, end event, `Ran` verdict. The
+/// caller (execute) attaches the Produced digest and record on top.
 fn ran_outcome(
     env: &ExecEnv,
     id: &ActionId,
@@ -668,6 +975,7 @@ fn ran_outcome(
         return Outcome {
             verdict: Verdict::Failed(diagnostic),
             notes: drain_journal_errors(env),
+            produced: None,
         };
     }
     env.journal.emit(Event::ActionEnd {
@@ -679,6 +987,7 @@ fn ran_outcome(
     Outcome {
         verdict: Verdict::Ran,
         notes: drain_journal_errors(env),
+        produced: None,
     }
 }
 
@@ -689,6 +998,7 @@ fn failed_outcome(env: &ExecEnv, id: &ActionId, diagnostic: Diagnostic) -> Outco
     Outcome {
         verdict: Verdict::Failed(diagnostic),
         notes: drain_journal_errors(env),
+        produced: None,
     }
 }
 
@@ -708,6 +1018,7 @@ fn panic_outcome(env: &ExecEnv, id: &ActionId, join_error: &tokio::task::JoinErr
     Outcome {
         verdict: Verdict::Failed(diagnostic),
         notes: drain_journal_errors(env),
+        produced: None,
     }
 }
 
