@@ -33,7 +33,7 @@ pub use domain::Domain;
 pub use error::{CasError, CasResult};
 pub use hbr_fs::Digest;
 pub use key::{
-    ActionKey, ArgToken, KeyBuilder, KeyDiff, KeyExplain, KeyField, KeyPreimage, KeyRewriter,
-    SCHEMA_VERSION,
+    ActionKey, ArgToken, DepOutput, KeyBuilder, KeyDiff, KeyExplain, KeyField, KeyPreimage,
+    KeyRewriter, SCHEMA_VERSION,
 };
 pub use store::{CasMeta, CasStats, CasStore, Get, SweepReport, VerifyReport};
