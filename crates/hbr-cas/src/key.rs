@@ -1,22 +1,71 @@
-//! The [`ActionKey`] content-addressed key and its [`KeyInput`] preimage
-//! (docs/ARCHITECTURE.md §5.2).
+//! The [`ActionKey`] content-addressed key and its [`KeyPreimage`] — the
+//! tagged binary TLV preimage of ADR-0002 (decision D2,
+//! docs/ARCHITECTURE.md A.6): "`ActionKey` preimage is a tagged binary TLV
+//! with typed `ArgToken`s; JSON exists only as the `explain` rendering".
+//!
+//! Encoding (schema version 1): a five-byte header (`HBRK` magic + schema
+//! version byte) followed by tagged fields, each `tag: u8 | length: u64
+//! little-endian | payload`, in canonical order — domain, toolchain
+//! fingerprint, SDK fingerprint, argv (typed [`ArgToken`]s), sorted
+//! `(PathToken, Digest)` inputs, sorted key-affecting settings. Nested list
+//! elements carry `u32` little-endian lengths. There is deliberately no
+//! field for absolute paths, mtimes, environment variables, hostnames,
+//! usernames, wall-clock values or hash-map iteration order: none of them
+//! is representable, so none can enter a key (the A.6 exclusions hold by
+//! construction).
+//!
+//! The key string form `hbr:v1:<domain>:<blake3-hex>` is unchanged from the
+//! v1 contract; only the hashed preimage bytes change (ADR-0002 accepts the
+//! invalidation of old keys because no persisted cache has shipped).
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use hbr_fs::PathToken;
+use hbr_fs::{Digest, PathToken};
 
 use crate::domain::Domain;
-use crate::error::CasError;
+use crate::error::{CasError, CasResult};
 
-/// A content-addressed action key: `hbr:v1:<domain>:<blake3-hex>` (§5.2).
-/// The digest is the BLAKE3 hash of the canonical JSON preimage built by
-/// [`ActionKey::build`]. Absolute paths are rewritten to `@repo/...` tokens
-/// before hashing; mtimes, non-whitelisted env, hostname, username,
-/// wall-clock and hash-map iteration order have no field to live in
-/// ([`KeyInput`] is the closed preimage set).
+/// The TLV stream magic that opens every preimage.
+const MAGIC: &[u8; 4] = b"HBRK";
+
+/// The preimage schema version. A bump invalidates every key built under
+/// the previous schema (ADR-0002: acceptable while no cache has shipped).
+pub const SCHEMA_VERSION: u8 = 1;
+
+/// Field tags of the TLV stream, in canonical emission order.
+mod tlv {
+    /// The producer domain (canonical lowercase name).
+    pub const DOMAIN: u8 = 0x01;
+    /// The toolchain fingerprint (UTF-8).
+    pub const TOOLCHAIN_FINGERPRINT: u8 = 0x02;
+    /// The SDK fingerprint (UTF-8).
+    pub const SDK_FINGERPRINT: u8 = 0x03;
+    /// The typed argv elements ([`crate::ArgToken`]s).
+    pub const ARGV: u8 = 0x04;
+    /// The sorted `(PathToken, Digest)` input pairs.
+    pub const INPUTS: u8 = 0x05;
+    /// The sorted key-affecting settings pairs.
+    pub const SETTINGS: u8 = 0x06;
+
+    /// Argv element kinds inside the argv payload.
+    pub const ARG_LIT: u8 = 0x01;
+    /// A validated path token (canonical `@repo/...` / `@cas/...` text).
+    pub const ARG_PATH: u8 = 0x02;
+    /// A CAS-resident input: 32 raw digest bytes.
+    pub const ARG_CAS: u8 = 0x03;
+    /// An output slot: a `u32` little-endian slot number.
+    pub const ARG_OUTPUT_SLOT: u8 = 0x04;
+}
+
+/// A content-addressed action key: `hbr:v1:<domain>:<blake3-hex>` (A.6).
+/// The digest is the BLAKE3 hash of the binary TLV preimage built by
+/// [`KeyBuilder`] and hashed by [`ActionKey::of`]. Absolute paths are
+/// typed into [`PathToken`]s before they can exist; mtimes, non-whitelisted
+/// env, hostname, username, wall-clock and hash-map iteration order have no
+/// field to live in ([`KeyPreimage`] is the closed preimage set).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ActionKey {
     domain: Domain,
@@ -26,82 +75,15 @@ pub struct ActionKey {
 impl ActionKey {
     const PREFIX: &'static str = "hbr:v1:";
 
-    /// Hashes the canonical JSON preimage of `input` (with absolute argv
-    /// paths rewritten to `@repo/...` tokens relative to `root`) into the
-    /// resulting key.
-    ///
-    /// # Errors
-    ///
-    /// [`CasError::UnrewritablePath`] (`HBR-0102`) when an argv element is an
-    /// absolute path outside `root` (or contains `..`), so it cannot become a
-    /// hermetic token.
-    pub fn build(input: &KeyInput, root: &Path) -> Result<Self, CasError> {
-        let preimage = Self::preimage(input, root)?;
-        let digest = blake3::hash(preimage.as_bytes()).to_hex().to_string();
-        Ok(ActionKey {
-            domain: input.domain,
+    /// Hashes the binary TLV preimage into the resulting key. Infallible:
+    /// every preimage field is a validated, hashable type.
+    #[must_use]
+    pub fn of(preimage: &KeyPreimage) -> Self {
+        let digest = blake3::hash(&preimage.encode()).to_hex().to_string();
+        ActionKey {
+            domain: preimage.domain,
             digest,
-        })
-    }
-
-    /// The exact canonical JSON text [`ActionKey::build`] hashes: compact
-    /// separators and structurally sorted keys (the preimage is a
-    /// `BTreeMap`, and the `(PathToken, digest)` inputs are a `BTreeMap`).
-    ///
-    /// The field set is closed per §5.2: domain, toolchain fingerprint, SDK
-    /// fingerprint, normalized argv, sorted inputs, key-affecting settings.
-    ///
-    /// # Errors
-    ///
-    /// [`CasError::UnrewritablePath`] (`HBR-0102`) as for [`ActionKey::build`].
-    ///
-    /// # Panics
-    ///
-    /// Panics only if `serde_json` fails to serialize plain strings and
-    /// `BTreeMap`s, which cannot happen in practice; serialization here has
-    /// no fallible inputs.
-    pub fn preimage(input: &KeyInput, root: &Path) -> Result<String, CasError> {
-        let mut argv = Vec::with_capacity(input.argv.len());
-        for element in &input.argv {
-            argv.push(normalize_arg(element, root)?);
         }
-        let inputs: BTreeMap<String, String> = input
-            .inputs
-            .iter()
-            .map(|(token, digest)| (token.to_string(), digest.clone()))
-            .collect();
-        // A BTreeMap serializes with keys in sorted order: this is the
-        // §5.2 "canonical JSON, sorted keys" contract, structurally.
-        let preimage: BTreeMap<&str, serde_json::Value> = BTreeMap::from([
-            (
-                "argv",
-                serde_json::to_value(argv).expect("argv of plain strings cannot fail to serialize"),
-            ),
-            (
-                "domain",
-                serde_json::Value::String(input.domain.to_string()),
-            ),
-            (
-                "inputs",
-                serde_json::to_value(inputs).expect("a BTreeMap of strings cannot fail"),
-            ),
-            (
-                "sdk_fingerprint",
-                serde_json::Value::String(input.sdk_fingerprint.clone()),
-            ),
-            (
-                "settings",
-                serde_json::to_value(input.settings.clone())
-                    .expect("a BTreeMap of strings cannot fail"),
-            ),
-            (
-                "toolchain_fingerprint",
-                serde_json::Value::String(input.toolchain_fingerprint.clone()),
-            ),
-        ]);
-        serde_json::to_string(&preimage).map_err(|e| CasError::InvalidKey {
-            detail: format!("preimage serialization failed: {e}"),
-        })
     }
 
     /// The key's domain separator.
@@ -160,80 +142,706 @@ impl FromStr for ActionKey {
     }
 }
 
-/// The §5.2 key preimage: the CLOSED set of inputs an [`ActionKey`] may
-/// depend on — domain, toolchain + SDK fingerprints, normalized argv, sorted
-/// `(PathToken, digest)` inputs, and explicit key-affecting settings. There
+/// One typed argv element of a [`KeyPreimage`] (A.6: "argv as typed tokens
+/// `Lit | Path | Cas | OutputSlot`"). The type makes non-hermetic argv
+/// unrepresentable:
+///
+/// # Compile-fail contract (HM-09 A3)
+///
+/// "No constructor accepts an absolute path ..." — a path element arrives
+/// only as a validated [`PathToken`], never as a string, so an absolute
+/// path has no representable form:
+///
+/// ```compile_fail
+/// // `&str` is not a `PathToken`: an absolute path cannot be smuggled in.
+/// let _ = hbr_cas::ArgToken::Path("/absolute/path");
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ArgToken {
+    /// A literal argument (flags, tool names, rewritten prefix-map flags).
+    Lit(String),
+    /// A validated hermetic path token (`@repo/...` or `@cas/...`).
+    Path(PathToken),
+    /// A CAS-resident input identified by content digest.
+    Cas(Digest),
+    /// A declared output slot of the producing action.
+    OutputSlot(u32),
+}
+
+impl ArgToken {
+    /// A literal argument (builder convenience mirroring [`ArgToken::Lit`]).
+    #[must_use]
+    pub fn lit(text: impl Into<String>) -> Self {
+        ArgToken::Lit(text.into())
+    }
+
+    /// The kind tag used in the TLV argv payload.
+    fn kind(&self) -> u8 {
+        match self {
+            ArgToken::Lit(_) => tlv::ARG_LIT,
+            ArgToken::Path(_) => tlv::ARG_PATH,
+            ArgToken::Cas(_) => tlv::ARG_CAS,
+            ArgToken::OutputSlot(_) => tlv::ARG_OUTPUT_SLOT,
+        }
+    }
+
+    /// Appends this element's TLV payload (`kind | u32 length | bytes`).
+    fn encode_into(&self, out: &mut Vec<u8>) {
+        out.push(self.kind());
+        match self {
+            ArgToken::Lit(text) => push_len_bytes(out, text.as_bytes()),
+            ArgToken::Path(token) => push_len_bytes(out, token.to_string().as_bytes()),
+            ArgToken::Cas(digest) => push_len_bytes(out, digest.as_bytes()),
+            ArgToken::OutputSlot(slot) => push_len_bytes(out, &slot.to_le_bytes()),
+        }
+    }
+}
+
+/// The closed preimage field set behind one [`ActionKey`] (A.6): schema
+/// version, domain, toolchain + SDK fingerprints, typed argv, sorted
+/// `(PathToken, Digest)` inputs and explicit key-affecting settings. There
 /// is deliberately no field for environment, stat data, absolute paths,
 /// host/user identity or wall-clock, so none of those can enter a key.
-#[derive(Clone, Debug)]
-pub struct KeyInput {
+///
+/// Build one through [`KeyBuilder`] (or the [`KeyRewriter`] for raw argv);
+/// hash it with [`ActionKey::of`]; render it with [`KeyPreimage::explain`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyPreimage {
+    domain: Domain,
+    schema_version: u8,
+    toolchain_fingerprint: String,
+    sdk_fingerprint: String,
+    argv: Vec<ArgToken>,
+    inputs: BTreeMap<PathToken, Digest>,
+    settings: BTreeMap<String, String>,
+}
+
+impl KeyPreimage {
+    /// The canonical binary TLV encoding of this preimage (schema version
+    /// 1). Deterministic: field order is fixed, list payloads are sorted
+    /// (`BTreeMap`), every integer is little-endian.
+    ///
+    /// # Panics
+    ///
+    /// Panics only if a payload length exceeds `u64::MAX` (or a nested
+    /// element length exceeds `u32::MAX`) — impossible for any argv, input
+    /// set or settings map that fits in addressable memory several times
+    /// over; lengths come from `Vec::len`.
+    #[must_use]
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(MAGIC);
+        out.push(self.schema_version);
+
+        push_field(&mut out, tlv::DOMAIN, self.domain.as_str().as_bytes());
+        push_field(
+            &mut out,
+            tlv::TOOLCHAIN_FINGERPRINT,
+            self.toolchain_fingerprint.as_bytes(),
+        );
+        push_field(
+            &mut out,
+            tlv::SDK_FINGERPRINT,
+            self.sdk_fingerprint.as_bytes(),
+        );
+
+        let mut argv = Vec::new();
+        push_u32(&mut argv, u32_of(self.argv.len()));
+        for element in &self.argv {
+            element.encode_into(&mut argv);
+        }
+        push_field(&mut out, tlv::ARGV, &argv);
+
+        let mut inputs = Vec::new();
+        push_u32(&mut inputs, u32_of(self.inputs.len()));
+        for (token, digest) in &self.inputs {
+            push_len_bytes(&mut inputs, token.to_string().as_bytes());
+            inputs.extend_from_slice(digest.as_bytes());
+        }
+        push_field(&mut out, tlv::INPUTS, &inputs);
+
+        let mut settings = Vec::new();
+        push_u32(&mut settings, u32_of(self.settings.len()));
+        for (key, value) in &self.settings {
+            push_len_bytes(&mut settings, key.as_bytes());
+            push_len_bytes(&mut settings, value.as_bytes());
+        }
+        push_field(&mut out, tlv::SETTINGS, &settings);
+
+        out
+    }
+
+    /// The key this preimage hashes to (`hbr:v1:<domain>:<blake3-hex>`).
+    #[must_use]
+    pub fn key(&self) -> ActionKey {
+        ActionKey::of(self)
+    }
+
     /// The producer domain.
-    pub domain: Domain,
-    /// The toolchain fingerprint (built by hbr-toolchain, HM-06).
-    pub toolchain_fingerprint: String,
-    /// The SDK fingerprint (built by hbr-toolchain, HM-06).
-    pub sdk_fingerprint: String,
-    /// The tool argv; absolute paths are rewritten to `@repo/...` tokens
-    /// relative to `root` when the key is built. Non-absolute elements pass
-    /// through unchanged.
-    pub argv: Vec<String>,
-    /// The sorted `(PathToken, digest)` input files; the digest is the
-    /// content identity (e.g. from `StatCache`), never a stat triple.
-    pub inputs: BTreeMap<PathToken, String>,
-    /// Explicit key-affecting build settings only. Env vars never belong
-    /// here; anything the whitelist allows and that affects output must be
-    /// captured by the toolchain/SDK fingerprints instead.
-    pub settings: BTreeMap<String, String>,
+    #[must_use]
+    pub const fn domain(&self) -> Domain {
+        self.domain
+    }
+
+    /// The preimage schema version this preimage was built under.
+    #[must_use]
+    pub const fn schema_version(&self) -> u8 {
+        self.schema_version
+    }
+
+    /// The toolchain fingerprint.
+    #[must_use]
+    pub fn toolchain_fingerprint(&self) -> &str {
+        &self.toolchain_fingerprint
+    }
+
+    /// The SDK fingerprint.
+    #[must_use]
+    pub fn sdk_fingerprint(&self) -> &str {
+        &self.sdk_fingerprint
+    }
+
+    /// The typed argv elements, in invocation order.
+    #[must_use]
+    pub fn argv(&self) -> &[ArgToken] {
+        &self.argv
+    }
+
+    /// The sorted `(PathToken, Digest)` inputs.
+    #[must_use]
+    pub const fn inputs(&self) -> &BTreeMap<PathToken, Digest> {
+        &self.inputs
+    }
+
+    /// The sorted key-affecting settings.
+    #[must_use]
+    pub const fn settings(&self) -> &BTreeMap<String, String> {
+        &self.settings
+    }
+
+    /// The human-facing JSON rendering of the preimage (A.6: "JSON exists
+    /// only as the `explain` rendering" — feeds `why`, HM-31/HM-108).
+    #[must_use]
+    pub fn explain(&self) -> KeyExplain {
+        let argv: Vec<serde_json::Value> = self
+            .argv
+            .iter()
+            .map(|element| match element {
+                ArgToken::Lit(text) => serde_json::json!({ "kind": "lit", "value": text }),
+                ArgToken::Path(token) => {
+                    serde_json::json!({ "kind": "path", "token": token.to_string() })
+                }
+                ArgToken::Cas(digest) => {
+                    serde_json::json!({ "kind": "cas", "digest": digest.to_hex() })
+                }
+                ArgToken::OutputSlot(slot) => {
+                    serde_json::json!({ "kind": "output_slot", "slot": slot })
+                }
+            })
+            .collect();
+        let inputs: Vec<serde_json::Value> = self
+            .inputs
+            .iter()
+            .map(|(token, digest)| {
+                serde_json::json!({ "token": token.to_string(), "digest": digest.to_hex() })
+            })
+            .collect();
+        KeyExplain {
+            value: serde_json::json!({
+                "schema_version": self.schema_version,
+                "domain": self.domain.to_string(),
+                "toolchain_fingerprint": self.toolchain_fingerprint,
+                "sdk_fingerprint": self.sdk_fingerprint,
+                "argv": argv,
+                "inputs": inputs,
+                "settings": self.settings,
+            }),
+        }
+    }
+
+    /// Names the first differing preimage field between `self` and `other`
+    /// (HM-09 A4), walking the canonical field order — schema version,
+    /// domain, toolchain fingerprint, SDK fingerprint, argv (by index),
+    /// inputs (by sorted token), settings (by sorted key). Identical
+    /// preimages produce [`Option::None`].
+    #[must_use]
+    pub fn explain_diff(&self, other: &KeyPreimage) -> Option<KeyDiff> {
+        if self.schema_version != other.schema_version {
+            return Some(KeyDiff::new(
+                KeyField::SchemaVersion,
+                format!(
+                    "schema version {} vs {}",
+                    self.schema_version, other.schema_version
+                ),
+            ));
+        }
+        if self.domain != other.domain {
+            return Some(KeyDiff::new(
+                KeyField::Domain,
+                format!("{} vs {}", self.domain, other.domain),
+            ));
+        }
+        if self.toolchain_fingerprint != other.toolchain_fingerprint {
+            return Some(KeyDiff::new(
+                KeyField::ToolchainFingerprint,
+                format!(
+                    "{:?} vs {:?}",
+                    self.toolchain_fingerprint, other.toolchain_fingerprint
+                ),
+            ));
+        }
+        if self.sdk_fingerprint != other.sdk_fingerprint {
+            return Some(KeyDiff::new(
+                KeyField::SdkFingerprint,
+                format!("{:?} vs {:?}", self.sdk_fingerprint, other.sdk_fingerprint),
+            ));
+        }
+        diff_argv(&self.argv, &other.argv)
+            .or_else(|| diff_inputs(&self.inputs, &other.inputs))
+            .or_else(|| diff_settings(&self.settings, &other.settings))
+    }
 }
 
-/// Rewrites one argv element: absolute paths under `root` become `@repo/...`
-/// tokens; `*-prefix-map` flags (`<flag>=<path>=<replacement>`, e.g.
-/// `-fdebug-prefix-map=/worktree=@repo`, the §6.2 compile flags) get their
-/// embedded path rewritten the same way, so the worktree root never enters
-/// a preimage through them; anything absolute that cannot be rewritten is
-/// rejected; relative elements pass through.
-fn normalize_arg(element: &str, root: &Path) -> Result<String, CasError> {
-    if let Some((flag, rest)) = element.split_once('=')
-        && flag.starts_with('-')
-        && flag.ends_with("prefix-map")
-    {
-        let (path, replacement) = rest.split_once('=').ok_or_else(|| CasError::InvalidKey {
-            detail: format!("prefix-map flag needs <path>=<replacement>: {element}"),
-        })?;
-        let token = normalize_embedded_path(path, root)?;
-        return Ok(format!("{flag}={token}={replacement}"));
-    }
-    let path = Path::new(element);
-    if !path.is_absolute() {
-        return Ok(element.to_owned());
-    }
-    let token = PathToken::relative_to(root, path).map_err(|_| CasError::UnrewritablePath {
-        path: element.to_owned(),
-    })?;
-    Ok(token.to_string())
+/// The human-facing JSON rendering of a [`KeyPreimage`]
+/// ([`KeyPreimage::explain`]).
+#[derive(Clone, Debug)]
+pub struct KeyExplain {
+    value: serde_json::Value,
 }
 
-/// Normalizes one embedded prefix-map path: the worktree root itself
-/// renders as `@repo` (the token stem), absolute paths under `root` become
-/// tokens, relative paths pass through verbatim.
-fn normalize_embedded_path(path: &str, root: &Path) -> Result<String, CasError> {
-    let candidate = Path::new(path);
-    if candidate == root {
-        return Ok("@repo".to_owned());
+impl KeyExplain {
+    /// The compact JSON text of the preimage rendering.
+    ///
+    /// # Errors
+    ///
+    /// [`CasError::InvalidKey`] (`HBR-0101`) if `serde_json` cannot
+    /// serialize the value — impossible for a value built from plain
+    /// strings, numbers and `BTreeMap`s; kept for the error contract.
+    pub fn to_json_string(&self) -> CasResult<String> {
+        serde_json::to_string(&self.value).map_err(|e| CasError::InvalidKey {
+            detail: format!("explain serialization failed: {e}"),
+        })
     }
-    if candidate.is_absolute() {
-        let token =
-            PathToken::relative_to(root, candidate).map_err(|_| CasError::UnrewritablePath {
-                path: path.to_owned(),
+
+    /// The rendered JSON value.
+    #[must_use]
+    pub const fn value(&self) -> &serde_json::Value {
+        &self.value
+    }
+}
+
+/// One field of a [`KeyPreimage`], named by [`KeyPreimage::explain_diff`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeyField {
+    /// The schema version byte.
+    SchemaVersion,
+    /// The producer domain.
+    Domain,
+    /// The toolchain fingerprint.
+    ToolchainFingerprint,
+    /// The SDK fingerprint.
+    SdkFingerprint,
+    /// An argv element, by index.
+    Argv {
+        /// The index of the first differing element.
+        index: usize,
+    },
+    /// An input pair, by token.
+    Inputs {
+        /// The token of the first differing input.
+        token: String,
+    },
+    /// A settings entry, by key.
+    Settings {
+        /// The key of the first differing setting.
+        key: String,
+    },
+}
+
+impl fmt::Display for KeyField {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            KeyField::SchemaVersion => f.write_str("schema_version"),
+            KeyField::Domain => f.write_str("domain"),
+            KeyField::ToolchainFingerprint => f.write_str("toolchain_fingerprint"),
+            KeyField::SdkFingerprint => f.write_str("sdk_fingerprint"),
+            KeyField::Argv { index } => write!(f, "argv[{index}]"),
+            KeyField::Inputs { token } => write!(f, "inputs[{token}]"),
+            KeyField::Settings { key } => write!(f, "settings[{key}]"),
+        }
+    }
+}
+
+/// The first difference between two preimages, as produced by
+/// [`KeyPreimage::explain_diff`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyDiff {
+    /// The first differing field, in canonical order.
+    pub field: KeyField,
+    /// A human-readable description of the difference.
+    pub detail: String,
+}
+
+impl KeyDiff {
+    fn new(field: KeyField, detail: String) -> Self {
+        KeyDiff { field, detail }
+    }
+}
+
+impl fmt::Display for KeyDiff {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "first differing preimage field: {}: {}",
+            self.field, self.detail
+        )
+    }
+}
+
+/// A one-line description of an argv element for diff details.
+fn explain_arg(element: &ArgToken) -> String {
+    match element {
+        ArgToken::Lit(text) => format!("lit {text:?}"),
+        ArgToken::Path(token) => format!("path {token}"),
+        ArgToken::Cas(digest) => format!("cas {}", digest.to_hex()),
+        ArgToken::OutputSlot(slot) => format!("output slot {slot}"),
+    }
+}
+
+/// The first argv difference, by index ([`KeyPreimage::explain_diff`]).
+fn diff_argv(mine: &[ArgToken], theirs: &[ArgToken]) -> Option<KeyDiff> {
+    let longest = mine.len().max(theirs.len());
+    for index in 0..longest {
+        match (mine.get(index), theirs.get(index)) {
+            (Some(this), Some(that)) if this == that => {}
+            (Some(this), Some(that)) => {
+                return Some(KeyDiff::new(
+                    KeyField::Argv { index },
+                    format!("{} vs {}", explain_arg(this), explain_arg(that)),
+                ));
+            }
+            (Some(_), None) | (None, Some(_)) => {
+                return Some(KeyDiff::new(
+                    KeyField::Argv { index },
+                    "one preimage ends here".to_owned(),
+                ));
+            }
+            (None, None) => unreachable!("the loop is bounded by the longer argv"),
+        }
+    }
+    None
+}
+
+/// The first input difference, by sorted token ([`KeyPreimage::explain_diff`]).
+fn diff_inputs(
+    mine: &BTreeMap<PathToken, Digest>,
+    theirs: &BTreeMap<PathToken, Digest>,
+) -> Option<KeyDiff> {
+    for (token, this) in mine {
+        match theirs.get(token) {
+            Some(that) if that == this => {}
+            Some(that) => {
+                return Some(KeyDiff::new(
+                    KeyField::Inputs {
+                        token: token.to_string(),
+                    },
+                    format!("digest {} vs {}", this.to_hex(), that.to_hex()),
+                ));
+            }
+            None => {
+                return Some(KeyDiff::new(
+                    KeyField::Inputs {
+                        token: token.to_string(),
+                    },
+                    "input missing from the other preimage".to_owned(),
+                ));
+            }
+        }
+    }
+    for token in theirs.keys() {
+        if !mine.contains_key(token) {
+            return Some(KeyDiff::new(
+                KeyField::Inputs {
+                    token: token.to_string(),
+                },
+                "input missing from this preimage".to_owned(),
+            ));
+        }
+    }
+    None
+}
+
+/// The first settings difference, by sorted key ([`KeyPreimage::explain_diff`]).
+fn diff_settings(
+    mine: &BTreeMap<String, String>,
+    theirs: &BTreeMap<String, String>,
+) -> Option<KeyDiff> {
+    for (key, this) in mine {
+        match theirs.get(key) {
+            Some(that) if that == this => {}
+            Some(that) => {
+                return Some(KeyDiff::new(
+                    KeyField::Settings { key: key.clone() },
+                    format!("{this:?} vs {that:?}"),
+                ));
+            }
+            None => {
+                return Some(KeyDiff::new(
+                    KeyField::Settings { key: key.clone() },
+                    "setting missing from the other preimage".to_owned(),
+                ));
+            }
+        }
+    }
+    for key in theirs.keys() {
+        if !mine.contains_key(key) {
+            return Some(KeyDiff::new(
+                KeyField::Settings { key: key.clone() },
+                "setting missing from this preimage".to_owned(),
+            ));
+        }
+    }
+    None
+}
+
+/// Collects a [`KeyPreimage`] field by field (HM-09: "`KeyBuilder` with typed
+/// `ArgToken`s so an absolute path cannot be constructed").
+///
+/// # Compile-fail contract (HM-09 A3)
+///
+/// "No constructor accepts an absolute path, a parent-dir component, a
+/// timestamp type, or an unsorted collection" — paths arrive only as
+/// validated [`PathToken`]s (which reject absolute paths and `..`), there
+/// is no timestamp-taking constructor and no unsorted-collection
+/// constructor (inputs and settings are added pair by pair and sorted by
+/// construction):
+///
+/// ```compile_fail
+/// // No timestamp constructor exists: wall-clock data cannot enter a key.
+/// let _ = hbr_cas::KeyBuilder::new(hbr_cas::Domain::Clang)
+///     .created_at(std::time::SystemTime::now());
+/// ```
+///
+/// ```compile_fail
+/// // No unsorted-collection constructor exists: inputs are added pair by
+/// // pair, and the preimage stores them in a sorted map.
+/// let _ = hbr_cas::KeyBuilder::new(hbr_cas::Domain::Clang)
+///     .inputs(std::collections::HashMap::<String, String>::new());
+/// ```
+#[derive(Clone, Debug)]
+pub struct KeyBuilder {
+    domain: Domain,
+    toolchain_fingerprint: String,
+    sdk_fingerprint: String,
+    argv: Vec<ArgToken>,
+    inputs: BTreeMap<PathToken, Digest>,
+    settings: BTreeMap<String, String>,
+}
+
+impl KeyBuilder {
+    /// Starts a preimage for `domain`.
+    #[must_use]
+    pub fn new(domain: Domain) -> Self {
+        KeyBuilder {
+            domain,
+            toolchain_fingerprint: String::new(),
+            sdk_fingerprint: String::new(),
+            argv: Vec::new(),
+            inputs: BTreeMap::new(),
+            settings: BTreeMap::new(),
+        }
+    }
+
+    /// Sets the toolchain fingerprint.
+    #[must_use]
+    pub fn toolchain_fingerprint(mut self, fingerprint: impl Into<String>) -> Self {
+        self.toolchain_fingerprint = fingerprint.into();
+        self
+    }
+
+    /// Sets the SDK fingerprint.
+    #[must_use]
+    pub fn sdk_fingerprint(mut self, fingerprint: impl Into<String>) -> Self {
+        self.sdk_fingerprint = fingerprint.into();
+        self
+    }
+
+    /// Appends one typed argv element.
+    #[must_use]
+    pub fn arg(mut self, element: ArgToken) -> Self {
+        self.argv.push(element);
+        self
+    }
+
+    /// Appends several typed argv elements, in order.
+    #[must_use]
+    pub fn args(mut self, elements: impl IntoIterator<Item = ArgToken>) -> Self {
+        self.argv.extend(elements);
+        self
+    }
+
+    /// Adds one sorted `(PathToken, Digest)` input. Adding the same token
+    /// again replaces its digest (last write wins, deterministically).
+    #[must_use]
+    pub fn input(mut self, token: PathToken, digest: Digest) -> Self {
+        self.inputs.insert(token, digest);
+        self
+    }
+
+    /// Adds one key-affecting setting. Adding the same key again replaces
+    /// its value (last write wins, deterministically).
+    #[must_use]
+    pub fn setting(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.settings.insert(key.into(), value.into());
+        self
+    }
+
+    /// Finishes the preimage. Infallible: every field is a validated type,
+    /// and ordering is enforced by the sorted maps.
+    #[must_use]
+    pub fn build(self) -> KeyPreimage {
+        KeyPreimage {
+            domain: self.domain,
+            schema_version: SCHEMA_VERSION,
+            toolchain_fingerprint: self.toolchain_fingerprint,
+            sdk_fingerprint: self.sdk_fingerprint,
+            argv: self.argv,
+            inputs: self.inputs,
+            settings: self.settings,
+        }
+    }
+}
+
+/// Rewrites raw argv elements into typed [`ArgToken`]s against a worktree
+/// root (HM-09: "Rewriter for prefix-map rewriting"). This is the only
+/// sanctioned bridge from string argv to the typed preimage:
+///
+/// - a `<flag>=<path>=<replacement>` prefix-map flag (e.g.
+///   `-fdebug-prefix-map=/worktree=@repo`, the A.6 compile flags) has its
+///   embedded path rewritten the same way, so the worktree root never
+///   enters a preimage through it;
+/// - an absolute path under `root` becomes a [`ArgToken::Path`] token;
+/// - anything absolute that cannot be rewritten is rejected (HBR-0102);
+/// - relative elements pass through as [`ArgToken::Lit`].
+#[derive(Clone, Debug)]
+pub struct KeyRewriter {
+    root: PathBuf,
+}
+
+impl KeyRewriter {
+    /// A rewriter that normalizes absolute paths against `root`.
+    #[must_use]
+    pub fn new(root: &Path) -> Self {
+        KeyRewriter {
+            root: root.to_path_buf(),
+        }
+    }
+
+    /// Rewrites one argv element into a typed token.
+    ///
+    /// # Errors
+    ///
+    /// [`CasError::InvalidKey`] (`HBR-0101`) when a prefix-map flag is
+    /// malformed; [`CasError::UnrewritablePath`] (`HBR-0102`) when an
+    /// absolute path (or a `..` component) escapes the worktree root.
+    pub fn rewrite(&self, element: &str) -> CasResult<ArgToken> {
+        if let Some((flag, rest)) = element.split_once('=')
+            && flag.starts_with('-')
+            && flag.ends_with("prefix-map")
+        {
+            let (path, replacement) = rest.split_once('=').ok_or_else(|| CasError::InvalidKey {
+                detail: format!("prefix-map flag needs <path>=<replacement>: {element}"),
             })?;
-        return Ok(token.to_string());
+            let token = self.rewrite_embedded_path(path)?;
+            return Ok(ArgToken::Lit(format!("{flag}={token}={replacement}")));
+        }
+        let path = Path::new(element);
+        if !path.is_absolute() {
+            return Ok(ArgToken::Lit(element.to_owned()));
+        }
+        let token =
+            PathToken::relative_to(&self.root, path).map_err(|_| CasError::UnrewritablePath {
+                path: element.to_owned(),
+            })?;
+        Ok(ArgToken::Path(token))
     }
-    if path.is_empty() {
-        return Err(CasError::InvalidKey {
-            detail: "prefix-map flag carries an empty path".to_owned(),
-        });
+
+    /// Rewrites a whole argv, in order (the common call shape for actions
+    /// that still hold string argv).
+    ///
+    /// # Errors
+    ///
+    /// As [`KeyRewriter::rewrite`]; the first failing element fails the
+    /// whole argv.
+    pub fn rewrite_argv(&self, elements: &[String]) -> CasResult<Vec<ArgToken>> {
+        elements
+            .iter()
+            .map(|element| self.rewrite(element))
+            .collect()
     }
-    Ok(path.to_owned())
+
+    /// Normalizes one embedded prefix-map path: the worktree root itself
+    /// renders as `@repo` (the token stem), absolute paths under `root`
+    /// become tokens, relative paths pass through verbatim.
+    fn rewrite_embedded_path(&self, path: &str) -> CasResult<String> {
+        let candidate = Path::new(path);
+        if candidate == self.root {
+            return Ok("@repo".to_owned());
+        }
+        if candidate.is_absolute() {
+            let token = PathToken::relative_to(&self.root, candidate).map_err(|_| {
+                CasError::UnrewritablePath {
+                    path: path.to_owned(),
+                }
+            })?;
+            return Ok(token.to_string());
+        }
+        if path.is_empty() {
+            return Err(CasError::InvalidKey {
+                detail: "prefix-map flag carries an empty path".to_owned(),
+            });
+        }
+        Ok(path.to_owned())
+    }
+}
+
+/// Appends `tag | u64 LE length | payload` (the ADR-0002 field shape).
+fn push_field(out: &mut Vec<u8>, tag: u8, payload: &[u8]) {
+    out.push(tag);
+    out.extend_from_slice(&u64_of(payload.len()).to_le_bytes());
+    out.extend_from_slice(payload);
+}
+
+/// Appends `u32 LE length | bytes` (the nested element shape).
+fn push_len_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.extend_from_slice(&u32_of(bytes.len()).to_le_bytes());
+    out.extend_from_slice(bytes);
+}
+
+/// Appends a `u32` little-endian count.
+fn push_u32(out: &mut Vec<u8>, value: u32) {
+    out.extend_from_slice(&value.to_le_bytes());
+}
+
+/// Narrows a payload length to `u64`.
+///
+/// # Panics
+///
+/// Panics only when a length exceeds `u64::MAX`, which no addressable
+/// payload reaches.
+fn u64_of(len: usize) -> u64 {
+    u64::try_from(len).expect("payload length fits u64")
+}
+
+/// Narrows a payload length to `u32`.
+///
+/// # Panics
+///
+/// Panics only when a length exceeds `u32::MAX`, which no single argv
+/// element, token string or settings entry reaches (a 4 GiB argv element is
+/// not a buildable invocation).
+fn u32_of(len: usize) -> u32 {
+    u32::try_from(len).expect("nested element length fits u32")
 }
 
 #[cfg(test)]
@@ -241,32 +849,96 @@ mod tests {
     use super::*;
 
     #[test]
-    fn normalize_arg_rewrites_under_root_and_rejects_the_rest() {
+    fn rewriter_types_absolute_paths_and_rejects_the_rest() {
         let root = Path::new("/tmp/fake-root");
+        let rewriter = KeyRewriter::new(root);
         assert_eq!(
-            normalize_arg("/tmp/fake-root/src/main.swift", root).expect("rewritten"),
-            "@repo/src/main.swift"
+            rewriter
+                .rewrite("/tmp/fake-root/src/main.swift")
+                .expect("rewritten"),
+            ArgToken::Path(PathToken::new("src/main.swift").expect("valid token"))
         );
         assert_eq!(
-            normalize_arg("-Onone", root).expect("flag passes through"),
-            "-Onone"
+            rewriter.rewrite("-Onone").expect("flag passes through"),
+            ArgToken::Lit("-Onone".to_owned())
         );
         assert_eq!(
-            normalize_arg("-fdebug-prefix-map=/tmp/fake-root=@repo", root).expect("rewritten"),
-            "-fdebug-prefix-map=@repo=@repo",
-            "the §6.2 prefix-map flags must not carry the worktree root into a preimage"
+            rewriter
+                .rewrite("-fdebug-prefix-map=/tmp/fake-root=@repo")
+                .expect("rewritten"),
+            ArgToken::Lit("-fdebug-prefix-map=@repo=@repo".to_owned()),
+            "the A.6 prefix-map flags must not carry the worktree root into a preimage"
         );
         assert_eq!(
-            normalize_arg("-file-prefix-map=rel/sub=@repo", root).expect("relative stays"),
-            "-file-prefix-map=rel/sub=@repo"
+            rewriter
+                .rewrite("-file-prefix-map=rel/sub=@repo")
+                .expect("relative stays"),
+            ArgToken::Lit("-file-prefix-map=rel/sub=@repo".to_owned())
         );
-        let malformed = normalize_arg("-fdebug-prefix-map=only-path", root)
+        let malformed = rewriter
+            .rewrite("-fdebug-prefix-map=only-path")
             .expect_err("missing replacement half");
         assert_eq!(malformed.diagnostic().code().to_string(), "HBR-0101");
-        let outside = normalize_arg("/etc/passwd", root).expect_err("outside root");
+        let outside = rewriter.rewrite("/etc/passwd").expect_err("outside root");
         assert_eq!(outside.diagnostic().code().to_string(), "HBR-0102");
-        let escaped = normalize_arg("/tmp/fake-root/../escapee", root)
+        let escaped = rewriter
+            .rewrite("/tmp/fake-root/../escapee")
             .expect_err("'..' must not normalize into a token");
         assert_eq!(escaped.diagnostic().code().to_string(), "HBR-0102");
+    }
+
+    #[test]
+    fn schema_version_constant_matches_the_header_byte() {
+        assert_eq!(SCHEMA_VERSION, 1, "the first TLV schema is version 1");
+        let preimage = KeyBuilder::new(Domain::Link).build();
+        let bytes = preimage.encode();
+        assert_eq!(&bytes[0..4], MAGIC);
+        assert_eq!(bytes[4], SCHEMA_VERSION);
+        // An empty preimage still emits every field, with empty payloads.
+        for tag in [tlv::DOMAIN, tlv::ARGV, tlv::INPUTS, tlv::SETTINGS] {
+            assert!(
+                bytes.windows(1).any(|window| window[0] == tag),
+                "field tag {tag:#x} is always emitted"
+            );
+        }
+    }
+
+    #[test]
+    fn display_and_fromstr_round_trip_the_canonical_key_form() {
+        let preimage = KeyBuilder::new(Domain::Bundle)
+            .toolchain_fingerprint("t")
+            .build();
+        let key = preimage.key();
+        let text = key.to_string();
+        let parsed: ActionKey = text.parse().expect("canonical text parses");
+        assert_eq!(parsed, key);
+        assert_eq!(parsed.domain(), Domain::Bundle);
+
+        let uppercase = ActionKey::from_str(&format!("hbr:v1:bundle:{}", "A".repeat(64)))
+            .expect_err("uppercase hex is refused");
+        assert_eq!(uppercase.diagnostic().code().to_string(), "HBR-0101");
+        let short = ActionKey::from_str("hbr:v1:bundle:ab").expect_err("short digest refused");
+        assert_eq!(short.diagnostic().code().to_string(), "HBR-0101");
+        let prefixless = ActionKey::from_str("bundle:ab").expect_err("prefix required");
+        assert_eq!(prefixless.diagnostic().code().to_string(), "HBR-0101");
+    }
+
+    #[test]
+    fn explain_renders_every_typed_arg_kind() {
+        let preimage = KeyBuilder::new(Domain::Scan)
+            .arg(ArgToken::lit("-Onone"))
+            .arg(ArgToken::Path(
+                PathToken::new("src/a.swift").expect("token"),
+            ))
+            .arg(ArgToken::Cas(Digest::of_bytes(b"cas payload")))
+            .arg(ArgToken::OutputSlot(3))
+            .build();
+        let json = preimage.explain().to_json_string().expect("renders");
+        assert!(json.contains("\"kind\":\"lit\""), "{json}");
+        assert!(json.contains("\"kind\":\"path\""), "{json}");
+        assert!(json.contains("\"kind\":\"cas\""), "{json}");
+        assert!(json.contains("\"kind\":\"output_slot\""), "{json}");
+        assert!(json.contains("\"slot\":3"), "{json}");
+        assert!(json.contains("\"schema_version\":1"), "{json}");
     }
 }
