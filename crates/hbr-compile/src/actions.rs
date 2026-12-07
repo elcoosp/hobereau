@@ -17,7 +17,7 @@ use hbr_cas::{ActionKey, Domain, KeyBuilder, KeyRewriter};
 use hbr_diag::Diagnostic;
 use hbr_exec::{EnvPolicy, ToolDriver, ToolRequest, ToolResponse};
 use hbr_fs::{Digest, PathToken, StatCache, write_atomic};
-use hbr_graph::{Action, ActionId, ActionOutput, ExecCtx};
+use hbr_graph::{Action, ActionId, ActionKind, ActionOutput, ExecCtx};
 
 use crate::error::{CompileError, CompileResult};
 use crate::filemap::{module_map_file, output_file_map};
@@ -585,6 +585,10 @@ pub fn swift_module_actions(
 }
 
 impl Action for ClangAction {
+    fn kind(&self) -> ActionKind {
+        ActionKind::compile()
+    }
+
     fn id(&self) -> ActionId {
         self.id.clone()
     }
@@ -606,6 +610,10 @@ impl Action for ClangAction {
 }
 
 impl Action for SwiftcAction {
+    fn kind(&self) -> ActionKind {
+        ActionKind::compile()
+    }
+
     fn id(&self) -> ActionId {
         self.id.clone()
     }
@@ -628,6 +636,10 @@ impl Action for SwiftcAction {
 }
 
 impl Action for ScanAction {
+    fn kind(&self) -> ActionKind {
+        ActionKind::custom("scan")
+    }
+
     fn id(&self) -> ActionId {
         self.id.clone()
     }
@@ -657,6 +669,10 @@ impl Action for ScanAction {
 }
 
 impl Action for SwiftModuleAction {
+    fn kind(&self) -> ActionKind {
+        ActionKind::custom("module")
+    }
+
     fn id(&self) -> ActionId {
         self.id.clone()
     }
