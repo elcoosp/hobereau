@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex};
 
 use hbr_cas::{ActionKey, ArgToken, CasStore, Domain, KeyBuilder};
 use hbr_diag::{Code, Diagnostic};
-use hbr_graph::{Action, ActionGraph, ActionId, ActionOutput, ExecCtx, Journal, Scheduler};
+use hbr_events::{BuildId, Journal};
+use hbr_graph::{Action, ActionGraph, ActionId, ActionOutput, ExecCtx, Scheduler};
 
 fn scratch(label: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("hbr-graph-sched-{label}-{}", std::process::id()));
@@ -76,6 +77,10 @@ impl Action for FakeAction {
         self.id.clone()
     }
 
+    fn kind(&self) -> hbr_graph::ActionKind {
+        hbr_graph::ActionKind::compile()
+    }
+
     fn key(&self) -> ActionKey {
         self.key.clone()
     }
@@ -138,12 +143,23 @@ struct Fixture {
 fn fixture(label: &str) -> Fixture {
     let cache = scratch(label);
     let cas = Arc::new(CasStore::open(&cache).expect("store opens"));
-    let journal = Arc::new(Journal::open(&cache, "sched-test").expect("journal opens"));
+    let journal = Arc::new(
+        Journal::open(&cache, &BuildId::parse("sched-test").expect("id")).expect("journal opens"),
+    );
     Fixture {
         cas,
         journal,
         cache,
     }
+}
+
+/// Closes the fixture's journal: the MPSC drains and the file is complete
+/// before the test reads it back.
+fn close_journal(journal: Arc<Journal>) {
+    Arc::try_unwrap(journal)
+        .expect("the scheduler released its journal reference")
+        .close()
+        .expect("journal drains and closes");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -164,7 +180,7 @@ async fn a1_cached_action_run_is_never_called() {
         Arc::clone(&fx.cas),
         Arc::clone(&fx.journal),
         2,
-        "cached-build",
+        BuildId::parse("cached-build").expect("id"),
         &fx.cache,
     )
     .run()
@@ -192,14 +208,16 @@ async fn a1_cache_hit_short_circuits_before_run_and_journals_the_key() {
         Arc::clone(&fx.cas),
         Arc::clone(&fx.journal),
         2,
-        "hit-build",
+        BuildId::parse("hit-build").expect("id"),
         &fx.cache,
     )
     .run()
     .await
     .expect("runs");
 
-    let text = std::fs::read_to_string(fx.journal.path()).expect("journal readable");
+    close_journal(fx.journal);
+    let text = std::fs::read_to_string(fx.cache.join("journals").join("sched-test.ndjson"))
+        .expect("journal readable");
     assert!(
         text.contains("\"cache_hit\""),
         "a cache_hit event is journalled: {text}"
@@ -229,7 +247,7 @@ async fn a2_diamond_executes_each_action_once_deps_before_dependents() {
         Arc::clone(&fx.cas),
         Arc::clone(&fx.journal),
         2,
-        "diamond-build",
+        BuildId::parse("diamond-build").expect("id"),
         &fx.cache,
     )
     .run()
@@ -270,7 +288,9 @@ async fn a2_diamond_executes_each_action_once_deps_before_dependents() {
     assert_eq!(sink_events[0], "start:sink");
     // The sink cannot have started before either branch ended: the scheduler
     // is wave-based, and its first journal event for the sink is a start.
-    let journal = std::fs::read_to_string(fx.journal.path()).expect("journal");
+    close_journal(fx.journal);
+    let journal = std::fs::read_to_string(fx.cache.join("journals").join("sched-test.ndjson"))
+        .expect("journal");
     let sink_start = journal
         .lines()
         .position(|line| line.contains("\"action_start\"") && line.contains("sink"))
@@ -311,7 +331,7 @@ async fn a2_failed_action_cancels_downstream_and_emits_hbr_coded_diagnostic() {
         Arc::clone(&fx.cas),
         Arc::clone(&fx.journal),
         2,
-        "fail-build",
+        BuildId::parse("fail-build").expect("id"),
         &fx.cache,
     )
     .run()
@@ -345,7 +365,9 @@ async fn a2_failed_action_cancels_downstream_and_emits_hbr_coded_diagnostic() {
     );
 
     // The journal records the failure diagnostic with its code.
-    let journal = std::fs::read_to_string(fx.journal.path()).expect("journal");
+    close_journal(fx.journal);
+    let journal = std::fs::read_to_string(fx.cache.join("journals").join("sched-test.ndjson"))
+        .expect("journal");
     assert!(
         journal.contains("\"diagnostic\"") && journal.contains("HBR-0004"),
         "the failure is journalled as a diagnostic event: {journal}"
@@ -370,7 +392,7 @@ async fn scheduler_rejects_unknown_deps_with_hbr_0201() {
         Arc::clone(&fx.cas),
         Arc::clone(&fx.journal),
         2,
-        "unknown-dep-build",
+        BuildId::parse("unknown-dep-build").expect("id"),
         &fx.cache,
     )
     .run()
