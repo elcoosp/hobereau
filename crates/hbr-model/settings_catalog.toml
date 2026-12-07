@@ -1,0 +1,111 @@
+# The hbr-model settings catalog (HM-19): the known build settings, their
+# types, defaults and per-row attribution. First-party, append-only data
+# (like the diagnostic registry): rows come from the open-source Swift
+# Build spec data verified in spike S9 (docs/adr/0016) or from the
+# Apple-documented default. `builtin = true` rows are computed by
+# `SettingsContext::builtin_values` and must stay in sync with it (a
+# drift test pins both directions).
+
+[[entry]]
+name = "BUILT_PRODUCTS_DIR"
+type = "path"
+default = "$(CONFIGURATION_BUILD_DIR)"
+builtin = true
+attribution = "swift-build CoreBuildSystem.xcspec: DefaultValue = $(CONFIGURATION_BUILD_DIR)"
+
+[[entry]]
+name = "BUILD_DIR"
+type = "path"
+builtin = true
+attribution = "swift-build CoreBuildSystem.xcspec: CONFIGURATION_BUILD_DIR defaults to $(BUILD_DIR); hobereau roots it under the hermetic .hobereau/build tree (ADR-0016)"
+
+[[entry]]
+name = "CONFIGURATION"
+type = "string"
+builtin = true
+attribution = "swift-build build-system macro (the active configuration); computed hermetically by SettingsContext"
+
+[[entry]]
+name = "CONFIGURATION_BUILD_DIR"
+type = "path"
+default = "$(BUILD_DIR)"
+builtin = true
+attribution = "swift-build CoreBuildSystem.xcspec: DefaultValue = $(BUILD_DIR)"
+
+[[entry]]
+name = "DERIVED_FILE_DIR"
+type = "path"
+default = "$(TEMP_DIR)/DerivedSources"
+builtin = true
+attribution = "swift-build CoreBuildSystem.xcspec: DefaultValue = $(TEMP_DIR)/DerivedSources"
+
+[[entry]]
+name = "OBJROOT"
+type = "path"
+builtin = true
+attribution = "swift-build build-system macro (intermediates root); hobereau roots it under .hobereau/build/<configuration>/obj (ADR-0016)"
+
+[[entry]]
+name = "PLATFORM_NAME"
+type = "string"
+builtin = true
+attribution = "swift-build build-system macro (the active platform); phase 1 is macOS-only, HM-66 widens the set"
+
+[[entry]]
+name = "PRODUCT_MODULE_NAME"
+type = "string"
+default = "$(PRODUCT_NAME:c99extidentifier)"
+builtin = false
+attribution = "Apple build-settings reference: the Swift/C module name defaults to the c99extidentifier of PRODUCT_NAME"
+
+[[entry]]
+name = "PRODUCT_NAME"
+type = "string"
+default = "$(TARGET_NAME)"
+builtin = false
+attribution = "Apple build-settings reference: the product name defaults to the target name"
+
+[[entry]]
+name = "PROJECT_NAME"
+type = "string"
+builtin = true
+attribution = "swift-build build-system macro (the enclosing project); computed from SettingsContext"
+
+[[entry]]
+name = "SRCROOT"
+type = "path"
+builtin = true
+attribution = "swift-build build-system macro (the project root); hobereau pins it to the workspace-relative '.' so no absolute checkout path enters a key (HM-19 A4)"
+
+[[entry]]
+name = "SYMROOT"
+type = "path"
+builtin = true
+attribution = "swift-build build-system macro (build root); hobereau pins it to the hermetic .hobereau/build (ADR-0016)"
+
+[[entry]]
+name = "TARGET_NAME"
+type = "string"
+builtin = true
+attribution = "swift-build build-system macro (the building target); computed from SettingsContext"
+
+[[entry]]
+name = "TEMP_DIR"
+type = "path"
+default = "$(OBJROOT)/$(TARGET_NAME)"
+builtin = true
+attribution = "swift-build CoreBuildSystem.xcspec: TEMP_DIR defaults to $(TARGET_TEMP_DIR) and DERIVED_FILE_DIR to $(TEMP_DIR)/DerivedSources; hobereau uses the hermetic per-target path"
+
+[[entry]]
+name = "MACOSX_DEPLOYMENT_TARGET"
+type = "string"
+default = "13.0"
+builtin = false
+attribution = "hobereau phase-1 default: Target::new pins min_os 13.0 (HM-18); the catalog mirrors it"
+
+[[entry]]
+name = "SWIFT_VERSION"
+type = "string"
+default = "5.0"
+builtin = false
+attribution = "Apple build-settings reference: new Xcode targets default to Swift language version 5.0"
