@@ -1,8 +1,9 @@
-//! HM-06 probe contract tests.
-//!
-//! Plan pin (docs/ARCHITECTURE.md §12, HM-06 A1): "When `DEVELOPER_DIR` is
-//! set, the probe reads it directly and never spawns `xcrun` (`FakeDriver`
-//! asserts zero xcrun calls)."
+// HM-16 probe contract tests (re-anchored from the archived v1 §12/HM-06
+// pins — the implementation is the same seam, the plan ids moved).
+//
+// Plan pin (milestones/HM-16.md A1): "When DEVELOPER_DIR is set, the probe
+// reads it directly and never spawns xcrun (FakeDriver asserts zero xcrun
+// calls)."
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
