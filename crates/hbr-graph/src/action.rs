@@ -2,11 +2,15 @@
 //! (docs/ARCHITECTURE.md A.6 Graph contract).
 
 use std::fmt;
+use std::sync::Arc;
 
 use hbr_cas::ActionKey;
 use hbr_diag::Diagnostic;
+use hbr_events::EventSink;
+use hbr_exec::ToolDriver;
 use hbr_fs::{Digest, PathToken};
 
+use crate::cancel::CancelToken;
 use crate::error::GraphError;
 
 /// A stable, human-readable action identity, e.g. `swiftc:App/Foo.swift`
@@ -53,16 +57,38 @@ pub struct ActionOutput {
     pub payload: Vec<u8>,
 }
 
-/// The execution context handed to every [`Action::run`]: the build the
-/// action belongs to and a scratch directory it may use for temporary files
-/// (`<cache>/tmp/<build-id>` per A.11). Tool drivers arrive with hbr-exec;
-/// the context stays minimal by design.
-#[derive(Clone, Debug)]
+/// The execution context handed to every [`Action::run`] (HM-13): the
+/// build the action belongs to, a scratch directory it may use for
+/// temporary files (`<cache>/tmp/<build-id>` per A.11), the single
+/// process-spawn seam, the observability sink and the cancellation token.
+#[derive(Clone)]
 pub struct ExecCtx {
     /// The build this execution belongs to (journal correlation).
     pub build_id: String,
     /// Scratch directory for temporary files of this build.
     pub scratch_dir: std::path::PathBuf,
+    /// The single process-spawn seam (§5.4): actions run tools through
+    /// it, never through their own `Command` sites.
+    pub driver: Arc<dyn ToolDriver>,
+    /// The observability sink (ADR-0007): typed events an action emits
+    /// land in the build journal beside the scheduler's own.
+    pub sink: Arc<dyn EventSink>,
+    /// The cancellation token (HM-13 A4): a long-running action
+    /// registers each spawned child's process group so a cancellation
+    /// sweep kills the whole group within the one-second budget.
+    pub cancel: CancelToken,
+}
+
+impl fmt::Debug for ExecCtx {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ExecCtx")
+            .field("build_id", &self.build_id)
+            .field("scratch_dir", &self.scratch_dir)
+            .field("driver", &"Arc<dyn ToolDriver>")
+            .field("sink", &"Arc<dyn EventSink>")
+            .field("cancel", &self.cancel)
+            .finish()
+    }
 }
 
 /// The declared kind of an action. The set is deliberately small: kinds
