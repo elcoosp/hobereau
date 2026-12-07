@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use hbr_cas::CasStore;
+use hbr_cas::{ActionCache, CasStore};
 use hbr_compile::{
     ClangUnit, CompileConfig, clang_action, normalize_depfile, parse_scan_dependencies,
     scan_action, swift_module_actions, target_compile_actions,
@@ -26,7 +26,7 @@ use hbr_events::{BuildId, Journal};
 use hbr_exec::ToolDriver;
 use hbr_exec::ToolResponse;
 use hbr_fixtures::{FakeDriver, ScriptStep};
-use hbr_graph::{Action, ActionGraph, ActionId, Scheduler};
+use hbr_graph::{Action, ActionGraph, ActionId, CacheProvider, CasCache, Scheduler};
 use hbr_model::{Platform, Product, Target};
 
 /// A tiny deterministic Mach-O payload for the fake compile products.
@@ -215,6 +215,10 @@ fn header_edit_demo(root: &Path, config: &CompileConfig) -> bool {
 /// reporting the outcome as a compact string.
 fn schedule(root: &Path, cache: &Path, actions: &[Arc<dyn Action>]) -> String {
     let store = Arc::new(CasStore::open(cache).expect("the CAS opens"));
+    let cache_provider: Arc<dyn CacheProvider> = Arc::new(CasCache::new(
+        Arc::clone(&store),
+        ActionCache::open(cache).expect("the action cache opens"),
+    ));
     let build_id = BuildId::parse("example-build").expect("valid id");
     let journal = Arc::new(Journal::open(cache, &build_id).expect("the journal opens"));
     let mut graph = ActionGraph::default();
@@ -225,7 +229,7 @@ fn schedule(root: &Path, cache: &Path, actions: &[Arc<dyn Action>]) -> String {
     }
     let scheduler = Scheduler::new(
         Arc::new(graph),
-        store,
+        cache_provider,
         journal,
         2,
         build_id,
