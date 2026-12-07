@@ -78,6 +78,18 @@ pub fn fake_developer_dir(label: &str) -> PathBuf {
     let sdk = dir.join("Platforms/MacOSX.platform/Developer/SDKs/MacOSX13.0.sdk/usr/lib");
     std::fs::create_dir_all(&sdk).expect("sdk dir");
     std::fs::write(sdk.join("libSystem.tbd"), b"fake tbd").expect("sdk file");
+    // The HM-17 SDK model: the doctor's sdk check parses these settings,
+    // so the fake SDK carries a valid SDKSettings.json (fail-closed
+    // otherwise — an SDK without settings is a failed check).
+    std::fs::write(
+        dir.join("Platforms/MacOSX.platform/Developer/SDKs/MacOSX13.0.sdk/SDKSettings.json"),
+        concat!(
+            "{\"CanonicalName\":\"macosx13.0\",\"Version\":\"13.0\",",
+            "\"ProductBuildVersion\":\"22A999\",",
+            "\"DefaultDeploymentTarget\":{\"macosx\":\"13.0\"}}"
+        ),
+    )
+    .expect("sdk settings written");
     dir
 }
 
