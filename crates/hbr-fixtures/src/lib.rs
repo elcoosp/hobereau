@@ -33,5 +33,5 @@ pub use macho::{macho_object, thin_archive};
 pub use pbxproj::{OsValue, PbxprojDoc};
 pub use plist::PlistValue;
 pub use strategies::{strategy_argv, strategy_settings, strategy_token};
-pub use toolchain::{FakeToolchain, fake_toolchain};
+pub use toolchain::{FakeToolchain, fake_sdk, fake_toolchain};
 pub use trees::{FixtureTree, info_plist};
