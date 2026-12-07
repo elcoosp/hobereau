@@ -50,7 +50,16 @@ pub fn target_compile_actions(
                 headers: Vec::new(),
                 out_object: format!("build/{}/{stem}.o", target.name),
                 dep_file: format!("build/{}/{stem}.d", target.name),
-                platform: target.platform.as_str().to_owned(),
+                platform: target
+                    .primary_platform()
+                    .ok_or(CompileError::KeyInvalid {
+                        detail: format!(
+                            "target {} declares no platform to compile for",
+                            target.name
+                        ),
+                    })?
+                    .as_str()
+                    .to_owned(),
                 min_os: target.min_os.clone(),
             };
             actions.push(Arc::new(clang_action(config, &unit)?));
