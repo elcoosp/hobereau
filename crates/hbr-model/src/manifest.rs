@@ -1,4 +1,7 @@
-//! The `hobereau.toml` manifest loader (docs/ARCHITECTURE.md §7, HM-07).
+//! The `hobereau.toml` manifest loader (docs/ARCHITECTURE.md A.11; the
+//! phase-1 schema landed with v1 HM-07, HM-20 grows it). The `[project]`
+//! *section* type is [`ProjectSection`] — the IR node of the same role is
+//! [`crate::Project`].
 
 use std::path::Path;
 
@@ -7,7 +10,7 @@ use serde::Deserialize;
 use crate::error::{ModelError, ModelResult};
 use crate::product::Platform;
 
-/// The link backend selection (§7): `auto | peregrine | ld64`.
+/// The link backend selection (A.11): `auto | peregrine | ld64`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LinkBackend {
     /// Peregrine when its probe is green, `ld64` with a journaled fallback
@@ -33,9 +36,11 @@ impl LinkBackend {
     }
 }
 
-/// The `[project]` section (§7): required by the schema.
+/// The `[project]` section of `hobereau.toml` (A.11): required by the
+/// schema. The canonical IR's project node is [`crate::Project`] — two
+/// different things on purpose.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Project {
+pub struct ProjectSection {
     /// The project name (`HelloApp`).
     pub name: String,
     /// The platforms the project targets (phase 1: `["macos"]`).
@@ -43,20 +48,20 @@ pub struct Project {
     /// The minimum deployment OS version (`"13.0"`).
     pub min_os: String,
     /// The bundle identifier for assembled bundles (`CFBundleIdentifier`),
-    /// additive to the §7 sketch (HM-12): `SwiftPM` manifests carry no
+    /// additive to the A.11 sketch (HM-12): `SwiftPM` manifests carry no
     /// bundle id, so the manifest supplies it for the bundle stage
     /// (HM-11 A2). `None` keeps the required-key refusal in force.
     pub bundle_identifier: Option<String>,
 }
 
-/// The optional `[toolchain]` section (§7).
+/// The optional `[toolchain]` section (A.11).
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct ToolchainSection {
     /// Optional `DEVELOPER_DIR` override.
     pub developer_dir: Option<String>,
 }
 
-/// The `[link]` section (§7).
+/// The `[link]` section (A.11).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkSection {
     /// `auto` (default) | `peregrine` | `ld64`.
@@ -65,7 +70,7 @@ pub struct LinkSection {
     pub peregrine: String,
 }
 
-/// The `[cache]` section (§7).
+/// The `[cache]` section (A.11).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CacheSection {
     /// The global cache root; `HBR_CACHE_DIR` overrides it.
@@ -74,19 +79,19 @@ pub struct CacheSection {
     pub verify: bool,
 }
 
-/// The `[build]` section (§7).
+/// The `[build]` section (A.11).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BuildSection {
     /// Bounded scheduler concurrency; `0` means `num_cpus`.
     pub jobs: u32,
 }
 
-/// The parsed `hobereau.toml` manifest (§7 phase-1 schema; additive changes
+/// The parsed `hobereau.toml` manifest (A.11 phase-1 schema; additive changes
 /// only — unknown keys are tolerated so older parsers read newer files).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Manifest {
     /// The required `[project]` section.
-    pub project: Project,
+    pub project: ProjectSection,
     /// The optional `[toolchain]` section.
     pub toolchain: Option<ToolchainSection>,
     /// The `[link]` section with its documented defaults.
@@ -97,7 +102,7 @@ pub struct Manifest {
     pub build: BuildSection,
 }
 
-/// Serde view of the manifest: every field optional so the documented §7
+/// Serde view of the manifest: every field optional so the documented A.11
 /// defaults apply, unknown keys tolerated (additive schema changes).
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -151,7 +156,7 @@ fn invalid(detail: impl Into<String>) -> ModelError {
 }
 
 impl Manifest {
-    /// Parses the §7 manifest from TOML text.
+    /// Parses the A.11 manifest from TOML text.
     ///
     /// # Errors
     ///
@@ -187,7 +192,7 @@ impl Manifest {
         };
 
         Ok(Manifest {
-            project: Project {
+            project: ProjectSection {
                 name,
                 platforms,
                 min_os,
