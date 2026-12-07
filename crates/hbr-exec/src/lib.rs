@@ -32,7 +32,7 @@ pub mod token;
 pub use driver::ToolDriver;
 pub use env::EnvPolicy;
 pub use error::ExecError;
-pub use real::{RealDriver, RunHandle};
+pub use real::{RealDriver, RunHandle, kill_process_group};
 pub use recording::RecordingDriver;
 pub use request::{Limits, ToolRequest};
 pub use response::ToolResponse;
