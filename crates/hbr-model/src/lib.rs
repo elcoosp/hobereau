@@ -10,12 +10,17 @@
 //! crates consume ONLY it, so no importer types leak past `hbr-model`
 //! (HM-18 A1, enforced by a dependency-DAG test). Unknown product types
 //! and platforms fail closed with registered HBR diagnostics (HM-18 A2),
-//! never a silent skip. The `hobereau.toml` [`Manifest`] loader (A.11,
-//! HM-20 grows it) and the [`SettingsStack`] with `$(VAR)` /
-//! `$(VAR:identifier)` expansion remain part of the crate.
+//! never a silent skip. The layered build settings (HM-19) — the
+//! [`SettingsStack`] with full macro expansion and modifiers, conditional
+//! settings, the hermetic builtins under `.hobereau/build` and the
+//! attributed [`SettingsCatalog`] — compose [`Project::settings`] /
+//! [`Target::settings`] into a target's effective settings; the
+//! `hobereau.toml` [`Manifest`] loader (A.11) remains part of the crate
+//! and grows into the layered configuration with HM-20.
 
 #![deny(missing_docs)]
 
+mod config;
 mod dependency;
 mod error;
 mod manifest;
@@ -26,15 +31,24 @@ mod settings;
 mod target;
 mod workspace;
 
+pub use config::config_layers;
+pub use config::{
+    CONFIG_SCHEMA_VERSION, ChangeKind, ConfigKind, ConfigOrigin, ConfigResolution, ConfigValue,
+    EffectiveConfig, EffectiveEntry, LayeredConfig, MigrationChange, MigrationReport,
+    MigrationStep, RESERVED_TABLES, config_json_schema, migrate_config, schema_config_keys,
+};
 pub use dependency::{Dependency, DependencyKind};
 pub use error::{ModelError, ModelResult};
 pub use manifest::{
-    BuildSection, CacheSection, LinkBackend, LinkSection, Manifest, ProjectSection,
+    BuildSection, CacheSection, LinkBackend, LinkSection, Manifest, ProjectSection, ReservedTable,
     ToolchainSection,
 };
 pub use product::{Platform, Product};
 pub use project::Project;
 pub use provenance::{ImportProvenance, Importer, Span};
-pub use settings::{SettingsLayer, SettingsStack};
+pub use settings::{
+    CANONICAL_LAYERS, SettingSpec, SettingType, SettingsCatalog, SettingsContext, SettingsLayer,
+    SettingsStack, layer_names, target_settings_stack,
+};
 pub use target::{BuildPhase, PhaseKind, Target};
 pub use workspace::{WORKSPACE_SCHEMA, Workspace};
