@@ -221,6 +221,13 @@ message = "action panicked: {action_id}"
 remediation = "the action implementation panicked; fix the bug reported in the detail context"
 
 [[diag]]
+code = "HBR-0205"
+name = "output_conflict"
+crate = "hbr-graph"
+message = "two actions declare the same output: {detail}"
+remediation = "give every declared output a unique path; a shared artifact must be produced by one action and consumed through an output-slot input"
+
+[[diag]]
 code = "HBR-0301"
 name = "no_scripted_response"
 crate = "hbr-fixtures"
@@ -668,6 +675,55 @@ crate = "hbr-exec"
 message = "tool request is invalid: {detail}"
 remediation = "build requests through the ToolRequest constructor so argv is never empty"
 
+[[diag]]
+code = "HBR-1101"
+name = "journal_open"
+crate = "hbr-events"
+message = "journal open failed: {path}"
+remediation = "check cache directory permissions and free space for the journals directory"
+
+[[diag]]
+code = "HBR-1102"
+name = "journal_write"
+crate = "hbr-events"
+message = "journal write failed: {path}"
+remediation = "check cache directory permissions and free space for the journals directory"
+
+[[diag]]
+code = "HBR-1103"
+name = "journal_invalid_line"
+crate = "hbr-events"
+message = "journal line is not a valid entry: {detail}"
+remediation = "journals are append-only NDJSON; keep the damaged file for inspection and rebuild"
+
+[[diag]]
+code = "HBR-1104"
+name = "event_invalid"
+crate = "hbr-events"
+message = "event payload does not match its kind: {detail}"
+remediation = "build events through the typed Event constructors so every field matches its kind"
+
+[[diag]]
+code = "HBR-1105"
+name = "build_id_invalid"
+crate = "hbr-events"
+message = "build id is not journal-file-safe: {detail}"
+remediation = "use ids of lowercase letters, digits, hyphens and underscores with no path separators"
+
+[[diag]]
+code = "HBR-1106"
+name = "redactor_invalid"
+crate = "hbr-events"
+message = "redactor registration is invalid: {detail}"
+remediation = "register non-empty secrets; the empty string would redact every output line"
+
+[[diag]]
+code = "HBR-1107"
+name = "trace_invalid"
+crate = "hbr-events"
+message = "trace document is not a valid Trace Event Format document: {detail}"
+remediation = "export traces through the hbr-events Perfetto exporter so every event carries name, cat, ph, ts, pid and tid"
+
 # Data-driven crate-to-range ownership (HM-06 A3): validation reads the
 # crate-to-block table from this registry, never from hard-coded Rust.
 # Blocks are append-only allocations: extending one is a registry edit,
@@ -755,3 +811,8 @@ last = "HBR-1005"
 crate = "hbr-exec"
 first = "HBR-1006"
 last = "HBR-1099"
+
+[[block]]
+crate = "hbr-events"
+first = "HBR-1101"
+last = "HBR-1199"
