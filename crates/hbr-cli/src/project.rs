@@ -159,6 +159,10 @@ fn default_manifest() -> Manifest {
             verify: false,
         },
         build: hbr_model::BuildSection { jobs: 0 },
+        targets: None,
+        destinations: None,
+        signing: None,
+        unstable: None,
     }
 }
 
