@@ -1,6 +1,6 @@
 [package]
 name = "hbr-graph"
-description = "Action trait, DAG scheduler with cache short-circuit, NDJSON journal and deterministic plan dump (hobereau)"
+description = "Action trait, DAG scheduler with cache short-circuit, event journalling and deterministic plan dump (hobereau)"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 hbr-cas = { path = "../hbr-cas" }
 hbr-diag = { path = "../hbr-diag" }
+hbr-events = { path = "../hbr-events" }
 hbr-fs = { path = "../hbr-fs" }
 serde = { workspace = true }
 serde_json = { workspace = true }
