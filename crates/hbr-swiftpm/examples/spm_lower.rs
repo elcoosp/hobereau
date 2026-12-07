@@ -1,6 +1,7 @@
-//! HM-08 demo (docs/ARCHITECTURE.md §12): the declarative `Package.swift`
-//! parser, the dump-package fallback through the [`ToolDriver`] seam, the
-//! `Package.resolved` pins and the lowering into `hbr-model` targets.
+//! HM-21 demo (lowering focus): the declarative `Package.swift` parser,
+//! the dump-package fallback through the [`ToolDriver`] seam, the
+//! `Package.resolved` pins and the lowering into `hbr-model` targets. The
+//! parse/fallback/cache demo itself is `examples/spm_parse.rs`.
 //!
 //! Run with: `cargo run -p hbr-swiftpm --example spm_lower`
 
@@ -117,21 +118,22 @@ fn main() {
     }
 
     // Fallback path: the imperative manifest rides the ToolDriver seam
-    // with a scrubbed env, memoized by the manifest digest (A1).
+    // with a scrubbed env, memoized by (manifest digest, toolchain
+    // fingerprint) (HM-21 A2).
     let driver = ScriptedDump;
     let mut cache = DumpCache::new();
     let root = Path::new("/tmp/hbr-spm-demo-root");
     println!("\nimperative fallback (first call):");
     let dumped = cache
-        .dump(&driver, root, &scrubbed_env(), IMPERATIVE)
+        .dump(&driver, root, &scrubbed_env(), IMPERATIVE, "demo-toolchain")
         .expect("dump fallback");
     println!("  dumped package: {}", dumped.name);
     println!("imperative fallback (cached call):");
     let again = cache
-        .dump(&driver, root, &scrubbed_env(), IMPERATIVE)
+        .dump(&driver, root, &scrubbed_env(), IMPERATIVE, "demo-toolchain")
         .expect("cache hit");
     println!(
-        "  digest key: {}",
+        "  cache key: {}/demo-toolchain",
         hbr_swiftpm::manifest_digest(IMPERATIVE)[..16].to_owned()
     );
     assert_eq!(dumped, again, "the cache hit matches");
