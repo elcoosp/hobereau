@@ -19,7 +19,8 @@ use hbr_exec::ToolDriver;
 use hbr_fixtures::FixtureSet;
 use hbr_fs::{Digest, FileCopy, PathToken, StatCache, write_atomic};
 use hbr_graph::{
-    Action, ActionGraph, CancelToken, CasCache, ExecCtx, RunReport, Scheduler, plan_json,
+    Action, ActionGraph, CancelToken, CasCache, DiscoveryConfig, ExecCtx, RunReport, Scheduler,
+    plan_json,
 };
 use hbr_link::{
     BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkRequest, LinkSession, OutputKind,
@@ -384,11 +385,18 @@ fn run_scheduler(
         .map_err(|error| CliError::Orchestration {
             detail: format!("scheduler runtime failed: {error}"),
         })?;
+    // HM-14: the provider participates in the two-level lookup; the
+    // manifest store lives under the cache dir and repo dependencies are
+    // verified against the worktree root. Actions without a preimage keep
+    // the single-level seam; SDK/toolchain roots join with the v2
+    // toolchain wiring (HM-16/HM-17).
     let cache = CasCache::new(
         Arc::clone(&context.cas),
         ActionCache::open(&pipeline.cache_dir)
             .map_err(|error| CliError::Failure(error.diagnostic()))?,
-    );
+    )
+    .with_discovery(&pipeline.cache_dir, DiscoveryConfig::new(&pipeline.root))
+    .map_err(|error| CliError::Failure(error.diagnostic()))?;
     let scheduler = Scheduler::new(
         Arc::new(graph),
         Arc::new(cache),
