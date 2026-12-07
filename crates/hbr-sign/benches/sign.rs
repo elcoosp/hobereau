@@ -21,7 +21,10 @@ fn wide_target() -> Target {
     Target {
         name: "HelloApp".to_owned(),
         product: Product::Application,
-        platform: Platform::MacOs,
+        platforms: vec![Platform::MacOs],
+        headers: Vec::new(),
+        phases: Vec::new(),
+        provenance: None,
         min_os: "13.0".to_owned(),
         sources: vec!["Sources/HelloApp/main.swift".to_owned()],
         resources,
