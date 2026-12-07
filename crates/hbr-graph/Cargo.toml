@@ -15,7 +15,12 @@ workspace = true
 hbr-cas = { path = "../hbr-cas" }
 hbr-diag = { path = "../hbr-diag" }
 hbr-events = { path = "../hbr-events" }
+hbr-exec = { path = "../hbr-exec" }
 hbr-fs = { path = "../hbr-fs" }
+# rustix is on the approved list (ADR-0005, D5); the `fs` feature is the
+# HM-13 jobserver's mkfifo for the fifo-style token pipe. Process control
+# (the group kill) rides hbr-exec's sanctioned kill seam.
+rustix = { version = "1", default-features = false, features = ["std", "fs"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
