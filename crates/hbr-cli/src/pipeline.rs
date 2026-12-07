@@ -91,7 +91,7 @@ struct BuildContext {
     env: BTreeMap<String, String>,
 }
 
-/// `hobereau doctor` (HM-06 A3 at the CLI level): per-check ok|warn|fail
+/// `hobereau doctor` (HM-17 A1/A3 at the CLI level): per-check ok|warn|fail
 /// with HBR codes and remediation, as one final JSON object.
 ///
 /// # Errors
@@ -102,7 +102,9 @@ pub fn doctor(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
     let env = effective_env(&pipeline.env);
     let tmp = pipeline.root.join(".hobereau/tmp");
     let _ = std::fs::create_dir_all(&tmp);
-    let report = hbr_toolchain::doctor::DoctorReport::run(&env, pipeline.driver.as_ref(), &tmp);
+    let context =
+        hbr_toolchain::doctor::DoctorContext::minimal(&env, pipeline.driver.as_ref(), &tmp);
+    let report = hbr_toolchain::doctor::DoctorReport::run(&context);
     let checks: Vec<serde_json::Value> = report
         .checks()
         .iter()
