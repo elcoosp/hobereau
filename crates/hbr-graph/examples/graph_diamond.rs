@@ -7,12 +7,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hbr_cas::{ActionKey, ArgToken, CasStore, Domain, KeyBuilder};
+use hbr_cas::{ActionCache, ActionKey, ArgToken, CasStore, Domain, KeyBuilder};
 use hbr_diag::Diagnostic;
 use hbr_events::{BuildId, Journal};
 use hbr_graph::{
-    Action, ActionGraph, ActionId, ActionKind, ActionOutput, ExecCtx, RunReport, Scheduler,
-    plan_dot, plan_json,
+    Action, ActionGraph, ActionId, ActionKind, ActionOutput, CasCache, ExecCtx, RunReport,
+    Scheduler, plan_dot, plan_json,
 };
 
 /// A pure fake action (no real tools, §10 T1/T2): the output payload is
@@ -83,7 +83,7 @@ fn diamond() -> ActionGraph {
 /// Runs one build on a current-thread runtime (enough for a 4-node diamond).
 fn run_once(
     graph: ActionGraph,
-    cas: Arc<CasStore>,
+    cache_provider: Arc<CasCache>,
     journal: Arc<Journal>,
     build_id: BuildId,
     cache: &Path,
@@ -93,7 +93,7 @@ fn run_once(
         .build()
         .expect("runtime builds")
         .block_on(async {
-            Scheduler::new(Arc::new(graph), cas, journal, 2, build_id, cache)
+            Scheduler::new(Arc::new(graph), cache_provider, journal, 2, build_id, cache)
                 .run()
                 .await
                 .expect("the scheduler runs")
@@ -110,13 +110,17 @@ fn main() {
     println!("dot:\n{}\n", plan_dot(&diamond()).expect("dot emits"));
 
     let cas = Arc::new(CasStore::open(&cache).expect("store opens"));
+    let cache_provider = Arc::new(CasCache::new(
+        Arc::clone(&cas),
+        ActionCache::open(&cache).expect("action cache opens"),
+    ));
     let journal = Arc::new(Journal::open(&cache, &build_id).expect("journal opens"));
     println!("journal: {}", journal.path().display());
 
     println!("run 1 (cache misses):");
     let report = run_once(
         diamond(),
-        Arc::clone(&cas),
+        Arc::clone(&cache_provider),
         Arc::clone(&journal),
         build_id.clone(),
         &cache,
@@ -126,10 +130,11 @@ fn main() {
         report.ran, report.cached, report.skipped, report.failed
     );
 
-    // Second run over the same CAS: every action short-circuits (A1) and no
-    // run() body executes.
+    // Second run over the same cache: every action short-circuits (A1) and
+    // no run() body executes; the cached outputs materialize into the
+    // per-build scratch (HM-13).
     println!("run 2 (cache hits, run() never called):");
-    let report = run_once(diamond(), cas, journal, build_id, &cache);
+    let report = run_once(diamond(), cache_provider, journal, build_id, &cache);
     println!(
         "  report: ran={} cached={} skipped={} failed={}",
         report.ran, report.cached, report.skipped, report.failed
