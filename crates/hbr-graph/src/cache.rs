@@ -17,11 +17,20 @@
 //! exist, a bare pre-key hit must not serve a build whose undeclared
 //! dependencies changed. Both new trait methods are defaulted so HM-13
 //! providers keep compiling and keep their single-level behavior.
+//!
+//! HM-15 adds the constructive-trace observability the scheduler drives the
+//! re-keying with: [`CacheProvider::output_digest`] names the digest of the
+//! output cached under a key (fed into every dependent's re-keyed key, A.6
+//! "keys of dependents are built from the output digests of their
+//! dependencies"), and [`CacheProvider::manifest_candidates`] counts the
+//! manifest candidates a miss walked (the [`crate::Reason`] distinction
+//! between `ManifestMiss` and `CacheMiss`). Both are defaulted, so
+//! out-of-tree providers keep their behavior.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hbr_cas::{ActionCache, ActionKey, CasStore, KeyPreimage};
+use hbr_cas::{ActionCache, ActionKey, CasStore, Get, KeyPreimage};
 use hbr_diag::Diagnostic;
 use hbr_fs::{FileCopy, StatCache};
 
@@ -117,6 +126,36 @@ pub trait CacheProvider: Send + Sync {
     ) -> Result<ActionKey, Diagnostic> {
         Ok(prekey.clone())
     }
+
+    /// The HM-15 constructive-trace observability: the BLAKE3 digest of the
+    /// output currently cached under `key` (the blob payload digest, or the
+    /// tree digest of a manifest-shaped output). The scheduler feeds this
+    /// digest into every dependent's re-keyed key, so early cutoff holds by
+    /// construction. The default `None` marks the digest unknown — a
+    /// provider that cannot compute it keeps the HM-13 behavior (its
+    /// dependents resolve under their declared keys).
+    fn output_digest(&self, _key: &ActionKey) -> Option<hbr_fs::Digest> {
+        None
+    }
+
+    /// The HM-15 reason observability: how many discovered-input manifests
+    /// exist for `key` (the candidates a [`CacheProvider::resolve`] walks).
+    /// The scheduler reports a [`crate::Reason::ManifestMiss`] when a miss
+    /// had candidates that failed verification, and a
+    /// [`crate::Reason::CacheMiss`] when there was nothing to verify. The
+    /// default zero keeps the HM-13 providers' reasons at `CacheMiss`.
+    fn manifest_candidates(&self, _key: &ActionKey) -> usize {
+        0
+    }
+
+    /// The HM-15 run-end hook: persists whatever observational state the
+    /// provider accumulated during the build. The scheduler calls this
+    /// once per run; the default is a no-op, so providers without
+    /// persistent state keep their behavior. `CasCache` saves its
+    /// stat-guided hash cache here, which is what makes HM-15 A2's
+    /// no-change rebuild a stat pass (`persist` at run end + the load in
+    /// [`CasCache::with_discovery`]).
+    fn persist(&self) {}
 }
 
 /// The discovery state a two-level [`CasCache`] carries: where dependencies
@@ -125,6 +164,11 @@ struct Discovery {
     config: DiscoveryConfig,
     manifest_store: ManifestStore,
     stat: StatCache,
+    /// Where the stat cache persists at run end (the cache dir's
+    /// `stat.v1`), so the next build's verification is a stat pass (HM-15
+    /// A2: "A no-change rebuild loads state and performs zero re-hashes of
+    /// unchanged files (stat only)").
+    stat_path: PathBuf,
 }
 
 /// The production [`CacheProvider`]: HM-10 blob store for the action
@@ -157,7 +201,9 @@ impl CasCache {
     /// (`<cache>/manifests/v1`), and `config` names the roots dependencies
     /// are verified against (worktree root; optional SDK and toolchain
     /// roots; `paranoid` keys SDK/toolchain dependencies by per-file
-    /// hashes instead of fingerprints, HM-14 A2).
+    /// hashes instead of fingerprints, HM-14 A2). The stat-guided hash
+    /// cache is loaded from `<cache>/stat.v1` when a previous run
+    /// persisted it (HM-15 A2: the no-change rebuild is a stat pass).
     ///
     /// # Errors
     ///
@@ -169,12 +215,30 @@ impl CasCache {
         config: DiscoveryConfig,
     ) -> GraphResult<Self> {
         let manifest_store = ManifestStore::open(cache_dir)?;
+        // A missing stat file is the normal first run: an empty cache, no
+        // diagnostics. A corrupt one degrades the same way (HM-04's load
+        // contract): stat-guided skipping is an optimization, never trust.
+        let stat_path = cache_dir.join("stat.v1");
+        let stat = match StatCache::load(&stat_path) {
+            load if load.diagnostics.is_empty() => load.cache,
+            _ => StatCache::new(),
+        };
         self.discovery = Some(Discovery {
             config,
             manifest_store,
-            stat: StatCache::new(),
+            stat,
+            stat_path,
         });
         Ok(self)
+    }
+
+    /// How many times the discovery verification re-hashed a file this
+    /// build (HM-15 A2 observability: a no-change rebuild reports zero).
+    #[must_use]
+    pub fn stat_rehashes(&self) -> usize {
+        self.discovery
+            .as_ref()
+            .map_or(0, |discovery| discovery.stat.rehashes())
     }
 
     /// The materialization destination for a blob-shaped output: one file
@@ -379,6 +443,33 @@ impl CacheProvider for CasCache {
             .put(prekey, &manifest)
             .map_err(|error| error.diagnostic())?;
         Ok(concrete)
+    }
+
+    fn output_digest(&self, key: &ActionKey) -> Option<hbr_fs::Digest> {
+        // Blob-shaped output: hash the stored payload. Manifest-shaped
+        // output: the tree digest recorded by the manifest itself.
+        match self.store.get(key) {
+            Ok(Get::Hit(bytes)) => Some(hbr_fs::Digest::of_bytes(&bytes)),
+            _ => match self.manifests.get(key) {
+                Ok(Some(manifest)) => Some(manifest.tree_digest()),
+                _ => None,
+            },
+        }
+    }
+
+    fn manifest_candidates(&self, key: &ActionKey) -> usize {
+        match &self.discovery {
+            Some(discovery) => discovery.manifest_store.get(key).len(),
+            None => 0,
+        }
+    }
+
+    fn persist(&self) {
+        if let Some(discovery) = &self.discovery {
+            // A failed save is observational: the next build re-hashes and
+            // rebuilds the stat cache, nothing else changes.
+            let _ = discovery.stat.save(&discovery.stat_path);
+        }
     }
 }
 
