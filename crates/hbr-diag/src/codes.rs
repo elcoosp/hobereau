@@ -239,6 +239,35 @@ pub const TOOLCHAIN_FINGERPRINT: u16 = 308;
 /// The message template of `HBR-0308` from the registry.
 pub const TOOLCHAIN_FINGERPRINT_MESSAGE: &str = "toolchain fingerprint failed: {path}";
 
+/// `HBR-0309` message template.
+pub const TOOLCHAIN_SDK_SETTINGS_INVALID: u16 = 309;
+/// The message template of `HBR-0309` from the registry.
+pub const TOOLCHAIN_SDK_SETTINGS_INVALID_MESSAGE: &str =
+    "SDK settings are missing or invalid: {root}";
+
+/// `HBR-0310` message template.
+pub const TOOLCHAIN_LICENSE_NOT_ACCEPTED: u16 = 310;
+/// The message template of `HBR-0310` from the registry.
+pub const TOOLCHAIN_LICENSE_NOT_ACCEPTED_MESSAGE: &str =
+    "the Xcode license is not accepted: {detail}";
+
+/// `HBR-0311` message template.
+pub const TOOLCHAIN_FIRST_LAUNCH_INCOMPLETE: u16 = 311;
+/// The message template of `HBR-0311` from the registry.
+pub const TOOLCHAIN_FIRST_LAUNCH_INCOMPLETE_MESSAGE: &str =
+    "first-launch components are not installed: {detail}";
+
+/// `HBR-0312` message template.
+pub const TOOLCHAIN_DISK_SPACE_LOW: u16 = 312;
+/// The message template of `HBR-0312` from the registry.
+pub const TOOLCHAIN_DISK_SPACE_LOW_MESSAGE: &str =
+    "free disk space {free} is below the required {required}";
+
+/// `HBR-0313` message template.
+pub const TOOLCHAIN_CACHE_DIR_UNWRITABLE: u16 = 313;
+/// The message template of `HBR-0313` from the registry.
+pub const TOOLCHAIN_CACHE_DIR_UNWRITABLE_MESSAGE: &str = "cache dir is not writable: {path}";
+
 /// `HBR-0401` message template.
 pub const MODEL_MANIFEST_INVALID: u16 = 401;
 /// The message template of `HBR-0401` from the registry.
@@ -278,6 +307,27 @@ pub const PBXPROJ_OBJECT_INVALID_MESSAGE: &str = "pbxproj object is invalid: {de
 pub const PBXPROJ_PRODUCT_TYPE_UNSUPPORTED: u16 = 408;
 /// The message template of `HBR-0408` from the registry.
 pub const PBXPROJ_PRODUCT_TYPE_UNSUPPORTED_MESSAGE: &str = "unsupported product type: {detail}";
+
+/// `HBR-0409` message template.
+pub const MODEL_DEPENDENCY_CYCLE: u16 = 409;
+/// The message template of `HBR-0409` from the registry.
+pub const MODEL_DEPENDENCY_CYCLE_MESSAGE: &str = "target dependency cycle: {path}";
+
+/// `HBR-0410` message template.
+pub const MODEL_DUPLICATE_NAME: u16 = 410;
+/// The message template of `HBR-0410` from the registry.
+pub const MODEL_DUPLICATE_NAME_MESSAGE: &str = "duplicate name: {detail}";
+
+/// `HBR-0411` message template.
+pub const MODEL_SOURCES_MISSING: u16 = 411;
+/// The message template of `HBR-0411` from the registry.
+pub const MODEL_SOURCES_MISSING_MESSAGE: &str = "target has no sources: {target}";
+
+/// `HBR-0412` message template.
+pub const MODEL_DEPENDENCY_UNKNOWN: u16 = 412;
+/// The message template of `HBR-0412` from the registry.
+pub const MODEL_DEPENDENCY_UNKNOWN_MESSAGE: &str =
+    "unknown target dependency: {target} depends on {dependency}";
 
 /// `HBR-0501` message template.
 pub const SWIFTPM_MANIFEST_UNREADABLE: u16 = 501;
