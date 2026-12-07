@@ -1,17 +1,20 @@
-// HM-16 doctor contract tests (re-anchored from the archived v1 §12/HM-06
-// pins).
+// HM-17 doctor contract tests (re-anchored from the archived v1 §12/HM-06
+// pins and the HM-16 re-pin: the v2 doctor carries the nine-check HM-17
+// list over a data-driven DoctorContext).
 //
 // Plan pin (milestones/HM-16.md A3): "A missing developer dir yields a
-// typed diagnostic with remediation, not a panic."
+// typed diagnostic with remediation, not a panic." — kept verbatim; the
+// HM-17 A1/A2/A3 pins live in tests/hm17_pins.rs.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use hbr_diag::Code;
-use hbr_exec::EnvPolicy;
-use hbr_fixtures::{FakeDriver, GoldenMode, golden_check_str_with};
-use hbr_toolchain::doctor::DoctorReport;
+use hbr_exec::{EnvPolicy, ToolDriver, ToolResponse};
+use hbr_fixtures::{FakeDriver, ScriptStep, fake_toolchain};
+use hbr_fs::{VolumeCache, VolumeCaps};
+use hbr_toolchain::doctor::{DoctorContext, DoctorReport};
 
 static SCRATCH_SEQ: AtomicU32 = AtomicU32::new(0);
 
@@ -27,18 +30,18 @@ fn scratch(label: &str) -> PathBuf {
     dir
 }
 
-/// A complete fake developer-dir layout.
-fn fake_developer_dir(label: &str) -> PathBuf {
-    let root = scratch(label);
-    let bin = root.join("Toolchains/XcodeDefault.xctoolchain/usr/bin");
-    std::fs::create_dir_all(&bin).expect("toolchain bin is creatable");
-    for tool in ["swiftc", "clang", "ld"] {
-        std::fs::write(bin.join(tool), format!("{tool} fake binary")).expect("tool written");
-    }
-    let sdk = root.join("Platforms/MacOSX.platform/Developer/SDKs/MacOSX14.0.sdk");
-    std::fs::create_dir_all(&sdk).expect("sdk is creatable");
-    std::fs::write(sdk.join("SDKSettings.plist"), b"plist bytes").expect("sdk settings written");
-    root
+/// The doctor driver script: license accepted, peregrine present.
+fn doctor_driver() -> FakeDriver {
+    FakeDriver::new(vec![
+        ScriptStep::new(
+            &["xcodebuild", "-checkFirstLaunchStatus"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        ),
+        ScriptStep::new(
+            &["pgr", "--version"],
+            ToolResponse::plain(0, b"peregrine 0.22.0\n".to_vec(), Vec::new()),
+        ),
+    ])
 }
 
 fn env_with(developer_dir: &Path) -> BTreeMap<String, String> {
@@ -50,28 +53,64 @@ fn env_with(developer_dir: &Path) -> BTreeMap<String, String> {
     env
 }
 
-#[test]
-fn a3_healthy_layout_reports_ok_checks() {
-    let root = fake_developer_dir("healthy");
-    let driver = FakeDriver::new(Vec::new());
+/// The doctor context: known disk space, deterministic reflink probe.
+fn context<'a>(
+    env: &'a BTreeMap<String, String>,
+    driver: &'a dyn ToolDriver,
+    tmp: &'a Path,
+    volumes: &'a VolumeCache,
+) -> DoctorContext<'a> {
+    let mut context = DoctorContext::minimal(env, driver, tmp);
+    context.free_bytes = Some(hbr_toolchain::doctor::MIN_FREE_BYTES + 1024);
+    context.volumes = Some(volumes);
+    context
+}
 
-    let report = DoctorReport::run(&env_with(&root), &driver, &scratch("tmp"));
-    assert!(report.is_healthy(), "all checks pass: {report:?}");
-    let statuses: Vec<&str> = report.checks().iter().map(|c| c.status.name()).collect();
-    assert_eq!(statuses, ["ok", "ok", "ok", "ok"], "per-check ok emission");
+fn fixed_volumes(reflink: bool) -> VolumeCache {
+    VolumeCache::custom(std::sync::Arc::new(move |_dev, _dir| VolumeCaps {
+        reflink,
+        case_sensitive: true,
+    }))
+}
+
+/// A complete fake developer-dir layout via the HM-08/HM-17 fixture
+/// builder: tools, SDKSettings.json, no full-Xcode marker (CLT layout).
+fn fake_developer_dir(label: &str) -> PathBuf {
+    let root = scratch(label);
+    let fake = fake_toolchain(&root, b"fake tool bytes").expect("fake layout");
+    fake.developer_dir
 }
 
 #[test]
-fn a3_missing_sdk_yields_fail_not_panic() {
+fn healthy_clt_layout_reports_warn_free_checks() {
+    let root = fake_developer_dir("healthy");
+    let driver = doctor_driver();
+    let tmp = scratch("tmp");
+    let volumes = fixed_volumes(true);
+
+    let report = DoctorReport::run(&context(&env_with(&root), &driver, &tmp, &volumes));
+    assert!(report.is_healthy(), "no check fails: {report:?}");
+    let statuses: Vec<&str> = report.checks().iter().map(|c| c.status.name()).collect();
+    assert_eq!(
+        statuses,
+        ["warn", "warn", "ok", "ok", "ok", "ok", "ok", "ok", "ok"],
+        "CLT layout: xcode/license warn, everything else ok"
+    );
+}
+
+#[test]
+fn missing_sdk_yields_fail_not_panic() {
     let root = scratch("no-sdk");
     let bin = root.join("Toolchains/XcodeDefault.xctoolchain/usr/bin");
     std::fs::create_dir_all(&bin).expect("toolchain bin is creatable");
     for tool in ["swiftc", "clang", "ld"] {
         std::fs::write(bin.join(tool), format!("{tool} fake binary")).expect("tool written");
     }
-    let driver = FakeDriver::new(Vec::new());
+    let driver = doctor_driver();
 
-    let report = DoctorReport::run(&env_with(&root), &driver, &scratch("tmp"));
+    let tmp = scratch("tmp");
+    let volumes = fixed_volumes(false);
+    let report = DoctorReport::run(&context(&env_with(&root), &driver, &tmp, &volumes));
     assert!(!report.is_healthy());
     let sdk_check = report
         .checks()
@@ -96,19 +135,22 @@ fn a3_missing_sdk_yields_fail_not_panic() {
 }
 
 #[test]
-fn a3_missing_tool_yields_fail_with_registered_code() {
+fn missing_tool_yields_fail_with_registered_code() {
     let root = scratch("no-tools");
     let bin = root.join("Toolchains/XcodeDefault.xctoolchain/usr/bin");
     std::fs::create_dir_all(&bin).expect("toolchain bin is creatable");
     std::fs::write(bin.join("clang"), b"clang fake binary").expect("clang written");
-    let driver = FakeDriver::new(Vec::new());
+    std::fs::create_dir_all(root.join("Platforms/MacOSX.platform")).expect("platform layer");
+    let driver = doctor_driver();
 
-    let report = DoctorReport::run(&env_with(&root), &driver, &scratch("tmp"));
+    let tmp = scratch("tmp");
+    let volumes = fixed_volumes(false);
+    let report = DoctorReport::run(&context(&env_with(&root), &driver, &tmp, &volumes));
     let tools_check = report
         .checks()
         .iter()
-        .find(|c| c.name == "required_tools")
-        .expect("tools check");
+        .find(|c| c.name == "clt")
+        .expect("clt check");
     assert_eq!(tools_check.status.name(), "fail");
     let diagnostic = tools_check
         .diagnostic
@@ -127,11 +169,13 @@ fn a3_missing_tool_yields_fail_with_registered_code() {
 }
 
 #[test]
-fn a3_unresolvable_developer_dir_fails_every_probe_check() {
+fn unresolvable_developer_dir_fails_every_probe_check() {
     let missing = scratch("missing").join("nowhere");
-    let driver = FakeDriver::new(Vec::new());
+    let driver = doctor_driver();
 
-    let report = DoctorReport::run(&env_with(&missing), &driver, &scratch("tmp"));
+    let tmp = scratch("tmp");
+    let volumes = fixed_volumes(false);
+    let report = DoctorReport::run(&context(&env_with(&missing), &driver, &tmp, &volumes));
     assert!(!report.is_healthy());
     let first = &report.checks()[0];
     assert_eq!(first.status.name(), "fail");
@@ -141,14 +185,21 @@ fn a3_unresolvable_developer_dir_fails_every_probe_check() {
         Code::new(305),
         "probe failure is HBR-0305"
     );
+    assert_eq!(
+        report.checks().len(),
+        9,
+        "every check still renders (never a panic)"
+    );
 }
 
 #[test]
-fn a3_reports_render_deterministically() {
+fn reports_render_deterministically() {
     let root = fake_developer_dir("render");
-    let driver = FakeDriver::new(Vec::new());
+    let driver = doctor_driver();
+    let tmp = scratch("tmp");
+    let volumes = fixed_volumes(false);
 
-    let report = DoctorReport::run(&env_with(&root), &driver, &scratch("tmp"));
+    let report = DoctorReport::run(&context(&env_with(&root), &driver, &tmp, &volumes));
     let human_first = report.render_human();
     assert_eq!(
         human_first,
@@ -156,7 +207,7 @@ fn a3_reports_render_deterministically() {
         "human render is deterministic"
     );
     assert!(
-        human_first.contains("developer_dir"),
+        human_first.contains("xcode"),
         "checks are named: {human_first}"
     );
 
@@ -166,11 +217,6 @@ fn a3_reports_render_deterministically() {
         report.render_json(),
         "JSON render is deterministic"
     );
-    // The HM-05 golden harness guards the doctor's JSON render too.
-    let golden = scratch("render-json").join("doctor_report.json");
-    golden_check_str_with(&golden, &json_first, GoldenMode::Update).expect("golden written");
-    golden_check_str_with(&golden, &report.render_json(), GoldenMode::Compare)
-        .expect("next render is golden-stable");
 }
 
 #[test]
@@ -199,7 +245,7 @@ fn tool_env_scrub_keeps_only_the_section_6_whitelist() {
             "TMPDIR",
             "ZERO_AR_DATE"
         ],
-        "exactly the §6 whitelist, sorted"
+        "exactly the A.13 whitelist, sorted"
     );
     assert_eq!(scrubbed["LANG"], "C", "LANG is forced to C");
     assert_eq!(scrubbed["ZERO_AR_DATE"], "1", "ZERO_AR_DATE is forced to 1");
