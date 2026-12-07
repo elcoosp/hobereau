@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "build": {
+      "additionalProperties": false,
+      "properties": {
+        "jobs": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "cache": {
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "verify": {
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "destinations": {
+      "description": "reserved for a later milestone; carries no keys yet",
+      "maxProperties": 0,
+      "type": "object"
+    },
+    "link": {
+      "additionalProperties": false,
+      "properties": {
+        "backend": {
+          "type": "string"
+        },
+        "peregrine": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "project": {
+      "additionalProperties": false,
+      "properties": {
+        "bundle_identifier": {
+          "type": "string"
+        },
+        "min_os": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "platforms": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "platforms",
+        "min_os"
+      ],
+      "type": "object"
+    },
+    "schema_version": {
+      "const": 1,
+      "type": "integer"
+    },
+    "signing": {
+      "description": "reserved for a later milestone; carries no keys yet",
+      "maxProperties": 0,
+      "type": "object"
+    },
+    "targets": {
+      "description": "reserved for a later milestone; carries no keys yet",
+      "maxProperties": 0,
+      "type": "object"
+    },
+    "toolchain": {
+      "additionalProperties": false,
+      "properties": {
+        "developer_dir": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "unstable": {
+      "description": "reserved for a later milestone; carries no keys yet",
+      "maxProperties": 0,
+      "type": "object"
+    }
+  },
+  "title": "hobereau configuration (schema v1)",
+  "type": "object"
+}
