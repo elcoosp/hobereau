@@ -696,6 +696,7 @@ dependencies = [
  "hbr-events",
  "hbr-exec",
  "hbr-fs",
+ "proptest",
  "rustix",
  "serde",
  "serde_json",
