@@ -18,7 +18,7 @@ use hbr_exec::{RealDriver, ToolDriver};
 use tokio::sync::mpsc;
 
 use crate::action::{Action, ActionId, ActionOutput, ExecCtx};
-use crate::cache::{CacheLookup, CacheProvider};
+use crate::cache::{CacheLookup, CacheProvider, ResolvedKey};
 use crate::cancel::CancelToken;
 use crate::error::GraphResult;
 use crate::graph::ActionGraph;
@@ -515,9 +515,10 @@ fn unlock_dependents(plan: &mut Plan, id: &ActionId, ready: &mut BTreeSet<ReadyE
     }
 }
 
-/// Executes one action: cancel check → cache short-circuit with
-/// materialization → run on the blocking pool → CAS store, with a typed
-/// journal event per state change.
+/// Executes one action: cancel check → cache resolve (HM-14 two-level when
+/// the action exposes its preimage, single-level otherwise) with
+/// materialization → run on the blocking pool → depfile record + CAS store,
+/// with a typed journal event per state change.
 async fn execute(action: Arc<dyn Action>, env: ExecEnv) -> Outcome {
     let id = action.id();
     let key = action.key();
@@ -529,18 +530,32 @@ async fn execute(action: Arc<dyn Action>, env: ExecEnv) -> Outcome {
         };
     }
 
+    // HM-14: an action that exposes its preimage resolves through the
+    // two-level lookup (pre-key → verified discovered-input manifest →
+    // concrete key); every other action keeps the HM-13 single-level seam.
+    let preimage = action.preimage();
+    let resolved = match &preimage {
+        Some(preimage) => env.cache.resolve(&key, preimage),
+        None => match env.cache.lookup(&key) {
+            CacheLookup::Hit => ResolvedKey::Hit(key.clone()),
+            CacheLookup::Miss => ResolvedKey::Miss,
+        },
+    };
+
+    // Journal events carry the pre-key: it is the action's stable identity;
+    // cache hits additionally name the concrete key their output came from.
     let key_text = key.to_string();
-    match env.cache.lookup(&key) {
-        CacheLookup::Hit => {
+    match resolved {
+        ResolvedKey::Hit(concrete) => {
             // Materialize before reporting the hit, so the rest of the
             // build observes the cached outputs (HM-13: "materialize
             // outputs"). The tier is local until the remote tiers land
             // (HM-97+).
-            match env.cache.materialize(&key, &env.scratch_dir) {
+            match env.cache.materialize(&concrete, &env.scratch_dir) {
                 Ok(()) => {
                     env.journal.emit(Event::CacheHit {
                         action_id: id.to_string(),
-                        key: key_text,
+                        key: concrete.to_string(),
                         tier: CacheTier::Local,
                     });
                     Outcome {
@@ -557,7 +572,7 @@ async fn execute(action: Arc<dyn Action>, env: ExecEnv) -> Outcome {
                 }
             }
         }
-        CacheLookup::Miss => {
+        ResolvedKey::Miss => {
             env.journal.emit(Event::CacheMiss {
                 action_id: id.to_string(),
                 key: key_text.clone(),
@@ -582,18 +597,59 @@ async fn execute(action: Arc<dyn Action>, env: ExecEnv) -> Outcome {
                 sink: Arc::clone(&env.journal) as Arc<dyn EventSink>,
                 cancel: env.cancel.clone(),
             };
+            let blocking_value = Arc::clone(&action);
             let blocking = move || {
                 let started = Instant::now();
-                let run = action.run(&ctx);
+                let run = blocking_value.run(&ctx);
                 let dur_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
                 (run, dur_ms)
             };
             let result = tokio::task::spawn_blocking(blocking).await;
 
             match result {
-                Ok((Ok(output), dur_ms)) => ran_outcome(&env, &id, &key, &output, dur_ms),
+                Ok((Ok(output), dur_ms)) => {
+                    ran_or_recorded(&env, &action, &id, &key, preimage.as_ref(), &output, dur_ms)
+                }
                 Ok((Err(diagnostic), _dur_ms)) => failed_outcome(&env, &id, diagnostic),
                 Err(join_error) => panic_outcome(&env, &id, &join_error),
+            }
+        }
+    }
+}
+
+/// The successful-run path (HM-14): when the action participates in the
+/// two-level lookup (it exposes a preimage and declares a depfile), the
+/// depfile it wrote is recorded into the manifest level and the output is
+/// stored under the returned concrete key; a record failure is an
+/// observational note on the *successful* run and skips storing (a lying
+/// tool cannot poison the cache). Every other action stores under its
+/// declared key.
+fn ran_or_recorded(
+    env: &ExecEnv,
+    action: &Arc<dyn Action>,
+    id: &ActionId,
+    key: &ActionKey,
+    preimage: Option<&hbr_cas::KeyPreimage>,
+    output: &ActionOutput,
+    dur_ms: u64,
+) -> Outcome {
+    let Some(preimage) = preimage else {
+        return ran_outcome(env, id, key, output, dur_ms);
+    };
+    let Some(depfile_token) = action.depfile() else {
+        // A preimage without a declared depfile discovers nothing beyond
+        // its declared inputs: the declared key is the concrete key.
+        return ran_outcome(env, id, key, output, dur_ms);
+    };
+    let depfile_text = std::fs::read_to_string(env.scratch_dir.join(depfile_token.as_path())).ok();
+    match env.cache.record(key, preimage, depfile_text.as_deref()) {
+        Ok(concrete) => ran_outcome(env, id, &concrete, output, dur_ms),
+        Err(note) => {
+            let mut notes = vec![note];
+            notes.extend(drain_journal_errors(env));
+            Outcome {
+                verdict: Verdict::Ran,
+                notes,
             }
         }
     }
