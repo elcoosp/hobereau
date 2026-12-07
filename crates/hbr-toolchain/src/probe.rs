@@ -1,7 +1,10 @@
-//! The toolchain probe (docs/ARCHITECTURE.md §12 HM-06): resolve the
-//! developer dir via `DEVELOPER_DIR` directly (never spawning xcrun) or via
-//! a single `xcode-select -p` call behind the [`ToolDriver`] seam, then
-//! inspect the layout for the toolchain, SDK and required tools.
+//! The toolchain probe (HM-16, re-anchored from the archived v1 §12):
+//! resolve the developer dir via `DEVELOPER_DIR` directly (never spawning
+//! xcrun) or via a single `xcode-select -p` call behind the [`ToolDriver`]
+//! seam, then inspect the layout for the toolchain, the phase-1 macOS SDK
+//! pick and the required tools. The full multi-platform SDK model lives in
+//! [`crate::sdk`]; this probe keeps only the macOS SDK root the phase-1
+//! compile path feeds into `SDKROOT` (A.6).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
