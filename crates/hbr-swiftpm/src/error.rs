@@ -1,7 +1,9 @@
 //! The `hbr-swiftpm` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0501`…`HBR-0506`, docs/ARCHITECTURE.md §8).
+//! (`HBR-0501`…`HBR-0507`, docs/ARCHITECTURE.md §A.10).
 
 use hbr_diag::{Code, Diagnostic};
+
+use crate::manifest::UnsupportedReason;
 
 /// The 1-based diagnostic codes for this crate, per the append-only registry.
 mod codes {
@@ -17,6 +19,9 @@ mod codes {
     pub const DUMP_OUTPUT_INVALID: u16 = 505;
     /// `HBR-0506`: the package target graph is invalid.
     pub const TARGET_GRAPH_INVALID: u16 = 506;
+    /// `HBR-0507`: the manifest is outside the declarative subset (HM-21
+    /// A3: construct + span).
+    pub const MANIFEST_UNSUPPORTED: u16 = 507;
 }
 
 /// Errors raised by `hbr-swiftpm` loading and lowering. Every variant maps
@@ -62,6 +67,14 @@ pub enum SwiftpmError {
         /// The offending target, dependency or token.
         detail: String,
     },
+    /// The manifest uses a construct outside the declarative subset —
+    /// the construct and its span are named (HM-21 A3). The load path
+    /// treats this as the fallback trigger, not a hard failure.
+    #[error("Package.swift is outside the declarative subset: {reason}")]
+    ManifestUnsupported {
+        /// The construct, its span and the why.
+        reason: UnsupportedReason,
+    },
 }
 
 impl SwiftpmError {
@@ -70,7 +83,8 @@ impl SwiftpmError {
     /// Codes (append-only registry, `crates/hbr-diag/registry.toml`):
     /// `HBR-0501` unreadable manifest, `HBR-0502` unpinned remote,
     /// `HBR-0503` invalid resolved, `HBR-0504` dump failure, `HBR-0505`
-    /// invalid dump output, `HBR-0506` invalid target graph.
+    /// invalid dump output, `HBR-0506` invalid target graph, `HBR-0507`
+    /// manifest outside the declarative subset (HM-21 A3).
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -115,10 +129,26 @@ impl SwiftpmError {
                  targets or products",
                 detail,
             ),
+            SwiftpmError::ManifestUnsupported { reason } => (
+                codes::MANIFEST_UNSUPPORTED,
+                format!(
+                    "Package.swift is outside the declarative subset: {} ({}..{}): {}",
+                    reason.construct, reason.span.start, reason.span.end, reason.detail
+                ),
+                "move the manifest inside the declarative subset or let the dump-package \
+                 fallback take over; the fallback needs a swift toolchain and runs hermetically",
+                &reason.detail,
+            ),
         };
-        Diagnostic::new(Code::new(code), message, remediation)
+        let mut diagnostic = Diagnostic::new(Code::new(code), message, remediation)
             .with_context("origin", "hbr-swiftpm")
-            .with_context("detail", detail.clone())
+            .with_context("detail", detail.clone());
+        if let SwiftpmError::ManifestUnsupported { reason } = self {
+            diagnostic = diagnostic
+                .with_label(reason.span.clone(), reason.construct.clone(), true)
+                .with_severity(hbr_diag::Severity::Warning);
+        }
+        diagnostic
     }
 }
 
@@ -170,6 +200,16 @@ mod tests {
                 },
                 "HBR-0506",
             ),
+            (
+                SwiftpmError::ManifestUnsupported {
+                    reason: UnsupportedReason {
+                        construct: "`#if` compiler directive".to_owned(),
+                        detail: "compiler directives make the manifest imperative".to_owned(),
+                        span: hbr_diag::Span::new(crate::manifest::MANIFEST_FILE, 2, 1, 2, 4),
+                    },
+                },
+                "HBR-0507",
+            ),
         ];
         for (error, code) in cases {
             assert_eq!(
@@ -186,5 +226,27 @@ mod tests {
                 Some("hbr-swiftpm")
             );
         }
+        let unsupported = SwiftpmError::ManifestUnsupported {
+            reason: UnsupportedReason {
+                construct: "`#if` compiler directive".to_owned(),
+                detail: "compiler directives make the manifest imperative".to_owned(),
+                span: hbr_diag::Span::new(crate::manifest::MANIFEST_FILE, 2, 1, 2, 4),
+            },
+        }
+        .diagnostic();
+        assert!(
+            unsupported.message().contains("`#if`"),
+            "the message names the construct: {}",
+            unsupported.message()
+        );
+        assert!(
+            unsupported.message().contains("2:1"),
+            "the message carries the span: {}",
+            unsupported.message()
+        );
+        assert!(
+            unsupported.labels().iter().any(|label| label.primary),
+            "the span rides as the primary label"
+        );
     }
 }
