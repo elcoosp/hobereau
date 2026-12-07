@@ -25,7 +25,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use hbr_model::{Platform, Product, Target};
+use hbr_model::{Dependency, DependencyKind, Platform, Product, Target};
 
 use crate::error::{SwiftpmError, SwiftpmResult};
 use crate::manifest::{PackageManifest, TargetDependency, TargetKind};
@@ -94,7 +94,7 @@ pub fn lower_package(
         targets.push(Target {
             name: decl.name.clone(),
             product: product_for_kind(decl.kind),
-            platform: Platform::MacOs,
+            platforms: vec![Platform::MacOs],
             min_os: min_os_for(manifest)?,
             sources: Vec::new(),
             resources: decl
@@ -102,8 +102,11 @@ pub fn lower_package(
                 .iter()
                 .map(|resource| resource.path.clone())
                 .collect(),
+            headers: Vec::new(),
             deps,
             settings: BTreeMap::new(),
+            phases: Vec::new(),
+            provenance: None,
         });
     }
     targets.sort_by(|a, b| a.name.cmp(&b.name));
@@ -145,20 +148,37 @@ fn validate_dependency(
     target_names: &BTreeSet<&str>,
     product_names: &BTreeSet<&str>,
     dependency_identities: &BTreeSet<String>,
-) -> SwiftpmResult<String> {
+) -> SwiftpmResult<Dependency> {
     let name = dependency.name().to_owned();
-    let valid = match dependency {
-        TargetDependency::Target(dep_name) => target_names.contains(dep_name.as_str()),
+    let kind = match dependency {
+        TargetDependency::Target(dep_name) => {
+            if target_names.contains(dep_name.as_str()) {
+                Some(DependencyKind::Target)
+            } else {
+                None
+            }
+        }
         TargetDependency::ByName(dep_name) => {
-            target_names.contains(dep_name.as_str()) || product_names.contains(dep_name.as_str())
+            if target_names.contains(dep_name.as_str()) {
+                Some(DependencyKind::Target)
+            } else if product_names.contains(dep_name.as_str()) {
+                Some(DependencyKind::Product)
+            } else {
+                None
+            }
         }
         TargetDependency::Product { package, .. } => {
-            dependency_identities.contains(package.as_str())
+            if dependency_identities.contains(package.as_str())
                 || product_names.contains(name.as_str())
+            {
+                Some(DependencyKind::Product)
+            } else {
+                None
+            }
         }
     };
-    if valid {
-        Ok(name)
+    if let Some(kind) = kind {
+        Ok(Dependency::from_kind(kind, name))
     } else {
         Err(SwiftpmError::TargetGraphInvalid {
             detail: format!(
