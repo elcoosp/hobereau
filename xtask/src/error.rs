@@ -73,6 +73,21 @@ pub enum XtaskError {
         /// The underlying OS error.
         source: io::Error,
     },
+    /// A release-pipeline command exited non-zero (HM-32: the `cargo xtask
+    /// release` steps build through the `hbr-exec` seam and a failed build,
+    /// probe or clean rides this variant). Maps to the same registered code
+    /// as [`XtaskError::GateFailed`] — a failed command — because HM-32's
+    /// front matter allocates no diagnostic block and codes are never
+    /// reused or renumbered.
+    #[error("release step failed: {step} (exit {exit}): {detail}")]
+    ReleaseStep {
+        /// The step label (`build`, `clean`, `host-probe`).
+        step: String,
+        /// The command's exit status (`-1` when it never produced one).
+        exit: i32,
+        /// The step's stderr tail (capped) or the parse failure detail.
+        detail: String,
+    },
 }
 
 impl XtaskError {
@@ -80,7 +95,8 @@ impl XtaskError {
     ///
     /// Codes (append-only registry): `HBR-1001` front matter,
     /// `HBR-1002` dependency reference, `HBR-1003` index mismatch,
-    /// `HBR-1004` gate failed, `HBR-1005` repository file.
+    /// `HBR-1004` gate failed (also the release-step failure — HM-32
+    /// allocates no diagnostic block), `HBR-1005` repository file.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, context): (u16, String, &str, Vec<(&str, String)>) =
@@ -132,6 +148,18 @@ impl XtaskError {
                         ("source", source.to_string()),
                     ],
                 ),
+                XtaskError::ReleaseStep { step, exit, detail } => (
+                    codes::GATE_FAILED,
+                    format!("release step failed: {step} (exit {exit}): {detail}"),
+                    "inspect the step's stderr in the diagnostic context; release builds are \
+                     --locked so a lockfile drift fails fast, and re-run the failing step alone \
+                     before the whole pipeline",
+                    vec![
+                        ("step", step.clone()),
+                        ("exit", exit.to_string()),
+                        ("detail", detail.clone()),
+                    ],
+                ),
             };
         let mut diagnostic =
             Diagnostic::new(Code::new(code), message, remediation).with_context("origin", "xtask");
@@ -158,7 +186,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(XtaskError, &str); 5] = [
+        let cases: [(XtaskError, &str); 6] = [
             (
                 XtaskError::FrontMatter {
                     milestone: "HM-04".to_owned(),
@@ -194,6 +222,14 @@ mod tests {
                     source: io::Error::other("x"),
                 },
                 "HBR-1005",
+            ),
+            (
+                XtaskError::ReleaseStep {
+                    step: "build".to_owned(),
+                    exit: 101,
+                    detail: "lockfile drift".to_owned(),
+                },
+                "HBR-1004",
             ),
         ];
         for (error, code) in cases {
