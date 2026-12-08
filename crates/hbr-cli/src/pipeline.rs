@@ -7,24 +7,23 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 use std::sync::Arc;
 
 use hbr_bundle::{BundlePlan, assemble, bundle_digest};
-use hbr_cas::{ActionCache, ActionKey, CasStore, Domain, Get, KeyBuilder, KeyRewriter};
+use hbr_cas::{ActionCache, ActionKey, CasStore, Get};
 use hbr_compile::{CompileConfig, ModuleProduct, target_compile_plan};
 use hbr_diag::Diagnostic;
 use hbr_events::{BuildId, CacheTier, Event, EventSink, Journal};
 use hbr_exec::ToolDriver;
 use hbr_fixtures::FixtureSet;
-use hbr_fs::{Digest, FileCopy, PathToken, StatCache, write_atomic};
+use hbr_fs::{FileCopy, PathToken, StatCache, write_atomic};
 use hbr_graph::{
     Action, ActionGraph, CancelToken, CasCache, DiscoveryConfig, ExecCtx, RunReport, Scheduler,
     StateStore, plan_json,
 };
 use hbr_link::{
-    BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkRequest, LinkSession, OutputKind,
-    PeregrineLinker, build_ld64_argv,
+    BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkKeyConfig, LinkRequest, LinkSession,
+    OutputKind, PeregrineLinker,
 };
 use hbr_model::{Manifest, Target};
 use hbr_sign::{SealMechanism, reseal};
@@ -509,7 +508,6 @@ fn link_targets(
     journal: &Journal,
     objects: &[ObjectEntry],
 ) -> CliResult<Vec<LinkedTarget>> {
-    let fx = FixtureSet::build().map_err(|error| CliError::Failure(error.diagnostic()))?;
     let ld = context.layout.toolchain_dir.join("usr/bin/ld");
     let peregrine = PeregrineLinker::locate(
         peregrine_config_path(&context.loaded.manifest),
@@ -526,6 +524,12 @@ fn link_targets(
         ),
         peregrine,
         journal,
+        key_config: LinkKeyConfig {
+            root: pipeline.root.clone(),
+            toolchain_fingerprint: context.fingerprints.toolchain.clone(),
+            sdk_fingerprint: context.fingerprints.sdk.clone(),
+            backend: pipeline.backend,
+        },
     };
 
     let mut linked = Vec::new();
@@ -534,11 +538,8 @@ fn link_targets(
             continue;
         }
         let request = link_request(pipeline, context, target, objects)?;
-        let key = link_key(pipeline, context, &request)?;
-        let output_rel = request
-            .output
-            .strip_prefix(&pipeline.root)
-            .map_or_else(|_| request.output.clone(), Path::to_path_buf);
+        let key = link_key_for_pipeline(pipeline, context, &request)?;
+        let output_rel = request.output.clone();
         if context.cas.contains(&key) {
             // Cache hit: the link never runs again (HM-12 A2). The binary
             // materializes from the CAS with identical bytes.
@@ -574,41 +575,70 @@ fn link_targets(
             ));
             continue;
         }
-        journal_event(
+        let output = run_uncached_link(
+            pipeline,
+            context,
+            &session,
             journal,
-            Event::ActionStart {
-                action_id: format!("link:{}", target.name),
-                domain: "link".to_owned(),
-                key: String::new(),
-                deps: Vec::new(),
-            },
-        );
-        let output = session
-            .link(pipeline.backend, &request, &fx)
-            .map_err(CliError::Failure)?;
-        let bytes = std::fs::read(&output.path).map_err(|error| CliError::Orchestration {
-            detail: format!("link output is unreadable: {error}"),
-        })?;
-        context
-            .cas
-            .put(&key, &bytes, output.dur_ms)
-            .map_err(|error| CliError::Failure(error.diagnostic()))?;
-        journal_event(
-            journal,
-            Event::ActionEnd {
-                action_id: format!("link:{}", target.name),
-                domain: "link".to_owned(),
-                key: String::new(),
-                dur_ms: 0,
-            },
-        );
+            target.name.as_str(),
+            &key,
+            &request,
+        )?;
         linked.push((
             target.name.clone(),
-            output.digest,
+            output,
             output_rel.display().to_string(),
         ));
     }
     Ok(linked)
+}
+
+/// Runs one uncached link through the session, stores the output bytes in
+/// the CAS and journals the keyed start/end pair (HM-26 A2). Returns the
+/// binary digest.
+fn run_uncached_link(
+    pipeline: &Pipeline,
+    context: &BuildContext,
+    session: &LinkSession<'_>,
+    journal: &Journal,
+    target: &str,
+    key: &ActionKey,
+    request: &LinkRequest,
+) -> CliResult<String> {
+    let fx = FixtureSet::build().map_err(|error| CliError::Failure(error.diagnostic()))?;
+    journal_event(
+        journal,
+        Event::ActionStart {
+            action_id: format!("link:{target}"),
+            domain: "link".to_owned(),
+            key: key.to_string(),
+            deps: Vec::new(),
+        },
+    );
+    let output = session
+        .link(pipeline.backend, request, &fx)
+        .map_err(CliError::Failure)?;
+    // LinkOutput.path is repo-relative (HM-26 A3); read it under the
+    // worktree root.
+    let bytes = std::fs::read(pipeline.root.join(&output.path)).map_err(|error| {
+        CliError::Orchestration {
+            detail: format!("link output is unreadable: {error}"),
+        }
+    })?;
+    context
+        .cas
+        .put(key, &bytes, output.dur_ms)
+        .map_err(|error| CliError::Failure(error.diagnostic()))?;
+    journal_event(
+        journal,
+        Event::ActionEnd {
+            action_id: format!("link:{target}"),
+            domain: "link".to_owned(),
+            key: key.to_string(),
+            dur_ms: 0,
+        },
+    );
+    Ok(output.digest)
 }
 
 /// Assembles every linked application target into its `.app` (HM-11): a
@@ -725,12 +755,20 @@ fn link_request(
     }
     Ok(LinkRequest {
         output_kind: OutputKind::Execute,
+        arch: "arm64".to_owned(),
         inputs,
         libraries: Vec::new(),
+        search_paths: Vec::new(),
         sdk_root: context.layout.sdk_root.clone(),
         platform: "macos".to_owned(),
         min_os: target.min_os.clone(),
-        output: pipeline.root.join(format!("build/bin/{}", target.name)),
+        rpaths: Vec::new(),
+        install_name: None,
+        exports: None,
+        order_file: None,
+        map: None,
+        dependency_info: None,
+        output: PathBuf::from(format!("build/bin/{}", target.name)),
         flags: LinkFlags::parse(&[]).map_err(|error| CliError::Failure(error.diagnostic()))?,
     })
 }
@@ -781,46 +819,25 @@ fn digest_object(
     Ok(blake3::hash(&bytes).to_hex().to_string())
 }
 
-/// The A.6 `link`-domain key for one request, keyed through the HM-09 TLV
-/// preimage: the ld64-shaped argv is tokenized by the [`KeyRewriter`] with
-/// the CANONICAL tool name `ld` (the real ld lives under the fingerprinted
-/// toolchain, so tool identity rides the fingerprint, and an absolute path
-/// outside the worktree root must never enter a preimage), the sorted typed
-/// object digests and the toolchain/SDK fingerprints.
-fn link_key(
+/// The A.6 `link`-domain key for one request, computed by the HM-26
+/// public seam (`hbr_link::link_key`): the tokenized ld64-shaped argv
+/// over the canonical tool name `ld`, the ORDERED object digests (A2:
+/// reordering archive inputs changes the key), the toolchain/SDK
+/// fingerprints and the typed flags. The SDK path sits outside the
+/// worktree root; SDK identity rides the key's `sdk_fingerprint`, so the
+/// key argv drops `-syslibroot`.
+fn link_key_for_pipeline(
     pipeline: &Pipeline,
     context: &BuildContext,
     request: &LinkRequest,
 ) -> CliResult<ActionKey> {
-    // The SDK path sits outside the worktree root; SDK identity rides the
-    // A.6 `sdk_fingerprint` instead, so the key argv drops `-syslibroot`.
-    let mut key_request = request.clone();
-    key_request.sdk_root = None;
-    let argv = build_ld64_argv(Path::new("ld"), &key_request, &pipeline.root);
-    let mut builder = KeyBuilder::new(Domain::Link)
-        .toolchain_fingerprint(context.fingerprints.toolchain.clone())
-        .sdk_fingerprint(context.fingerprints.sdk.clone().unwrap_or_default());
-    let rewriter = KeyRewriter::new(&pipeline.root);
-    builder = builder.args(
-        rewriter
-            .rewrite_argv(&argv)
-            .map_err(|error| CliError::Failure(error.diagnostic()))?,
-    );
-    for input in &request.inputs {
-        let digest = Digest::from_str(&input.digest)
-            .map_err(|error| CliError::Failure(error.diagnostic()))?;
-        builder = builder.input(input.token.clone(), digest);
-    }
-    let backend = match pipeline.backend {
-        BackendConfig::Auto => "auto",
-        BackendConfig::Peregrine => "peregrine",
-        BackendConfig::Ld64 => "ld64",
+    let config = LinkKeyConfig {
+        root: pipeline.root.clone(),
+        toolchain_fingerprint: context.fingerprints.toolchain.clone(),
+        sdk_fingerprint: context.fingerprints.sdk.clone(),
+        backend: pipeline.backend,
     };
-    builder = builder
-        .setting("platform", request.platform.clone())
-        .setting("min_os", request.min_os.clone())
-        .setting("backend", backend);
-    Ok(ActionKey::of(&builder.build()))
+    hbr_link::link_key(request, &config).map_err(|error| CliError::Failure(error.diagnostic()))
 }
 
 /// Journals one pipeline-stage event (§9 schema).
