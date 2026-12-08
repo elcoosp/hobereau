@@ -669,6 +669,20 @@ message = "source file type is unsupported: {path}"
 remediation = "phase 1 compiles .swift via swiftc and .c/.cc/.cpp/.m/.mm via clang; other file types are rejected with this diagnostic, never silently skipped (§1 non-goals)"
 
 [[diag]]
+code = "HBR-0610"
+name = "setting_unresolved"
+crate = "hbr-compile"
+message = "build setting failed to expand: {setting}"
+remediation = "fix the macro reference in the setting; the settings stack must expand before argv synthesis (HM-19)"
+
+[[diag]]
+code = "HBR-0611"
+name = "tool_diagnostic"
+crate = "hbr-compile"
+message = "the compile tool emitted a diagnostic: {detail}"
+remediation = "fix the source location the diagnostic labels; the message is parsed from the tool's stderr with its file:line:column span"
+
+[[diag]]
 code = "HBR-0701"
 name = "request_invalid"
 crate = "hbr-link"
