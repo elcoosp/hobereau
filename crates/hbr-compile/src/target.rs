@@ -1,26 +1,29 @@
 //! The model-consumption entry point (Architecture v2 A.5: "the graph,
 //! compile, link and bundle crates consume ONLY the model"): one compile
-//! action per [`Target`] source, routed by file extension, plus the
-//! settings-driven expansion and the prefix-header PCH lowering (HM-24).
+//! action per [`Target`] source for the C-family (routed by file
+//! extension), ONE module compile action per swift target (HM-25: a batch/
+//! WMO invocation compiles the whole module), plus the settings-driven
+//! expansion and the prefix-header PCH lowering (HM-24).
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
+use hbr_cas::ActionKey;
 use hbr_graph::Action;
 use hbr_model::Target;
 
-use crate::actions::{
-    ClangUnit, CompileConfig, PchInput, PchUnit, clang_action, pch_action, swiftc_action,
-};
-use crate::actions::{PchAction, SwiftUnit};
+use crate::actions::{ClangUnit, CompileConfig, PchInput, PchUnit};
+use crate::actions::{PchAction, SwiftUnit, clang_action, pch_action, swiftc_action};
 use crate::clang::source_language;
 use crate::error::{CompileError, CompileResult};
+use crate::swift::parse_as_library;
 
-/// The C-family settings the factory synthesizes argv from (HM-24 scope):
-/// the closed set this crate maps onto clang flags. Anything else in the
-/// stack is other milestones' surface and stays untouched.
-const KNOWN_SETTINGS: [&str; 11] = [
+/// The C-family and swift settings the factories synthesize argv from
+/// (HM-24 C-family set; HM-25 swift set): the closed set this crate maps
+/// onto flags. Anything else in the stack is other milestones' surface and
+/// stays untouched.
+const KNOWN_SETTINGS: [&str; 19] = [
     "GCC_PREPROCESSOR_DEFINITIONS",
     "HEADER_SEARCH_PATHS",
     "OTHER_CFLAGS",
@@ -32,6 +35,14 @@ const KNOWN_SETTINGS: [&str; 11] = [
     "GCC_GENERATE_DEBUGGING_SYMBOLS",
     "GCC_PREFIX_HEADER",
     "MACOSX_DEPLOYMENT_TARGET",
+    "SWIFT_VERSION",
+    "SWIFT_STRICT_CONCURRENCY",
+    "SWIFT_OPTIMIZATION_LEVEL",
+    "SWIFT_COMPILATION_MODE",
+    "SWIFT_OBJC_INTERFACE_HEADER_NAME",
+    "COMPILER_INDEX_STORE_ENABLE",
+    "FRAMEWORK_SEARCH_PATHS",
+    "OTHER_SWIFT_FLAGS",
 ];
 
 /// The effective settings stack for one target: the caller-composed stack
@@ -74,18 +85,67 @@ fn expanded_settings(
     Ok(out)
 }
 
-/// Builds the per-source compile actions for a canonical [`Target`]:
-/// `.swift` files lower into [`swiftc_action`] units, `.c`/`.cc`/`.cpp`/
-/// `.m`/`.mm` into [`clang_action`] units, and every other file type fails
-/// closed with `HBR-0609` (§1 non-goals: "delegate or reject with a typed
-/// diagnostic; never silently skip"). Actions come back sorted by id.
+/// Lowers the target's prefix header into one PCH action (HM-24 A4): the
+/// honest subset is C headers — anything else is a typed rejection, never
+/// a silent skip. `None` when the target declares no prefix header.
 ///
-/// The target's expanded settings (HM-24: the known C-family set resolved
-/// through the effective stack) drive the clang argv synthesis. A target
-/// whose settings declare `GCC_PREFIX_HEADER` lowers one extra
-/// [`pch_action`] per target; every clang unit of the target loads the
-/// `.pch` and embeds the PCH action key, so the prefix header and its
-/// includes invalidate exactly the dependents (HM-24 A4).
+/// # Errors
+///
+/// [`CompileError::SourceUnsupported`] (`HBR-0609`) for a non-`.h` prefix
+/// header; [`CompileError::SourceUnreadable`] / [`CompileError::KeyInvalid`]
+/// as for [`pch_action`].
+fn lower_prefix_header(
+    config: &CompileConfig,
+    target: &Target,
+    settings: &BTreeMap<String, String>,
+    platform: &str,
+    min_os: &str,
+) -> CompileResult<Option<PchAction>> {
+    let Some(prefix_header) = settings.get("GCC_PREFIX_HEADER") else {
+        return Ok(None);
+    };
+    if Path::new(prefix_header)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        != Some("h")
+    {
+        return Err(CompileError::SourceUnsupported {
+            path: prefix_header.clone(),
+        });
+    }
+    let stem = Path::new(prefix_header)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(prefix_header);
+    let pch_unit = PchUnit {
+        module_name: target.name.clone(),
+        prefix_header: prefix_header.clone(),
+        headers: Vec::new(),
+        out_pch: format!("build/{}/{}.pch", target.name, stem),
+        dep_file: format!("build/{}/{}.pch.d", target.name, stem),
+        platform: platform.to_owned(),
+        min_os: min_os.to_owned(),
+        settings: settings.clone(),
+    };
+    Ok(Some(pch_action(config, &pch_unit)?))
+}
+
+/// Builds the per-source compile actions for a canonical [`Target`] along
+/// with the declared object artifacts (HM-25): `.swift` files lower into
+/// ONE [`swiftc_action`] module action carrying every swift source, `.c`/
+/// `.cc`/`.cpp`/`.m`/`.mm` into [`clang_action`] units, and every other
+/// file type fails closed with `HBR-0609` (§1 non-goals: "delegate or
+/// reject with a typed diagnostic; never silently skip"). Actions come
+/// back sorted by id; the objects carry the repo-relative paths and the
+/// owning action keys the link stage consumes (PCH artifacts are not link
+/// inputs and declare none).
+///
+/// The target's expanded settings (HM-24/HM-25: the known C-family and
+/// swift sets resolved through the effective stack) drive both argv
+/// syntheses. A target whose settings declare `GCC_PREFIX_HEADER` lowers
+/// one extra [`pch_action`] per target; every clang unit of the target
+/// loads the `.pch` and embeds the PCH action key, so the prefix header
+/// and its includes invalidate exactly the dependents (HM-24 A4).
 ///
 /// Sources have no header inputs yet — on the first build only the source
 /// digests are known; callers re-plan with `.d`-normalized header inputs
@@ -97,57 +157,31 @@ fn expanded_settings(
 ///
 /// [`CompileError::SourceUnsupported`] (`HBR-0609`) for unknown file types;
 /// [`CompileError::SettingUnresolved`] (`HBR-0610`) when a setting fails to
-/// expand; [`CompileError::SourceUnreadable`] (`HBR-0601`) /
+/// expand; [`CompileError::SwiftSettingInvalid`] (`HBR-0612`) when a swift
+/// setting carries an unknown value;
+/// [`CompileError::SourceUnreadable`] (`HBR-0601`) /
 /// [`CompileError::KeyInvalid`] (`HBR-0608`) as for the underlying
 /// factories.
-pub fn target_compile_actions(
+pub fn target_compile_plan(
     config: &CompileConfig,
     target: &Target,
-) -> CompileResult<Vec<Arc<dyn Action>>> {
+) -> CompileResult<TargetCompilePlan> {
     let settings = expanded_settings(config, target)?;
     let min_os = settings
         .get("MACOSX_DEPLOYMENT_TARGET")
         .cloned()
         .unwrap_or_else(|| target.min_os.clone());
+    let platform = target
+        .primary_platform()
+        .ok_or(CompileError::KeyInvalid {
+            detail: format!("target {} declares no platform to compile for", target.name),
+        })?
+        .as_str()
+        .to_owned();
 
     // The prefix header lowers one PCH action per target (HM-24 A4); the
     // PCH's key is embedded into every clang unit's key.
-    let mut pch: Option<PchAction> = None;
-    if let Some(prefix_header) = settings.get("GCC_PREFIX_HEADER") {
-        // The honest subset: C headers. Anything else is a typed
-        // rejection, never a silent skip.
-        if Path::new(prefix_header)
-            .extension()
-            .and_then(|extension| extension.to_str())
-            != Some("h")
-        {
-            return Err(CompileError::SourceUnsupported {
-                path: prefix_header.clone(),
-            });
-        }
-        let stem = Path::new(prefix_header)
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .unwrap_or(prefix_header);
-        let platform = target
-            .primary_platform()
-            .ok_or(CompileError::KeyInvalid {
-                detail: format!("target {} declares no platform to compile for", target.name),
-            })?
-            .as_str()
-            .to_owned();
-        let pch_unit = PchUnit {
-            module_name: target.name.clone(),
-            prefix_header: prefix_header.clone(),
-            headers: Vec::new(),
-            out_pch: format!("build/{}/{}.pch", target.name, stem),
-            dep_file: format!("build/{}/{}.pch.d", target.name, stem),
-            platform,
-            min_os: min_os.clone(),
-            settings: settings.clone(),
-        };
-        pch = Some(pch_action(config, &pch_unit)?);
-    }
+    let pch = lower_prefix_header(config, target, &settings, &platform, &min_os)?;
 
     let swift_sources: Vec<String> = target
         .sources
@@ -156,6 +190,8 @@ pub fn target_compile_actions(
         .cloned()
         .collect();
     let mut actions: Vec<Arc<dyn Action>> = Vec::with_capacity(target.sources.len());
+    let mut objects: Vec<ObjectArtifact> = Vec::new();
+    let mut swift_lowered = false;
     for source in &target.sources {
         if clang_source(source) {
             let stem = source_stem(source);
@@ -170,30 +206,42 @@ pub fn target_compile_actions(
                 }),
                 out_object: format!("build/{}/{stem}.o", target.name),
                 dep_file: format!("build/{}/{stem}.d", target.name),
-                platform: target
-                    .primary_platform()
-                    .ok_or(CompileError::KeyInvalid {
-                        detail: format!(
-                            "target {} declares no platform to compile for",
-                            target.name
-                        ),
-                    })?
-                    .as_str()
-                    .to_owned(),
+                platform: platform.clone(),
                 min_os: min_os.clone(),
             };
-            actions.push(Arc::new(clang_action(config, &unit)?));
-        } else if swift_extension(source) {
+            let action = clang_action(config, &unit)?;
+            objects.push(ObjectArtifact {
+                path: unit.out_object.clone(),
+                key: action.key(),
+                module_bundle: false,
+            });
+            actions.push(Arc::new(action));
+        } else if swift_extension(source) && !swift_lowered {
+            // HM-25: one module action per target, every swift source on
+            // it — a batch/WMO compile is one invocation per module, so a
+            // one-source edit re-runs exactly the owning module's action
+            // (A1). Later clang sources must still lower, so this rides a
+            // flag, not a loop break.
+            swift_lowered = true;
             let unit = SwiftUnit {
                 module_name: target.name.clone(),
-                module_sources: swift_sources.clone(),
-                source: source.clone(),
+                sources: swift_sources.clone(),
                 module_map: None,
                 imported_modules: Vec::new(),
                 min_os: min_os.clone(),
+                platform: platform.clone(),
+                settings: settings.clone(),
+                parse_as_library: parse_as_library(target.product),
+                num_threads: None,
             };
-            actions.push(Arc::new(swiftc_action(config, &unit)?));
-        } else {
+            let action = swiftc_action(config, &unit)?;
+            objects.extend(action.objects().iter().map(|path| ObjectArtifact {
+                path: path.clone(),
+                key: action.key(),
+                module_bundle: true,
+            }));
+            actions.push(Arc::new(action));
+        } else if !clang_source(source) && !swift_extension(source) {
             return Err(CompileError::SourceUnsupported {
                 path: source.clone(),
             });
@@ -203,7 +251,48 @@ pub fn target_compile_actions(
         actions.push(Arc::new(pch_action));
     }
     actions.sort_by_key(|action| action.id());
-    Ok(actions)
+    Ok(TargetCompilePlan { actions, objects })
+}
+
+/// The declared object artifact of one compile action (HM-25): the
+/// repo-relative path and the CAS key its bytes live under (the link
+/// stage's input evidence).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObjectArtifact {
+    /// The object path, repo-relative (`build/<target>/<stem>.o`).
+    pub path: String,
+    /// The key of the compile action that produces the object (for a swift
+    /// target, the module action's key — the object bytes ride its
+    /// [`crate::ModuleProduct`] payload).
+    pub key: ActionKey,
+    /// `true` when the CAS payload under `key` is the canonical
+    /// [`ModuleProduct`](crate::ModuleProduct) bundle of a swift module action (per-object bytes
+    /// extract for cache-hit digests); `false` when the payload is the
+    /// object's own bytes (clang).
+    pub module_bundle: bool,
+}
+
+/// The typed result of the target lowering (HM-25): the graph actions plus
+/// the declared object artifacts the link stage consumes.
+#[derive(Clone)]
+pub struct TargetCompilePlan {
+    /// The compile actions, sorted by id.
+    pub actions: Vec<Arc<dyn Action>>,
+    /// The declared object artifacts, in action order (the link inputs).
+    pub objects: Vec<ObjectArtifact>,
+}
+
+/// Builds the per-source compile actions for a canonical [`Target`] (the
+/// HM-25 plan's action half).
+///
+/// # Errors
+///
+/// As [`target_compile_plan`].
+pub fn target_compile_actions(
+    config: &CompileConfig,
+    target: &Target,
+) -> CompileResult<Vec<Arc<dyn Action>>> {
+    Ok(target_compile_plan(config, target)?.actions)
 }
 
 /// The PCH action's output path, for the units' [`PchInput`] wiring.
