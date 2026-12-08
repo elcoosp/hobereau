@@ -795,6 +795,34 @@ message = "a recorded peregrine upstream gap was hit: {detail}"
 remediation = "check the gap register in hbr-link (hbr_link::upstream_gaps) for the gap id and its note, then pin a release that closes the gap in peregrine.lock; hobereau records upstream gaps and never patches peregrine"
 
 [[diag]]
+code = "HBR-0715"
+name = "archive_write_failed"
+crate = "hbr-link"
+message = "the static archive could not be written: {detail}"
+remediation = "check the member payloads and names (non-empty, unique, no path separators) and that the repo-relative output directory is writable; the deterministic writer builds BSD archives with zero timestamps, ids and mode 644 (HM-28)"
+
+[[diag]]
+code = "HBR-0716"
+name = "archive_invalid"
+crate = "hbr-link"
+message = "the static archive is invalid: {detail}"
+remediation = "rebuild the archive with the deterministic writer (hbr_link::write_archive); the BSD reader needs the !<arch> magic, parseable member headers and in-bounds member sizes, and names the byte position of every broken shape"
+
+[[diag]]
+code = "HBR-0717"
+name = "fat_container_invalid"
+crate = "hbr-link"
+message = "the fat container is invalid: {detail}"
+remediation = "rebuild the container with the deterministic fat writer (hbr_link::lipo_create); the reader needs the FAT_MAGIC or FAT_MAGIC_64 magic (big-endian), in-bounds slice offsets and a non-empty slice set, and names the byte position of every broken shape"
+
+[[diag]]
+code = "HBR-0718"
+name = "cputype_unsupported"
+crate = "hbr-link"
+message = "the Mach-O cputype is unsupported: {detail}"
+remediation = "build for one of the supported cputypes (arm64, x86_64, i386, armv7 — the table in hbr_link::CpuType carries their raw values and page-size alignments); unknown cputypes are refused with this diagnostic, never silently skipped"
+
+[[diag]]
 code = "HBR-0801"
 name = "plan_invalid"
 crate = "hbr-bundle"
