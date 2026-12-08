@@ -29,13 +29,17 @@ pub fn put(root: &Path, rel: &str, text: &str) {
 }
 
 /// A `CompileConfig` over the given root and driver with fixed test
-/// fingerprints (stable across assertions unless a test varies them).
-pub fn config(root: &Path, driver: Arc<FakeDriver>) -> CompileConfig {
+/// fingerprints (stable across assertions unless a test varies them). The
+/// driver is the seam type, so the T2 `FakeDriver` and the T3 `RealDriver`
+/// ride the same call.
+pub fn config(root: &Path, driver: Arc<dyn hbr_exec::ToolDriver>) -> CompileConfig {
     CompileConfig {
         root: root.to_path_buf(),
         driver,
         toolchain_fingerprint: "compile-test-toolchain".to_owned(),
         sdk_fingerprint: Some("compile-test-sdk".to_owned()),
+        sdk_root: None,
+        settings_stack: None,
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
