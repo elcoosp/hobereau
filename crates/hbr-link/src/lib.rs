@@ -1,16 +1,22 @@
 //! The link seam for `hobereau` (docs/ARCHITECTURE.md §5.5, §12 HM-10,
-//! HM-26, HM-27): the [`Linker`] trait with the [`Ld64Linker`] and the
-//! [`PeregrineLinker`] (peregrine's `pgr` CLI subprocess — §2 firewall:
-//! no `pgr-*` crate deps, no daemon protocol), the backend policy with
-//! journaled fallbacks (A2) and the double-link verify (A3), the typed
-//! request surface ([`LinkRequest`], [`LinkFlags`], [`LinkLibrary`],
-//! [`SearchPath`]), the A.6 `link`-domain key ([`link_key`], HM-26
-//! A2) and the peregrine consumption surface (HM-27): the pgr argv
-//! tail (`-cache`, `-verify`, `--time-json`, `--trace`), the machine
-//! output parsers ([`parse_time_json`], [`parse_trace_json`],
+//! HM-26, HM-27, HM-28): the [`Linker`] trait with the [`Ld64Linker`] and
+//! the [`PeregrineLinker`] (peregrine's `pgr` CLI subprocess — §2
+//! firewall: no `pgr-*` crate deps, no daemon protocol), the backend
+//! policy with journaled fallbacks (A2) and the double-link verify (A3),
+//! the typed request surface ([`LinkRequest`], [`LinkFlags`],
+//! [`LinkLibrary`], [`SearchPath`]), the A.6 `link`-domain key
+//! ([`link_key`], HM-26 A2), the peregrine consumption surface (HM-27):
+//! the pgr argv tail (`-cache`, `-verify`, `--time-json`, `--trace`), the
+//! machine output parsers ([`parse_time_json`], [`parse_trace_json`],
 //! [`decode_dependency_info`]), the `peregrine.lock` pin
-//! ([`PeregrinePin`]) and the upstream-gap register
-//! ([`upstream_gaps`]).
+//! ([`PeregrinePin`]) and the upstream-gap register ([`upstream_gaps`]),
+//! and the archive/fat surface (HM-28): the deterministic BSD archive
+//! writer ([`write_archive`], the ranlib `__.SYMDEF` table built via the
+//! approved `object` crate), the strict reader ([`read_archive`]), the
+//! fat container writer/reader with the lipo semantics
+//! ([`lipo_create`], [`lipo_thin`], [`lipo_info`]) and the libtool
+//! `-static` fallback ([`LibtoolArchiver`]) behind the
+//! [`StaticArchiver`] seam.
 //!
 //! Plan pins carried by this crate:
 //! - HM-10 A1: explicit `backend = "peregrine"` never falls back to ld64;
@@ -35,6 +41,13 @@
 //!   (golden from recorded real output)."
 //! - HM-27 A5: "The `-dependency_info` output decodes and its input list
 //!   equals the declared link inputs."
+//! - HM-28 A1: "Two archive builds of the same members are
+//!   byte-identical and carry zero timestamps and ids."
+//! - HM-28 A2: "Our archives are accepted by ld and pgr and list members
+//!   identically to llvm-nm/ar t (T3)."
+//! - HM-28 A3: "A fat container round-trips through lipo -info output
+//!   (golden) and pgr can read it."
+//! - HM-28 A4: "Slice alignment follows the cputype."
 //!
 //! Unknown-flag and unsupported-library-kind refusals, the Mach-O probe
 //! parse and the strict `pgr-verify` face are the verifier-first culture
@@ -52,11 +65,14 @@
 
 #![deny(missing_docs)]
 
+mod archive;
 mod dep_info;
 mod error;
+mod fat;
 mod gaps;
 mod key;
 mod ld64;
+mod libtool;
 mod linker;
 mod peregrine;
 mod pin;
@@ -64,11 +80,19 @@ mod request;
 mod session;
 mod time_json;
 
+pub use archive::{
+    ArchiveMember, ArchiveOutput, ArchiveRead, ArchiverId, DeterministicArchiver, StaticArchiver,
+    read_archive, write_archive,
+};
 pub use dep_info::{DependencyInfo, decode_dependency_info};
 pub use error::{LinkError, LinkResult};
+pub use fat::{
+    CpuType, FatEntry, FatSlice, lipo_create, lipo_info, lipo_thin, read_fat, render_lipo_info_line,
+};
 pub use gaps::{UpstreamGap, upstream_gaps};
 pub use key::{LinkKeyConfig, link_key};
 pub use ld64::Ld64Linker;
+pub use libtool::{LibtoolArchiver, libtool_argv};
 pub use linker::{LinkOutput, Linker, LinkerCaps, LinkerId};
 pub use peregrine::{MIN_CONTRACT_VERSION, PeregrineLinker, PgrLinkOptions};
 pub use pin::PeregrinePin;
