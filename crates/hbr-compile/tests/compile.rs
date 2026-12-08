@@ -423,11 +423,10 @@ fn target_compile_actions_partition_sources_and_reject_unknown_types() {
     let ids: Vec<String> = actions.iter().map(|a| a.id().as_str().to_owned()).collect();
     assert_eq!(
         ids,
-        vec![
-            "clang:Sources/App/legacy.c",
-            "swiftc:Sources/App/main.swift"
-        ],
-        "one action per source, sorted, extension-routed"
+        vec!["clang:Sources/App/legacy.c", "swiftc:HelloApp"],
+        "one clang action per C source plus ONE module action for the swift \
+         sources (HM-25: a batch/WMO compile is one invocation per module), \
+         sorted, extension-routed"
     );
 
     // Unknown source types fail closed (§1: "delegate or reject with a typed
