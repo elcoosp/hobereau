@@ -18,13 +18,23 @@ use hbr_fixtures::FixtureSet;
 use hbr_fixtures::{FakeDriver, ScriptStep, macho_object};
 use hbr_fs::PathToken;
 use hbr_link::{
-    BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkRequest, LinkSession, OutputKind,
-    PeregrineLinker, verify_identity,
+    BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkKeyConfig, LinkLibrary, LinkRequest,
+    LinkSession, OutputKind, PeregrineLinker, verify_identity,
 };
 
 /// A minimal successful tool response.
 fn ok_response() -> ToolResponse {
     ToolResponse::plain(0, Vec::new(), Vec::new())
+}
+
+/// The HM-26 link key identity inputs for the demo root.
+fn key_config(root: &Path) -> LinkKeyConfig {
+    LinkKeyConfig {
+        root: root.to_path_buf(),
+        toolchain_fingerprint: "example-toolchain".to_owned(),
+        sdk_fingerprint: None,
+        backend: BackendConfig::Auto,
+    }
 }
 
 /// The scripted §5.4 tools: pgr answers its version probe and links; ld
@@ -34,6 +44,7 @@ fn fake_script(root: &Path, pgr_green: bool, fx: &FixtureSet) -> FakeDriver {
     let pgr = pgr_path(root);
     let linked = macho_object(b"hobereau demo link output").expect("fixture fits");
     let probe_object = fx.object.clone();
+    // The HM-26 argv is root-independent: `-o` values are repo-relative.
     FakeDriver::new(vec![
         ScriptStep::new(
             &[pgr.display().to_string().as_str(), "--version"],
@@ -77,18 +88,28 @@ fn pgr_path(root: &Path) -> PathBuf {
 }
 
 /// One link request for the demo app, addressed at `output_rel`.
-fn request(root: &Path, output_rel: &str) -> LinkRequest {
+fn request(_root: &Path, output_rel: &str) -> LinkRequest {
     LinkRequest {
         output_kind: OutputKind::Execute,
+        arch: "arm64".to_owned(),
         inputs: vec![LinkInput {
             token: PathToken::new("build/obj/main.o").expect("valid token"),
             digest: "0".repeat(64),
         }],
-        libraries: vec!["-lSystem".to_owned()],
+        libraries: vec![LinkLibrary::Dylib {
+            name: "System".to_owned(),
+        }],
+        search_paths: Vec::new(),
         sdk_root: None,
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
-        output: root.join(output_rel),
+        rpaths: Vec::new(),
+        install_name: None,
+        exports: None,
+        order_file: None,
+        map: None,
+        dependency_info: None,
+        output: PathBuf::from(output_rel),
         flags: LinkFlags::parse(&["-dead_strip".to_owned()]).expect("known flag"),
     }
 }
@@ -130,6 +151,7 @@ fn main() {
             &hbr_events::BuildId::parse("auto-green").expect("id"),
         )
         .expect("journal opens"),
+        key_config: key_config(&root),
     };
 
     // A3: verify double-links the same request into two outputs and
@@ -164,6 +186,7 @@ fn main() {
             Arc::clone(&red_driver),
         )),
         journal: &red_journal,
+        key_config: key_config(&root),
     };
     red_session
         .link(BackendConfig::Auto, &request(&root, "build/bin/app"), &fx)
