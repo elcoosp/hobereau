@@ -114,8 +114,14 @@ pub fn driver(ld: &Path) -> Arc<FakeDriver> {
             ToolResponse::plain(0, Vec::new(), Vec::new()),
         )
         // Relative to the request cwd: the deterministic
-        // `build/<module>/<stem>.o` layout hbr-compile emits.
-        .creates("build/HelloApp/Sources/HelloApp/Hello.o", object),
+        // `build/<module>/<stem>.o` layout hbr-compile emits, plus the
+        // module interface the HM-25 output-file-map declares on the
+        // primary source (the action reads both into its bundle payload).
+        .creates("build/HelloApp/Sources/HelloApp/Hello.o", object)
+        .creates(
+            "build/HelloApp/HelloApp.swiftmodule",
+            b"HelloApp interface".to_vec(),
+        ),
         ScriptStep::new(
             &[ld_display.as_str(), "-o"],
             ToolResponse::plain(0, Vec::new(), Vec::new()),
