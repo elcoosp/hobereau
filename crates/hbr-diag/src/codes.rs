@@ -505,6 +505,18 @@ pub const COMPILE_TOOL_DIAGNOSTIC: u16 = 611;
 /// The message template of `HBR-0611` from the registry.
 pub const COMPILE_TOOL_DIAGNOSTIC_MESSAGE: &str = "the compile tool emitted a diagnostic: {detail}";
 
+/// `HBR-0612` message template.
+pub const COMPILE_SWIFT_SETTING_INVALID: u16 = 612;
+/// The message template of `HBR-0612` from the registry.
+pub const COMPILE_SWIFT_SETTING_INVALID_MESSAGE: &str =
+    "swift build setting carries an unknown value: {setting}={value}";
+
+/// `HBR-0613` message template.
+pub const COMPILE_MODULE_PRODUCT_INVALID: u16 = 613;
+/// The message template of `HBR-0613` from the registry.
+pub const COMPILE_MODULE_PRODUCT_INVALID_MESSAGE: &str =
+    "module product bundle is invalid: {detail}";
+
 /// `HBR-0701` message template.
 pub const LINK_REQUEST_INVALID: u16 = 701;
 /// The message template of `HBR-0701` from the registry.
