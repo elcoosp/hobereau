@@ -746,6 +746,20 @@ message = "link verification failed: outputs differ: {detail}"
 remediation = "the double-linked outputs are not byte-identical; check for nondeterministic inputs or linker flags and re-run hobereau verify"
 
 [[diag]]
+code = "HBR-0708"
+name = "link_library_unsupported"
+crate = "hbr-link"
+message = "the linker cannot synthesize the library kind: {kind}"
+remediation = "ld64 has no flag for this library kind (hidden frameworks have no ld64 spelling): reference the framework binary by path as a static-library token, use a -hidden-l dylib reference, or drive the peregrine backend (HM-27); unknown kinds are refused, never silently dropped"
+
+[[diag]]
+code = "HBR-0709"
+name = "link_key_invalid"
+crate = "hbr-link"
+message = "the link key preimage is invalid: {detail}"
+remediation = "keep object, archive and search paths repo-relative tokens under the worktree root and avoid out-of-root absolute rpaths; SDK identity rides the key's sdk fingerprint, never its argv"
+
+[[diag]]
 code = "HBR-0801"
 name = "plan_invalid"
 crate = "hbr-bundle"
