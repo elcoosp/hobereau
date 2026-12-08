@@ -1,5 +1,5 @@
 {
-  "blob_sha256": "b8afe35ff206879f55e47e6a658a6df8a7b78fd2e25d25305d5662d98349d934",
+  "blob_sha256": "919e54554313258834a65cac0c6ca192e971d7dea8485ef1ec5902eae7b8de85",
   "code_directory": {
     "code_limit": 197,
     "code_slot_count": 1,
@@ -11,7 +11,7 @@
     "identifier": "dev.elcoosp.hello",
     "special_slots": [
       {
-        "hash": "89fbb3e2f7baee5df2f2a42c7f95ff88e402620de91f467d46bd77828dab16f1",
+        "hash": "c146e74ef1deb221c7747fdafbf5eaa0cd672cc6d7a4e1871affa35582ff25c6",
         "slot": 1
       },
       {
@@ -19,13 +19,13 @@
         "slot": 2
       },
       {
-        "hash": "8f4cc681b8a5237fa2294781248865f603e055040083240338a20d04a511e271",
+        "hash": "9fa89065334d1138836a92afa96ed88e8713a84c572df5f8bce28614b5571dd7",
         "slot": 3
       }
     ]
   },
-  "code_resources": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n    <dict>\n        <key>files</key>\n        <dict>\n            <key>Resources</key>\n            <dict>\n                <key>Sources</key>\n                <dict>\n                    <key>HelloApp</key>\n                    <dict>\n                        <key>Assets</key>\n                        <dict>\n                            <key>carrot.txt</key>\n                            <data>23nPkvuVLDOnSZ2WguCP/rooBVw=</data>\n                            <key>docs</key>\n                            <dict>\n                                <key>readme.md</key>\n                                <data>Z1VvLbZPWy5fNUpQhKWvq6hHoPg=</data>\n                            </dict>\n                        </dict>\n                    </dict>\n                </dict>\n            </dict>\n        </dict>\n        <key>files2</key>\n        <dict>\n            <key>Info.plist</key>\n            <data>ifuz4ve67l3y8qQsf5X/iOQCYg3pH0Z9Rr13go2rFvE=</data>\n            <key>Resources</key>\n            <dict>\n                <key>Sources</key>\n                <dict>\n                    <key>HelloApp</key>\n                    <dict>\n                        <key>Assets</key>\n                        <dict>\n                            <key>carrot.txt</key>\n                            <data>l+arBhFntM9OdlJpeMrxFMZjPYMMEuSI74USupXZUCM=</data>\n                            <key>docs</key>\n                            <dict>\n                                <key>readme.md</key>\n                                <data>5jy0im6YzHHYesglKxNO0AAhNjjBOK0prmFPKPOdixo=</data>\n                            </dict>\n                        </dict>\n                    </dict>\n                </dict>\n            </dict>\n        </dict>\n    </dict>\n</plist>\n",
-  "code_resources_sha256": "8f4cc681b8a5237fa2294781248865f603e055040083240338a20d04a511e271",
+  "code_resources": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n    <dict>\n        <key>files</key>\n        <dict>\n            <key>PkgInfo</key>\n            <data>1KJ6Wbg5eUSF2QpmgyJdiAWXcAk=</data>\n            <key>Resources</key>\n            <dict>\n                <key>Sources</key>\n                <dict>\n                    <key>HelloApp</key>\n                    <dict>\n                        <key>Assets</key>\n                        <dict>\n                            <key>carrot.txt</key>\n                            <data>23nPkvuVLDOnSZ2WguCP/rooBVw=</data>\n                            <key>docs</key>\n                            <dict>\n                                <key>readme.md</key>\n                                <data>Z1VvLbZPWy5fNUpQhKWvq6hHoPg=</data>\n                            </dict>\n                        </dict>\n                    </dict>\n                </dict>\n            </dict>\n        </dict>\n        <key>files2</key>\n        <dict>\n            <key>Info.plist</key>\n            <data>wUbnTvHesiHHdH/a+/XqoM1nLMbXpOGHGv+jVYL/JcY=</data>\n            <key>PkgInfo</key>\n            <data>flCjDvrVAgihcyA87WCBjWk7thJmt1qhCSfRoq3OgMs=</data>\n            <key>Resources</key>\n            <dict>\n                <key>Sources</key>\n                <dict>\n                    <key>HelloApp</key>\n                    <dict>\n                        <key>Assets</key>\n                        <dict>\n                            <key>carrot.txt</key>\n                            <data>l+arBhFntM9OdlJpeMrxFMZjPYMMEuSI74USupXZUCM=</data>\n                            <key>docs</key>\n                            <dict>\n                                <key>readme.md</key>\n                                <data>5jy0im6YzHHYesglKxNO0AAhNjjBOK0prmFPKPOdixo=</data>\n                            </dict>\n                        </dict>\n                    </dict>\n                </dict>\n            </dict>\n        </dict>\n    </dict>\n</plist>\n",
+  "code_resources_sha256": "9fa89065334d1138836a92afa96ed88e8713a84c572df5f8bce28614b5571dd7",
   "code_slots": 1,
   "identifier": "dev.elcoosp.hello",
   "slots": [
