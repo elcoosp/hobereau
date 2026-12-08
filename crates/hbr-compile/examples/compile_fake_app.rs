@@ -19,8 +19,9 @@ use std::sync::Arc;
 
 use hbr_cas::{ActionCache, CasStore};
 use hbr_compile::{
-    ClangUnit, CompileConfig, clang_action, normalize_depfile, parse_scan_dependencies,
-    scan_action, swift_module_actions, target_compile_actions,
+    ClangCompilePlan, ClangUnit, CompileConfig, clang_action, clang_compile_argv,
+    normalize_depfile, parse_scan_dependencies, scan_action, swift_module_actions,
+    target_compile_actions,
 };
 use hbr_events::{BuildId, Journal};
 use hbr_exec::ToolDriver;
@@ -59,8 +60,29 @@ fn ok_response() -> ToolResponse {
 /// modules and per-file objects.
 fn fake_script(root: &Path) -> FakeDriver {
     let dep_text = "build/HelloApp/src/bridge.o: src/bridge.c bridge.h\n";
+    // The clang step matches the synthesized argv through the `-MF` value
+    // (the script pins the factory's own HM-24 synthesis).
+    let clang_argv = clang_compile_argv(
+        root,
+        None,
+        ClangCompilePlan {
+            language: "c",
+            source: "src/bridge.c",
+            output: "build/HelloApp/src/bridge.o",
+            dep_file: "build/HelloApp/src/bridge.d",
+            min_os: "13.0",
+            settings: &BTreeMap::new(),
+            pch: None,
+        },
+    );
+    let end = clang_argv
+        .iter()
+        .position(|element| element == "-MF")
+        .expect("-MF is synthesized")
+        + 2;
+    let clang_pattern: Vec<&str> = clang_argv[..end].iter().map(String::as_str).collect();
     FakeDriver::new(vec![
-        ScriptStep::new(&["clang", "-MD", "-MF"], ok_response())
+        ScriptStep::new(&clang_pattern, ok_response())
             .creates(
                 root.join("build/HelloApp/src/bridge.o"),
                 object_bytes("bridge"),
@@ -119,6 +141,8 @@ fn main() {
         driver: Arc::clone(&driver) as Arc<dyn ToolDriver>,
         toolchain_fingerprint: "example-toolchain-fingerprint".to_owned(),
         sdk_fingerprint: Some("example-sdk-fingerprint".to_owned()),
+        sdk_root: None,
+        settings_stack: None,
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
@@ -198,6 +222,8 @@ fn header_edit_demo(root: &Path, config: &CompileConfig) -> bool {
             module_name: "HelloApp".to_owned(),
             source: "src/bridge.c".to_owned(),
             headers: headers.to_vec(),
+            settings: BTreeMap::new(),
+            pch: None,
             out_object: "build/HelloApp/src/bridge.o".to_owned(),
             dep_file: "build/HelloApp/src/bridge.d".to_owned(),
             platform: "macos".to_owned(),
