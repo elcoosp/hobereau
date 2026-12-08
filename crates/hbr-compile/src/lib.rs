@@ -1,14 +1,21 @@
 //! The compile seam for `hobereau` (Architecture v2 A.6 "Tools"; the clang
-//! action factory is HM-24): the settings-driven clang argv synthesis and
-//! PCH actions whose [`ActionKey`](hbr_cas) preimages carry the toolchain
-//! fingerprint, the normalized argv and the sorted input digests (A1), the
-//! repo-relative argv whose checkout path appears only inside the two
-//! prefix-map flags (A2), the `.d` dependency-file normalization that feeds
-//! header invalidation — a header edit changes exactly the dependent
-//! translation units' keys — the prefix-header PCH actions whose dependents
-//! invalidate exactly when the prefix header or its includes change (A4),
-//! the tool-diagnostic parser ([`parse_tool_diagnostics`], spans included),
-//! and the `compile_commands.json` fragment emission for HM-106.
+//! action factory is HM-24, the swiftc module factory HM-25): the
+//! settings-driven clang argv synthesis and PCH actions whose
+//! [`ActionKey`](hbr_cas) preimages carry the toolchain fingerprint, the
+//! normalized argv and the sorted input digests (A1), the repo-relative
+//! argv whose checkout path appears only inside the two prefix-map flags
+//! (A2), the `.d` dependency-file normalization that feeds header
+//! invalidation — a header edit changes exactly the dependent translation
+//! units' keys — the prefix-header PCH actions whose dependents invalidate
+//! exactly when the prefix header or its includes change (A4), the
+//! settings-driven swiftc MODULE factory (HM-25: one batch/WMO invocation
+//! per module over an output-file-map carrying object, swiftmodule,
+//! swiftdeps, dependencies and diagnostics entries; the language mode and
+//! strict concurrency derive from the model; the implicit module cache
+//! redirects under the fingerprinted dir; the CAS payload is the canonical
+//! [`ModuleProduct`] bundle), the tool-diagnostic parser
+//! ([`parse_tool_diagnostics`], spans included), and the
+//! `compile_commands.json` fragment emission for HM-106.
 //!
 //! Every tool invocation rides the [`hbr_toolchain::ToolDriver`] seam with
 //! a §6-scrubbed env (`EnvPolicy`, `ZERO_AR_DATE=1` included); actions
@@ -21,6 +28,9 @@
 //!
 //! FENCE (HM-24): no explicit PCM / module dependency handling (HM-42);
 //! `CLANG_ENABLE_MODULES` maps onto the single `-fmodules` flag only.
+//! FENCE (HM-25): no explicit modules, macros or file-level
+//! incrementality (HM-42/44/46) — the existing HM-09 explicit-module seam
+//! is untouched.
 
 #![deny(missing_docs)]
 
@@ -31,12 +41,13 @@ mod diagnostics;
 mod error;
 mod filemap;
 mod scan;
+mod swift;
 mod target;
 
 pub use actions::{
     ClangAction, ClangUnit, CompileConfig, PchAction, PchInput, PchUnit, ScanAction,
-    SwiftModuleAction, SwiftcAction, clang_action, pch_action, scan_action, swift_module_actions,
-    swiftc_action,
+    SwiftModuleAction, SwiftUnit, SwiftcAction, clang_action, pch_action, scan_action,
+    swift_module_actions, swiftc_action,
 };
 pub use clang::{ClangCompilePlan, CompileCommandFragment, clang_compile_argv, source_language};
 pub use depfile::normalize_depfile;
@@ -44,4 +55,7 @@ pub use diagnostics::parse_tool_diagnostics;
 pub use error::{CompileError, CompileResult};
 pub use filemap::{module_map_file, output_file_map};
 pub use scan::{ModuleScanGraph, ModuleScanNode, parse_scan_dependencies};
-pub use target::target_compile_actions;
+pub use swift::{
+    ModuleProduct, SwiftCompilePlan, module_cache_path, parse_as_library, swift_compile_argv,
+};
+pub use target::{ObjectArtifact, TargetCompilePlan, target_compile_actions, target_compile_plan};
