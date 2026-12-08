@@ -1,0 +1,12 @@
+dir  755 Contents
+dir  755 Contents/MacOS
+dir  755 Contents/Resources
+dir  755 Contents/Resources/Sources
+dir  755 Contents/Resources/Sources/HelloApp
+dir  755 Contents/Resources/Sources/HelloApp/Assets
+dir  755 Contents/Resources/Sources/HelloApp/Assets/docs
+file 644 Contents/Info.plist
+file 644 Contents/PkgInfo
+file 644 Contents/Resources/Sources/HelloApp/Assets/carrot.txt
+file 644 Contents/Resources/Sources/HelloApp/Assets/docs/readme.md
+file 755 Contents/MacOS/HelloApp
