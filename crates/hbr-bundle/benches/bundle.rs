@@ -1,6 +1,7 @@
-//! HM-11 bundle benchmarks (criterion, `sample_size(10)` per §10): the
-//! sorted-walk bundle state digest, the canonical Info.plist render and a
-//! full 64-resource assembly pass.
+//! HM-29 bundle benchmarks (criterion, `sample_size(10)` per §A.12): the
+//! sorted-walk bundle state digest, the canonical Info.plist render, a
+//! full 64-resource assembly pass and the cached-action consult (a miss
+//! assembles and stores; a hit replays the stored manifest).
 
 use std::collections::BTreeMap;
 use std::hint::black_box;
@@ -8,8 +9,11 @@ use std::path::PathBuf;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 
-use hbr_bundle::{BundlePlan, InfoPlist, PlistEntry, assemble, bundle_digest};
-use hbr_fs::FileCopy;
+use hbr_bundle::{
+    BundleKeyInput, BundlePlan, InfoPlist, PlistEntry, assemble, assemble_cached, bundle_digest,
+};
+use hbr_cas::{ActionCache, CasStore};
+use hbr_fs::{FileCopy, PathToken};
 
 /// A realistic bundle tree: 64 resources across nested directories plus a
 /// executable-sized binary blob.
@@ -141,10 +145,64 @@ fn bench_assemble(c: &mut Criterion) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The state-key inputs for the bench bundle (digests hash the real
+/// bytes; no fingerprints are probed — the bench pins the cache shape).
+fn bench_key_input(root: &std::path::Path, plan: &BundlePlan) -> BundleKeyInput {
+    let executable = PathToken::new("build/bin/HelloApp").expect("token");
+    let exe_bytes = std::fs::read(root.join(executable.as_path())).expect("exe read");
+    let mut resources = BTreeMap::new();
+    for resource in &plan.resources {
+        let token = PathToken::new(resource).expect("token");
+        let bytes = std::fs::read(root.join(resource)).expect("resource read");
+        resources.insert(token, blake3::hash(&bytes).to_hex().to_string());
+    }
+    BundleKeyInput {
+        toolchain_fingerprint: "bench-toolchain".to_owned(),
+        sdk_fingerprint: String::new(),
+        executable: (executable, blake3::hash(&exe_bytes).to_hex().to_string()),
+        resources,
+        info_plist_digest: plan.info_plist.digest_hex().expect("plist digest"),
+        product: plan.product.to_string(),
+        platform: plan.platform.clone(),
+        min_os: plan.min_os.clone(),
+    }
+}
+
+fn bench_cached_consult(c: &mut Criterion) {
+    let root = bench_root("cached");
+    let plan = hello_plan();
+    let copy = FileCopy::new();
+    let cache_dir = root.join(".hobereau/cache");
+    let store = CasStore::open(&cache_dir).expect("store opens");
+    let cache = ActionCache::open(&cache_dir).expect("cache opens");
+    let key_input = bench_key_input(&root, &plan);
+    // Prime the cache so the second consult measures the hit path.
+    let first =
+        assemble_cached(&plan, &root, &copy, &key_input, &cache, &store).expect("priming consult");
+    assert!(!first.hit, "the priming consult misses");
+    c.bench_function("assemble_cached_hit_replay_64_resources", |b| {
+        b.iter(|| {
+            let consult = assemble_cached(
+                black_box(&plan),
+                black_box(&root),
+                black_box(&copy),
+                black_box(&key_input),
+                black_box(&cache),
+                black_box(&store),
+            )
+            .expect("cached consult");
+            assert!(consult.hit, "the primed consult hits");
+            assert_eq!(consult.output.digest.len(), 64);
+        });
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 criterion_group!(
     benches,
     bench_bundle_digest,
     bench_info_plist_render,
-    bench_assemble
+    bench_assemble,
+    bench_cached_consult
 );
 criterion_main!(benches);
