@@ -1,6 +1,6 @@
 //! The `hbr-link` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0701`…`HBR-0714`, docs/ARCHITECTURE.md §8, HM-10 + HM-26 +
-//! HM-27).
+//! (`HBR-0701`…`HBR-0718`, docs/ARCHITECTURE.md §8, HM-10 + HM-26 +
+//! HM-27 + HM-28).
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -37,6 +37,15 @@ mod codes {
     pub const PGR_TRACE_INVALID: u16 = 713;
     /// `HBR-0714`: a recorded peregrine upstream gap was hit (HM-27).
     pub const PEREGRINE_UPSTREAM_GAP: u16 = 714;
+    /// `HBR-0715`: the static archive could not be written (HM-28).
+    pub const ARCHIVE_WRITE_FAILED: u16 = 715;
+    /// `HBR-0716`: the static archive bytes are malformed (HM-28).
+    pub const ARCHIVE_INVALID: u16 = 716;
+    /// `HBR-0717`: the fat container bytes or slice set are malformed
+    /// (HM-28).
+    pub const FAT_CONTAINER_INVALID: u16 = 717;
+    /// `HBR-0718`: a Mach-O cputype outside the supported table (HM-28).
+    pub const CPUTYPE_UNSUPPORTED: u16 = 718;
 }
 
 /// Errors raised by `hbr-link` while locating, probing and driving
@@ -144,6 +153,40 @@ pub enum LinkError {
         /// What was probed and refused.
         detail: String,
     },
+    /// The static archive could not be written (HM-28): a refused member
+    /// (empty, duplicate or path-carrying name — duplicates would break
+    /// the zero-timestamps pin) or a failed write of the deterministic
+    /// BSD archive bytes.
+    #[error("the static archive could not be written: {detail}")]
+    ArchiveWriteFailed {
+        /// The refused member or the underlying write problem.
+        detail: String,
+    },
+    /// The static archive bytes are malformed (HM-28): the strict BSD
+    /// reader names the byte position of every broken shape — a missing
+    /// `!<arch>` magic, a truncated member header, an out-of-bounds size.
+    #[error("the static archive is invalid: {detail}")]
+    ArchiveInvalid {
+        /// The broken shape and its byte position.
+        detail: String,
+    },
+    /// The fat container bytes or slice set are malformed (HM-28): a bad
+    /// `FAT_MAGIC`/`FAT_MAGIC_64` header, a truncated slice table, an
+    /// out-of-bounds slice, an empty slice set, a duplicate
+    /// (cputype, cpusubtype) pair or a slice whose Mach-O header
+    /// contradicts its declared cputype.
+    #[error("the fat container is invalid: {detail}")]
+    FatContainerInvalid {
+        /// The broken shape and its byte position.
+        detail: String,
+    },
+    /// A Mach-O cputype outside the supported table (HM-28): refused with
+    /// the raw value named — never silently skipped (P2).
+    #[error("the Mach-O cputype is unsupported: {detail}")]
+    CpuTypeUnsupported {
+        /// The unsupported raw cputype and where it was read.
+        detail: String,
+    },
 }
 
 impl LinkError {
@@ -156,7 +199,9 @@ impl LinkError {
     /// `HBR-0708` unsupported library kind, `HBR-0709` invalid key
     /// preimage, `HBR-0710` invalid `--time-json`, `HBR-0711` invalid
     /// `-dependency_info`, `HBR-0712` `peregrine.lock` pin drift,
-    /// `HBR-0713` invalid `--trace`, `HBR-0714` recorded upstream gap.
+    /// `HBR-0713` invalid `--trace`, `HBR-0714` recorded upstream gap,
+    /// `HBR-0715` archive write failure, `HBR-0716` invalid archive,
+    /// `HBR-0717` invalid fat container, `HBR-0718` unsupported cputype.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -235,6 +280,17 @@ impl LinkError {
                     .with_context("origin", "hbr-link")
                     .with_context("detail", detail);
             }
+            hm28 @ (LinkError::ArchiveWriteFailed { .. }
+            | LinkError::ArchiveInvalid { .. }
+            | LinkError::FatContainerInvalid { .. }
+            | LinkError::CpuTypeUnsupported { .. }) => {
+                // The HM-28 refusals carry their own (long) remediation
+                // texts — the arms live in [`Self::hm28_parts`].
+                let (code, message, remediation, detail) = hm28_parts(hm28);
+                return Diagnostic::new(Code::new(code), message, remediation)
+                    .with_context("origin", "hbr-link")
+                    .with_context("detail", detail);
+            }
         };
         Diagnostic::new(Code::new(code), message, remediation)
             .with_context("origin", "hbr-link")
@@ -299,13 +355,60 @@ fn hm27_parts(error: &LinkError) -> (u16, String, &'static str, String) {
 /// Convenience alias for `hbr-link` results.
 pub type LinkResult<T> = Result<T, LinkError>;
 
+/// The (code, message, remediation, detail) parts of the HM-28
+/// refusals (the archive/fat writer and reader diagnostics;
+/// `HBR-0715`..`HBR-0718`), split out so every
+/// [`LinkError::diagnostic`] stays under the function-size budget.
+fn hm28_parts(error: &LinkError) -> (u16, String, &'static str, String) {
+    match error {
+        LinkError::ArchiveWriteFailed { detail } => (
+            codes::ARCHIVE_WRITE_FAILED,
+            format!("the static archive could not be written: {detail}"),
+            "check the member payloads and names (non-empty, unique, no path separators) and \
+             that the repo-relative output directory is writable; the deterministic writer \
+             builds BSD archives with zero timestamps, ids and mode 644 (HM-28)",
+            detail.clone(),
+        ),
+        LinkError::ArchiveInvalid { detail } => (
+            codes::ARCHIVE_INVALID,
+            format!("the static archive is invalid: {detail}"),
+            "rebuild the archive with the deterministic writer (hbr_link::write_archive); the \
+             BSD reader needs the !<arch> magic, parseable member headers and in-bounds member \
+             sizes, and names the byte position of every broken shape",
+            detail.clone(),
+        ),
+        LinkError::FatContainerInvalid { detail } => (
+            codes::FAT_CONTAINER_INVALID,
+            format!("the fat container is invalid: {detail}"),
+            "rebuild the container with the deterministic fat writer (hbr_link::lipo_create); \
+             the reader needs the FAT_MAGIC or FAT_MAGIC_64 magic (big-endian), in-bounds \
+             slice offsets and a non-empty slice set, and names the byte position of every \
+             broken shape",
+            detail.clone(),
+        ),
+        LinkError::CpuTypeUnsupported { detail } => (
+            codes::CPUTYPE_UNSUPPORTED,
+            format!("the Mach-O cputype is unsupported: {detail}"),
+            "build for one of the supported cputypes (arm64, x86_64, i386, armv7 — the table \
+             in hbr_link::CpuType carries their raw values and page-size alignments); unknown \
+             cputypes are refused with this diagnostic, never silently skipped",
+            detail.clone(),
+        ),
+        // `hm28_parts` is only called on the HM-28 variants (see the
+        // diagnostic() match guard); every other variant is unreachable.
+        other => unreachable!("hm28_parts is called only on the HM-28 variants: {other:?}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn every_variant_maps_to_its_registered_code() {
-        let cases = [
+    /// The `HBR-0701`..`HBR-0714` cases (the session seams), split from
+    /// the HM-28 archive/fat cases so both tables stay under the
+    /// function-size budget.
+    fn session_cases() -> Vec<(LinkError, &'static str)> {
+        vec![
             (
                 LinkError::RequestInvalid {
                     detail: "empty".to_owned(),
@@ -393,7 +496,44 @@ mod tests {
                 },
                 "HBR-0714",
             ),
-        ];
+        ]
+    }
+
+    /// The `HBR-0715`..`HBR-0718` cases (the HM-28 archive/fat writer and
+    /// reader refusals).
+    fn hm28_cases() -> Vec<(LinkError, &'static str)> {
+        vec![
+            (
+                LinkError::ArchiveWriteFailed {
+                    detail: "empty name".to_owned(),
+                },
+                "HBR-0715",
+            ),
+            (
+                LinkError::ArchiveInvalid {
+                    detail: "byte 0".to_owned(),
+                },
+                "HBR-0716",
+            ),
+            (
+                LinkError::FatContainerInvalid {
+                    detail: "byte 0".to_owned(),
+                },
+                "HBR-0717",
+            ),
+            (
+                LinkError::CpuTypeUnsupported {
+                    detail: "0xdede07".to_owned(),
+                },
+                "HBR-0718",
+            ),
+        ]
+    }
+
+    #[test]
+    fn every_variant_maps_to_its_registered_code() {
+        let mut cases = session_cases();
+        cases.extend(hm28_cases());
         for (error, code) in cases {
             assert_eq!(error.diagnostic().code().to_string(), code);
         }
