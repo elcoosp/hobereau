@@ -160,7 +160,7 @@ fn scan_action_runs_through_the_tool_driver_and_keys_on_sources() {
         &["swift-frontend", "-frontend", "-scan-dependencies"],
         ToolResponse::plain(0, CHAIN_JSON.as_bytes().to_vec(), Vec::new()),
     )]));
-    let config = common::config(&root, Arc::clone(&driver));
+    let config = common::config(&root, Arc::clone(&driver) as Arc<dyn hbr_exec::ToolDriver>);
     let action = scan_action(&config, "app", &["Sources/app/main.swift"]).expect("action");
     let ctx = common::exec_ctx(&root);
 
@@ -178,7 +178,10 @@ fn scan_action_runs_through_the_tool_driver_and_keys_on_sources() {
         &["swift-frontend", "-frontend", "-scan-dependencies"],
         ToolResponse::plain(0, b"garbage".to_vec(), Vec::new()),
     )]));
-    let bad_config = common::config(&root, Arc::clone(&bad_driver));
+    let bad_config = common::config(
+        &root,
+        Arc::clone(&bad_driver) as Arc<dyn hbr_exec::ToolDriver>,
+    );
     let bad = scan_action(&bad_config, "app", &["Sources/app/main.swift"]).expect("action");
     let diagnostic = bad.run(&ctx).expect_err("garbage scan output fails");
     assert_eq!(diagnostic.code().to_string(), "HBR-0604");
