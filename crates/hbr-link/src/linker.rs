@@ -174,23 +174,33 @@ pub(crate) fn probe_linker(
     })?;
     let request = LinkRequest {
         output_kind: crate::request::OutputKind::Execute,
+        arch: "arm64".to_owned(),
         inputs: vec![LinkInput {
             token: PathToken::new(&fixture_rel).map_err(|e| e.diagnostic())?,
             digest: blake3::hash(&fx.object).to_hex().to_string(),
         }],
-        libraries: vec!["-lSystem".to_owned()],
+        libraries: vec![crate::request::LinkLibrary::Dylib {
+            name: "System".to_owned(),
+        }],
+        search_paths: Vec::new(),
         sdk_root: None,
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
-        output: root.join(format!("{probe_rel}/linked.out")),
+        rpaths: Vec::new(),
+        install_name: None,
+        exports: None,
+        order_file: None,
+        map: None,
+        dependency_info: None,
+        output: PathBuf::from(format!("{probe_rel}/linked.out")),
         flags: crate::request::LinkFlags::empty(),
     };
     link_request(tool, &request, root, driver)?;
 
     // 3. The object-crate parse of the result.
-    let bytes = std::fs::read(&request.output).map_err(|e| {
+    let bytes = std::fs::read(root.join(&request.output)).map_err(|e| {
         LinkError::OutputInvalid {
-            detail: format!("{}: {e}", request.output.display()),
+            detail: format!("{}: {e}", root.join(&request.output).display()),
         }
         .diagnostic()
     })?;
@@ -202,8 +212,8 @@ pub(crate) fn probe_linker(
     })
 }
 
-/// The shared link: validate → ld64-shaped argv → tool → digest (§5.5
-/// `LinkOutput`).
+/// The shared link: validate → ld64-shaped argv (root-independent, HM-26
+/// A3) → tool → digest (§5.5 `LinkOutput`).
 pub(crate) fn link_request(
     tool: &Path,
     req: &LinkRequest,
@@ -212,7 +222,8 @@ pub(crate) fn link_request(
 ) -> Result<LinkOutput, Diagnostic> {
     req.validate().map_err(|e| e.diagnostic())?;
     let started = Instant::now();
-    let response = run_tool(&build_ld64_argv(tool, req, root), root, driver)?;
+    let argv = build_ld64_argv(tool, req).map_err(|e| e.diagnostic())?;
+    let response = run_tool(&argv, root, driver)?;
     if response.exit != 0 {
         return Err(LinkError::ToolFailed {
             detail: format!(
@@ -224,9 +235,9 @@ pub(crate) fn link_request(
         }
         .diagnostic());
     }
-    let bytes = std::fs::read(&req.output).map_err(|e| {
+    let bytes = std::fs::read(root.join(&req.output)).map_err(|e| {
         LinkError::OutputInvalid {
-            detail: format!("{}: {e}", req.output.display()),
+            detail: format!("{}: {e}", root.join(&req.output).display()),
         }
         .diagnostic()
     })?;
