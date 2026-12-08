@@ -74,6 +74,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ar_archive_writer"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "523e5e187fff36fcb8d1d19ccf0ca4ca43ec3d158316057f66dc6f72716bc5ec"
+dependencies = [
+ "object 0.39.1",
+]
+
+[[package]]
 name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -664,7 +673,7 @@ dependencies = [
  "hbr-diag",
  "hbr-exec",
  "hbr-fs",
- "object",
+ "object 0.37.3",
  "proptest",
  "serde_json",
  "thiserror",
@@ -709,6 +718,7 @@ dependencies = [
 name = "hbr-link"
 version = "0.1.0"
 dependencies = [
+ "ar_archive_writer",
  "blake3",
  "criterion",
  "hbr-cas",
@@ -719,7 +729,7 @@ dependencies = [
  "hbr-fs",
  "hbr-graph",
  "hbr-toolchain",
- "object",
+ "object 0.37.3",
  "serde_json",
  "thiserror",
 ]
@@ -919,6 +929,15 @@ dependencies = [
  "flate2",
  "memchr",
  "ruzstd",
+]
+
+[[package]]
+name = "object"
+version = "0.39.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]
