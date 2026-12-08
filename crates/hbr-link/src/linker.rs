@@ -9,8 +9,10 @@ use hbr_diag::Diagnostic;
 use hbr_exec::{EnvPolicy, ToolDriver, ToolRequest};
 use hbr_fixtures::FixtureSet;
 
+use crate::dep_info::DependencyInfo;
 use crate::error::LinkError;
 use crate::request::{LinkInput, LinkRequest, build_ld64_argv};
+use crate::time_json::{TimeReport, TraceSpan};
 use hbr_fs::PathToken;
 
 /// Which linker a session talks to (§5.5: `"ld64" | "peregrine"`).
@@ -44,12 +46,18 @@ impl LinkerId {
 pub struct LinkerCaps {
     /// Which linker was probed.
     pub linker: LinkerId,
-    /// The version string the linker reported.
+    /// The version the linker reported: the parsed release token for
+    /// peregrine (`pgr 1.2.3 (peregrine)` → `1.2.3` — the value the
+    /// `peregrine.lock` pin and the contract-minimum gate consume,
+    /// HM-27), the raw `-V` stdout for ld64.
     pub version: String,
 }
 
 /// One link result (§5.5): the output path, its BLAKE3 digest and the
-/// `verify`-mode byte-identity verdict.
+/// `verify`-mode byte-identity verdict. The HM-27 machine-readable
+/// artifacts (phases, trace spans, the decoded dependency-info record)
+/// ride the peregrine backend's results and default to empty for every
+/// other backend.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkOutput {
     /// The linked output path.
@@ -61,6 +69,18 @@ pub struct LinkOutput {
     pub byte_identity: Option<bool>,
     /// Observed duration of the link, milliseconds.
     pub dur_ms: u64,
+    /// HM-27 A4: the parsed `--time-json` report (phase rows + recorded
+    /// notes; the session journals the rows as `link_phase` events and
+    /// the notes as `link_phase_note` events; `None` elsewhere).
+    pub time_report: Option<TimeReport>,
+    /// HM-27: the `--trace` complete events parsed into spans (the
+    /// session journals them as `link_trace_span` events; empty
+    /// elsewhere).
+    pub trace_spans: Vec<TraceSpan>,
+    /// HM-27 A5: the decoded `-dependency_info` record (the session
+    /// journals it as a `link_dependency_info` event; `None` when the
+    /// request carries no dependency-info path).
+    pub dependency_info: Option<DependencyInfo>,
 }
 
 /// The §5.5 linker seam. Every implementation drives its tool through the
@@ -157,7 +177,27 @@ pub(crate) fn probe_linker(
     }
     let version = String::from_utf8_lossy(&response.stdout).trim().to_owned();
 
-    // 2. The fixture link, via the same ld64-shaped path a real link uses.
+    // 2-3. The fixture link and the object-crate parse.
+    probe_fixture_link(linker_id, tool, root, driver, fx)?;
+
+    Ok(LinkerCaps {
+        linker: linker_id,
+        version,
+    })
+}
+
+/// The probe's fixture half: a fixture link through the same typed
+/// request surface a real link uses, then the `object`-crate parse of
+/// the result (§5.5). Returns the fixture output path (repo-relative)
+/// so the caller can drive further faces (the HM-27
+/// `pgr-verify --strict` gate) against it.
+pub(crate) fn probe_fixture_link(
+    linker_id: LinkerId,
+    tool: &Path,
+    root: &Path,
+    driver: &dyn ToolDriver,
+    fx: &FixtureSet,
+) -> Result<String, Diagnostic> {
     let probe_rel = format!("build/probe/{linker_id}");
     let fixture_rel = format!("{probe_rel}/fixture.o");
     std::fs::create_dir_all(root.join(&probe_rel)).map_err(|e| {
@@ -197,7 +237,7 @@ pub(crate) fn probe_linker(
     };
     link_request(tool, &request, root, driver)?;
 
-    // 3. The object-crate parse of the result.
+    // The object-crate parse of the result.
     let bytes = std::fs::read(root.join(&request.output)).map_err(|e| {
         LinkError::OutputInvalid {
             detail: format!("{}: {e}", root.join(&request.output).display()),
@@ -205,11 +245,7 @@ pub(crate) fn probe_linker(
         .diagnostic()
     })?;
     parse_macho(&bytes).map_err(|e| e.diagnostic())?;
-
-    Ok(LinkerCaps {
-        linker: linker_id,
-        version,
-    })
+    Ok(request.output.display().to_string())
 }
 
 /// The shared link: validate → ld64-shaped argv (root-independent, HM-26
@@ -220,10 +256,24 @@ pub(crate) fn link_request(
     root: &Path,
     driver: &dyn ToolDriver,
 ) -> Result<LinkOutput, Diagnostic> {
+    let argv = build_ld64_argv(tool, req).map_err(|e| e.diagnostic())?;
+    run_with_argv(tool, &argv, req, root, driver)
+}
+
+/// The shared run half: a validated request against a synthesized argv
+/// through the tool driver, the output bytes digested (§5.5
+/// `LinkOutput`; the HM-27 artifact fields default to empty — the
+/// peregrine backend fills them after the run).
+pub(crate) fn run_with_argv(
+    tool: &Path,
+    argv: &[String],
+    req: &LinkRequest,
+    root: &Path,
+    driver: &dyn ToolDriver,
+) -> Result<LinkOutput, Diagnostic> {
     req.validate().map_err(|e| e.diagnostic())?;
     let started = Instant::now();
-    let argv = build_ld64_argv(tool, req).map_err(|e| e.diagnostic())?;
-    let response = run_tool(&argv, root, driver)?;
+    let response = run_tool(argv, root, driver)?;
     if response.exit != 0 {
         return Err(LinkError::ToolFailed {
             detail: format!(
@@ -247,5 +297,8 @@ pub(crate) fn link_request(
         digest: blake3::hash(&bytes).to_hex().to_string(),
         byte_identity: None,
         dur_ms,
+        time_report: None,
+        trace_spans: Vec::new(),
+        dependency_info: None,
     })
 }
