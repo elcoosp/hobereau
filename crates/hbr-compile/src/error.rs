@@ -1,6 +1,6 @@
 //! The `hbr-compile` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0601`…`HBR-0611`, docs/ARCHITECTURE.md A.10; the clang factory is
-//! HM-24).
+//! (`HBR-0601`…`HBR-0613`, docs/ARCHITECTURE.md A.10; the swiftc factory
+//! is HM-25).
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -29,6 +29,12 @@ pub(crate) mod codes {
     /// `HBR-0611`: a tool-emitted diagnostic parsed from stderr with its
     /// span (HM-24; produced by the parser, not an error variant).
     pub const TOOL_DIAGNOSTIC: u16 = 611;
+    /// `HBR-0612`: a swift build setting carries a value outside its
+    /// documented set (HM-25; fail closed before argv synthesis).
+    pub const SWIFT_SETTING_INVALID: u16 = 612;
+    /// `HBR-0613`: a module product bundle is not a well-formed encoding
+    /// v1 payload (HM-25; a lying or poisoned payload never decodes).
+    pub const MODULE_PRODUCT_INVALID: u16 = 613;
 }
 
 /// Errors raised by `hbr-compile` while planning and running compile
@@ -105,6 +111,22 @@ pub enum CompileError {
         /// The underlying expansion problem.
         detail: String,
     },
+    /// A swift build setting carries a value outside its documented set
+    /// (HM-25; fail closed before argv synthesis — never silently skip).
+    #[error("swift build setting carries an unknown value: {setting}={value}")]
+    SwiftSettingInvalid {
+        /// The setting name that failed validation.
+        setting: String,
+        /// The offending value.
+        value: String,
+    },
+    /// A module product bundle is not a well-formed encoding v1 payload
+    /// (HM-25; the CAS payload of a module compile never decodes partially).
+    #[error("module product bundle is invalid: {detail}")]
+    ModuleProductInvalid {
+        /// What is wrong with the payload.
+        detail: String,
+    },
 }
 
 impl CompileError {
@@ -115,7 +137,8 @@ impl CompileError {
     /// dep path outside the root, `HBR-0604` invalid scan output, `HBR-0605`
     /// scan cycle, `HBR-0606` tool failure, `HBR-0607` missing output,
     /// `HBR-0608` key failure, `HBR-0609` unsupported source type,
-    /// `HBR-0610` unresolved setting.
+    /// `HBR-0610` unresolved setting, `HBR-0612` invalid swift setting,
+    /// `HBR-0613` invalid module product bundle.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -190,6 +213,23 @@ impl CompileError {
                 "fix the macro reference in the setting; the settings stack must expand before \
                  argv synthesis (HM-19)",
                 format!("{setting}: {detail}"),
+            ),
+            CompileError::SwiftSettingInvalid { setting, value } => (
+                codes::SWIFT_SETTING_INVALID,
+                format!("swift build setting carries an unknown value: {setting}={value}"),
+                "set the swift setting to a documented value (swift-version 4/4.2/5/6; \
+                 strict-concurrency minimal/targeted/complete; optimization -Onone/-O/-Osize/\
+                 -Ounchecked; compilation mode wholemodule/incremental/singlefile) — unknown \
+                 values are rejected, never silently skipped (§1 non-goals; HM-25)",
+                format!("{setting}={value}"),
+            ),
+            CompileError::ModuleProductInvalid { detail } => (
+                codes::MODULE_PRODUCT_INVALID,
+                format!("module product bundle is invalid: {detail}"),
+                "the CAS payload of a module compile is the encoding v1 bundle (entry count, \
+                 then sorted path/content pairs); re-run the action to regenerate it and \
+                 investigate the cache for poisoning (HM-25)",
+                detail.clone(),
             ),
         };
         Diagnostic::new(Code::new(code), message, remediation)
@@ -270,6 +310,19 @@ mod tests {
                     detail: "cycle".to_owned(),
                 },
                 "HBR-0610",
+            ),
+            (
+                CompileError::SwiftSettingInvalid {
+                    setting: "SWIFT_VERSION".to_owned(),
+                    value: "3.0".to_owned(),
+                },
+                "HBR-0612",
+            ),
+            (
+                CompileError::ModuleProductInvalid {
+                    detail: "truncated".to_owned(),
+                },
+                "HBR-0613",
             ),
         ];
         for (error, code) in cases {
