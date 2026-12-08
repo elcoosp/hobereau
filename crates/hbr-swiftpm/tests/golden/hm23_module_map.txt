@@ -1,0 +1,4 @@
+module MyClib {
+    umbrella header "include/MyClib.h"
+    export *
+}
