@@ -1,5 +1,6 @@
 //! The `hbr-link` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0701`…`HBR-0709`, docs/ARCHITECTURE.md §8, HM-10 + HM-26).
+//! (`HBR-0701`…`HBR-0714`, docs/ARCHITECTURE.md §8, HM-10 + HM-26 +
+//! HM-27).
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -24,6 +25,18 @@ mod codes {
     pub const LIBRARY_KIND_UNSUPPORTED: u16 = 708;
     /// `HBR-0709`: the link key preimage is invalid (HM-26).
     pub const KEY_INVALID: u16 = 709;
+    /// `HBR-0710`: the pgr `--time-json` output does not decode (HM-27).
+    pub const PGR_TIME_JSON_INVALID: u16 = 710;
+    /// `HBR-0711`: the pgr `-dependency_info` record does not decode
+    /// (HM-27).
+    pub const DEPENDENCY_INFO_INVALID: u16 = 711;
+    /// `HBR-0712`: the `peregrine.lock` pin drifts from the probed pgr
+    /// (HM-27).
+    pub const PEREGRINE_PIN_DRIFT: u16 = 712;
+    /// `HBR-0713`: the pgr `--trace` output does not decode (HM-27).
+    pub const PGR_TRACE_INVALID: u16 = 713;
+    /// `HBR-0714`: a recorded peregrine upstream gap was hit (HM-27).
+    pub const PEREGRINE_UPSTREAM_GAP: u16 = 714;
 }
 
 /// Errors raised by `hbr-link` while locating, probing and driving
@@ -92,6 +105,45 @@ pub enum LinkError {
         /// The offending element and the underlying rejection.
         detail: String,
     },
+    /// The pgr `--time-json` output does not decode (HM-27 A4's failure
+    /// half): a machine-readable output that cannot be parsed is a typed
+    /// refusal, never silently skipped (§5.5 P2).
+    #[error("pgr --time-json output is invalid: {detail}")]
+    TimeJsonInvalid {
+        /// What could not be parsed and why.
+        detail: String,
+    },
+    /// The pgr `-dependency_info` record does not decode (HM-27 A5's
+    /// failure half): the strict reader names the byte position.
+    #[error("the -dependency_info record is invalid: {detail}")]
+    DependencyInfoInvalid {
+        /// The broken shape and its byte position.
+        detail: String,
+    },
+    /// The `peregrine.lock` pin drifts from the probed pgr (HM-27): the
+    /// forced backend fails closed, `auto` falls back with the drift as
+    /// its reason.
+    #[error("the peregrine.lock pin does not match the probed pgr: {detail}")]
+    PeregrinePinDrift {
+        /// The pinned and probed versions, or the unparseable pin.
+        detail: String,
+    },
+    /// The pgr `--trace` output does not decode (HM-27).
+    #[error("pgr --trace output is invalid: {detail}")]
+    TraceInvalid {
+        /// What could not be parsed and why.
+        detail: String,
+    },
+    /// A recorded peregrine upstream gap was hit (HM-27): behavior the
+    /// register records, refused as a typed diagnostic — never a silent
+    /// attempt and never a peregrine patch.
+    #[error("a recorded peregrine upstream gap was hit: {gap}: {detail}")]
+    UpstreamGap {
+        /// The stable gap id from [`crate::upstream_gaps`].
+        gap: String,
+        /// What was probed and refused.
+        detail: String,
+    },
 }
 
 impl LinkError {
@@ -102,7 +154,9 @@ impl LinkError {
     /// probe failure, `HBR-0704` missing linker, `HBR-0705` tool failure,
     /// `HBR-0706` invalid output, `HBR-0707` verification mismatch,
     /// `HBR-0708` unsupported library kind, `HBR-0709` invalid key
-    /// preimage.
+    /// preimage, `HBR-0710` invalid `--time-json`, `HBR-0711` invalid
+    /// `-dependency_info`, `HBR-0712` `peregrine.lock` pin drift,
+    /// `HBR-0713` invalid `--trace`, `HBR-0714` recorded upstream gap.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -169,10 +223,76 @@ impl LinkError {
                  key's sdk fingerprint, never its argv",
                 detail.clone(),
             ),
+            hm27 @ (LinkError::TimeJsonInvalid { .. }
+            | LinkError::DependencyInfoInvalid { .. }
+            | LinkError::PeregrinePinDrift { .. }
+            | LinkError::TraceInvalid { .. }
+            | LinkError::UpstreamGap { .. }) => {
+                // The HM-27 refusals carry their own (long) remediation
+                // texts — the arms live in [`Self::hm27_parts`].
+                let (code, message, remediation, detail) = hm27_parts(hm27);
+                return Diagnostic::new(Code::new(code), message, remediation)
+                    .with_context("origin", "hbr-link")
+                    .with_context("detail", detail);
+            }
         };
         Diagnostic::new(Code::new(code), message, remediation)
             .with_context("origin", "hbr-link")
             .with_context("detail", detail)
+    }
+}
+
+/// The (code, message, remediation, detail) parts of the HM-27
+/// refusals (the peregrine machine-output, pin and upstream-gap
+/// diagnostics; `HBR-0710`..`HBR-0714`), split out so every
+/// [`LinkError::diagnostic`] stays under the function-size budget.
+fn hm27_parts(error: &LinkError) -> (u16, String, &'static str, String) {
+    match error {
+        LinkError::TimeJsonInvalid { detail } => (
+            codes::PGR_TIME_JSON_INVALID,
+            format!("pgr --time-json output is invalid: {detail}"),
+            "the pgr --time-json face is the compact single-line rows/notes interchange \
+             (phase token, detail kind, wall time in whole microseconds, permille share; \
+             peregrine README M58); re-run the link to regenerate it and check the pgr \
+             version against peregrine.lock",
+            detail.clone(),
+        ),
+        LinkError::DependencyInfoInvalid { detail } => (
+            codes::DEPENDENCY_INFO_INVALID,
+            format!("the -dependency_info record is invalid: {detail}"),
+            "the record is the ld64-family opcode layout peregrine documents (rows sorted \
+             by opcode and path; 0x00 linker version, 0x10 inputs, 0x11 missing, 0x40 \
+             outputs); re-run the link to regenerate it and check the pgr version against \
+             peregrine.lock",
+            detail.clone(),
+        ),
+        LinkError::PeregrinePinDrift { detail } => (
+            codes::PEREGRINE_PIN_DRIFT,
+            format!("the peregrine.lock pin does not match the probed pgr: {detail}"),
+            "install the release pinned in peregrine.lock or update the pin to the probed \
+             version after checking the peregrine changelog; backend=auto falls back to \
+             ld64 with the drift as the reason, backend=peregrine fails closed",
+            detail.clone(),
+        ),
+        LinkError::TraceInvalid { detail } => (
+            codes::PGR_TRACE_INVALID,
+            format!("pgr --trace output is invalid: {detail}"),
+            "the pgr --trace face is a Chrome-trace timeline (traceEvents complete \
+             events); re-run the link to regenerate it and check the pgr version against \
+             peregrine.lock",
+            detail.clone(),
+        ),
+        LinkError::UpstreamGap { gap, detail } => (
+            codes::PEREGRINE_UPSTREAM_GAP,
+            format!("a recorded peregrine upstream gap was hit: {gap}: {detail}"),
+            "check the gap register in hbr-link (hbr_link::upstream_gaps) for the gap id \
+             and its note, then pin a release that closes the gap in peregrine.lock; \
+             hobereau records upstream gaps and never patches peregrine",
+            format!("{gap}: {detail}"),
+        ),
+        // `hm27_parts` is only called on the HM-27 variants (see the
+        // diagnostic() match guard); every other variant is unreachable.
+        other => unreachable!("hm27_parts is called only on the HM-27 variants: {other:?}"),
     }
 }
 
@@ -241,6 +361,37 @@ mod tests {
                     detail: "absolute path".to_owned(),
                 },
                 "HBR-0709",
+            ),
+            (
+                LinkError::TimeJsonInvalid {
+                    detail: "row 1".to_owned(),
+                },
+                "HBR-0710",
+            ),
+            (
+                LinkError::DependencyInfoInvalid {
+                    detail: "byte 12".to_owned(),
+                },
+                "HBR-0711",
+            ),
+            (
+                LinkError::PeregrinePinDrift {
+                    detail: "pin 0.22.0, probed 0.21.0".to_owned(),
+                },
+                "HBR-0712",
+            ),
+            (
+                LinkError::TraceInvalid {
+                    detail: "row 2".to_owned(),
+                },
+                "HBR-0713",
+            ),
+            (
+                LinkError::UpstreamGap {
+                    gap: "pgr-min-version".to_owned(),
+                    detail: "probed 0.21.0".to_owned(),
+                },
+                "HBR-0714",
             ),
         ];
         for (error, code) in cases {
