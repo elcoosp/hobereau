@@ -1,4 +1,5 @@
-//! HM-10 link contract tests (docs/ARCHITECTURE.md §12).
+//! HM-10 link contract tests (docs/ARCHITECTURE.md §12), carried on the
+//! HM-26 typed request surface.
 //!
 //! Plan pins:
 //! - A1: "Explicit backend=peregrine never falls back to ld64; probe
@@ -13,32 +14,53 @@
 mod common;
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hbr_exec::ToolDriver;
 use hbr_fixtures::FixtureSet;
 use hbr_fs::PathToken;
 use hbr_link::{
-    BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkRequest, LinkSession, Linker, LinkerId,
-    OutputKind, PeregrineLinker, verify_identity,
+    BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkKeyConfig, LinkLibrary, LinkRequest,
+    LinkSession, Linker, LinkerId, OutputKind, PeregrineLinker, verify_identity,
 };
 
 /// The ld64-shaped argv carries `-o` right after the tool, so fake-driver
-/// patterns can address one output per step.
-fn request(root: &Path, output_rel: &str) -> LinkRequest {
+/// patterns can address one output per step (the value is repo-relative
+/// per HM-26 A3).
+fn request(_root: &Path, output_rel: &str) -> LinkRequest {
     LinkRequest {
         output_kind: OutputKind::Execute,
+        arch: "arm64".to_owned(),
         inputs: vec![LinkInput {
             token: PathToken::new("build/obj/main.o").expect("valid token"),
             digest: "0".repeat(64),
         }],
-        libraries: vec!["-lSystem".to_owned()],
+        libraries: vec![LinkLibrary::Dylib {
+            name: "System".to_owned(),
+        }],
+        search_paths: Vec::new(),
         sdk_root: None,
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
-        output: root.join(output_rel),
+        rpaths: Vec::new(),
+        install_name: None,
+        exports: None,
+        order_file: None,
+        map: None,
+        dependency_info: None,
+        output: PathBuf::from(output_rel),
         flags: LinkFlags::empty(),
+    }
+}
+
+/// The HM-26 key identity inputs for a test root.
+fn key_config(root: &Path) -> LinkKeyConfig {
+    LinkKeyConfig {
+        root: root.to_path_buf(),
+        toolchain_fingerprint: "link-test-toolchain".to_owned(),
+        sdk_fingerprint: None,
+        backend: BackendConfig::Auto,
     }
 }
 
@@ -64,7 +86,7 @@ fn a4_unknown_flags_are_refused_with_a_fix_string() {
         "-all_load".to_owned(),
     ])
     .expect("known flags parse");
-    assert_eq!(flags.flags().len(), 3);
+    assert!(flags.dead_strip() && flags.objc() && flags.all_load());
 }
 
 #[test]
@@ -85,6 +107,7 @@ fn a1_forced_peregrine_never_falls_back_on_probe_failure() {
             Arc::clone(&common.driver) as Arc<dyn ToolDriver>,
         )),
         journal: &common.journal,
+        key_config: key_config(&common.root),
     };
 
     // The fake pgr's version probe exits 1 (red): forced peregrine fails
@@ -120,6 +143,7 @@ fn a1_forced_peregrine_never_falls_back_on_probe_failure() {
             Arc::clone(&green.driver) as Arc<dyn ToolDriver>,
         )),
         journal: &green.journal,
+        key_config: key_config(&green.root),
     };
     let req = request(&green.root, "build/bin/app");
     let output = session
@@ -156,6 +180,7 @@ fn a2_auto_journals_the_chosen_backend_and_fallback_reason() {
             Arc::clone(&green.driver) as Arc<dyn ToolDriver>,
         )),
         journal: &green.journal,
+        key_config: key_config(&green.root),
     };
     let req = request(&green.root, "build/bin/app");
     session
@@ -185,6 +210,7 @@ fn a2_auto_journals_the_chosen_backend_and_fallback_reason() {
             Arc::clone(&red.driver) as Arc<dyn ToolDriver>,
         )),
         journal: &red.journal,
+        key_config: key_config(&red.root),
     };
     let req = request(&red.root, "build/bin/app");
     session
@@ -216,7 +242,7 @@ fn a2_auto_journals_the_chosen_backend_and_fallback_reason() {
 fn a3_verify_double_links_and_compares_digests() {
     let fx = FixtureSet::build().expect("fixtures build");
     let common = common::setup("a3-equal", true);
-    let session = common.session();
+    let session = common.session(key_config(&common.root));
     let req_a = request(&common.root, "build/verify/a/app");
     let req_b = request(&common.root, "build/verify/b/app");
 
@@ -232,7 +258,7 @@ fn a3_verify_double_links_and_compares_digests() {
 
     // Differing outputs → HBR error (A3).
     let differing = common::setup_differing("a3-differing", true);
-    let session = differing.session();
+    let session = differing.session(key_config(&differing.root));
     let req_a = request(&differing.root, "build/verify/a/app");
     let req_b = request(&differing.root, "build/verify/b/app");
     let Err(error) = verify_identity(&session, BackendConfig::Auto, &req_a, &req_b, &fx) else {
@@ -282,6 +308,7 @@ fn ld64_argv_is_section_5_5_shaped() {
     let argv = &invocations[0].argv;
     assert_eq!(argv[0], common.ld_path().display().to_string());
     assert_eq!(argv[1], "-o");
+    assert_eq!(argv[2], "build/bin/app", "the output is repo-relative (A3)");
     assert!(argv.contains(&"-arch".to_owned()) && argv.contains(&"arm64".to_owned()));
     assert!(
         argv.windows(4).any(|w| w[0] == "-platform_version"
@@ -291,8 +318,8 @@ fn ld64_argv_is_section_5_5_shaped() {
         "platform + minos ride the argv: {argv:?}"
     );
     assert!(
-        argv.contains(&common.root.join("build/obj/main.o").display().to_string()),
-        "inputs resolve under the root"
+        argv.contains(&"build/obj/main.o".to_owned()),
+        "inputs resolve under the root, repo-relative (A3)"
     );
     assert!(argv.contains(&"-lSystem".to_owned()));
 }
@@ -334,7 +361,7 @@ fn peregrine_locate_prefers_config_then_env_then_path() {
     // 3. PATH scan finds a pgr on the constructed PATH.
     let path_dir = root.join("path-bin");
     std::fs::create_dir_all(&path_dir).expect("path dir");
-    std::fs::write(path_dir.join("pgr"), b"#!pgr").expect("path pgr");
+    std::fs::write(path_dir.join("pgr"), b"#!pgr").expect("pgr written");
     let linker = PeregrineLinker::locate(
         None,
         &BTreeMap::from([("PATH".to_owned(), path_dir.display().to_string())]),
