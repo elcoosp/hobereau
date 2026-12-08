@@ -1,6 +1,11 @@
-//! The `hbr-model` lowering (milestones/HM-21.md, docs/ARCHITECTURE.md
+//! The `hbr-model` lowering (milestones/HM-23.md, docs/ARCHITECTURE.md
 //! §A.6 Model contract): a parsed [`PackageManifest`] plus honored
-//! [`PackageResolved`] pins lower into [`Target`]s.
+//! [`PackageResolved`] pins lower into [`Target`]s, and with a package
+//! root [`lower_package_at`] materializes the on-disk discovery (HM-23
+//! A2), the resource bundles and the `Bundle.module` accessors (A1) and
+//! the C targets' synthesized module maps (A3). Settings arrays lower
+//! into the model target layer with the `SwiftPM` assignment-table mapping
+//! and the tools-version gates (A4).
 //!
 //! Mapping decisions (documented for reviewers):
 //! - `.target` → [`Product::StaticLib`] (`SwiftPM` libraries are static by
@@ -21,40 +26,113 @@
 //! - dependencies lower as names and are sorted for determinism;
 //!   `.product(name:, package:)` edges are validated against the declared
 //!   package dependencies, `.target/.byName` against the declared targets;
-//! - resource declarations ride into [`Target::resources`] in declaration
-//!   order; declared `sources:` directories ride into [`Target::sources`]
-//!   and `publicHeadersPath:` into [`Target::headers`] — declared data is
-//!   carried forward, while undeclared (implicit on-disk) source lists
-//!   stay empty because materializing file lists is the compile stage's
-//!   job (HM-24), which reads the target path from the manifest this
-//!   crate hands forward. The HM-21 settings arrays stay on the
-//!   declaration: settings lowering into the model stack is HM-23.
-//! - `provenance` stays `None` and `phases` empty (the HM-18 fence: HM-35+
-//!   own spans).
+//! - settings lower per `SwiftPM`'s own assignment table
+//!   (`PackageBuilder.buildSettings`, verified in the `SwiftPM` 6.0
+//!   snapshot): `define` → `GCC_PREPROCESSOR_DEFINITIONS` (c/cxx) or
+//!   `SWIFT_ACTIVE_COMPILATION_CONDITIONS` (swift), `headerSearchPath` →
+//!   `HEADER_SEARCH_PATHS`, `linkedLibrary` → `LINK_LIBRARIES`,
+//!   `linkedFramework` → `LINK_FRAMEWORKS`, `unsafeFlags` →
+//!   `OTHER_CFLAGS`/`OTHER_CPLUSPLUSFLAGS`/`OTHER_SWIFT_FLAGS`/
+//!   `OTHER_LDFLAGS` by tool, `enableUpcomingFeature`/
+//!   `enableExperimentalFeature` → `OTHER_SWIFT_FLAGS` flags,
+//!   `interoperabilityMode(.cxx)` → `OTHER_SWIFT_FLAGS`
+//!   `-cxx-interoperability-mode=default`, `swiftLanguageMode` →
+//!   `SWIFT_VERSION`, and the tools version sets the default
+//!   `SWIFT_VERSION`. Members outside the phase-1 mapping fail closed
+//!   (`HBR-0515`), never dropped; members newer than the declared
+//!   tools-version fail closed (`HBR-0514`), never silently applied.
+//!   Conditional (`.when(...)`) settings never reach the lowering: the
+//!   flat declarative subset routes those manifests to the dump fallback
+//!   (HM-21 A3) and the dumped JSON carries no settings yet (drift, PR).
+//! - `lower_package` (no file system) carries declared paths; the
+//!   end-to-end [`lower_package_at`] materializes sources, headers and
+//!   resources from disk (discovery module), synthesizes the
+//!   `<Pkg>_<Target>.bundle` records with the `Bundle.module` accessor and
+//!   the C targets' module maps. `provenance` stays `None` and `phases`
+//!   empty (the HM-18 fence: HM-35+ own spans).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use hbr_model::{Dependency, DependencyKind, Platform, Product, Target};
 
+use crate::discover::{self, DiscoveredResource, TargetDiscovery};
 use crate::error::{SwiftpmError, SwiftpmResult};
-use crate::manifest::{PackageManifest, TargetDependency, TargetKind};
+use crate::manifest::{PackageManifest, SettingEntry, TargetDecl, TargetDependency, TargetKind};
 use crate::resolved::{PackageResolved, identity_for_url};
+use crate::tools_version::{ToolsVersion, member_gate};
 
 /// The phase-1 default deployment target (§7 `min_os`).
 const DEFAULT_MIN_OS: &str = "13.0";
 
-/// Lowers a parsed package manifest into the canonical model.
+/// The end-to-end lowering result: the canonical targets plus the
+/// synthesized per-target artifacts (HM-23 A1/A3). The records are plain
+/// data the graph, compile and bundle stages consume — no importer types
+/// leak past [`hbr_model`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoweredPackage {
+    /// The lowered targets, sorted by name (HM-21 determinism). Sources,
+    /// headers and resources are the discovered, sorted, repo-relative
+    /// file lists (A2).
+    pub targets: Vec<Target>,
+    /// One record per target with discovered resources (A1): the
+    /// `<Pkg>_<Target>` bundle name, its files with rules, and the
+    /// synthesized `Bundle.module` accessor source.
+    pub resource_bundles: Vec<ResourceBundle>,
+    /// One record per C target with a public headers directory (A3): the
+    /// c99 module name and the synthesized module map content.
+    pub module_maps: Vec<ModuleMap>,
+}
+
+/// The synthesized resource bundle of one target (HM-23 A1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResourceBundle {
+    /// The owning target's name.
+    pub target: String,
+    /// The bundle name, `<Pkg>_<Target>` (`SwiftPM`
+    /// `manifest.displayName + "_" + targetName`).
+    pub bundle_name: String,
+    /// The synthesized `resource_bundle_accessor.swift` source with the
+    /// bundle name baked in.
+    pub accessor_source: String,
+    /// The discovered resource files with their rules, sorted by path.
+    pub resources: Vec<DiscoveredResource>,
+}
+
+/// The synthesized module map of one C target (HM-23 A3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleMap {
+    /// The owning target's name.
+    pub target: String,
+    /// The C99 module name (`spm_mangledToC99ExtendedIdentifier`).
+    pub c99name: String,
+    /// The public headers directory, target-relative (`include`).
+    pub include_dir: String,
+    /// The synthesized module map content (byte-shaped after `SwiftPM`'s
+    /// generator; paths are target-relative — the hermeticity delta).
+    pub content: String,
+}
+
+/// Lowers a parsed package manifest into the canonical model — the
+/// declaration-only form (no file system): declared `sources:`/
+/// `resources:` paths ride into the target unchanged, settings lower
+/// (HM-23), no discovery, bundles or module maps. The end-to-end form is
+/// [`lower_package_at`].
 ///
 /// # Errors
 ///
 /// [`SwiftpmError::UnpinnedRemote`] (`HBR-0502`) when a remote dependency
 /// lacks a pin (A2: fail closed), [`SwiftpmError::TargetGraphInvalid`]
 /// (`HBR-0506`) for duplicate target names, dangling dependency edges or
-/// unknown platform version tokens.
+/// unknown platform version tokens, [`SwiftpmError::ToolsVersionGate`]
+/// (`HBR-0514`) for a setting newer than the declared tools version (A4),
+/// [`SwiftpmError::SettingsMemberUnsupported`] (`HBR-0515`) for a member
+/// outside the phase-1 mapping.
 pub fn lower_package(
     manifest: &PackageManifest,
     resolved: Option<&PackageResolved>,
 ) -> SwiftpmResult<Vec<Target>> {
+    let tools = ToolsVersion::from_manifest(manifest.tools_version.as_deref());
     check_pins(manifest, resolved)?;
 
     let target_names: BTreeSet<&str> = manifest
@@ -113,13 +191,335 @@ pub fn lower_package(
                 .collect(),
             headers: decl.public_headers_path.iter().cloned().collect(),
             deps,
-            settings: BTreeMap::new(),
+            settings: lower_settings(decl, tools)?,
             phases: Vec::new(),
             provenance: None,
         });
     }
     targets.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(targets)
+}
+
+/// Lowers a parsed manifest into the canonical model *and* materializes
+/// the on-disk reality under `package_root` (HM-23 A1/A2/A3): source,
+/// header and resource discovery, the `<Pkg>_<Target>.bundle` records with
+/// the `Bundle.module` accessors, and the C targets' synthesized module
+/// maps. Pinned remote dependencies are honored exactly like
+/// [`lower_package`].
+///
+/// # Errors
+///
+/// The [`lower_package`] diagnostics plus
+/// [`SwiftpmError::SourceDiscovery`] (`HBR-0513`, A2: the target path,
+/// mixed-language fences) and [`SwiftpmError::ResourceRuleDuplicate`]
+/// (`HBR-0516`) from the discovery module.
+pub fn lower_package_at(
+    package_root: &Path,
+    manifest: &PackageManifest,
+    resolved: Option<&PackageResolved>,
+) -> SwiftpmResult<LoweredPackage> {
+    let mut targets = lower_package(manifest, resolved)?;
+    let tools = ToolsVersion::from_manifest(manifest.tools_version.as_deref());
+
+    // The whole-directory rule counts targets sharing a source-root kind
+    // (`targetsWithCommonSourceRoot`): regular, test and plugin roots.
+    let regular = manifest
+        .targets
+        .iter()
+        .filter(|target| !matches!(target.kind, TargetKind::Test | TargetKind::Plugin { .. }))
+        .count();
+    let test = manifest
+        .targets
+        .iter()
+        .filter(|target| matches!(target.kind, TargetKind::Test))
+        .count();
+    let plugin = manifest
+        .targets
+        .iter()
+        .filter(|target| matches!(target.kind, TargetKind::Plugin { .. }))
+        .count();
+
+    let mut bundles = Vec::new();
+    let mut maps = Vec::new();
+    for target in &mut targets {
+        let Some(decl) = manifest
+            .targets
+            .iter()
+            .find(|decl| decl.name == target.name)
+        else {
+            continue;
+        };
+        let targets_of_kind = match decl.kind {
+            TargetKind::Test => test,
+            TargetKind::Plugin { .. } => plugin,
+            _ => regular,
+        };
+        let discovery: TargetDiscovery =
+            discover::discover_target(package_root, decl, tools, targets_of_kind)?;
+        target.sources.clone_from(&discovery.sources);
+        target.headers.clone_from(&discovery.headers);
+        target.resources = discovery
+            .resources
+            .iter()
+            .map(|resource| resource.path.clone())
+            .collect();
+
+        if !discovery.resources.is_empty() {
+            bundles.push(ResourceBundle {
+                bundle_name: format!("{}_{}", manifest.name, decl.name),
+                target: decl.name.clone(),
+                accessor_source: resource_accessor(&format!("{}_{}", manifest.name, decl.name)),
+                resources: discovery.resources.clone(),
+            });
+        }
+
+        if let Some(map) = module_map_for(package_root, decl, &discovery, tools)? {
+            maps.push(map);
+        }
+    }
+
+    Ok(LoweredPackage {
+        targets,
+        resource_bundles: bundles,
+        module_maps: maps,
+    })
+}
+
+/// The synthesized module map for a C target (A3): any target with
+/// C-family sources — or, at tools ≥ 6.5, header-only C modules — and a
+/// public headers directory gets `module <c99name> { … }` shaped after
+/// `SwiftPM`'s generator.
+fn module_map_for(
+    package_root: &Path,
+    decl: &TargetDecl,
+    discovery: &TargetDiscovery,
+    tools: ToolsVersion,
+) -> SwiftpmResult<Option<ModuleMap>> {
+    let has_clang_sources = discovery.sources.iter().any(|source| {
+        Path::new(source)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext != "swift")
+    });
+    let public_headers = decl
+        .public_headers_path
+        .clone()
+        .unwrap_or_else(|| "include".to_owned());
+    let has_public_headers = package_root
+        .join(&discovery.target_path)
+        .join(&public_headers)
+        .is_dir();
+    let header_only_c = tools.at_least(6, 5);
+    if !(has_clang_sources || (header_only_c && has_public_headers)) {
+        return Ok(None);
+    }
+    let c99 = discover::c99name(&decl.name);
+    let Some(kind) = discover::determine_module_map_type(
+        &package_root.join(&discovery.target_path),
+        &public_headers,
+        &c99,
+    )?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(ModuleMap {
+        target: decl.name.clone(),
+        c99name: c99.clone(),
+        include_dir: public_headers,
+        content: discover::generate_module_map(&c99, &kind),
+    }))
+}
+
+/// The synthesized `resource_bundle_accessor.swift` (HM-23 A1): the
+/// hermetic form of `SwiftPM`'s accessor — it probes the executable's
+/// resource URL, its own bundle's resource URL and the main bundle URL for
+/// `<name>.bundle`. `SwiftPM`'s current template additionally embeds the
+/// absolute build path in the `buildPath` probe; a keyed record cannot
+/// carry an absolute path (P1), so the accessor keeps the name-derived
+/// candidates only (PR drift note).
+#[must_use]
+pub fn resource_accessor(bundle_name: &str) -> String {
+    format!(
+        r#"import class Foundation.Bundle
+
+extension Bundle {{
+    /// Returns resource bundle for this target.
+    static var module: Bundle = {{
+        let bundleName = "{}"
+        let candidates = [
+            Bundle.main.resourceURL,
+            Bundle(for: BundleFinder.self).resourceURL,
+            Bundle.main.bundleURL,
+        ]
+
+        for candidate in candidates {{
+            let bundlePath = candidate?.appendingPathComponent(bundleName + ".bundle")
+            if let bundle = bundlePath.flatMap(Bundle.init(url:)) {{
+                return bundle
+            }}
+        }}
+        fatalError("unable to find bundle named \(bundleName)")
+    }}()
+}}
+
+private class BundleFinder {{}}
+"#,
+        bundle_name.replace('"', "\\\"")
+    )
+}
+
+/// Lowers the four settings arrays into the model target layer (HM-23 A4):
+/// the `SwiftPM` assignment-table mapping under the tools-version gates.
+fn lower_settings(
+    decl: &TargetDecl,
+    tools: ToolsVersion,
+) -> SwiftpmResult<BTreeMap<String, String>> {
+    let mut settings = BTreeMap::new();
+    // SwiftPM's default assignment: `SWIFT_VERSION = toolsSwiftVersion`.
+    settings.insert(
+        "SWIFT_VERSION".to_owned(),
+        tools.default_swift_version().to_owned(),
+    );
+    // Array order mirrors SwiftPM's `Target` factory signature:
+    // cSettings, cxxSettings, swiftSettings, linkerSettings.
+    for (array, entries) in [
+        ("cSettings", &decl.c_settings),
+        ("cxxSettings", &decl.cxx_settings),
+        ("swiftSettings", &decl.swift_settings),
+        ("linkerSettings", &decl.linker_settings),
+    ] {
+        for entry in entries {
+            let SettingEntry::Member { member, args } = entry else {
+                // A bare string entry (the legacy conditional-target form)
+                // has no member to map; SwiftPM treats bare strings in
+                // settings arrays as an error. Fail closed.
+                return Err(SwiftpmError::SettingsMemberUnsupported {
+                    detail: format!("a bare string in {array} has no settings member to map"),
+                });
+            };
+            map_setting(&mut settings, array, member, args, tools)?;
+        }
+    }
+    Ok(settings)
+}
+
+/// Maps one settings member onto the model settings under its gate
+/// (HM-23 A4): gated members first (a newer feature is diagnosed, never
+/// silently applied), then the assignment-table mapping.
+fn map_setting(
+    settings: &mut BTreeMap<String, String>,
+    array: &str,
+    member: &str,
+    args: &[String],
+    tools: ToolsVersion,
+) -> SwiftpmResult<()> {
+    if let Some(minimum) = member_gate(member).filter(|required| *required > tools) {
+        return Err(SwiftpmError::ToolsVersionGate {
+            detail: format!(
+                "{member} is only available in package manifests with \
+                 swift-tools-version:{} or newer, but the manifest declares {}",
+                minimum.render(),
+                tools.render()
+            ),
+        });
+    }
+    let first_arg = || {
+        args.first()
+            .map(String::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    match (array, member) {
+        ("swiftSettings", "define") => {
+            append_setting(
+                settings,
+                "SWIFT_ACTIVE_COMPILATION_CONDITIONS",
+                &first_arg(),
+            );
+            Ok(())
+        }
+        ("swiftSettings", "unsafeFlags") => {
+            append_setting(settings, "OTHER_SWIFT_FLAGS", &args.join(" "));
+            Ok(())
+        }
+        ("swiftSettings", "enableUpcomingFeature") => {
+            append_setting(
+                settings,
+                "OTHER_SWIFT_FLAGS",
+                &format!("-enable-upcoming-feature {}", first_arg()),
+            );
+            Ok(())
+        }
+        ("swiftSettings", "enableExperimentalFeature") => {
+            append_setting(
+                settings,
+                "OTHER_SWIFT_FLAGS",
+                &format!("-enable-experimental-feature {}", first_arg()),
+            );
+            Ok(())
+        }
+        ("swiftSettings", "interoperabilityMode") => {
+            // `SwiftPM`: only the Cxx mode emits flags
+            // (`-cxx-interoperability-mode=default`); the plain C mode
+            // lowers to none.
+            if first_arg() == "Cxx" {
+                append_setting(
+                    settings,
+                    "OTHER_SWIFT_FLAGS",
+                    "-cxx-interoperability-mode=default",
+                );
+            }
+            Ok(())
+        }
+        ("swiftSettings", "swiftLanguageMode") => {
+            settings.insert("SWIFT_VERSION".to_owned(), first_arg());
+            Ok(())
+        }
+        ("cSettings" | "cxxSettings", "headerSearchPath") => {
+            append_setting(settings, "HEADER_SEARCH_PATHS", &first_arg());
+            Ok(())
+        }
+        ("cSettings" | "cxxSettings", "define") => {
+            append_setting(settings, "GCC_PREPROCESSOR_DEFINITIONS", &first_arg());
+            Ok(())
+        }
+        ("cSettings", "unsafeFlags") => {
+            append_setting(settings, "OTHER_CFLAGS", &args.join(" "));
+            Ok(())
+        }
+        ("cxxSettings", "unsafeFlags") => {
+            append_setting(settings, "OTHER_CPLUSPLUSFLAGS", &args.join(" "));
+            Ok(())
+        }
+        ("linkerSettings", "linkedLibrary") => {
+            append_setting(settings, "LINK_LIBRARIES", &first_arg());
+            Ok(())
+        }
+        ("linkerSettings", "linkedFramework") => {
+            append_setting(settings, "LINK_FRAMEWORKS", &first_arg());
+            Ok(())
+        }
+        ("linkerSettings", "unsafeFlags") => {
+            append_setting(settings, "OTHER_LDFLAGS", &args.join(" "));
+            Ok(())
+        }
+        _ => Err(SwiftpmError::SettingsMemberUnsupported {
+            detail: format!("{member} in {array} has no phase-1 mapping"),
+        }),
+    }
+}
+
+/// Appends one value to a multi-value setting, space-joined in
+/// declaration order (the assignment-table accumulation).
+fn append_setting(settings: &mut BTreeMap<String, String>, key: &str, value: &str) {
+    if value.is_empty() {
+        return;
+    }
+    let entry = settings.entry(key.to_owned()).or_default();
+    if !entry.is_empty() {
+        entry.push(' ');
+    }
+    entry.push_str(value);
 }
 
 /// A2: every remote dependency must be pinned; local paths are exempt.
