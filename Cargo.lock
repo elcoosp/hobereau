@@ -1614,7 +1614,12 @@ dependencies = [
  "blake3",
  "hbr-diag",
  "hbr-exec",
+ "hbr-fixtures",
+ "serde",
+ "serde_json",
+ "sha2",
  "thiserror",
+ "toml",
 ]
 
 [[package]]
