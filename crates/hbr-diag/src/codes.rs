@@ -553,6 +553,17 @@ pub const LINK_VERIFICATION_FAILED: u16 = 707;
 pub const LINK_VERIFICATION_FAILED_MESSAGE: &str =
     "link verification failed: outputs differ: {detail}";
 
+/// `HBR-0708` message template.
+pub const LINK_LINK_LIBRARY_UNSUPPORTED: u16 = 708;
+/// The message template of `HBR-0708` from the registry.
+pub const LINK_LINK_LIBRARY_UNSUPPORTED_MESSAGE: &str =
+    "the linker cannot synthesize the library kind: {kind}";
+
+/// `HBR-0709` message template.
+pub const LINK_LINK_KEY_INVALID: u16 = 709;
+/// The message template of `HBR-0709` from the registry.
+pub const LINK_LINK_KEY_INVALID_MESSAGE: &str = "the link key preimage is invalid: {detail}";
+
 /// `HBR-0801` message template.
 pub const BUNDLE_PLAN_INVALID: u16 = 801;
 /// The message template of `HBR-0801` from the registry.
