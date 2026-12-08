@@ -1,6 +1,6 @@
 [package]
 name = "hbr-link"
-description = "The Linker seam for hobereau: Ld64Linker, PeregrineLinker (pgr subprocess), backend policy with journaled fallbacks and double-link verify"
+description = "The Linker seam for hobereau: Ld64Linker, PeregrineLinker (pgr subprocess), backend policy with journaled fallbacks and double-link verify, deterministic BSD archives and fat containers"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -12,6 +12,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+ar_archive_writer = { workspace = true }
 blake3 = { workspace = true }
 hbr-cas = { path = "../hbr-cas" }
 hbr-diag = { path = "../hbr-diag" }
@@ -28,6 +29,12 @@ thiserror = { workspace = true }
 [dev-dependencies]
 criterion = { workspace = true }
 serde_json = { workspace = true }
+
+[features]
+# The real-toolchain (T3) tier: feature-gated, `#[ignore]`d tests that run
+# the host's ar/lipo/llvm-nm and pgr (docs/ARCHITECTURE.md A.12; HM-28
+# pins A2/A3; never a session gate).
+corpus = []
 
 [[bench]]
 name = "link"
