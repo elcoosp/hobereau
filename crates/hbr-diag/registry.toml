@@ -939,7 +939,7 @@ code = "HBR-0905"
 name = "usage"
 crate = "hbr-cli"
 message = "usage error: {detail}"
-remediation = "run `hobereau <command> --help` for the exact surface: doctor | plan | build | clean | cache (stats | gc | verify) with --repo, --json, --dry-run, --jobs, --linker, --verify-cas, --verbose"
+remediation = "run `hobereau <command> --help` for the exact surface: doctor | plan | build | clean | cache (stats | gc | verify) | verify | why | graph | diff | explain with --repo, --json, --dry-run, --jobs, --linker, --verify-cas, --verbose"
 
 [[diag]]
 code = "HBR-0906"
@@ -947,6 +947,27 @@ name = "cache_failed"
 crate = "hbr-cli"
 message = "cache operation failed: {detail}"
 remediation = "check the cache directory for permissions and disk space; `hobereau cache verify` quarantines corrupt blobs and `hobereau cache gc` sweeps blobs no repo state or action-cache manifest references"
+
+[[diag]]
+code = "HBR-0907"
+name = "why_unmatched"
+crate = "hbr-cli"
+message = "no build evidence matches the query: {query}"
+remediation = "run `hobereau build` first — why reads the per-repo state and the build journals; query a target name (HelloApp), a repo-relative file (Sources/HelloApp/Hello.swift) or an action id (swiftc:<module>, scan:<module>, link:<target>, bundle:<target>)"
+
+[[diag]]
+code = "HBR-0908"
+name = "diff_unreadable"
+crate = "hbr-cli"
+message = "diff cannot read the artifacts: {detail}"
+remediation = "diff compares two repo-relative files (Mach-O, parsed headers, load commands, sections and symbols) or two directories (bundle trees); check both paths exist under the worktree root and form a file pair or a directory pair"
+
+[[diag]]
+code = "HBR-0909"
+name = "explain_unknown_code"
+crate = "hbr-cli"
+message = "no diagnostic is registered under {code}"
+remediation = "the registered codes live in crates/hbr-diag/registry.toml with their owning blocks; explain prints the long-form text for every registered HBR-xxxx code"
 
 [[diag]]
 code = "HBR-1001"
