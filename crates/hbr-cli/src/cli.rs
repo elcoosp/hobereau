@@ -1,8 +1,10 @@
-//! The A.11 CLI surface (HM-30): `hobereau doctor | plan | build | clean |
-//! cache` with the global flags `--repo`, `--json`, `--dry-run`, `--jobs`,
+//! The A.11 CLI surface (HM-30, extended by HM-31): `hobereau doctor |
+//! plan | build | clean | cache | verify | why | graph | diff | explain`
+//! with the global flags `--repo`, `--json`, `--dry-run`, `--jobs`,
 //! `--linker`, `--verify-cas`, `--verbose`, exit codes `0/1/2` and one
 //! final JSON object on stdout with `--json`. The surface grows only
-//! additively (A.11; verify/why/graph/diff/explain land with HM-31+).
+//! additively (A.11); the v0.1 row is now complete with HM-31's verify,
+//! why, graph, diff and explain.
 
 use std::collections::BTreeMap;
 use std::io::Write as IoWrite;
@@ -14,8 +16,13 @@ use hbr_exec::{RealDriver, RecordingDriver, ToolDriver};
 use hbr_link::BackendConfig;
 
 use crate::config;
+use crate::diff;
 use crate::error::{CliError, CliResult};
+use crate::explain;
+use crate::graph::{self, GraphFormat};
 use crate::pipeline::{self, Pipeline};
+use crate::verify;
+use crate::why;
 
 /// The `hobereau` command line (A.11).
 #[derive(Parser)]
@@ -52,7 +59,8 @@ pub struct Cli {
     verbose: bool,
 }
 
-/// The phase-1 command set (A.11 v0.1 subset — HM-30's goal surface).
+/// The phase-1 command set (A.11 v0.1 surface — HM-30's commands plus
+/// HM-31's verify, why, graph, diff and explain).
 #[derive(Subcommand)]
 enum Command {
     /// Probe the toolchain and report per-check diagnostics.
@@ -68,6 +76,36 @@ enum Command {
         /// The cache operation.
         #[command(subcommand)]
         command: CacheCommand,
+    },
+    /// Rebuild in a scratch checkout at a different path and diff the
+    /// output digests (R0); exits 1 when a target differs (A4).
+    Verify,
+    /// Explain the reason chain for a target, file or action.
+    Why {
+        /// The target name, repo-relative file or action id.
+        #[arg(value_name = "TARGET|FILE|ACTION")]
+        query: String,
+    },
+    /// Render the compile-action DAG.
+    Graph {
+        /// The render format.
+        #[arg(long, value_enum, default_value_t = GraphFormat::Json)]
+        format: GraphFormat,
+    },
+    /// Compare two artifacts: two Mach-O files or two bundle directories.
+    Diff {
+        /// The first artifact (repo-relative).
+        #[arg(value_name = "A")]
+        a: String,
+        /// The second artifact (repo-relative).
+        #[arg(value_name = "B")]
+        b: String,
+    },
+    /// Print the long-form documentation of a diagnostic code.
+    Explain {
+        /// The code, e.g. `HBR-0903`.
+        #[arg(value_name = "CODE")]
+        code: String,
     },
 }
 
@@ -149,7 +187,7 @@ pub fn run_argv_with_output(
             return Ok(error.exit_code());
         }
     };
-    let result = match cli.command {
+    let result = match &cli.command {
         Command::Doctor => pipeline::doctor(&pipeline),
         Command::Plan => pipeline::plan(&pipeline),
         Command::Build if cli.dry_run => pipeline::plan(&pipeline),
@@ -164,6 +202,11 @@ pub fn run_argv_with_output(
         Command::Cache {
             command: CacheCommand::Verify,
         } => pipeline::cache_verify(&pipeline),
+        Command::Verify => verify::verify(&pipeline),
+        Command::Why { query } => why::why(&pipeline, query),
+        Command::Graph { format } => graph::graph(&pipeline, *format),
+        Command::Diff { a, b } => diff::diff(&pipeline, a, b),
+        Command::Explain { code } => explain::explain(code),
     };
     // The progress buffer drains to stderr first, then --verbose echoes
     // the RecordingDriver's deterministic log (one NDJSON line per
@@ -181,17 +224,34 @@ pub fn run_argv_with_output(
     }
     match result {
         Ok(value) => {
+            // The verdict-driven commands keep the one-final-JSON contract
+            // while their exit code mirrors the verdict (A.11 "failure"):
+            // verify exits 1 on an R0 regression (stop-ship) and diff
+            // exits 1 when the artifacts differ.
+            let exit = verdict_exit(&cli.command, &value);
             if cli.json {
                 let _ = writeln!(out, "{value}");
             } else {
                 let _ = writeln!(err, "{value}");
             }
-            Ok(0)
+            Ok(exit)
         }
         Err(error) => {
             let _ = writeln!(err, "{}", error.diagnostic().message());
             Ok(error.exit_code())
         }
+    }
+}
+
+/// The exit code a command's JSON verdict maps to (A.11): `verify` exits
+/// 1 when the mirror disagreed (`reproducible: false`, the R0
+/// stop-ship); `diff` exits 1 when the artifacts differ
+/// (`identical: false`). Every other command exits 0 on success.
+fn verdict_exit(command: &Command, value: &serde_json::Value) -> i32 {
+    match command {
+        Command::Verify if value["reproducible"] == false => 1,
+        Command::Diff { .. } if value["identical"] == false => 1,
+        _ => 0,
     }
 }
 
