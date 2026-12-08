@@ -1,5 +1,5 @@
 //! The `hbr-link` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0701`…`HBR-0707`, docs/ARCHITECTURE.md §8, HM-10).
+//! (`HBR-0701`…`HBR-0709`, docs/ARCHITECTURE.md §8, HM-10 + HM-26).
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -7,7 +7,7 @@ use hbr_diag::{Code, Diagnostic};
 mod codes {
     /// `HBR-0701`: the link request is structurally invalid.
     pub const REQUEST_INVALID: u16 = 701;
-    /// `HBR-0702`: unknown linker flag (A4: refused with a fix string).
+    /// `HBR-0702`: unknown linker flag (A1: refused with a fix string).
     pub const UNKNOWN_FLAG: u16 = 702;
     /// `HBR-0703`: the linker probe failed (A1: fail closed).
     pub const PROBE_FAILED: u16 = 703;
@@ -19,6 +19,11 @@ mod codes {
     pub const OUTPUT_INVALID: u16 = 706;
     /// `HBR-0707`: the double-link verification found differing outputs.
     pub const VERIFY_MISMATCH: u16 = 707;
+    /// `HBR-0708`: a library kind the backend cannot synthesize (refused
+    /// with a fix, HM-26).
+    pub const LIBRARY_KIND_UNSUPPORTED: u16 = 708;
+    /// `HBR-0709`: the link key preimage is invalid (HM-26).
+    pub const KEY_INVALID: u16 = 709;
 }
 
 /// Errors raised by `hbr-link` while locating, probing and driving
@@ -70,6 +75,23 @@ pub enum LinkError {
         /// The two output paths and digests.
         detail: String,
     },
+    /// A library kind the backend cannot synthesize into argv — refused
+    /// with a fix string, never silently dropped (HM-26; the plan's own
+    /// risk mitigation: "refuse the rest loudly").
+    #[error("the linker cannot synthesize the library kind: {kind}")]
+    LibraryKindUnsupported {
+        /// The unsupported kind's model name (`framework_hidden`).
+        kind: String,
+        /// The fix: the real ld64 spelling or the backend that owns it.
+        fix: String,
+    },
+    /// The link key preimage is invalid: an out-of-worktree absolute path
+    /// cannot enter the A.6 preimage (HM-26 A2).
+    #[error("the link key preimage is invalid: {detail}")]
+    KeyInvalid {
+        /// The offending element and the underlying rejection.
+        detail: String,
+    },
 }
 
 impl LinkError {
@@ -78,7 +100,9 @@ impl LinkError {
     /// Codes (append-only registry, `crates/hbr-diag/registry.toml`):
     /// `HBR-0701` invalid request, `HBR-0702` unknown flag, `HBR-0703`
     /// probe failure, `HBR-0704` missing linker, `HBR-0705` tool failure,
-    /// `HBR-0706` invalid output, `HBR-0707` verification mismatch.
+    /// `HBR-0706` invalid output, `HBR-0707` verification mismatch,
+    /// `HBR-0708` unsupported library kind, `HBR-0709` invalid key
+    /// preimage.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -129,6 +153,20 @@ impl LinkError {
                 format!("link verification failed: outputs differ: {detail}"),
                 "the double-linked outputs are not byte-identical; check for nondeterministic \
                  inputs or linker flags and re-run hobereau verify",
+                detail.clone(),
+            ),
+            LinkError::LibraryKindUnsupported { kind, fix } => (
+                codes::LIBRARY_KIND_UNSUPPORTED,
+                format!("the linker cannot synthesize the library kind: {kind}"),
+                fix.as_str(),
+                kind.clone(),
+            ),
+            LinkError::KeyInvalid { detail } => (
+                codes::KEY_INVALID,
+                format!("the link key preimage is invalid: {detail}"),
+                "keep object, archive and search paths repo-relative tokens under the \
+                 worktree root and avoid out-of-root absolute rpaths; SDK identity rides the \
+                 key's sdk fingerprint, never its argv",
                 detail.clone(),
             ),
         };
@@ -190,6 +228,19 @@ mod tests {
                     detail: "digests differ".to_owned(),
                 },
                 "HBR-0707",
+            ),
+            (
+                LinkError::LibraryKindUnsupported {
+                    kind: "framework_hidden".to_owned(),
+                    fix: "use a static-library token".to_owned(),
+                },
+                "HBR-0708",
+            ),
+            (
+                LinkError::KeyInvalid {
+                    detail: "absolute path".to_owned(),
+                },
+                "HBR-0709",
             ),
         ];
         for (error, code) in cases {
