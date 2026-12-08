@@ -337,6 +337,8 @@ fn compile_graph(pipeline: &Pipeline, context: &BuildContext) -> CliResult<Compi
         driver: Arc::clone(&pipeline.driver),
         toolchain_fingerprint: context.fingerprints.toolchain.clone(),
         sdk_fingerprint: context.fingerprints.sdk.clone(),
+        sdk_root: None,
+        settings_stack: None,
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: context.loaded.manifest.project.min_os.clone(),
