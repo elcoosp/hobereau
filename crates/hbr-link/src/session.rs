@@ -3,7 +3,10 @@
 //! falls back to ld64 with an explicit reason event; explicit
 //! `backend = "peregrine"` fails closed (A1); every link journals its
 //! backend and its A.6 link key (HM-26 A2); `verify` double-links and
-//! compares digests (A3).
+//! compares digests (A3); and the HM-27 machine outputs — the
+//! `--time-json` phase rows and notes (A4), the `--trace` spans and the
+//! decoded `-dependency_info` record (A5) — are journalled as extension
+//! events after a successful peregrine run.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -142,6 +145,71 @@ impl LinkSession<'_> {
         });
     }
 
+    /// Emits the HM-27 machine-output events for a successful peregrine
+    /// link: one `link_phase` event per `--time-json` row plus one
+    /// `link_phase_note` event per recorded note (A4), one
+    /// `link_trace_span` event per `--trace` complete event, and one
+    /// `link_dependency_info` event carrying the decoded record (A5 —
+    /// the discovered-input feed the two-level graph key consumes).
+    fn journal_artifacts(&self, output: &LinkOutput) {
+        let action_id = Self::action_id(&output.path);
+        if let Some(report) = &output.time_report {
+            for phase in &report.rows {
+                self.journal.emit(Event::Extension {
+                    kind: "link_phase".to_owned(),
+                    fields: BTreeMap::from([
+                        ("action_id".to_owned(), Value::from(action_id.clone())),
+                        ("phase".to_owned(), Value::from(phase.phase.clone())),
+                        ("detail".to_owned(), Value::from(phase.detail.clone())),
+                        ("wall_us".to_owned(), Value::from(phase.wall_us)),
+                        ("permille".to_owned(), Value::from(phase.permille)),
+                    ]),
+                });
+            }
+            for note in &report.notes {
+                self.journal.emit(Event::Extension {
+                    kind: "link_phase_note".to_owned(),
+                    fields: BTreeMap::from([
+                        ("action_id".to_owned(), Value::from(action_id.clone())),
+                        ("note".to_owned(), Value::from(note.clone())),
+                    ]),
+                });
+            }
+        }
+        for span in &output.trace_spans {
+            self.journal.emit(Event::Extension {
+                kind: "link_trace_span".to_owned(),
+                fields: BTreeMap::from([
+                    ("action_id".to_owned(), Value::from(action_id.clone())),
+                    ("name".to_owned(), Value::from(span.name.clone())),
+                    ("ts_us".to_owned(), Value::from(span.ts_us)),
+                    ("dur_us".to_owned(), Value::from(span.dur_us)),
+                    ("tid".to_owned(), Value::from(span.tid)),
+                ]),
+            });
+        }
+        if let Some(dep_info) = &output.dependency_info {
+            self.journal.emit(Event::Extension {
+                kind: "link_dependency_info".to_owned(),
+                fields: BTreeMap::from([
+                    ("action_id".to_owned(), Value::from(action_id)),
+                    (
+                        "linker_version".to_owned(),
+                        Value::from(dep_info.linker_version.clone()),
+                    ),
+                    (
+                        "inputs".to_owned(),
+                        Value::Array(dep_info.inputs.iter().cloned().map(Value::from).collect()),
+                    ),
+                    (
+                        "outputs".to_owned(),
+                        Value::Array(dep_info.outputs.iter().cloned().map(Value::from).collect()),
+                    ),
+                ]),
+            });
+        }
+    }
+
     /// Emits the typed diagnostic event with its HBR code.
     fn journal_diagnostic(&self, code: &str, message: &str, output: &Path) {
         self.journal.emit(Event::Diagnostic {
@@ -170,7 +238,8 @@ impl LinkSession<'_> {
     }
 
     /// Runs `linker` with the backend and the A.6 key journalled on
-    /// start and end (A2: "every link journals backend", HM-26: the key).
+    /// start and end (A2: "every link journals backend", HM-26: the key)
+    /// and the HM-27 machine outputs journalled after a successful run.
     fn run(
         &self,
         backend: &str,
@@ -181,6 +250,7 @@ impl LinkSession<'_> {
         self.journal_start(backend, key, &req.output);
         match linker.link(req) {
             Ok(output) => {
+                self.journal_artifacts(&output);
                 self.journal_end(backend, key, &req.output);
                 Ok(output)
             }
@@ -282,6 +352,9 @@ pub fn verify_identity(
             digest: a.digest.clone(),
             byte_identity: Some(true),
             dur_ms: a.dur_ms.saturating_add(b.dur_ms),
+            time_report: a.time_report.clone(),
+            trace_spans: a.trace_spans.clone(),
+            dependency_info: a.dependency_info.clone(),
         })
     } else {
         Err(LinkError::VerifyMismatch {
