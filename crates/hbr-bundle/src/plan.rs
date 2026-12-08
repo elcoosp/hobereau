@@ -1,15 +1,26 @@
-//! The [`BundlePlan`] and the [`InfoPlist`] synthesis/merge
-//! (docs/ARCHITECTURE.md §12 HM-11): the canonical `Contents` layout inputs
-//! lowered FROM the [`hbr_model::Target`], with the phase-1 required Info.plist
-//! key set validated in one pass (A2).
+//! The [`BundlePlan`] and the [`InfoPlist`] synthesis/merge (HM-29 scope:
+//! "Info.plist synthesis and merge: `INFOPLIST_FILE`, `INFOPLIST_KEY_*`,
+//! generated keys …, canonical serialization, required-key validation"):
+//! the canonical `Contents` layout inputs lowered FROM the
+//! [`hbr_model::Target`], with the phase-1 required Info.plist key set
+//! validated in one pass (A2).
+//!
+//! The merge precedence, lowest to highest: `INFOPLIST_FILE` entries (the
+//! workspace file, read and parsed by
+//! [`BundlePlan::for_target_in_workspace`]) < `INFOPLIST_KEY_*` settings <
+//! generated keys (executable, name, package type, identifier, versions,
+//! `LSMinimumSystemVersion`) < the [`BundleIdentity`] `DT*` keys. The
+//! identity derives from the fingerprinted probe (HM-16/HM-17 outputs),
+//! never from the host clock.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use hbr_fs::PathToken;
 use hbr_model::{Product, Target};
 
 use crate::error::{BundleError, BundleResult};
-use crate::plist::{PlistEntry, render_canonical};
+use crate::plist::{PlistEntry, parse_info_plist_xml, render_canonical};
 
 /// The Info.plist keys phase 1 requires for every assembled bundle (A2:
 /// missing keys fail closed in ONE diagnostic listing all of them). The
@@ -24,10 +35,55 @@ pub const REQUIRED_INFO_PLIST_KEYS: [&str; 6] = [
     "CFBundleVersion",
 ];
 
-/// The `CFBundlePackageType` per bundle-shaped product (§5.6): `APPL` for
-/// application-style bundles, `FMWK` for frameworks, `BNDL` for loadable
-/// bundles and test bundles. Static and dynamic libraries carry no
-/// `Contents` layout and fail closed with `HBR-0804`.
+/// The `DT*` Info.plist keys' source: the toolchain and SDK identity a
+/// fingerprinted probe produced (HM-29 scope: "DT* keys from toolchain and
+/// SDK"; the risk table pins "derived from the fingerprinted probe, never
+/// from the host clock"). The caller — the graph builder or the CLI —
+/// fills this from `hbr-toolchain` probe outputs; `hbr-bundle` cannot
+/// depend on `hbr-toolchain` (the §A.5 DAG), so the identity rides as
+/// plain probe-derived strings. An empty field omits its key (the probe
+/// may not know every value); no key is ever synthesized from the host.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct BundleIdentity {
+    /// `DTPlatformName` (`"macos"`).
+    pub platform_name: String,
+    /// `DTPlatformBuild` (the platform build version, `"23A339"`).
+    pub platform_build: String,
+    /// `DTSDKName` (`"macosx13.0"`).
+    pub sdk_name: String,
+    /// `DTSDKBuild` (the SDK build version).
+    pub sdk_build: String,
+    /// `DTXcodeBuild` (the Xcode build string).
+    pub xcode_build: String,
+    /// `DTCompiler` (`"com.apple.compilers.llvm.clang.1_0"`).
+    pub compiler: String,
+}
+
+impl BundleIdentity {
+    /// The identity as plist entries, in key-sorted order; empty fields
+    /// omit their key.
+    #[must_use]
+    pub fn dt_entries(&self) -> BTreeMap<String, PlistEntry> {
+        let pairs = [
+            ("DTCompiler", &self.compiler),
+            ("DTPlatformBuild", &self.platform_build),
+            ("DTPlatformName", &self.platform_name),
+            ("DTSDKBuild", &self.sdk_build),
+            ("DTSDKName", &self.sdk_name),
+            ("DTXcodeBuild", &self.xcode_build),
+        ];
+        pairs
+            .into_iter()
+            .filter(|(_, value)| !value.is_empty())
+            .map(|(key, value)| (key.to_owned(), PlistEntry::String(value.clone())))
+            .collect()
+    }
+}
+
+/// The `CFBundlePackageType` per bundle-shaped product (§A.6 model):
+/// `APPL` for application-style bundles, `FMWK` for frameworks, `BNDL`
+/// for loadable bundles and test bundles. Static and dynamic libraries
+/// carry no `Contents` layout and fail closed with `HBR-0804`.
 fn package_type(product: Product) -> BundleResult<&'static str> {
     match product {
         Product::Application | Product::AppExtension => Ok("APPL"),
@@ -67,7 +123,8 @@ impl InfoPlist {
     /// the version strings come from the settings stack
     /// (`INFOPLIST_KEY_CFBundleIdentifier` / `PRODUCT_BUNDLE_IDENTIFIER`,
     /// `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION` — the Xcode default
-    /// values `1.0`/`1` when absent), and every other `INFOPLIST_KEY_*`
+    /// values `1.0`/`1` when absent), `LSMinimumSystemVersion` derives
+    /// from the target's min OS, and every other `INFOPLIST_KEY_*`
     /// setting rides through as a string entry.
     ///
     /// # Errors
@@ -75,8 +132,44 @@ impl InfoPlist {
     /// [`BundleError::ProductNotBundle`] (`HBR-0804`) when the product has
     /// no `Contents` layout (static/dynamic libraries in phase 1).
     pub fn synthesized(target: &Target) -> BundleResult<Self> {
+        Self::merged_synthesis(target, BTreeMap::new(), None)
+    }
+
+    /// Synthesizes the plist over an `INFOPLIST_FILE` entry map and a
+    /// probe-derived [`BundleIdentity`]: the merge precedence is
+    /// `INFOPLIST_FILE` < `INFOPLIST_KEY_*` settings < generated keys <
+    /// `DT*` identity (the module docs carry the rationale).
+    ///
+    /// # Errors
+    ///
+    /// [`BundleError::ProductNotBundle`] (`HBR-0804`) when the product has
+    /// no `Contents` layout.
+    pub fn synthesized_from_workspace(
+        target: &Target,
+        plist_file_entries: BTreeMap<String, PlistEntry>,
+        identity: Option<&BundleIdentity>,
+    ) -> BundleResult<Self> {
+        Self::merged_synthesis(target, plist_file_entries, identity)
+    }
+
+    /// The single merge pipeline every synthesis path runs.
+    fn merged_synthesis(
+        target: &Target,
+        plist_file_entries: BTreeMap<String, PlistEntry>,
+        identity: Option<&BundleIdentity>,
+    ) -> BundleResult<Self> {
         let package_type = package_type(target.product)?;
-        let mut entries = BTreeMap::new();
+        // Lowest precedence: the INFOPLIST_FILE entries (the merge base).
+        let mut entries = plist_file_entries;
+        // INFOPLIST_KEY_* settings ride through as string entries.
+        for (setting, value) in &target.settings {
+            let Some(key) = setting.strip_prefix("INFOPLIST_KEY_") else {
+                continue;
+            };
+            entries.insert(key.to_owned(), PlistEntry::String(value.clone()));
+        }
+        // Generated keys win over the file and the ride-through settings:
+        // the build system mandates them from the target and the settings.
         entries.insert(
             "CFBundleExecutable".to_owned(),
             PlistEntry::String(target.name.clone()),
@@ -89,6 +182,17 @@ impl InfoPlist {
             "CFBundlePackageType".to_owned(),
             PlistEntry::String(package_type.to_owned()),
         );
+        if let Some(identifier) = target
+            .settings
+            .get("INFOPLIST_KEY_CFBundleIdentifier")
+            .or_else(|| target.settings.get("PRODUCT_BUNDLE_IDENTIFIER"))
+            .cloned()
+        {
+            entries.insert(
+                "CFBundleIdentifier".to_owned(),
+                PlistEntry::String(identifier),
+            );
+        }
         entries.insert(
             "CFBundleShortVersionString".to_owned(),
             PlistEntry::String(
@@ -109,11 +213,15 @@ impl InfoPlist {
                     .unwrap_or_else(|| "1".to_owned()),
             ),
         );
-        for (setting, value) in &target.settings {
-            let Some(key) = setting.strip_prefix("INFOPLIST_KEY_") else {
-                continue;
-            };
-            entries.insert(key.to_owned(), PlistEntry::String(value.clone()));
+        entries.insert(
+            "LSMinimumSystemVersion".to_owned(),
+            PlistEntry::String(target.min_os.clone()),
+        );
+        // Highest precedence: the probe-derived DT* identity.
+        if let Some(identity) = identity {
+            for (key, value) in identity.dt_entries() {
+                entries.insert(key, value);
+            }
         }
         Ok(InfoPlist { entries })
     }
@@ -172,7 +280,7 @@ impl InfoPlist {
     }
 }
 
-/// The assembly plan for one bundle-shaped product (§12 HM-11): what goes
+/// The assembly plan for one bundle-shaped product (HM-29): what goes
 /// into `build/<Name>.app/Contents`, where the linked executable comes
 /// from and which resources ride along.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -205,9 +313,74 @@ impl BundlePlan {
     /// [`BundleError::ProductNotBundle`] (`HBR-0804`) for products without
     /// a `Contents` layout; [`BundleError::PlanInvalid`] (`HBR-0801`) for
     /// an empty name or an executable source that is not a valid
-    /// repo-relative token.
+    /// repo-relative token; [`BundleError::PlistFileInvalid`]
+    /// (`HBR-0811`) when the target carries an `INFOPLIST_FILE` setting
+    /// (this root-free lowering cannot read the file — P2: never a silent
+    /// skip; use [`BundlePlan::for_target_in_workspace`]).
     pub fn for_target(target: &Target, executable_source: impl Into<String>) -> BundleResult<Self> {
+        if target.settings.contains_key("INFOPLIST_FILE") {
+            return Err(BundleError::PlistFileInvalid {
+                path: "<INFOPLIST_FILE setting>".to_owned(),
+                detail: "the target carries INFOPLIST_FILE and this root-free lowering cannot                          read the file; lower it with BundlePlan::for_target_in_workspace,                          which reads the plist from the workspace root"
+                    .to_owned(),
+            });
+        }
         let info_plist = InfoPlist::synthesized(target)?;
+        Self::lower_plan(target, executable_source, info_plist)
+    }
+
+    /// Lowers a canonical [`Target`] into a plan from a workspace root:
+    /// an `INFOPLIST_FILE` setting is read and parsed from
+    /// `<workspace_root>/<INFOPLIST_FILE>` (a repo-relative token), the
+    /// identity (when probed) supplies the `DT*` keys, and the merge runs
+    /// at the documented precedence. Targets without the setting behave
+    /// exactly like [`BundlePlan::for_target`] (plus the identity keys).
+    ///
+    /// # Errors
+    ///
+    /// [`BundleError::PlistFileInvalid`] (`HBR-0811`) when the
+    /// `INFOPLIST_FILE` setting is not a repo-relative token, the file is
+    /// unreadable, or its shape is outside the phase-1 subset;
+    /// [`BundleError::ProductNotBundle`] (`HBR-0804`),
+    /// [`BundleError::PlanInvalid`] (`HBR-0801`) as in
+    /// [`BundlePlan::for_target`].
+    pub fn for_target_in_workspace(
+        target: &Target,
+        executable_source: impl Into<String>,
+        workspace_root: &Path,
+        identity: Option<&BundleIdentity>,
+    ) -> BundleResult<Self> {
+        let mut plist_file_entries = BTreeMap::new();
+        if let Some(relative) = target.settings.get("INFOPLIST_FILE") {
+            let token = PathToken::new(relative).map_err(|_| BundleError::PlistFileInvalid {
+                path: relative.clone(),
+                detail: "INFOPLIST_FILE must be a repo-relative token".to_owned(),
+            })?;
+            let path = workspace_root.join(token.as_path());
+            let bytes = std::fs::read(&path).map_err(|error| BundleError::PlistFileInvalid {
+                path: relative.clone(),
+                detail: format!("the file is unreadable: {error}"),
+            })?;
+            plist_file_entries = parse_info_plist_xml(&bytes).map_err(|error| match error {
+                BundleError::PlistFileInvalid { detail, .. } => BundleError::PlistFileInvalid {
+                    path: relative.clone(),
+                    detail,
+                },
+                other => other,
+            })?;
+        }
+        let info_plist =
+            InfoPlist::synthesized_from_workspace(target, plist_file_entries, identity)?;
+        Self::lower_plan(target, executable_source, info_plist)
+    }
+
+    /// The shared plan construction: sorted resources, the primary
+    /// platform, the validated entry map.
+    fn lower_plan(
+        target: &Target,
+        executable_source: impl Into<String>,
+        info_plist: InfoPlist,
+    ) -> BundleResult<Self> {
         let mut resources = target.resources.clone();
         resources.sort();
         let name = target.name.clone();
@@ -294,6 +467,26 @@ impl BundlePlan {
             Product::TestBundle => format!("{}.xctest", self.name),
             _ => unreachable!("non-bundle products are rejected at construction"),
         }
+    }
+
+    /// The `PkgInfo` contents (`"<CFBundlePackageType>????\n"`, the 8-byte
+    /// Apple signature plus a trailing newline): `APPL????` for
+    /// application-shaped products, `FMWK????` for frameworks, `BNDL????`
+    /// for loadable bundles and test bundles.
+    ///
+    /// # Panics
+    ///
+    /// Only for a plan constructed directly with a non-bundle product
+    /// (construction paths validate through
+    /// [`BundleError::ProductNotBundle`] first, as in
+    /// [`BundlePlan::app_dir_name`]).
+    #[must_use]
+    pub fn pkg_info(&self) -> String {
+        let kind = match package_type(self.product) {
+            Ok(kind) => kind,
+            Err(error) => unreachable!("plan construction validates the product: {error}"),
+        };
+        format!("{kind}????\n")
     }
 
     /// Validates the plan end-to-end: bundle-shaped product, executable
