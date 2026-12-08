@@ -56,8 +56,18 @@ walkdir = "2"
 sha2 = "0.10"
 # `object` is on the approved list (ARCHITECTURE.md §3: read-only Mach-O).
 # It parses the linker probe's fixture-link output (A.6 Linkers; the
-# probe lands with the v2 link milestones HM-26+).
+# probe lands with the v2 link milestones HM-26+) and the archive/fat
+# read-back of the HM-28 writers (members, member names, fat slices).
 object = "0.37"
+# ar_archive_writer is named by HM-28 itself ("evaluate ar_archive_writer
+# (license check) else in-house"): the deterministic BSD (Darwin) archive
+# writer behind hbr-link's `StaticArchiver` seam (HM-28 scope). License
+# check: Apache-2.0 WITH LLVM-exception (in deny.toml's approved set);
+# MSRV 1.88 (below the workspace 1.90 claim, ADR-0015); maintained by
+# rust-lang and used by rustc. Its sole runtime dependency is the
+# already-approved `object` crate (read-only), so the ranlib symbol table
+# is built via the object crate exactly as HM-28's scope line pins.
+ar_archive_writer = "0.5.5"
 # Additions to the approved list (ARCHITECTURE.md §3): `toml` parses the
 # append-only diagnostic registry (crates/hbr-diag/registry.toml), whose
 # contract is TOML per §8, and the `hobereau.toml` manifest, whose phase-1
