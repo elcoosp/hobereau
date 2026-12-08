@@ -243,9 +243,11 @@ impl CasStore {
     }
 
     /// Mark-sweep garbage collection over content blobs: the same sweep as
-    /// [`CasStore::mark_sweep`], marking by content [`Digest`]. Marks from
-    /// both families combine only by calling the two methods in sequence —
-    /// a content blob and an action blob never share a name.
+    /// [`CasStore::mark_sweep`], marking by content [`Digest`]. The sweep
+    /// removes EVERY blob outside its marks — including the other family's
+    /// reachable blobs, since a content blob and an action blob are
+    /// indistinguishable by name; to keep both families alive use
+    /// [`CasStore::mark_sweep_all`].
     ///
     /// # Errors
     ///
@@ -256,6 +258,37 @@ impl CasStore {
     ) -> CasResult<SweepReport> {
         let mut marks = BTreeSet::new();
         for digest in reachable {
+            marks.insert(digest.to_hex());
+        }
+        self.sweep_hex(&marks)
+    }
+
+    /// Mark-sweep garbage collection over BOTH blob families in one pass:
+    /// the union of the action-key marks and the content marks is the keep
+    /// set, so neither family sweeps the other away. This is the
+    /// composition the per-family sweeps ([`CasStore::mark_sweep`] and
+    /// [`CasStore::mark_sweep_content`]) cannot express — each of those
+    /// removes EVERY blob outside its own marks, including the other
+    /// family's reachable blobs, because the two families are
+    /// indistinguishable by blob name (both are 64-hex digests under the
+    /// same layout).
+    ///
+    /// Store iteration is sorted (A.6) so sweep decisions are
+    /// deterministic; the advisory GC lock serializes concurrent sweeps.
+    ///
+    /// # Errors
+    ///
+    /// [`CasError::Gc`] (`HBR-0107`) when the walk or a removal fails.
+    pub fn mark_sweep_all<'a>(
+        &self,
+        action_marks: impl IntoIterator<Item = &'a ActionKey>,
+        content_marks: impl IntoIterator<Item = &'a Digest>,
+    ) -> CasResult<SweepReport> {
+        let mut marks = BTreeSet::new();
+        for key in action_marks {
+            marks.insert(key.digest_hex().to_owned());
+        }
+        for digest in content_marks {
             marks.insert(digest.to_hex());
         }
         self.sweep_hex(&marks)
