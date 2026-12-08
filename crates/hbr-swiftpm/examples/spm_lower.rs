@@ -1,6 +1,8 @@
-//! HM-21 demo (lowering focus): the declarative `Package.swift` parser,
-//! the dump-package fallback through the [`ToolDriver`] seam, the
-//! `Package.resolved` pins and the lowering into `hbr-model` targets. The
+//! HM-21/HM-23 demo (lowering focus): the declarative `Package.swift`
+//! parser, the dump-package fallback through the [`ToolDriver`] seam, the
+//! `Package.resolved` pins, the lowering into `hbr-model` targets, and the
+//! HM-23 end-to-end lowering with real source discovery, resource bundles
+//! (`Bundle.module` accessors) and the synthesized C module maps. The
 //! parse/fallback/cache demo itself is `examples/spm_parse.rs`.
 //!
 //! Run with: `cargo run -p hbr-swiftpm --example spm_lower`
@@ -9,7 +11,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use hbr_exec::{ToolDriver, ToolRequest, ToolResponse};
-use hbr_swiftpm::{DumpCache, PackageResolved, lower_package, parse_manifest};
+use hbr_swiftpm::{DumpCache, PackageResolved, lower_package, lower_package_at, parse_manifest};
 
 /// A declarative manifest — parsed with zero subprocess calls (A1).
 const DECLARATIVE: &str = r#"// swift-tools-version:5.9
@@ -32,6 +34,7 @@ let package = Package(
         ),
         .target(name: "HelloCore", dependencies: [.target(name: "Util")]),
         .target(name: "Util"),
+        .target(name: "MyClib"),
         .testTarget(name: "HelloTests", dependencies: ["HelloCore"]),
     ]
 )
@@ -105,6 +108,51 @@ fn main() {
             "  {} -> {} (min macOS {}, deps {:?}, resources {:?})",
             target.name, target.product, target.min_os, target.deps, target.resources
         );
+    }
+
+    // HM-23: the end-to-end lowering materializes the on-disk discovery
+    // (A2), the `<Pkg>_<Target>.bundle` records with the `Bundle.module`
+    // accessors (A1) and the C target's synthesized module map (A3).
+    let demo_root = std::env::temp_dir().join("hbr-spm-demo-lower");
+    let _ = std::fs::remove_dir_all(&demo_root);
+    for (path, body) in [
+        ("Sources/HelloApp/main.swift", "print(\"hello\")"),
+        ("Sources/HelloApp/Assets/Story.storyboard", "<storyboard/>"),
+        ("Sources/HelloCore/core.swift", "func core() {}"),
+        ("Sources/Util/util.swift", "func util() {}"),
+        ("Sources/MyClib/src/mine.c", "int mine(void) { return 0; }"),
+        ("Sources/MyClib/include/MyClib.h", "int mine(void);"),
+        ("Tests/HelloTests/tests.swift", "func tests() {}"),
+    ] {
+        let file = demo_root.join(path);
+        std::fs::create_dir_all(file.parent().expect("fixture parent")).expect("mkdirs");
+        std::fs::write(file, body).expect("fixture file");
+    }
+    let lowered =
+        lower_package_at(&demo_root, &manifest, Some(&resolved)).expect("end-to-end lowering");
+    println!("\nend-to-end lowering (HM-23) with discovery:");
+    for target in &lowered.targets {
+        println!("  {}: sources {:?}", target.name, target.sources);
+    }
+    for bundle in &lowered.resource_bundles {
+        let name_line = bundle
+            .accessor_source
+            .lines()
+            .find(|line| line.contains("let bundleName"))
+            .expect("the bundle name is baked into the accessor");
+        println!(
+            "  bundle {} for {} ({} resource(s), accessor: {})",
+            bundle.bundle_name,
+            bundle.target,
+            bundle.resources.len(),
+            name_line.trim()
+        );
+    }
+    for map in &lowered.module_maps {
+        println!("  module map for {} (c99 {}):", map.target, map.c99name);
+        for line in map.content.lines() {
+            println!("    {line}");
+        }
     }
 
     // An unpinned remote dependency fails closed (A2).
