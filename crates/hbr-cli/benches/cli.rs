@@ -193,5 +193,34 @@ let package = Package(
     (root, pipeline, fake, warm_count)
 }
 
-criterion_group!(benches, bench_plan_wiring, bench_no_change_rebuild);
+criterion_group!(
+    benches,
+    bench_plan_wiring,
+    bench_no_change_rebuild,
+    bench_verify_cross_root,
+);
 criterion_main!(benches);
+
+/// The R0 verify bench (HM-31): one full `verify` over a one-module
+/// fixture — the root build (warm) plus the mirror checkout's cold build
+/// (every compile and link re-runs) and the digest comparison. No budget
+/// is named by HM-31; the bench records the cross-root cost the A1 pin
+/// pays per verify.
+fn bench_verify_cross_root(c: &mut Criterion) {
+    let (root, pipeline, _fake, _warm_count) = rebuild_bench_setup();
+    c.bench_function("verify_cross_root_one_module", |b| {
+        b.iter(|| {
+            let value = hbr_cli::verify::verify(black_box(&pipeline)).expect("verify");
+            assert_eq!(
+                value["reproducible"], true,
+                "the fake tools are deterministic: {value}"
+            );
+            assert_eq!(
+                value["differing"].as_array().map(Vec::len),
+                Some(0),
+                "no target differs"
+            );
+        });
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
