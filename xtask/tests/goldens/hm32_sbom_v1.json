@@ -1,0 +1,28 @@
+{
+  "bomFormat": "CycloneDX",
+  "components": [
+    {
+      "bom-ref": "pkg:cargo/hbr-cli@0.1.0",
+      "name": "hbr-cli",
+      "purl": "pkg:cargo/hbr-cli@0.1.0",
+      "type": "library",
+      "version": "0.1.0"
+    },
+    {
+      "bom-ref": "pkg:cargo/serde@1.0.228",
+      "name": "serde",
+      "purl": "pkg:cargo/serde@1.0.228",
+      "type": "library",
+      "version": "1.0.228"
+    }
+  ],
+  "metadata": {
+    "component": {
+      "name": "hobereau",
+      "type": "application",
+      "version": "0.1.0"
+    }
+  },
+  "specVersion": "1.5",
+  "version": 1
+}
