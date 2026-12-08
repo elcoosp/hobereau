@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use hbr_bundle::{BundlePlan, assemble, bundle_digest};
 use hbr_cas::{ActionCache, ActionKey, CasStore, Domain, Get, KeyBuilder, KeyRewriter};
-use hbr_compile::{CompileConfig, target_compile_actions};
+use hbr_compile::{CompileConfig, ModuleProduct, target_compile_plan};
 use hbr_diag::Diagnostic;
 use hbr_events::{BuildId, CacheTier, Event, EventSink, Journal};
 use hbr_exec::ToolDriver;
@@ -55,11 +55,15 @@ pub struct Pipeline {
 }
 
 /// One compiled object of one target: its repo-relative path and the CAS
-/// key its bytes live under (the link stage's evidence).
+/// key its bytes live under (the link stage's evidence). For a swift
+/// module action (HM-25) the payload under the key is the canonical
+/// [`ModuleProduct`] bundle of the whole module's products — `bundle`
+/// marks the entries that decode it for their per-object digests.
 struct ObjectEntry {
     target_name: String,
     out_rel: String,
     key: ActionKey,
+    bundle: bool,
 }
 
 /// The per-target result of a build: the linked binary digest and the
@@ -347,19 +351,24 @@ fn compile_graph(pipeline: &Pipeline, context: &BuildContext) -> CliResult<Compi
     let mut objects = Vec::new();
     let mut actions: Vec<Arc<dyn Action>> = Vec::new();
     for target in &context.loaded.targets {
-        let target_actions = target_compile_actions(&config, target)
+        let plan = target_compile_plan(&config, target)
             .map_err(|error| CliError::Failure(error.diagnostic()))?;
-        for action in target_actions {
-            let out_rel = object_path(&target.name, action_source(action.id().as_str()));
-            objects.push(ObjectEntry {
-                target_name: target.name.clone(),
-                out_rel,
-                key: action.key(),
-            });
+        for action in plan.actions {
             actions.push(Arc::clone(&action));
             graph
                 .add(action)
                 .map_err(|error| CliError::Failure(error.diagnostic()))?;
+        }
+        // The declared object artifacts ride the plan (HM-25): one entry
+        // per swift object (the module action's bundle payload decodes per
+        // object) and one per clang object.
+        for artifact in plan.objects {
+            objects.push(ObjectEntry {
+                target_name: target.name.clone(),
+                out_rel: artifact.path,
+                key: artifact.key,
+                bundle: artifact.module_bundle,
+            });
         }
     }
     Ok((graph, objects, actions))
@@ -705,7 +714,7 @@ fn link_request(
                         entry.out_rel
                     ),
                 })?,
-                digest: digest_object(pipeline, context, &entry.key, &entry.out_rel)?,
+                digest: digest_object(pipeline, context, entry)?,
             })
         })
         .collect::<CliResult<_>>()?;
@@ -726,30 +735,18 @@ fn link_request(
     })
 }
 
-/// The deterministic object path for one source of one target (mirrors
-/// `hbr-compile`'s layout: `build/<target>/<stem>.o`).
-fn object_path(target_name: &str, source: &str) -> String {
-    let stem = source
-        .rsplit_once('.')
-        .map_or(source.to_owned(), |(stem, _)| stem.to_owned());
-    format!("build/{target_name}/{stem}.o")
-}
-
-/// The source path an action id carries (`swiftc:<source>` /
-/// `clang:<source>`).
-fn action_source(id: &str) -> &str {
-    id.split_once(':').map_or(id, |(_, source)| source)
-}
-
 /// Digests one object: the file when it is on disk, the CAS payload
 /// otherwise (a cache-hit rebuild never wrote it — same bytes, same
-/// digest).
+/// digest). A swift module entry (HM-25) decodes the canonical
+/// [`ModuleProduct`] bundle the payload carries and digests the requested
+/// object's bytes, so a module action's per-object digests stay exact on
+/// cache-hit rebuilds.
 fn digest_object(
     pipeline: &Pipeline,
     context: &BuildContext,
-    key: &ActionKey,
-    out_rel: &str,
+    entry: &ObjectEntry,
 ) -> CliResult<String> {
+    let out_rel = entry.out_rel.as_str();
     let token = PathToken::new(out_rel).map_err(|_| CliError::Orchestration {
         detail: format!("object path {out_rel:?} is not a repo-relative token"),
     })?;
@@ -759,16 +756,29 @@ fn digest_object(
             .map(|digest| digest.to_hex())
             .map_err(|error| CliError::Failure(error.diagnostic()));
     }
-    match context
+    let bytes = match context
         .cas
-        .get(key)
+        .get(&entry.key)
         .map_err(|error| CliError::Failure(error.diagnostic()))?
     {
-        Get::Hit(bytes) => Ok(blake3::hash(&bytes).to_hex().to_string()),
-        Get::Miss => Err(CliError::Orchestration {
-            detail: format!("object {out_rel} is neither on disk nor in the CAS"),
-        }),
+        Get::Hit(bytes) => bytes,
+        Get::Miss => {
+            return Err(CliError::Orchestration {
+                detail: format!("object {out_rel} is neither on disk nor in the CAS"),
+            });
+        }
+    };
+    if entry.bundle {
+        let product =
+            ModuleProduct::decode(&bytes).map_err(|error| CliError::Failure(error.diagnostic()))?;
+        let object = product
+            .entry(out_rel)
+            .ok_or_else(|| CliError::Orchestration {
+                detail: format!("the module product bundle carries no {out_rel} entry"),
+            })?;
+        return Ok(blake3::hash(object).to_hex().to_string());
     }
+    Ok(blake3::hash(&bytes).to_hex().to_string())
 }
 
 /// The A.6 `link`-domain key for one request, keyed through the HM-09 TLV
