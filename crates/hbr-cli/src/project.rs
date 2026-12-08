@@ -1,7 +1,8 @@
-//! Project loading (HM-12 wiring): the §7 `hobereau.toml` manifest, the
-//! `SwiftPM` package (declarative parse with the HM-08 `dump-package`
-//! fallback through the §5.4 seam), and the on-disk source materialization
-//! `lower_package` deliberately leaves to the consumer (§12 HM-08:
+//! Project loading — the import and model stages (HM-30 scope) over the
+//! assigned crates: the `hobereau.toml` manifest (HM-20's schema), the
+//! `SwiftPM` package (HM-21's declarative parse with the `dump-package`
+//! fallback through the §5.4 seam) and the on-disk source materialization
+//! `lower_package` deliberately leaves to the consumer (HM-23:
 //! "`Target::sources` stays empty — `SwiftPM` sources are implicit on
 //! disk").
 
@@ -33,19 +34,20 @@ impl ToolDriver for DriverBridge {
 /// construction, §1 non-goals).
 const SOURCE_EXTENSIONS: [&str; 6] = ["swift", "c", "cc", "cpp", "m", "mm"];
 
-/// A loaded project: the §7 manifest, the lowered canonical targets with
-/// on-disk sources materialized, and the package manifest's target paths.
+/// A loaded project: the HM-20 manifest, the lowered canonical targets
+/// with on-disk sources materialized, and the package manifest's target
+/// paths.
 pub struct LoadedProject {
-    /// The §7 manifest (from `hobereau.toml`, or the documented defaults).
+    /// The HM-20 manifest (from `hobereau.toml`, or the documented defaults).
     pub manifest: Manifest,
     /// The canonical targets (sorted by name, per `lower_package`) with
     /// repo-relative `sources` and `resources`.
     pub targets: Vec<Target>,
 }
 
-/// The §7 env contract: `HBR_DEVELOPER_DIR` maps to the probe's
-/// `DEVELOPER_DIR` (hbr-toolchain), `HBR_CACHE_DIR` overrides the cache
-/// dir. The raw map the caller passes is the process env.
+/// The env contract (A.11): `HBR_DEVELOPER_DIR` maps to the probe's
+/// `DEVELOPER_DIR` (hbr-toolchain), `HBR_CACHE_DIR` rides the config
+/// env layer. The raw map the caller passes is the process env.
 #[must_use]
 pub fn effective_env(raw: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     let mut env = BTreeMap::new();
@@ -110,8 +112,9 @@ pub fn load_project(
                 });
             }
         }
-        // The manifest's additive bundle identifier (HM-12) feeds the
-        // HM-11 synthesis unless the target carries its own.
+        // The manifest's bundle identifier (HM-20's additive
+        // `project.bundle_identifier`) feeds the HM-29 plist synthesis
+        // unless the target carries its own.
         if let Some(identifier) = manifest.project.bundle_identifier.clone() {
             let has_own = target
                 .settings
@@ -128,7 +131,7 @@ pub fn load_project(
     Ok(LoadedProject { manifest, targets })
 }
 
-/// Loads `hobereau.toml`, or falls back to the documented §7 defaults.
+/// Loads `hobereau.toml`, or falls back to the documented defaults.
 fn load_manifest(root: &Path) -> CliResult<Manifest> {
     let path = root.join("hobereau.toml");
     if !path.is_file() {
@@ -139,7 +142,7 @@ fn load_manifest(root: &Path) -> CliResult<Manifest> {
     })
 }
 
-/// The §7 defaults when no manifest exists (phase 1: macOS-only, auto
+/// The defaults when no manifest exists (phase 1: macOS-only, auto
 /// backend, zero jobs = `num_cpus`).
 fn default_manifest() -> Manifest {
     Manifest {
@@ -212,7 +215,7 @@ fn load_resolved(root: &Path) -> CliResult<Option<PackageResolved>> {
         .map_err(|error| orchestration(&error.diagnostic()))
 }
 
-/// Walks the target directory (sorted, §5.1) and returns the repo-relative
+/// Walks the target directory (sorted, A.6) and returns the repo-relative
 /// compilable sources.
 fn materialize_sources(root: &Path, target_dir: &str) -> CliResult<Vec<String>> {
     let dir = root.join(target_dir);
