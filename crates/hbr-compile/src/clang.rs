@@ -93,8 +93,9 @@ impl CompileCommandFragment {
 /// Splits one settings value into tokens on unquoted whitespace; double
 /// quotes group a token (`"MODE=two words"` is one define). Quotes are
 /// removed from the token — this is the documented Apple list shape, and
-/// the honest subset of clang's argument quoting.
-fn words(value: Option<&String>) -> Vec<String> {
+/// the honest subset of clang's argument quoting. Shared with the swift
+/// synthesis (HM-25) for the list-shaped swift settings.
+pub(crate) fn words(value: Option<&String>) -> Vec<String> {
     let Some(value) = value else {
         return Vec::new();
     };
