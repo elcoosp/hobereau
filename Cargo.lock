@@ -601,6 +601,7 @@ dependencies = [
  "hbr-model",
  "hbr-swiftpm",
  "hbr-toolchain",
+ "object 0.37.3",
  "serde_json",
  "thiserror",
  "tokio",
