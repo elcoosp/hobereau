@@ -705,6 +705,21 @@ pub const CLI_CACHE_FAILED: u16 = 906;
 /// The message template of `HBR-0906` from the registry.
 pub const CLI_CACHE_FAILED_MESSAGE: &str = "cache operation failed: {detail}";
 
+/// `HBR-0907` message template.
+pub const CLI_WHY_UNMATCHED: u16 = 907;
+/// The message template of `HBR-0907` from the registry.
+pub const CLI_WHY_UNMATCHED_MESSAGE: &str = "no build evidence matches the query: {query}";
+
+/// `HBR-0908` message template.
+pub const CLI_DIFF_UNREADABLE: u16 = 908;
+/// The message template of `HBR-0908` from the registry.
+pub const CLI_DIFF_UNREADABLE_MESSAGE: &str = "diff cannot read the artifacts: {detail}";
+
+/// `HBR-0909` message template.
+pub const CLI_EXPLAIN_UNKNOWN_CODE: u16 = 909;
+/// The message template of `HBR-0909` from the registry.
+pub const CLI_EXPLAIN_UNKNOWN_CODE_MESSAGE: &str = "no diagnostic is registered under {code}";
+
 /// `HBR-1001` message template.
 pub const XTASK_FRONT_MATTER_INVALID: u16 = 1001;
 /// The message template of `HBR-1001` from the registry.
