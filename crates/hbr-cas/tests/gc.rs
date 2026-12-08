@@ -98,3 +98,42 @@ fn a3_sweep_preserves_the_meta_of_reachable_blobs() {
         "unreachable meta is removed with its blob"
     );
 }
+
+/// The combined sweep keeps both families in one pass: the per-family
+/// sweeps each remove every blob outside their own marks (the families are
+/// indistinguishable by name), so `mark_sweep_all` is the only
+/// composition that garbage-collects without destroying reachable blobs
+/// of the other family. Consumed by `hobereau cache gc` (HM-30).
+#[test]
+fn the_combined_sweep_keeps_both_families() {
+    let store = CasStore::open(&scratch("combined")).expect("store opens");
+    let action = key_for(Domain::Swiftc, "combined-action");
+    store.put(&action, b"action bytes", 0).expect("put action");
+    let content = store.put_content(b"content bytes").expect("put content");
+    let orphan = key_for(Domain::Link, "combined-orphan");
+    store.put(&orphan, b"orphan bytes", 0).expect("put orphan");
+
+    let report = store
+        .mark_sweep_all([&action], [&content])
+        .expect("combined sweep");
+    assert_eq!(
+        report.kept_blobs, 2,
+        "both marked blobs survive: {report:?}"
+    );
+    assert_eq!(
+        report.removed_blobs, 1,
+        "the unmarked blob is swept: {report:?}"
+    );
+    assert_eq!(
+        store.get(&action).expect("get"),
+        Get::Hit(b"action bytes".to_vec())
+    );
+    assert_eq!(
+        store.get_content(&content).expect("get content"),
+        Get::Hit(b"content bytes".to_vec())
+    );
+    assert!(
+        matches!(store.get(&orphan).expect("get orphan"), Get::Miss),
+        "the unmarked blob is gone"
+    );
+}
