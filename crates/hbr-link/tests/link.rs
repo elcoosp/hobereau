@@ -278,7 +278,10 @@ fn probe_reads_version_and_parses_the_macho_output() {
     );
     let caps = peregrine.probe(&fx).expect("green probe");
     assert_eq!(caps.linker, LinkerId::Peregrine);
-    assert!(caps.version.contains("peregrine"), "{}", caps.version);
+    // HM-27: the probe reports the parsed release token (`pgr 1.2.3
+    // (peregrine)` → `1.2.3`) — the value the `peregrine.lock` pin and
+    // the contract-minimum gate consume.
+    assert_eq!(caps.version, "1.2.3", "{}", caps.version);
 
     // A garbage fixture-link output is rejected by the object-crate parse.
     let garbage = common::setup_garbage_output("probe-garbage", true);
