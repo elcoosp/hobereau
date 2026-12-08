@@ -22,6 +22,7 @@ use crate::explain;
 use crate::graph::{self, GraphFormat};
 use crate::pipeline::{self, Pipeline};
 use crate::verify;
+use crate::version;
 use crate::why;
 
 /// The `hobereau` command line (A.11).
@@ -158,6 +159,15 @@ pub fn run_argv_with_output(
         Err(clap_error) => {
             // clap maps usage errors to 2 and help/version to 0 (A.11);
             // help/version render on stdout, usage errors on stderr.
+            // HM-32 A2: with `--json`, `--version` swaps clap's plain
+            // rendering for the release metadata report — still exactly
+            // one JSON object on stdout (the A.11 `--json` contract).
+            if clap_error.kind() == clap::error::ErrorKind::DisplayVersion
+                && argv.contains(&"--json")
+            {
+                let _ = writeln!(out, "{}", version::version_report());
+                return Ok(0);
+            }
             let rendered = clap_error.render().to_string();
             if clap_error.use_stderr() {
                 let _ = writeln!(err, "{rendered}");
