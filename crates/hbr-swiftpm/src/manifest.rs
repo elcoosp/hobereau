@@ -1694,9 +1694,9 @@ fn parse_resource(parser: &mut ArgParser) -> Result<ResourceDecl, UnsupportedRea
 }
 
 /// One settings-array entry: a bare string or a `.member("arg", ...)`
-/// call with literal string (or string-array, `.unsafeFlags([...])`)
-/// arguments. Conditional `.when(...)` settings are outside the flat
-/// subset (the dump fallback owns them).
+/// call with literal string, string-array (`.unsafeFlags([...])`) or
+/// enum-case (`.swiftLanguageMode(.v5)`) arguments. Conditional `.when(...)`
+/// settings are outside the flat subset (the dump fallback owns them).
 fn parse_setting_entry(parser: &mut ArgParser) -> Result<SettingEntry, UnsupportedReason> {
     match parser.next() {
         Some(Token {
@@ -1722,60 +1722,11 @@ fn parse_setting_entry(parser: &mut ArgParser) -> Result<SettingEntry, Unsupport
                 ));
             }
             parser.expect_punct('(', &format!("after `.{member}`"))?;
-            let mut args = Vec::new();
-            loop {
-                match parser.peek() {
-                    None => {
-                        return Err(unsupported(
-                            parser.end_span.clone(),
-                            "the settings entry",
-                            "unterminated settings entry",
-                        ));
-                    }
-                    Some(Token {
-                        kind: TokenKind::Punct(')'),
-                        ..
-                    }) => {
-                        parser.next();
-                        return Ok(SettingEntry::Member {
-                            member: member.to_owned(),
-                            args,
-                        });
-                    }
-                    Some(Token {
-                        kind: TokenKind::Punct(','),
-                        ..
-                    }) => {
-                        parser.next();
-                    }
-                    // `.member("arg")` and the `.unsafeFlags([...])`
-                    // string-array form are both inside the flat subset.
-                    Some(Token {
-                        kind: TokenKind::Punct('['),
-                        ..
-                    }) => {
-                        let values = parser
-                            .parse_array(|parser| parser.expect_str("a settings argument"))?;
-                        args.extend(values);
-                    }
-                    Some(Token {
-                        kind: TokenKind::Str(_),
-                        ..
-                    }) => {
-                        args.push(parser.expect_str("a settings argument")?);
-                    }
-                    Some(token) => {
-                        return Err(unsupported(
-                            token.span.clone(),
-                            "the settings entry",
-                            format!(
-                                "a settings argument is a string or a string array, found {}",
-                                token.describe()
-                            ),
-                        ));
-                    }
-                }
-            }
+            let args = parse_setting_args(parser)?;
+            Ok(SettingEntry::Member {
+                member: member.to_owned(),
+                args,
+            })
         }
         Some(token) => Err(unsupported(
             token.span.clone(),
@@ -1790,6 +1741,73 @@ fn parse_setting_entry(parser: &mut ArgParser) -> Result<SettingEntry, Unsupport
             "the settings entry",
             "a settings entry is a string or a `.member`, found end of manifest",
         )),
+    }
+}
+
+/// The argument list of one `.member(...)` settings entry: literal strings,
+/// string arrays and enum cases, comma-separated, until the closing `)`.
+fn parse_setting_args(parser: &mut ArgParser) -> Result<Vec<String>, UnsupportedReason> {
+    let mut args = Vec::new();
+    loop {
+        match parser.peek() {
+            None => {
+                return Err(unsupported(
+                    parser.end_span.clone(),
+                    "the settings entry",
+                    "unterminated settings entry",
+                ));
+            }
+            Some(Token {
+                kind: TokenKind::Punct(')'),
+                ..
+            }) => {
+                parser.next();
+                return Ok(args);
+            }
+            Some(Token {
+                kind: TokenKind::Punct(','),
+                ..
+            }) => {
+                parser.next();
+            }
+            // `.member("arg")` and the `.unsafeFlags([...])`
+            // string-array form are both inside the flat subset.
+            Some(Token {
+                kind: TokenKind::Punct('['),
+                ..
+            }) => {
+                let values =
+                    parser.parse_array(|parser| parser.expect_str("a settings argument"))?;
+                args.extend(values);
+            }
+            Some(Token {
+                kind: TokenKind::Str(_),
+                ..
+            }) => {
+                args.push(parser.expect_str("a settings argument")?);
+            }
+            // An enum-case argument (`.swiftLanguageMode(.v5)`) is
+            // declarative: the case name rides as its literal word.
+            Some(Token {
+                kind: TokenKind::Word(word),
+                ..
+            }) if word.starts_with('.') => {
+                let case = word[1..].to_owned();
+                parser.next();
+                args.push(case);
+            }
+            Some(token) => {
+                return Err(unsupported(
+                    token.span.clone(),
+                    "the settings entry",
+                    format!(
+                        "a settings argument is a string, a string array or an enum case, \
+                         found {}",
+                        token.describe()
+                    ),
+                ));
+            }
+        }
     }
 }
 
