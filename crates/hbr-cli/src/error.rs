@@ -1,7 +1,10 @@
 //! The `hbr-cli` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0901`…`HBR-0905`, docs/ARCHITECTURE.md §8, HM-12). Diagnostics
-//! raised by the workspace crates ride through unchanged in
-//! [`CliError::Failure`] — the registry code is theirs.
+//! (`HBR-0901`…`HBR-0906`, the append-only registry 09xx block, HM-30).
+//! Diagnostics raised by the workspace crates ride through unchanged in
+//! [`CliError::Failure`] — the registry code is theirs. `HBR-0903`
+//! (verify mirror) stays registered from the pre-HM-30 surface; the
+//! verify command lands with HM-31 and will consume it again — codes are
+//! never removed or reused.
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -12,17 +15,17 @@ mod codes {
     /// `HBR-0902`: the build orchestration failed (package lowering,
     /// source materialization, request assembly).
     pub const ORCHESTRATION: u16 = 902;
-    /// `HBR-0903`: the verify scratch mirror could not be prepared.
-    pub const VERIFY_MIRROR: u16 = 903;
     /// `HBR-0904`: the clean command failed to remove repo state.
     pub const CLEAN_FAILED: u16 = 904;
     /// `HBR-0905`: the CLI usage is invalid (exit code 2).
     pub const USAGE: u16 = 905;
+    /// `HBR-0906`: a cache command (stats/gc/verify) failed.
+    pub const CACHE_FAILED: u16 = 906;
 }
 
 /// Errors raised by the `hobereau` CLI while wiring the workspace crates.
 /// Every variant maps to a registered HBR code via [`CliError::diagnostic`]
-/// (§8 convention).
+/// (A.10 convention).
 #[derive(Debug, thiserror::Error)]
 pub enum CliError {
     /// The `hobereau.toml` manifest is invalid (`HBR-0901`).
@@ -38,12 +41,6 @@ pub enum CliError {
         /// What the wiring could not do.
         detail: String,
     },
-    /// The verify scratch mirror could not be prepared (`HBR-0903`).
-    #[error("verify mirror failed: {detail}")]
-    VerifyMirror {
-        /// What could not be mirrored into the scratch root.
-        detail: String,
-    },
     /// The clean command failed (`HBR-0904`).
     #[error("clean failed: {detail}")]
     CleanFailed {
@@ -54,6 +51,12 @@ pub enum CliError {
     #[error("usage error: {detail}")]
     Usage {
         /// The invalid usage.
+        detail: String,
+    },
+    /// A cache command (stats/gc/verify) failed (`HBR-0906`).
+    #[error("cache operation failed: {detail}")]
+    CacheFailed {
+        /// What the cache operation could not do.
         detail: String,
     },
     /// A workspace crate reported a [`Diagnostic`] (its own registered
@@ -70,23 +73,16 @@ impl CliError {
             CliError::ManifestInvalid { detail } => plain(
                 codes::MANIFEST_INVALID,
                 format!("hobereau.toml is invalid: {detail}"),
-                "fix the manifest per the §7 phase-1 schema ([project] with name, platforms, \
+                "fix the manifest per the phase-1 schema ([project] with name, platforms, \
                  min_os; optional [toolchain], [link], [cache], [build] sections)",
                 detail.clone(),
             ),
             CliError::Orchestration { detail } => plain(
                 codes::ORCHESTRATION,
                 format!("build orchestration failed: {detail}"),
-                "check the Package.swift subset (HM-08), the target source layout and the \
+                "check the Package.swift subset (HM-21), the target source layout and the \
                  toolchain probe (HBR_DEVELOPER_DIR); the underlying diagnostic names the \
                  stage",
-                detail.clone(),
-            ),
-            CliError::VerifyMirror { detail } => plain(
-                codes::VERIFY_MIRROR,
-                format!("verify mirror failed: {detail}"),
-                "the scratch mirror copies package inputs (Package.swift, sources, resources) \
-                 into a fresh root; check disk space and permissions",
                 detail.clone(),
             ),
             CliError::CleanFailed { detail } => plain(
@@ -99,9 +95,17 @@ impl CliError {
             CliError::Usage { detail } => plain(
                 codes::USAGE,
                 format!("usage error: {detail}"),
-                "run `hobereau <command> --help` for the exact §7 surface: doctor | plan | \
-                 build | link | verify | clean with --repo, --json, --dry-run, --jobs, \
-                 --linker, --verify-cas",
+                "run `hobereau <command> --help` for the exact surface: doctor | plan | \
+                 build | clean | cache (stats | gc | verify) with --repo, --json, --dry-run, \
+                 --jobs, --linker, --verify-cas, --verbose",
+                detail.clone(),
+            ),
+            CliError::CacheFailed { detail } => plain(
+                codes::CACHE_FAILED,
+                format!("cache operation failed: {detail}"),
+                "check the cache directory for permissions and disk space; `hobereau cache \
+                 verify` quarantines corrupt blobs and `hobereau cache gc` sweeps blobs no \
+                 repo state or action-cache manifest references",
                 detail.clone(),
             ),
             // Foreign diagnostics keep their own registered code.
@@ -109,7 +113,7 @@ impl CliError {
         }
     }
 
-    /// The exit code this error maps to (§7): failure `1`, usage `2`.
+    /// The exit code this error maps to (A.11): failure `1`, usage `2`.
     #[must_use]
     pub fn exit_code(&self) -> i32 {
         match self {
@@ -149,12 +153,6 @@ mod tests {
                 "HBR-0902",
             ),
             (
-                CliError::VerifyMirror {
-                    detail: "copy failed".to_owned(),
-                },
-                "HBR-0903",
-            ),
-            (
                 CliError::CleanFailed {
                     detail: "busy".to_owned(),
                 },
@@ -165,6 +163,12 @@ mod tests {
                     detail: "bad flag".to_owned(),
                 },
                 "HBR-0905",
+            ),
+            (
+                CliError::CacheFailed {
+                    detail: "store unreadable".to_owned(),
+                },
+                "HBR-0906",
             ),
             (
                 CliError::Failure(Diagnostic::new(
