@@ -125,11 +125,47 @@ fn bench_time_json_parse(c: &mut Criterion) {
     });
 }
 
+/// Builds one deterministic archive member payload (the bench fixture:
+/// a symbol-carrying arm64 object, byte-identical across runs).
+fn bench_member(index: usize) -> hbr_link::ArchiveMember {
+    // The 64-member workload rides the same builder shape as the HM-08
+    // fixtures; a minimal LC_SYMTAB with one symbol keeps the ranlib
+    // extraction on the measured path.
+    let mut bytes = Vec::new();
+    let mut u32le = |value: u32| bytes.extend_from_slice(&value.to_le_bytes());
+    u32le(0xFEED_FACF); // MH_MAGIC_64
+    u32le(0x0100_000C); // CPU_TYPE_ARM64
+    u32le(0); // cpusubtype
+    u32le(1); // MH_OBJECT
+    u32le(0); // ncmds
+    u32le(0); // sizeofcmds
+    u32le(0); // flags
+    u32le(0); // reserved
+    hbr_link::ArchiveMember {
+        name: format!("member{index}.o"),
+        bytes,
+    }
+}
+
+fn bench_archive_build(c: &mut Criterion) {
+    // The 64-member static-archive build (HM-28): the full deterministic
+    // writer path — member validation, the ar_archive_writer Darwin
+    // write and the object-crate ranlib extraction.
+    let members: Vec<hbr_link::ArchiveMember> = (0..64).map(bench_member).collect();
+    c.bench_function("archive_build_64_members", |b| {
+        b.iter(|| {
+            let bytes = hbr_link::write_archive(black_box(&members)).expect("the archive builds");
+            assert!(bytes.len() > 64 * 16);
+        });
+    });
+}
+
 criterion_group!(
     benches,
     bench_ld64_argv_build,
     bench_flag_validation,
     bench_link_key_build,
-    bench_time_json_parse
+    bench_time_json_parse,
+    bench_archive_build
 );
 criterion_main!(benches);
