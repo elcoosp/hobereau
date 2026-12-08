@@ -1,35 +1,168 @@
-# STATUS.md — hobereau handoff (session of 2026-12-08, fourteenth session)
+# STATUS.md — hobereau handoff (session of 2026-12-08, fifteenth session)
 
-> Session fourteen summary: **HM-29 shipped** (hbr-bundle I: the
-> deterministic .app assembly — the full
-> `Contents/{MacOS,Resources,Info.plist,PkgInfo}` layout with the
-> `PkgInfo` product signature; A4 normalization — exe `0755`/files
-> `0644`/dirs `0755` and every mtime pinned to the fixed bundle clock
-> `BUNDLE_MTIME_UNIX` = 946684800 (2000-01-01T00:00:00Z); the Info.plist
-> merge with the documented precedence `INFOPLIST_FILE` <
-> `INFOPLIST_KEY_*` < generated keys (executable/name/package-type/
-> identifier via `INFOPLIST_KEY_CFBundleIdentifier` or
-> `PRODUCT_BUNDLE_IDENTIFIER`/versions/`LSMinimumSystemVersion`) <
-> `BundleIdentity` DT* keys; the strict phase-1 plist reader refusing
-> nested dicts/data/date/real with HBR-0811 (tag + byte position); the
-> mode-and-symlink-aware digest record `hbr:bundle:v1\n<token>\n<mode>\n
-> <file:<blake3> | symlink:<target>>`; the cached action
-> `assemble_cached` over the HM-10 `ActionCache`/`CasStore` (miss →
-> assemble + store manifest + blobs; hit → replay + re-normalize +
-> re-digest, repairing a damaged tree); new registry codes
-> HBR-0811/0812 with the 08xx block amendment (sign keeps 0807..0810,
-> resumes 0813..0899 — no renumbering, the HM-07 precedent) — green
-> end-to-end, tree left dirty, no commits).
-> The session re-verified the session-thirteen handoff: the baseline
-> `cargo test --workspace --all-features` run exited 0 before any edit,
-> and HM-29's nouns were proven-undone (zero grep hits for
-> PkgInfo/mtime/DTPlatform/DTSDK/DTXcode/INFOPLIST_FILE/
-> LSMinimumSystemVersion/symlink-digest/cache-consult in hbr-bundle —
-> the crate carried only the v1 HM-11 heritage). Registry now 151
-> constants. Next milestone: **HM-30 (hbr-cli I: the hobereau binary;
-> depends HM-23/25/27/29/28/15/20 — now all done)**, size L.
-> `ship validate` must be run on the dirty tree.
+> Session fifteen summary: **HM-30 shipped** (hbr-cli I: the hobereau
+> binary — the A.11 v0.1 surface `doctor | plan | build | clean | cache
+> stats|gc|verify` with the global flags `--repo/--json/--dry-run/--jobs/
+> --linker/--verify-cas/--verbose` and exit codes 0/1/2; the HM-20 layered
+> config resolved through `LayeredConfig` (defaults < user config <
+> `hobereau.toml` < `hobereau.local.toml` < `HBR_*` env < CLI) with origin
+> evidence; `Event::ToolExec` emission through the new `JournalDriver`
+> driver wrapper — every tool invocation through the §5.4 seam lands in
+> the journal, so the A2 no-change-rebuild proof is a journal read; the
+> bundle stage moved onto HM-29 `assemble_cached` (`bundle_cache: hit |
+> miss` evidence + `CacheHit` events; the fenced `hbr-sign` re-seal is
+> GONE from the build path); link keys persisted into `.hobereau/state`
+> (`ActionRecord::from_declared("link:<target>")`) so `cache gc` roots
+> cover them; `hobereau cache gc` over the new `hbr-cas`
+> `CasStore::mark_sweep_all` combined-mark sweep (the per-family sweeps
+> each remove every blob outside their own marks — see the PR Drift
+> section); `HBR-0906` appended + 0905 remediation corrected (152
+> constants); the v1 `link`/`verify` commands removed (verify re-lands
+> with HM-31; HBR-0903 stays registered) — green end-to-end, tree left
+> dirty, no commits). Registry now 152 constants. Next milestone:
+> **HM-31 (hbr-cli II: verify, why, graph, diff (R0); depends HM-30 —
+> now done)**, size M. `ship validate` must be run on the dirty tree.
 
+## What was completed this session (session fifteen)
+
+One milestone (all three slices), full TDD per pin, all gates green,
+tree dirty:
+
+- **HM-30 — hbr-cli I: the hobereau binary**
+  (`milestones/HM-30.md`, front matter `crates: [hbr-cli]`,
+  `depends_on: [HM-23, HM-25, HM-27, HM-29, HM-28, HM-15, HM-20]`):
+  - Slice a (surface + config + cache commands): `crates/hbr-cli/src/
+    cli.rs` — the A.11 surface, `--verbose`, `run_argv_with_output`
+    (injectable stdout/stderr; `run_argv` delegates; help/version render
+    on stdout, usage errors on stderr); `src/config.rs` — the layered
+    resolution (`LayeredConfig`) into jobs/backend/cache_dir/verify_cas
+    with origin renderings; `pipeline::cache_stats/cache_gc/cache_verify`
+    over the HM-10 APIs.
+  - Slice b (journal proof + cached bundle): `src/journal.rs` —
+    `JournalDriver` (ToolDriver wrapper emitting `Event::ToolExec` with
+    the BLAKE3 argv digest, exit and duration; outcomes ride through);
+    `build()` threads the journalled driver into `CompileConfig`, the
+    scheduler (`with_driver`), `LinkSession` and the `--verify-cas`
+    re-runs; `bundle_targets` runs `assemble_cached` with the full
+    `BundleKeyInput` (executable + resource digests + plist digest) and
+    journals `CacheHit` on replay; the `hbr-sign` re-seal and its JSON
+    evidence are removed.
+  - Slice c (example + bench + registry + docs): `examples/hello-macos.rs`
+    (the runnable demo; fake tools on Linux), the
+    `no_change_rebuild_one_module` bench (hit-replay + zero-tools asserts
+    inside the loop), registry 0905 remediation corrected + 0906 appended
+    (`cargo xtask codegen` → 152 constants), rustdoc refresh across
+    `crates/hbr-cli/src/` and the re-homed test citations.
+  - Tests: `tests/hm30_pins.rs` (A1/A2/A3 quoted verbatim; every command
+    `--json` one-object on stdout; the real binary exercised via
+    `CARGO_BIN_EXE_hobereau` + `RealDriver` — HM-07 A1 spawn-seam-clean)
+    + the re-homed `tests/cli.rs` (config layers via `plan --json`, the
+    cached-bundle mutation/replay shape, cache stats/gc/verify over a
+    built store, verbose echo + NO_COLOR, dry-run, bare-dir HBR-0902).
+  - hbr-cas fallout: `CasStore::mark_sweep_all` added (combined-mark
+    sweep; the per-family sweeps would destroy the other family's
+    reachable blobs) + the contract test `the_combined_sweep_keeps_both_
+    families`; both per-family doc comments corrected.
+  - Goldens: none needed (the CLI emits live JSON; no new golden files).
+
+## Architectural decisions made
+
+- **The journal driver lives in hbr-cli**: the A.5 DAG has no
+  `hbr-exec → hbr-events` edge, and the emission is a CLI concern —
+  `JournalDriver` wraps any `ToolDriver` and is transparent about
+  outcomes; only the argv DIGEST enters the event (P1).
+- **Link keys land in `.hobereau/state`**: the scheduler records graph
+  actions only; the link stage runs outside it, so its keys are merged
+  (`ActionRecord::from_declared`) after the scheduler's save — the gc
+  roots need them, and the state stays the one action history.
+- **`plan` is digest-free for link shapes**: object digests do not exist
+  at plan time; the shape reports output path, backend policy and input
+  count; bundle shapes come from the real `BundlePlan::for_target_in_
+  workspace` (plist digest included).
+- **`run_argv_with_output` is the T2 capture seam**: injectable
+  stdout/stderr for the pins; the REAL binary is additionally exercised
+  through `CARGO_BIN_EXE_hobereau` spawned via `RealDriver` (the HM-07
+  A1 hygiene test forbids `Command::new` outside hbr-exec — the pin test
+  routes through the seam itself).
+- **Progress lines buffer in `Pipeline.progress`** and the CLI drains
+  them to stderr — `--json` stdout stays exactly one object; NO_COLOR
+  (https://no-color.org) gates the markers.
+
+## Gate state (verified this session)
+
+`cargo fmt --all --check` clean; `cargo clippy --workspace --all-targets
+--all-features -- -D warnings -W clippy::pedantic` 0 errors; allow/expect
+grep over crates/ xtask (src/tests/benches/examples) = 0; `cargo test
+--workspace --all-features` green (was 772 passed; the hbr-cli suites
+add 25 tests: 13 lib + 9 cli + 3 pins, plus the hbr-cas combined-sweep
+test); `cargo test --workspace --benches` exit 0; `RUSTDOCFLAGS="-D
+warnings" cargo doc --workspace --no-deps` clean; `cargo xtask
+docs-check` green; **G7 MSRV `cargo +1.90 check --workspace
+--all-targets` exit 0**; **G4 `cargo deny check licenses bans` exit 0**.
+The hbr-cli example runs (exit 0) and both benches record numbers. Build
+env: rustup/rustc 1.99.1; export `PATH="$HOME/.cargo/bin:$PATH"
+CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`. **No T3/T4/T5 work
+exists for HM-30** (tiers: T1, T2 only).
+
+Gotchas for the next session: (1) the spawn-seam hygiene test
+(`hbr-exec/tests/repo_spawn_seam.rs`) greps ALL of crates/** for
+`Command::new(`/`process::Command` — any new test that wants the real
+binary must spawn it through `RealDriver` + `ToolRequest` with a valid
+`cwd`; (2) `cache gc` MUST go through `mark_sweep_all` — calling
+`mark_sweep` then `mark_sweep_content` sweeps the other family's
+reachable blobs (families are indistinguishable by blob name);
+(3) `bundle` summaries carry `bundle_cache: hit | miss` — the hit path
+re-normalizes and re-digests (HM-29 repair semantics); (4) goldens
+update only with `HBR_UPDATE_GOLDENS=1` (none this session); (5)
+registry entries stay globally ascending — cli's next code is 0907;
+(6) the `ship validate` union check wants exactly one [[commit]] per
+dirty file — status.md's refresh is part of the set; (7) the v1
+`link`/`verify` commands are GONE — HM-31 re-lands verify (HBR-0903 is
+registered and waiting, never reused).
+
+## Explicitly left undone (next milestones)
+
+- **HM-31 (hbr-cli II: verify, why, graph, diff (R0)) is next and
+  eligible** (size M; depends HM-30 — done in code). Read
+  `milestones/HM-31.md` fully; the HM-30 synthesis and
+  `tests/hm30_pins.rs` are the model to follow.
+- The HM-23 drift items (conditional settings reach the lowering,
+  `.define` label form) and the HBR-0503 remediation text remain open
+  follow-ups, not blockers.
+- Milestone front-matter drift untouched per C.8: HM-07..HM-30 say
+  `todo` but are implemented (status.md + the PR scoreboard are the
+  evidence; a docs milestone or the human merge step marks them).
+- The A2/A3 T3 ratchet for HM-28 (real ar/llvm-nm/lipo/pgr runs) remains
+  macOS CI work; the corpus tests are in place.
+- hbr-link's A.5 violation (normal `hbr-fixtures` dependency via
+  `LinkSession::link(&FixtureSet)`) remains open — hbr-cli inherits the
+  dependency until the seam is fixed in a link milestone.
+
+## Where the next session should start
+
+1. Set `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `ROADMAP.md` Part C, then
+   `milestones/HM-31.md` fully, then `crates/hbr-cli/src/` — inventory
+   what exists vs HM-31's pins (quote each pin verbatim and mark
+   done/partial/missing first). HM-31 owns verify/why/graph/diff (R0);
+   the verify command machinery (mirror root, double-build, digest
+   diff) was REMOVED with the v1 surface — re-land it over the v2 seams
+   (R0 = link + bundle digests; no sign blob any more).
+2. First micro-step (TDD red): create the HM-31 pins test quoting the
+   milestone's pins; the not-yet-implemented ones must fail before any
+   change lands.
+3. Registry: next hbr-cli codes continue the 09xx block at HBR-0907
+   (`grep -c MESSAGE crates/hbr-diag/src/codes.rs` = 152 constants).
+4. Gates before handoff: fmt, clippy pedantic (`-D warnings -W
+   clippy::pedantic`), `cargo test --workspace --all-features`,
+   `cargo test --workspace --benches`, the allow/expect grep, the `-D
+   warnings` doc build, `cargo +1.90 check --workspace --all-targets`,
+   `cargo deny check licenses bans`, `cargo xtask docs-check`, run every
+   touched example once. Leave the tree dirty; refresh `ship.toml` (one
+   [[commit]] per dirty file, `base_commit` = `git rev-parse HEAD`),
+   `.github/pr-body.md`, and this file. Zip = full tracked tree +
+   explicit untracked enumeration (never
+   `git ls-files --others --exclude-standard` alone).
 ## What was completed this session
 
 One milestone (all three slices), full TDD per pin, all gates green,
