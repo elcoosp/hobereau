@@ -683,6 +683,20 @@ message = "the compile tool emitted a diagnostic: {detail}"
 remediation = "fix the source location the diagnostic labels; the message is parsed from the tool's stderr with its file:line:column span"
 
 [[diag]]
+code = "HBR-0612"
+name = "swift_setting_invalid"
+crate = "hbr-compile"
+message = "swift build setting carries an unknown value: {setting}={value}"
+remediation = "set the swift setting to a documented value (swift-version 4/4.2/5/6; strict-concurrency minimal/targeted/complete; optimization -Onone/-O/-Osize/-Ounchecked; compilation mode wholemodule/incremental/singlefile) — unknown values are rejected, never silently skipped (§1 non-goals; HM-25)"
+
+[[diag]]
+code = "HBR-0613"
+name = "module_product_invalid"
+crate = "hbr-compile"
+message = "module product bundle is invalid: {detail}"
+remediation = "the CAS payload of a module compile is the encoding v1 bundle (entry count, then sorted path/content pairs); re-run the action to regenerate it and investigate the cache for poisoning (HM-25)"
+
+[[diag]]
 code = "HBR-0701"
 name = "request_invalid"
 crate = "hbr-link"
