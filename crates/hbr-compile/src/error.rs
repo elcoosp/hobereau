@@ -1,10 +1,11 @@
 //! The `hbr-compile` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0601`…`HBR-0609`, docs/ARCHITECTURE.md §8, HM-09).
+//! (`HBR-0601`…`HBR-0611`, docs/ARCHITECTURE.md A.10; the clang factory is
+//! HM-24).
 
 use hbr_diag::{Code, Diagnostic};
 
 /// The 1-based diagnostic codes for this crate, per the append-only registry.
-mod codes {
+pub(crate) mod codes {
     /// `HBR-0601`: a compile input (source or header) could not be read.
     pub const SOURCE_UNREADABLE: u16 = 601;
     /// `HBR-0602`: a tool-emitted dependency file is not a GCC-style `.d`.
@@ -23,6 +24,11 @@ mod codes {
     pub const KEY_INVALID: u16 = 608;
     /// `HBR-0609`: the source file type is unsupported (fail closed).
     pub const SOURCE_UNSUPPORTED: u16 = 609;
+    /// `HBR-0610`: a build setting failed to expand before argv synthesis.
+    pub const SETTING_UNRESOLVED: u16 = 610;
+    /// `HBR-0611`: a tool-emitted diagnostic parsed from stderr with its
+    /// span (HM-24; produced by the parser, not an error variant).
+    pub const TOOL_DIAGNOSTIC: u16 = 611;
 }
 
 /// Errors raised by `hbr-compile` while planning and running compile
@@ -90,6 +96,15 @@ pub enum CompileError {
         /// The offending path.
         path: String,
     },
+    /// A build setting failed to expand before argv synthesis (HM-24; the
+    /// typed `hbr-model` expansion failure surfaces its detail).
+    #[error("build setting failed to expand: {setting}")]
+    SettingUnresolved {
+        /// The setting name that failed.
+        setting: String,
+        /// The underlying expansion problem.
+        detail: String,
+    },
 }
 
 impl CompileError {
@@ -99,7 +114,8 @@ impl CompileError {
     /// `HBR-0601` unreadable input, `HBR-0602` invalid dep file, `HBR-0603`
     /// dep path outside the root, `HBR-0604` invalid scan output, `HBR-0605`
     /// scan cycle, `HBR-0606` tool failure, `HBR-0607` missing output,
-    /// `HBR-0608` key failure, `HBR-0609` unsupported source type.
+    /// `HBR-0608` key failure, `HBR-0609` unsupported source type,
+    /// `HBR-0610` unresolved setting.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -167,6 +183,13 @@ impl CompileError {
                  file types are rejected with this diagnostic, never silently skipped (§1 \
                  non-goals)",
                 path.clone(),
+            ),
+            CompileError::SettingUnresolved { setting, detail } => (
+                codes::SETTING_UNRESOLVED,
+                format!("build setting failed to expand: {setting}"),
+                "fix the macro reference in the setting; the settings stack must expand before \
+                 argv synthesis (HM-19)",
+                format!("{setting}: {detail}"),
             ),
         };
         Diagnostic::new(Code::new(code), message, remediation)
@@ -240,6 +263,13 @@ mod tests {
                     path: "r.storyboard".to_owned(),
                 },
                 "HBR-0609",
+            ),
+            (
+                CompileError::SettingUnresolved {
+                    setting: "GCC_PREPROCESSOR_DEFINITIONS".to_owned(),
+                    detail: "cycle".to_owned(),
+                },
+                "HBR-0610",
             ),
         ];
         for (error, code) in cases {
