@@ -1,0 +1,2 @@
+{"action_id":"link:app","dur_us":900,"kind":"link_trace_span","name":"Resolve","tid":1,"ts_us":100}
+{"action_id":"link:app","dur_us":400,"kind":"link_trace_span","name":"Layout","tid":1,"ts_us":1000}
