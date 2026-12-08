@@ -760,6 +760,41 @@ message = "the link key preimage is invalid: {detail}"
 remediation = "keep object, archive and search paths repo-relative tokens under the worktree root and avoid out-of-root absolute rpaths; SDK identity rides the key's sdk fingerprint, never its argv"
 
 [[diag]]
+code = "HBR-0710"
+name = "pgr_time_json_invalid"
+crate = "hbr-link"
+message = "pgr --time-json output is invalid: {detail}"
+remediation = "the pgr --time-json face is the compact single-line rows/notes interchange (phase token, detail kind, wall time in whole microseconds, permille share; peregrine README M58); re-run the link to regenerate it and check the pgr version against peregrine.lock"
+
+[[diag]]
+code = "HBR-0711"
+name = "dependency_info_invalid"
+crate = "hbr-link"
+message = "the -dependency_info record is invalid: {detail}"
+remediation = "the record is the ld64-family opcode layout peregrine documents (rows sorted by opcode and path; 0x00 linker version, 0x10 inputs, 0x11 missing, 0x40 outputs); re-run the link to regenerate it and check the pgr version against peregrine.lock"
+
+[[diag]]
+code = "HBR-0712"
+name = "peregrine_pin_drift"
+crate = "hbr-link"
+message = "the peregrine.lock pin does not match the probed pgr: {detail}"
+remediation = "install the release pinned in peregrine.lock or update the pin to the probed version after checking the peregrine changelog; backend=auto falls back to ld64 with the drift as the reason, backend=peregrine fails closed"
+
+[[diag]]
+code = "HBR-0713"
+name = "pgr_trace_invalid"
+crate = "hbr-link"
+message = "pgr --trace output is invalid: {detail}"
+remediation = "the pgr --trace face is a Chrome-trace timeline (traceEvents complete events); re-run the link to regenerate it and check the pgr version against peregrine.lock"
+
+[[diag]]
+code = "HBR-0714"
+name = "peregrine_upstream_gap"
+crate = "hbr-link"
+message = "a recorded peregrine upstream gap was hit: {detail}"
+remediation = "check the gap register in hbr-link (hbr_link::upstream_gaps) for the gap id and its note, then pin a release that closes the gap in peregrine.lock; hobereau records upstream gaps and never patches peregrine"
+
+[[diag]]
 code = "HBR-0801"
 name = "plan_invalid"
 crate = "hbr-bundle"
