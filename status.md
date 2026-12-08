@@ -1,3 +1,189 @@
+# STATUS.md — hobereau handoff (session of 2026-12-08, sixteenth session)
+
+> Session sixteen summary: **HM-31 shipped** (hbr-cli II: verify, why,
+> graph, diff (R0) — the A.11 v0.1 surface is complete: `doctor | plan |
+> build | clean | cache stats|gc|verify | verify | why | graph | diff |
+> explain`. `verify` proves the A.7 R0 claim — rebuild in a scratch
+> mirror checkout at a different path on a COLD cache (the tools re-run;
+> a cache replay would hide non-determinism) and diff the per-target
+> binary+bundle digests, JSON `{reproducible, differing, targets,
+> mirror, copied_inputs}`, exit 1 + the differing list on an R0
+> regression (A4); `why <target|file|action>` chains the state+journal
+> evidence — the latest `action_reason` per action names the changed
+> input token and BOTH digests (A2), `cache_hit` verdicts, `action_start`
+> dep closure — unmatched queries are HBR-0907; `graph --format
+> dot|json|mermaid` renders the plan-side DAG (mermaid is new, golden
+> pinned, zero tools); `diff A B` compares two Mach-O files (byte-level
+> header + load-command + section walk, symbols via the approved
+> `object` crate — differences reported BY NAME) or two bundle
+> directories (sorted trees, content digests), exit 1 on a differing
+> pair; `explain HBR-xxxx` prints the registry entry long-form.
+> Registry 0907/0908/0909 appended, 0905 remediation corrected for the
+> grown surface, 0903 consumed again (155 constants). Green end-to-end,
+> tree left dirty, no commits). Registry now 155 constants. Next
+> milestone: **HM-32 (Release engineering: signed, reproducible,
+> attested artifacts; depends HM-30 — done)**, size M. `ship validate`
+> must be run on the dirty tree.
+
+## What was completed this session (session sixteen)
+
+One milestone (all three slices), full TDD per pin, all gates green,
+tree dirty:
+
+- **HM-31 — hbr-cli II: verify, why, graph, diff (R0)**
+  (`milestones/HM-31.md`, front matter `crates: [hbr-cli]`,
+  `depends_on: [HM-30]`):
+  - Slice a (verify): `crates/hbr-cli/src/verify.rs` —
+    `mirror_inputs` (sorted walk, package inputs copied to
+    `<cache>/tmp/verify-mirror`, excluding `build/`, `.hobereau/`,
+    `.git/` and the cache dir when it lives inside the root) and
+    `verify()` — the root build, the mirror build over a CLONE of the
+    pipeline with a cold cache dir (`<cache>/tmp/verify-cache`), the
+    per-target binary+bundle digest comparison, exit-1 verdict mapping
+    in `cli.rs` (`verdict_exit`: verify exits 1 when
+    `reproducible == false`, diff exits 1 when `identical == false` —
+    the one-final-JSON contract still holds).
+  - Slice b (why/graph/diff/explain): `src/why.rs` — journals read in
+    ascending build-id order, per-action latest evidence (key, deps,
+    reason, cached), state records join for keys/output digests, the
+    three query forms (exact id, `:<target>` suffix, state-record input
+    tokens `@repo/<file>`), dependency closure via `action_start` edges;
+    `src/graph.rs` — `GraphFormat` (clap ValueEnum), `plan_mermaid`
+    (nodes numbered in sorted id order, `<id><br/><kind>` labels,
+    sorted edges), `graph()` over the plan-side `compile_graph` (zero
+    tools); `src/diff.rs` — `MachO` raw parse (magic, header fields,
+    load-command walk with size validation), `compare_commands`/
+    `compare_segments` (per-field segment diffs, per-section name/field/
+    payload diffs, one-sided commands and sections reported by name),
+    `symbol_names` via `MachOFile64::<LittleEndian>::parse` +
+    `ObjectSymbol`, `bundle_differences` (sorted trees, blake3 content
+    digests); `src/explain.rs` — strict `HBR-xxxx` parsing (malformed →
+    usage exit 2), registry lookup (`HBR-0909` for unregistered codes).
+  - Slice c (example + bench + registry + docs): `examples/verify_demo.rs`
+    (the runnable R0 demo; fake tools on Linux; runs exit 0 with
+    `reproducible: true`), the `verify_cross_root_one_module` bench
+    (314.89 ms median, 10 samples — no budget named by HM-31; records
+    the cross-root cost), registry 0907-0909 appended + 0905 corrected
+    (`cargo xtask codegen` → 155 constants), rustdoc across the new
+    modules, HM-31 Progress log updated.
+  - Tests: `tests/hm31_pins.rs` (A1/A2/A3/A4 quoted verbatim; the four
+    pins failed exit-2 first — red captured before any implementation)
+    plus the scope suite in the same file: the mermaid golden
+    (`tests/goldens/hm31_graph_mermaid_v1.mmd`), diff identical/symbols/
+    bundle-tree cases, the why target/action forms + HBR-0907, explain
+    known/unknown/malformed. The A2 rebuild runs through the REAL
+    hbr-graph scheduler (`CasCache` + `StateStore` + `Journal` in the
+    exact layout `why` reads) with a two-level test action — see Drift
+    in the PR body: production compile actions are still single-level,
+    so `input_changed` never fires for them; the reason machinery and
+    the `why` reading are the real seams.
+  - G5 is non-vacuous for the first time: `cargo test --workspace
+    --all-features r0` runs 2/0 (the two `r0_*` pin tests).
+
+## Architectural decisions made
+
+- **The mirror build runs on a cold cache**: verify's honest mechanism —
+  same driver, same invocations, different root, empty CAS — so the
+  comparison proves the tools+inputs, not the cache. The mirror and its
+  cache live under `<cache>/tmp`, which the mirror walk excludes.
+- **Verdict-driven exit codes stay additive**: `run_argv_with_output`
+  keeps the one-final-JSON contract; a new `verdict_exit` maps verify's
+  `reproducible: false` and diff's `identical: false` to the A.11
+  failure code (1) — A4's stop-ship semantics — while doctor and the
+  other commands keep exit 0.
+- **`why` reads evidence, never the plan graph**: per the scope line
+  ("reason chains from state and journal") the command joins
+  `.hobereau/state` records with `<cache>/journals/*.ndjson` (ascending
+  build-id order, last evidence wins per action). The file form matches
+  state-record input tokens (`@repo/...`) — which only two-level
+  actions carry today; see Drift.
+- **The mermaid renderer lives in hbr-cli** (HM-31's crate row): the
+  HM-12 `plan_json`/`plan_dot` dumps stay in hbr-graph; the new format
+  is a CLI presentation concern over the same `ActionGraph`.
+- **Mach-O diff is byte-level + object**: headers, load commands and
+  sections parse directly (named per command: `LC_SEGMENT_64`,
+  `LC_SYMTAB`, `LC_UNKNOWN(0x…)` fallback), symbols ride the approved
+  read-only `object` crate (`MachOFile64` + `ObjectSymbol`).
+
+## Gate state (verified this session)
+
+`cargo fmt --all --check` clean; `cargo clippy --workspace
+--all-targets --all-features -- -D warnings -W clippy::pedantic`
+0 errors; allow/expect grep over crates/ xtask (src/tests/benches/
+examples) = 0; `cargo test --workspace --all-features` green (**798
+passed**; HM-31 adds 13: 4 pins + 6 scope + 2 explain unit + 1 mermaid
+unit); `cargo test --workspace --benches` exit 0; **G5 `r0` 2 passed /
+0 failed** (first non-vacuous run); `RUSTDOCFLAGS="-D warnings" cargo
+doc --workspace --no-deps` clean; `cargo xtask docs-check` green (129/
+129); **G7 MSRV `cargo +1.90 check --workspace --all-targets` exit 0**;
+**G4 `cargo deny check licenses bans` exit 0** ("bans ok, licenses ok",
+the one unmatched ISC allowance warning predates this session). Both
+examples run (hello-macos exit 0; verify_demo exit 0, R0 pass). Build
+env: rustup/rustc 1.99.1; export `PATH="$HOME/.cargo/bin:$PATH"
+CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0` (keep the debug flag —
+full debug info fills the 10 GB sandbox disk mid-gate). **No T3/T4/T5
+work exists for HM-31** (tiers: T1, T2 only).
+
+Gotchas for the next session: (1) the mirror walk must keep excluding
+the cache dir when it lives inside the root (the tests' per-root
+cache) — a self-copying mirror would explode the walk; (2) `why`'s
+journal scan order is ascending build-id file name — real builds use
+`BuildId::now()` (time-sortable); tests parse fixed ids
+(`hm31-a2-b1`/`b2`) which sort correctly; (3) the goldens update only
+with `HBR_UPDATE_GOLDENS=1` (one new file this session); (4) registry
+entries stay globally ascending — cli's next code is 0910; the 0905
+remediation text lists the full command surface now; (5) the spawn-seam
+hygiene test still forbids `Command::new` outside hbr-exec — the HM-31
+tests all ride `run_argv_with_output`; (6) the `ship validate` union
+check wants exactly one [[commit]] per dirty file — status.md's and
+HM-31.md's refreshes are part of the set; (7) `common/mod.rs` is
+compiled per test target — new shared fixtures must be used by EVERY
+test target in the crate or clippy's dead_code fails the unit (the
+HM-31 fixtures live inside `tests/hm31_pins.rs` for that reason).
+
+## Explicitly left undone (next milestones)
+
+- **HM-32 (Release engineering: signed, reproducible, attested
+  artifacts) is next and eligible** (size M; depends HM-30 — done in
+  code). Read `milestones/HM-32.md` fully; HM-31's pins test is the
+  model. HM-33 (macOS CI) depends HM-31 — now done in code — but is
+  macOS-gated (T3 job).
+- The HM-23 drift items (conditional settings reach the lowering,
+  `.define` label form), the HBR-0503 remediation text and hbr-link's
+  A.5 violation (normal `hbr-fixtures` dependency) remain open
+  follow-ups, not blockers.
+- **Compile actions are still single-level** (no `preimage()` override
+  in hbr-compile): HM-14's two-level machinery is unused by production
+  actions, so rebuild reasons surface as `argv_changed` and `why <file>`
+  matches only two-level records. The adoption belongs to a compile
+  milestone; documented as drift in this session's PR body.
+- Milestone front-matter drift untouched per C.8: HM-07..HM-31 say
+  `todo` but are implemented (status.md + the PR scoreboard are the
+  evidence; a docs milestone or the human merge step marks them).
+
+## Where the next session should start
+
+1. Set `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `ROADMAP.md` Part C, then
+   `milestones/HM-32.md` fully, then `crates/hbr-cli/src/` +
+   `.github/release`-adjacent seams — inventory what exists vs HM-32's
+   pins (quote each pin verbatim and mark done/partial/missing first).
+2. First micro-step (TDD red): create the HM-32 pins test quoting the
+   milestone's pins; the not-yet-implemented ones must fail before any
+   change lands.
+3. Registry: next hbr-cli codes continue the 09xx block at HBR-0910
+   (`grep -c MESSAGE crates/hbr-diag/src/codes.rs` = 155 constants).
+4. Gates before handoff: fmt, clippy pedantic (`-D warnings -W
+   clippy::pedantic`), `cargo test --workspace --all-features`,
+   `cargo test --workspace --benches`, the allow/expect grep, the `-D
+   warnings` doc build, `cargo +1.90 check --workspace --all-targets`,
+   `cargo deny check licenses bans`, `cargo xtask docs-check`, run every
+   touched example once. Leave the tree dirty; refresh `ship.toml` (one
+   [[commit]] per dirty file, `base_commit` = `git rev-parse HEAD`),
+   `.github/pr-body.md`, and this file. Zip = full tracked tree +
+   explicit untracked enumeration (never
+   `git ls-files --others --exclude-standard` alone).
+
 # STATUS.md — hobereau handoff (session of 2026-12-08, fifteenth session)
 
 > Session fifteen summary: **HM-30 shipped** (hbr-cli I: the hobereau
