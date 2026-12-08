@@ -665,6 +665,16 @@ pub const SIGN_BUNDLE_IDENTIFIER_MISSING: u16 = 810;
 /// The message template of `HBR-0810` from the registry.
 pub const SIGN_BUNDLE_IDENTIFIER_MISSING_MESSAGE: &str = "Info.plist carries no CFBundleIdentifier";
 
+/// `HBR-0811` message template.
+pub const BUNDLE_PLIST_FILE_INVALID: u16 = 811;
+/// The message template of `HBR-0811` from the registry.
+pub const BUNDLE_PLIST_FILE_INVALID_MESSAGE: &str = "the Info.plist input is invalid: {detail}";
+
+/// `HBR-0812` message template.
+pub const BUNDLE_BUNDLE_CACHE_UNUSABLE: u16 = 812;
+/// The message template of `HBR-0812` from the registry.
+pub const BUNDLE_BUNDLE_CACHE_UNUSABLE_MESSAGE: &str = "the cached bundle is unusable: {detail}";
+
 /// `HBR-0901` message template.
 pub const CLI_MANIFEST_INVALID: u16 = 901;
 /// The message template of `HBR-0901` from the registry.
