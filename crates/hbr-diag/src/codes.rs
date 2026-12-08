@@ -592,6 +592,27 @@ pub const LINK_PEREGRINE_UPSTREAM_GAP: u16 = 714;
 pub const LINK_PEREGRINE_UPSTREAM_GAP_MESSAGE: &str =
     "a recorded peregrine upstream gap was hit: {detail}";
 
+/// `HBR-0715` message template.
+pub const LINK_ARCHIVE_WRITE_FAILED: u16 = 715;
+/// The message template of `HBR-0715` from the registry.
+pub const LINK_ARCHIVE_WRITE_FAILED_MESSAGE: &str =
+    "the static archive could not be written: {detail}";
+
+/// `HBR-0716` message template.
+pub const LINK_ARCHIVE_INVALID: u16 = 716;
+/// The message template of `HBR-0716` from the registry.
+pub const LINK_ARCHIVE_INVALID_MESSAGE: &str = "the static archive is invalid: {detail}";
+
+/// `HBR-0717` message template.
+pub const LINK_FAT_CONTAINER_INVALID: u16 = 717;
+/// The message template of `HBR-0717` from the registry.
+pub const LINK_FAT_CONTAINER_INVALID_MESSAGE: &str = "the fat container is invalid: {detail}";
+
+/// `HBR-0718` message template.
+pub const LINK_CPUTYPE_UNSUPPORTED: u16 = 718;
+/// The message template of `HBR-0718` from the registry.
+pub const LINK_CPUTYPE_UNSUPPORTED_MESSAGE: &str = "the Mach-O cputype is unsupported: {detail}";
+
 /// `HBR-0801` message template.
 pub const BUNDLE_PLAN_INVALID: u16 = 801;
 /// The message template of `HBR-0801` from the registry.
