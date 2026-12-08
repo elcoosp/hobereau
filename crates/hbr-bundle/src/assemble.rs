@@ -1,17 +1,31 @@
-//! Deterministic bundle assembly, the sorted-walk bundle state digest and
-//! the CAS `bundle`-domain state key (docs/ARCHITECTURE.md §12 HM-11,
-//! §5.2). Assembly is pure file orchestration: the executable and every
-//! resource ride the hbr-fs materialization seam (in-process reflink, no
-//! subprocess since HM-05),
-//! the Info.plist serializes canonically, and no tool is ever invoked —
-//! so a resource-only edit re-assembles the bundle without re-linking
-//! (A3).
+//! Deterministic bundle assembly, the mode-and-symlink-aware sorted-walk
+//! bundle state digest and the CAS `bundle`-domain state key (HM-29, §A.6).
+//! Assembly is pure file orchestration: the executable and every resource
+//! ride the hbr-fs materialization seam (in-process reflink, no subprocess
+//! since HM-05), the Info.plist and `PkgInfo` serialize canonically, and no
+//! tool is ever invoked — so a resource-only edit re-assembles the bundle
+//! without re-linking (A3).
+//!
+//! Every file and directory in the assembled tree carries a normalized
+//! mode (executable `0755`, all other files `0644`, directories `0755`)
+//! and the fixed bundle clock ([`fixed_mtime`], HM-29 scope: "reflink
+//! resource copies with normalized modes and fixed mtimes", A4) — never a
+//! mode or timestamp inherited from a source file or the host clock.
+//!
+//! The bundle is a cached action (HM-29 scope): [`assemble_cached`]
+//! consults the HM-10 [`ActionCache`] under the bundle state key — a miss
+//! assembles and stores the output manifest, a hit replays the stored
+//! manifest from the content store and re-normalizes the tree, so a damaged
+//! or missing tree is repaired without re-running the pipeline.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::time::{Duration, SystemTime};
 
-use hbr_cas::{ActionKey, Domain, KeyBuilder};
+use hbr_cas::{
+    ActionCache, ActionKey, CasStore, Domain, KeyBuilder, ManifestEntry, OutputManifest,
+};
 use hbr_fs::{Digest, FileCopy, PathToken, walk_sorted, write_atomic};
 
 use crate::error::{BundleError, BundleResult};
@@ -26,16 +40,52 @@ pub struct BundleOutput {
     pub digest: String,
 }
 
+/// The result of one cached-action consult: the assembled (or replayed)
+/// bundle, the consult's state key and whether the action cache short-
+/// circuited the assembly.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CachedBundle {
+    /// The bundle tree and its digest.
+    pub output: BundleOutput,
+    /// The bundle state key the consult ran under (`Domain::Bundle`).
+    pub key: ActionKey,
+    /// `true` when the tree was replayed from the stored manifest (a cache
+    /// hit); `false` when it was assembled and stored (a miss).
+    pub hit: bool,
+}
+
+/// The fixed bundle clock, as seconds since the unix epoch: every file and
+/// directory mtime in an assembled bundle is pinned here (A4). The value is
+/// `2000-01-01T00:00:00Z` — a documented constant, never the host clock
+/// (HM-29 risk table: "derived from the fingerprinted probe, never from the
+/// host clock" applies to the identity keys; the same honesty governs the
+/// clock).
+pub const BUNDLE_MTIME_UNIX: i64 = 946_684_800;
+
+/// The fixed bundle clock as a [`SystemTime`].
+#[must_use]
+pub fn fixed_mtime() -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_secs(BUNDLE_MTIME_UNIX.max(0).cast_unsigned())
+}
+
 /// The digest preimage separator: a domain-separated, canonical encoding
 /// of one tree entry (`hbr:bundle:v1`).
 const DIGEST_DOMAIN: &str = "hbr:bundle:v1";
 
-/// Assembles `plan` under `root` (§12 HM-11): rebuilds
+/// The mode a bundle executable carries (A4).
+const EXECUTABLE_MODE: u32 = 0o755;
+/// The mode every non-executable bundle file carries (A4).
+const FILE_MODE: u32 = 0o644;
+/// The mode every bundle directory carries (A4).
+const DIR_MODE: u32 = 0o755;
+
+/// Assembles `plan` under `root` (HM-29): rebuilds
 /// `<root>/build/<Name>.app/Contents` from scratch (idempotent: stale
 /// outputs cannot leak into the digest), copies the executable to
 /// `Contents/MacOS/<Name>` and every resource to `Contents/Resources/<rel>`
 /// via the reflink-preferred [`FileCopy`], writes the canonical Info.plist
-/// atomically, and returns the tree digest (A1).
+/// and the `PkgInfo` product signature atomically, normalizes every mode
+/// and mtime (A4), and returns the tree digest (A1).
 ///
 /// # Errors
 ///
@@ -78,20 +128,36 @@ pub fn assemble(plan: &BundlePlan, root: &Path, copy: &FileCopy) -> BundleResult
         }
     })?;
 
+    let pkg_info_path = app_dir.join("Contents/PkgInfo");
+    write_atomic(&pkg_info_path, plan.pkg_info().as_bytes()).map_err(|e| {
+        BundleError::AssembleFailed {
+            path: pkg_info_path.display().to_string(),
+            detail: e.to_string(),
+        }
+    })?;
+
+    normalize_tree(&app_dir, &plan.name)?;
     let digest = bundle_digest(&app_dir)?;
     Ok(BundleOutput { app_dir, digest })
 }
 
 /// The bundle-tree digest (A1: "Identical inputs produce an identical
-/// bundle-tree digest (sorted walk, canonical plist serialization)"): a
+/// bundle-tree digest (sorted walk, canonical plist serialization)", over
+/// "sorted entries with mode and symlink targets" — the HM-29 scope): a
 /// BLAKE3 fold over the sorted walk of the tree, one
-/// `hbr:bundle:v1\n<token>\n<content-digest>\n` record per file. Two
-/// identical trees — at any root — hash identically; any byte change in
-/// any file changes the digest.
+/// `hbr:bundle:v1\n<token>\n<mode>\n<record>\n` block per file entry. The
+/// mode is the entry's permission bits; the record is `file:<content
+/// digest>` for a regular file and `symlink:<target>` for a link — hashed
+/// by its target string, never by the bytes behind it. Two identical trees
+/// — at any root, at any wall-clock time — hash identically; any byte,
+/// mode or link-target change in any entry changes the digest.
+///
+/// Directory entries carry no record: their layout is implied by the sorted
+/// tokens, their modes and mtimes are normalized at assembly (A4).
 ///
 /// # Errors
 ///
-/// [`BundleError::TreeUnreadable`] (`HBR-0805`) when the walk or a file
+/// [`BundleError::TreeUnreadable`] (`HBR-0805`) when the walk or an entry
 /// read fails.
 pub fn bundle_digest(app_dir: &Path) -> BundleResult<String> {
     let tokens = walk_sorted(app_dir).map_err(|e| BundleError::TreeUnreadable {
@@ -101,28 +167,41 @@ pub fn bundle_digest(app_dir: &Path) -> BundleResult<String> {
     let mut hasher = blake3::Hasher::new();
     for token in &tokens {
         let path = app_dir.join(token.as_path());
-        let metadata = std::fs::metadata(&path).map_err(|e| BundleError::TreeUnreadable {
-            path: path.display().to_string(),
-            detail: e.to_string(),
-        })?;
+        let metadata =
+            std::fs::symlink_metadata(&path).map_err(|e| BundleError::TreeUnreadable {
+                path: path.display().to_string(),
+                detail: e.to_string(),
+            })?;
         if metadata.is_dir() {
             continue;
         }
-        let bytes = std::fs::read(&path).map_err(|e| BundleError::TreeUnreadable {
-            path: path.display().to_string(),
-            detail: e.to_string(),
-        })?;
+        let mode = entry_mode(&metadata);
+        let record = if metadata.is_symlink() {
+            let target = std::fs::read_link(&path).map_err(|e| BundleError::TreeUnreadable {
+                path: path.display().to_string(),
+                detail: e.to_string(),
+            })?;
+            format!("symlink:{}", target.display())
+        } else {
+            let bytes = std::fs::read(&path).map_err(|e| BundleError::TreeUnreadable {
+                path: path.display().to_string(),
+                detail: e.to_string(),
+            })?;
+            format!("file:{}", blake3::hash(&bytes).to_hex())
+        };
         hasher.update(DIGEST_DOMAIN.as_bytes());
         hasher.update(b"\n");
         hasher.update(token.as_str().as_bytes());
         hasher.update(b"\n");
-        hasher.update(blake3::hash(&bytes).as_bytes());
+        hasher.update(format!("{mode:o}").as_bytes());
+        hasher.update(b"\n");
+        hasher.update(record.as_bytes());
         hasher.update(b"\n");
     }
     Ok(hasher.finalize().to_hex().to_string())
 }
 
-/// The CAS state-key inputs for one bundle (§5.2, `Domain::Bundle`): the
+/// The CAS state-key inputs for one bundle (§A.6, `Domain::Bundle`): the
 /// linked executable, the sorted resource digests and the Info.plist
 /// digest ride as inputs/settings; there is deliberately no field for
 /// absolute paths, env, wall-clock or identity.
@@ -183,6 +262,240 @@ pub fn state_key(input: &BundleKeyInput) -> BundleResult<ActionKey> {
     Ok(ActionKey::of(&builder.build()))
 }
 
+/// Runs the bundle as a cached action (HM-29 scope: "bundle is a cached
+/// action"): consults `cache` under the bundle state key built from
+/// `key_input`. A miss assembles ([`assemble`]), stores every tree file as
+/// a CAS content blob and the [`OutputManifest`] under the key. A hit
+/// replays the stored manifest through the store, re-normalizes the modes
+/// and the fixed clock (A4), and re-digests the replayed tree. An unreadable
+/// stored manifest degrades the consult to a miss — the re-assembly replaces
+/// the entry (P4: disk is the source of truth; every doubt re-validates).
+///
+/// Trees containing symlink entries are assembled but never stored: the
+/// manifest schema (HM-10, append-only) carries regular files only, and
+/// replaying a link as a file would change the tree the digest pins. The
+/// consult therefore misses every time for such a tree, honestly.
+///
+/// # Errors
+///
+/// [`BundleError::KeyInvalid`] (`HBR-0806`) for a bad digest hex;
+/// [`BundleError::CacheUnusable`] (`HBR-0812`) when a store/blob/manifest
+/// read or write fails; [`assemble`]'s errors on the miss path.
+pub fn assemble_cached(
+    plan: &BundlePlan,
+    root: &Path,
+    copy: &FileCopy,
+    key_input: &BundleKeyInput,
+    cache: &ActionCache,
+    store: &CasStore,
+) -> BundleResult<CachedBundle> {
+    let key = state_key(key_input)?;
+    let app_dir = root.join("build").join(plan.app_dir_name());
+    let stored = match cache.get(&key) {
+        Ok(Some(manifest)) => Some(manifest),
+        // A missing manifest is a miss (the HM-10 A1 convention); an
+        // unreadable one degrades to a miss and is replaced by the
+        // re-assembly's put.
+        Ok(None) | Err(_) => None,
+    };
+    if let Some(manifest) = stored {
+        clean_tree(&app_dir)?;
+        manifest
+            .replay(store, &app_dir)
+            .map_err(|e| BundleError::CacheUnusable {
+                detail: e.to_string(),
+            })?;
+        normalize_tree(&app_dir, &plan.name)?;
+        let digest = bundle_digest(&app_dir)?;
+        return Ok(CachedBundle {
+            output: BundleOutput { app_dir, digest },
+            key,
+            hit: true,
+        });
+    }
+    let output = assemble(plan, root, copy)?;
+    if !tree_has_symlinks(&output.app_dir)? {
+        let manifest = manifest_of(&output.app_dir, store)?;
+        cache
+            .put(&key, &manifest)
+            .map_err(|e| BundleError::CacheUnusable {
+                detail: e.to_string(),
+            })?;
+    }
+    Ok(CachedBundle {
+        output,
+        key,
+        hit: false,
+    })
+}
+
+/// Builds the output manifest of an assembled tree: every regular file
+/// becomes a CAS content blob plus a `(path, digest, mode)` entry.
+fn manifest_of(app_dir: &Path, store: &CasStore) -> BundleResult<OutputManifest> {
+    let tokens = walk_sorted(app_dir).map_err(|e| BundleError::TreeUnreadable {
+        path: app_dir.display().to_string(),
+        detail: e.to_string(),
+    })?;
+    let mut manifest = OutputManifest::new();
+    for token in &tokens {
+        let path = app_dir.join(token.as_path());
+        let metadata =
+            std::fs::symlink_metadata(&path).map_err(|e| BundleError::TreeUnreadable {
+                path: path.display().to_string(),
+                detail: e.to_string(),
+            })?;
+        if metadata.is_dir() || metadata.is_symlink() {
+            continue;
+        }
+        let bytes = std::fs::read(&path).map_err(|e| BundleError::TreeUnreadable {
+            path: path.display().to_string(),
+            detail: e.to_string(),
+        })?;
+        let digest = store
+            .put_content(&bytes)
+            .map_err(|e| BundleError::CacheUnusable {
+                detail: e.to_string(),
+            })?;
+        manifest.push(ManifestEntry {
+            path: token.as_str().to_owned(),
+            digest,
+            mode: entry_mode(&metadata),
+        });
+    }
+    Ok(manifest)
+}
+
+/// Whether the tree carries any symlink entry (such trees are never
+/// stored — see [`assemble_cached`]).
+fn tree_has_symlinks(app_dir: &Path) -> BundleResult<bool> {
+    let tokens = walk_sorted(app_dir).map_err(|e| BundleError::TreeUnreadable {
+        path: app_dir.display().to_string(),
+        detail: e.to_string(),
+    })?;
+    for token in &tokens {
+        let path = app_dir.join(token.as_path());
+        let metadata =
+            std::fs::symlink_metadata(&path).map_err(|e| BundleError::TreeUnreadable {
+                path: path.display().to_string(),
+                detail: e.to_string(),
+            })?;
+        if metadata.is_symlink() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The unix mode of one entry (a symlink's own mode, never its target's).
+#[cfg(unix)]
+fn entry_mode(metadata: &std::fs::Metadata) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    metadata.permissions().mode() & 0o777
+}
+
+/// On platforms without POSIX permission bits the digest record carries a
+/// constant placeholder: the normalization is a POSIX property (A4), and
+/// the supported hosts (Linux CI, macOS corpus) always run the unix path.
+#[cfg(not(unix))]
+fn entry_mode(_metadata: &std::fs::Metadata) -> u32 {
+    0o644
+}
+
+/// Normalizes the assembled tree (A4): the executable to `0755`, every
+/// other file to `0644`, every directory to `0755`, and every file and
+/// directory mtime to the fixed bundle clock.
+fn normalize_tree(app_dir: &Path, executable_name: &str) -> BundleResult<()> {
+    let tokens = walk_sorted(app_dir).map_err(|e| BundleError::TreeUnreadable {
+        path: app_dir.display().to_string(),
+        detail: e.to_string(),
+    })?;
+    for token in &tokens {
+        let path = app_dir.join(token.as_path());
+        let metadata =
+            std::fs::symlink_metadata(&path).map_err(|e| BundleError::TreeUnreadable {
+                path: path.display().to_string(),
+                detail: e.to_string(),
+            })?;
+        if metadata.is_dir() {
+            continue;
+        }
+        if metadata.is_symlink() {
+            continue; // links are recorded, never rewritten
+        }
+        let is_executable = token.as_str() == format!("Contents/MacOS/{executable_name}");
+        apply_mode(
+            &path,
+            if is_executable {
+                EXECUTABLE_MODE
+            } else {
+                FILE_MODE
+            },
+        )?;
+        stamp_mtime(&path)?;
+    }
+    // Directories: deepest first, so a child stamp cannot dirty a parent
+    // stamped earlier (stamp order among siblings is irrelevant — stamping
+    // never touches a parent's mtime).
+    let mut dirs: Vec<&PathToken> = tokens.iter().collect();
+    dirs.reverse();
+    for token in dirs {
+        let path = app_dir.join(token.as_path());
+        let metadata =
+            std::fs::symlink_metadata(&path).map_err(|e| BundleError::TreeUnreadable {
+                path: path.display().to_string(),
+                detail: e.to_string(),
+            })?;
+        if metadata.is_dir() {
+            apply_mode(&path, DIR_MODE)?;
+            stamp_mtime(&path)?;
+        }
+    }
+    apply_mode(app_dir, DIR_MODE)?;
+    stamp_mtime(app_dir)?;
+    Ok(())
+}
+
+/// Sets the POSIX mode of `path` (A4 normalization).
+#[cfg(unix)]
+fn apply_mode(path: &Path, mode: u32) -> BundleResult<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).map_err(|e| {
+        BundleError::AssembleFailed {
+            path: path.display().to_string(),
+            detail: format!("cannot normalize the mode: {e}"),
+        }
+    })
+}
+
+/// Mode normalization is a POSIX property (A4); the supported hosts (Linux
+/// CI, macOS corpus) always run the unix path.
+#[cfg(not(unix))]
+fn apply_mode(_path: &Path, _mode: u32) -> BundleResult<()> {
+    Ok(())
+}
+
+/// Pins `path`'s mtime to the fixed bundle clock (A4). Files open for
+/// writing (the copies are ours); directories open read-only — unix allows
+/// `futimens` on an `O_RDONLY` directory handle. Directory stamping is the
+/// unix path (see [`apply_mode`]).
+fn stamp_mtime(path: &Path) -> BundleResult<()> {
+    let open = if cfg!(unix) && path.is_dir() {
+        std::fs::File::open(path)
+    } else {
+        std::fs::OpenOptions::new().write(true).open(path)
+    };
+    let file = open.map_err(|e| BundleError::AssembleFailed {
+        path: path.display().to_string(),
+        detail: format!("cannot open for the fixed-mtime stamp: {e}"),
+    })?;
+    file.set_modified(fixed_mtime())
+        .map_err(|e| BundleError::AssembleFailed {
+            path: path.display().to_string(),
+            detail: format!("cannot pin the mtime to the fixed bundle clock: {e}"),
+        })?;
+    Ok(())
+}
+
 /// Removes an existing bundle tree so assembly is idempotent.
 fn clean_tree(app_dir: &Path) -> BundleResult<()> {
     if !app_dir.exists() {
@@ -228,7 +541,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn digest_changes_when_any_file_byte_changes() {
+    fn digest_changes_when_any_entry_changes() {
         let root = std::env::temp_dir().join(format!("hbr-bundle-unit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let tree = root.join("tree");
@@ -253,5 +566,13 @@ mod tests {
         std::fs::write(root2.join("a/b/three.txt"), b"three").expect("write");
         assert_eq!(with_extra, bundle_digest(&root2).expect("digest"));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_fixed_bundle_clock_is_the_documented_constant() {
+        let epoch = fixed_mtime()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("the fixed clock is after the epoch");
+        assert_eq!(epoch.as_secs(), BUNDLE_MTIME_UNIX.max(0).cast_unsigned());
     }
 }
