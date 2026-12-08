@@ -1,6 +1,8 @@
-//! HM-11 bundle contract tests (docs/ARCHITECTURE.md §12).
+//! HM-29 bundle contract tests (milestones/HM-29.md): the T2 contract
+//! suite over the fake-tool seams (the pins-file companion
+//! `tests/hm29_pins.rs` covers the HM-29 nouns this suite predates).
 //!
-//! Plan pins:
+//! Plan pins (milestones/HM-29.md, Acceptance pins):
 //! - A1: "Identical inputs produce an identical bundle-tree digest (sorted
 //!   walk, canonical plist serialization)."
 //! - A2: "Missing required Info.plist keys produce one diagnostic listing
@@ -59,7 +61,7 @@ fn hello_key(
     })
 }
 
-/// HM-11 A1: "Identical inputs produce an identical bundle-tree digest
+/// HM-29 A1: "Identical inputs produce an identical bundle-tree digest
 /// (sorted walk, canonical plist serialization)."
 #[test]
 fn a1_identical_inputs_produce_identical_bundle_tree_digest() {
@@ -107,7 +109,7 @@ fn a1_identical_inputs_produce_identical_bundle_tree_digest() {
     );
 }
 
-/// HM-11 A2: "Missing required Info.plist keys produce one diagnostic
+/// HM-29 A2: "Missing required Info.plist keys produce one diagnostic
 /// listing all of them."
 #[test]
 fn a2_missing_required_keys_produce_one_diagnostic_listing_all() {
@@ -158,7 +160,7 @@ fn a2_missing_required_keys_produce_one_diagnostic_listing_all() {
     );
 }
 
-/// HM-11 A3: "A resource-only edit re-assembles the bundle without
+/// HM-29 A3: "A resource-only edit re-assembles the bundle without
 /// re-linking (fake-tool invocation log proves it)."
 #[test]
 fn a3_resource_edit_reassembles_the_bundle_without_relinking() {
