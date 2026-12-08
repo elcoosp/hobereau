@@ -1,3 +1,196 @@
+# STATUS.md — hobereau handoff (session of 2026-12-08, seventeenth session)
+
+> Session seventeen summary: **HM-32 shipped** (release engineering:
+> signed, reproducible, attested artifacts — the A1 tag pipeline: a new
+> `.github/workflows/release.yml` (tag-triggered, four-target native
+> matrix macOS arm64/x86_64 + Linux x86_64/aarch64, `--locked`,
+> `SOURCE_DATE_EPOCH` from the tag commit, `RUSTFLAGS
+> --remap-path-prefix`, reproducible tar staging, SHA256SUMS, CycloneDX
+> 1.5 SBOM, `actions/attest-build-provenance@v2`, git-cliff changelog,
+> GitHub release upload, Homebrew tap update guarded by
+> `HOMEBREW_TAP_TOKEN`, and the `reproducibility` job) backed by the new
+> `xtask::release` module (`build_artifact`, `write_checksums`,
+> `parse_cargo_lock`+`cyclonedx_sbom`+`write_sbom`, `rebuild_check`,
+> `RELEASE_TARGETS`) driven through the `hbr-exec` seam with the CLI
+> commands `cargo xtask release build|checksums|sbom|rebuild-check`; the
+> A2 `hobereau --version --json` report (version, baked `HBR_BUILD_SHA`
+> from the new `build.rs`/`build_info.rs` `.git` resolver — no spawns —
+> and the `JOURNAL_SCHEMA`/`CONFIG_SCHEMA_VERSION` contract versions)
+> over the clap `DisplayVersion` seam; the A3 `install.sh` (POSIX sh,
+> `--from` offline mode, sha256sum/shasum verification, tampered
+> artifacts refused before anything installs) tested through the
+> spawn-seam; `XtaskError::ReleaseStep` shares HBR-1004 (HM-32 allocates
+> no diagnostic block); cargo-binstall metadata; cliff.toml;
+> `packaging/hobereau.rb.template` + `packaging/update_homebrew_tap.sh`;
+> `docs/release-checklist.md`; example `release_pipeline.rs`; goldens
+> hm32_checksums_v1 + hm32_sbom_v1. Registry unchanged at 155 constants.
+> The REAL double-build proof ran on this host: `cargo xtask release
+> rebuild-check` → `reproducible: true`, digests
+> c44f658760ed7c1f6279b72a90296526f1e256771e3862c42447df1dec54e70a
+> twice. Green end-to-end, tree left dirty, no commits). Next milestone:
+> **HM-33 (macOS CI: pinned corpus and T3 job; depends HM-31 — done in
+> code)**, size M — but its A3 pin ("R0 on the real toolchain for the
+> SwiftPM sample passes") needs a macOS runner; a session should do its
+> T1/T2 half (corpus manifest validation) or defer it explicitly and take
+> HM-34 (`hbr-xcconfig`, depends HM-19+HM-06 — done in code).
+> `ship validate` must be run on the dirty tree.
+
+## What was completed this session (session seventeen)
+
+One milestone (all three slices), full TDD per pin, all gates green,
+tree dirty:
+
+- **HM-32 — Release engineering: signed, reproducible, attested
+  artifacts** (`milestones/HM-32.md`, front matter `crates: [xtask]`,
+  `depends_on: [HM-30]`, tiers T1/T2, `Diagnostic blocks: none`):
+  - Red first: the five pin tests failed before any implementation (A1:
+    no `.github/workflows/release.yml`; A2 twice: `--version --json`
+    printed clap's plain text, not JSON — over the seam AND the real
+    binary via `CARGO_BIN_EXE_hobereau`; A3 twice: no `install.sh`).
+  - Slice a (A1 pipeline): `xtask/src/release.rs` — the `Runner` alias
+    over the exec seam, `build_environment` (SOURCE_DATE_EPOCH +
+    CARGO_INCREMENTAL=0 + RUSTFLAGS remap), `host_triple` (rustc -vV),
+    `build_once`/`build_artifact` (real `cargo build --release --locked`),
+    `rebuild_check` (build → `cargo clean -p` → build → digest compare),
+    `write_checksums`/`checksum_entries` (sorted `<hex>  <name>` lines),
+    `parse_cargo_lock` (toml) + `cyclonedx_sbom` (deterministic: no
+    timestamp, no serial) + `write_sbom`, `workspace_version`,
+    `commit_epoch`; `RELEASE_TARGETS` pins the matrix in code;
+    `xtask/src/main.rs` dispatches `release build|checksums|sbom|
+    rebuild-check`; `XtaskError::ReleaseStep` maps to HBR-1004 (no new
+    registry codes — verdict-style failures like hbr-cli's verify).
+  - Slice b (A2 + A3): `crates/hbr-cli/build.rs` + `src/build_info.rs`
+    (pure-std `.git` resolver: loose ref → packed-refs → detached HEAD;
+    compiled into the build script via `#[path]`, rerun-if-changed on
+    HEAD + the resolved ref + packed-refs), `src/version.rs`
+    (`version_report()`), `src/cli.rs` (DisplayVersion + `--json` → the
+    one-final-JSON report; plain `--version` unchanged), `install.sh`
+    (POSIX sh; sha256sum/shasum -a 256; refuses tampered artifacts).
+  - Slice c (CI + packaging + docs): `.github/workflows/release.yml`
+    (the tag matrix + attestations + changelog + tap + the
+    reproducibility job running `rebuild-check`), `cliff.toml`,
+    `packaging/hobereau.rb.template` + `packaging/update_homebrew_tap.sh`
+    (renders the formula from SHA256SUMS, pushes to
+    `elcoosp/homebrew-hobereau` when the token exists), the binstall
+    metadata block in `crates/hbr-cli/Cargo.toml`,
+    `docs/release-checklist.md`, `examples/release_pipeline.rs` (the
+    fake-artifact demo), `.gitignore` += `/dist`, HM-32 Progress log
+    updated.
+  - Tests: `xtask/tests/release.rs` (A1 workflow contract + the four
+    target triples + `--locked`/`SOURCE_DATE_EPOCH`/remap/SHA256SUMS/
+    attest markers; the fake-seam double-build verdict — honest and
+    tampered; the A3 tampered + honest installer runs through `RealDriver`
+    spawning `sh install.sh`; the matrix/binstall parity checks; the two
+    goldens) + the corpus-gated `#[ignore]` real double-build test; and
+    `crates/hbr-cli/tests/hm32_pins.rs` (A2 verbatim, seam + real binary).
+    Unit tests: build_info resolver (loose/packed/detached/missing),
+    cyclonedx determinism, checksum_entries sorting.
+
+## Architectural decisions made
+
+- **Release failures are verdicts, not registry codes**: HM-32's front
+  matter allocates no diagnostic block, so a non-reproducible rebuild is
+  a `RebuildVerdict` (the CLI maps it to a non-zero exit, hbr-cli's
+  verify pattern); only infrastructure failures map to the existing
+  `xtask` codes — `ReleaseStep` shares `HBR-1004` (a failed command),
+  no registry edit, no renumbering.
+- **The release machinery lives in xtask and rides the exec seam**: the
+  spawn-hygiene grep stays empty; CI shells `cargo xtask release
+  checksums|sbom|rebuild-check` so the workflow and local runs share one
+  implementation (the gates-runner precedent).
+- **The version report is compile-time**: `build.rs` bakes
+  `HBR_BUILD_SHA` (resolved from `.git` without spawning `git` — a build
+  script must not spawn: the hygiene test greps it too); `unknown` is the
+  honest value for tarball builds. The report shape is
+  `{version, git_sha, schemas:{journal, config}}`.
+- **The installer is offline-first**: `--from` drives the same
+  verification path as the download mode, so the T2 test exercises the
+  real checksum gate with fixtures; tampered artifacts are refused before
+  anything is installed (exit != 0, empty destination).
+
+## Gate state (verified this session)
+
+`cargo fmt --all --check` clean; `cargo clippy --workspace --all-targets
+--all-features -- -D warnings -W clippy::pedantic` 0 errors; allow/expect
+grep over crates/ xtask (src/tests/benches/examples + build.rs) = 0;
+`cargo test --workspace --all-features` green (**724 passed**; HM-32 adds
+16: 8 xtask release + 2 hbr-cli pins + 3 build_info units + 3 release
+units); `cargo test --workspace --benches` exit 0; **G5 `r0` 2 passed /
+0 failed**; `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`
+clean; `cargo xtask docs-check` green (129/129); **G7 MSRV `cargo +1.90
+check --workspace --all-targets` exit 0**; **G4 `cargo deny check
+licenses bans` exit 0** ("bans ok, licenses ok", the one unmatched ISC
+allowance warning predates this session). Real runs: `cargo xtask release
+build --tag v0.1.0` (dist staged, artifact 9,196,408 bytes) and `cargo
+xtask release rebuild-check --tag v0.1.0` (`reproducible: true`, digests
+c44f658760ed7c1f6279b72a90296526f1e256771e3862c42447df1dec54e70a twice);
+the built binary's `--version --json` carries
+`{"git_sha":"20748f0ed889e1a42a3dc5acff830771c293a4a1",...}`. The example
+runs (`release_pipeline.rs`, exit 0, verdict reproducible). Build env:
+rustup/rustc 1.99.1; export `PATH="$HOME/.cargo/bin:$PATH"
+CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0` (the 1.99.1 + 1.90
+toolchains had to be installed fresh this session). **No T3/T4/T5 work is
+required for HM-32** (tiers: T1, T2); the corpus-gated double-build test
+exists and is `#[ignore]`+feature gated, and the same pipeline ran for
+real through the CLI.
+
+Gotchas for the next session: (1) `cargo xtask release` flags trail the
+subcommand (`release build --tag v0.1.0` — the parser skips argv[0]);
+(2) the release build env is the PROCESS env + the pinned variables —
+`RUSTFLAGS` is overwritten (documented in `build_environment`); a
+rebuild-check invalidates the whole target dir's release profile for the
+remap change (first run compiles everything, the clean+rebuild only
+recompiles hbr-cli); (3) goldens update only with `HBR_UPDATE_GOLDENS=1`
+(two new files); (4) registry unchanged — cli's next code is still 0910;
+(5) the spawn-seam hygiene test greps `crates/` AND `xtask/` — the
+release module spawns only through `RealDriver`/`Runner`; `install.sh`
+tests spawn `sh` through the seam; (6) the `ship validate` union check
+wants exactly one [[commit]] per dirty file — status.md and HM-32.md are
+part of the set; ship.toml and .github/pr-body.md stay gitignored;
+(7) `tests/common/mod.rs` is compiled per test target — the HM-32 xtask
+fixtures live inside `tests/release.rs` for that reason.
+
+## Explicitly left undone (next milestones)
+
+- **HM-33 (macOS CI: pinned corpus and T3 job) is eligible by
+  dependencies** (depends HM-31 — done in code) but its A3 pin needs a
+  macOS runner; the T1/T2 half (corpus manifest validation, the
+  claims-ledger stub) is doable in one session, or defer HM-33 explicitly
+  and take **HM-34 (hbr-xcconfig: xcconfig parser; depends HM-19+HM-06 —
+  both done in code)**, size M.
+- The HM-23 drift items (conditional settings reach the lowering,
+  `.define` label form), the HBR-0503 remediation text and hbr-link's
+  A.5 violation (normal `hbr-fixtures` dependency) remain open
+  follow-ups, not blockers.
+- **Compile actions are still single-level** (no `preimage()` override in
+  hbr-compile) — documented as drift since HM-31.
+- Milestone front-matter drift untouched per C.8: HM-07..HM-32 say
+  `todo` but are implemented (status.md + the PR scoreboard are the
+  evidence; a docs milestone or the human merge step marks them).
+
+## Where the next session should start
+
+1. Set `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `ROADMAP.md` Part C, then
+   `milestones/HM-33.md` (or HM-34 if HM-33 is deferred) fully —
+   inventory what exists vs the pins (quote each pin verbatim and mark
+   done/partial/missing first). The HM-32 pins test
+   (`xtask/tests/release.rs`) is the model for CI-contract pins.
+2. First micro-step (TDD red): create the pins test quoting the
+   milestone's pins; the not-yet-implemented ones must fail before any
+   change lands.
+3. Registry: unchanged at 155 constants; cli's next code is 0910.
+4. Gates before handoff: fmt, clippy pedantic (`-D warnings -W
+   clippy::pedantic`), `cargo test --workspace --all-features`,
+   `cargo test --workspace --benches`, the allow/expect grep, the `-D
+   warnings` doc build, `cargo +1.90 check --workspace --all-targets`,
+   `cargo deny check licenses bans`, `cargo xtask docs-check`, run every
+   touched example once. Leave the tree dirty; refresh `ship.toml` (one
+   [[commit]] per dirty file, `base_commit` = `git rev-parse HEAD`),
+   `.github/pr-body.md`, and this file. Zip = full tracked tree +
+   explicit untracked enumeration (never
+   `git ls-files --others --exclude-standard` alone).
+
 # STATUS.md — hobereau handoff (session of 2026-12-08, sixteenth session)
 
 > Session sixteen summary: **HM-31 shipped** (hbr-cli II: verify, why,
