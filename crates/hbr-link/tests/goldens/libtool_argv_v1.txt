@@ -1,0 +1,7 @@
+tools/libtool
+-static
+-o
+build/libalpha.a
+build/tmp/archive/alpha.o
+build/tmp/archive/beta-longer-than-fifteen-chars.o
+build/tmp/archive/gamma.o
