@@ -1,6 +1,6 @@
 [package]
 name = "hbr-cli"
-description = "The hobereau binary: doctor/plan/build/link/verify/clean over the hermetic, content-addressed action graph"
+description = "The hobereau binary: doctor/plan/build/clean/cache over the hermetic, content-addressed action graph (HM-30)"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -25,7 +25,6 @@ hbr-fixtures = { path = "../hbr-fixtures" }
 hbr-graph = { path = "../hbr-graph" }
 hbr-link = { path = "../hbr-link" }
 hbr-model = { path = "../hbr-model" }
-hbr-sign = { path = "../hbr-sign" }
 hbr-swiftpm = { path = "../hbr-swiftpm" }
 hbr-toolchain = { path = "../hbr-toolchain" }
 serde_json = { workspace = true }
