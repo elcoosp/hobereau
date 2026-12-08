@@ -1,10 +1,55 @@
-//! `Package.resolved` pin parsing (docs/ARCHITECTURE.md §12, HM-08 A2):
-//! the v2 `pins` schema and the legacy v1 `object.pins` schema, with the
-//! URL → identity rule `SwiftPM` uses.
+//! `Package.resolved` pin parsing (HM-22 A4: "Package.resolved v1, v2 and
+//! v3 parse to one model") and the origin-hash check (HM-22 scope:
+//! "originHash mismatch warns"). The schema shapes mirror `SwiftPM`'s
+//! `Sources/PackageGraph/ResolvedPackagesStore.swift` (v1 `object.pins`,
+//! v2 `pins` + `kind`, v3 adds the optional `originHash`); the hash recipe
+//! mirrors `Workspace+Dependencies.swift::computeResolvedFileOriginHash`
+//! (SHA-256 over the root manifest texts, then the root dependency
+//! location strings). Real-world writers disagree about the pin `state`
+//! shape, so both the canonical object and the array-of-one form parse;
+//! everything else fails closed with `HBR-0503`.
+
+use sha2::{Digest, Sha256};
 
 use serde::Deserialize;
 
 use crate::error::{SwiftpmError, SwiftpmResult};
+
+/// The `Package.resolved` schema generation (`ResolvedPackagesStore.swift`:
+/// `V1.version == 1`, `V2.version == 2`, `V3.version == 3`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResolvedVersion {
+    /// The legacy `object.pins` schema (`swift-tools-version` < 5.6).
+    V1,
+    /// The `pins` schema with a per-pin `kind` (5.6+).
+    V2,
+    /// The v2 schema plus the optional top-level `originHash` (6.0+).
+    V3,
+}
+
+/// How a pin's package is backed (`ResolvedPackagesStore.swift` `V2.Kind`).
+/// The v1 schema predates the field; its pins are remote source control.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PinKind {
+    /// A remote git repository (`remoteSourceControl`).
+    RemoteSourceControl,
+    /// A local git repository (`localSourceControl`).
+    LocalSourceControl,
+    /// A registry package (`registry` — fenced until HM-51).
+    Registry,
+}
+
+impl PinKind {
+    /// The schema token for this kind.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            PinKind::RemoteSourceControl => "remoteSourceControl",
+            PinKind::LocalSourceControl => "localSourceControl",
+            PinKind::Registry => "registry",
+        }
+    }
+}
 
 /// One pin of a `Package.resolved` file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -13,31 +58,40 @@ pub struct Pin {
     pub identity: String,
     /// The repository location (remote pins) or path (path pins).
     pub location: String,
+    /// How the package is backed.
+    pub kind: PinKind,
     /// The pinned revision, when the pin carries one.
     pub revision: Option<String>,
     /// The pinned version, when the pin carries one.
     pub version: Option<String>,
+    /// The pinned branch, when the pin tracks one.
+    pub branch: Option<String>,
 }
 
-/// The parsed `Package.resolved` file.
+/// The parsed `Package.resolved` file: one model across the three schema
+/// generations (HM-22 A4).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PackageResolved {
+    /// The schema generation the file declared.
+    pub version: Option<ResolvedVersion>,
+    /// The v3 origin hash, when the file carries one (v1/v2 have none).
+    pub origin_hash: Option<String>,
     /// The pins, in file order.
     pub pins: Vec<Pin>,
 }
 
-/// Serde views of the two resolved-file schemas.
+/// Serde views of the resolved-file schemas (dispatch is by shape: the
+/// `object.pins` shape is v1, the `pins` shape is v2/v3; the version
+/// marker is validated from the raw document before dispatch).
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum ResolvedJson {
     V2 {
         pins: Vec<PinJson>,
-        version: serde_json::Value,
     },
     V1 {
         #[serde(rename = "object")]
         object: ObjectJson,
-        version: serde_json::Value,
     },
 }
 
@@ -46,67 +100,144 @@ struct ObjectJson {
     pins: Vec<PinJson>,
 }
 
-/// Checks the schema version marker (`2` for the v2 pins schema, `1` for
-/// the legacy `object.pins` schema).
-fn expect_resolved_version(version: &serde_json::Value, expected: u64) -> SwiftpmResult<()> {
-    let found = version
-        .as_u64()
-        .ok_or_else(|| SwiftpmError::ResolvedInvalid {
-            detail: format!("the schema version marker must be the number {expected}"),
-        })?;
-    if found == expected {
-        Ok(())
-    } else {
-        Err(SwiftpmError::ResolvedInvalid {
-            detail: format!("expected schema version {expected}, found {found}"),
-        })
-    }
-}
-
 #[derive(Deserialize)]
 struct PinJson {
     identity: Option<String>,
     #[serde(alias = "package")]
     package: Option<String>,
+    kind: Option<String>,
     #[serde(default, alias = "repositoryURL")]
     location: Option<String>,
-    state: Option<StateJson>,
+    state: Option<StateView>,
+}
+
+/// The pin `state` appears as the canonical object (`ResolvedPackagesStore`
+/// Codable shape) and — from some real-world writers — as an array holding
+/// exactly one state object. Both parse; anything else fails closed.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StateView {
+    Object(StateJson),
+    Array(Vec<StateJson>),
 }
 
 #[derive(Deserialize)]
 struct StateJson {
     revision: Option<String>,
     version: Option<String>,
+    branch: Option<String>,
+}
+
+impl StateJson {
+    fn into_state(self) -> (Option<String>, Option<String>, Option<String>) {
+        (self.revision, self.version, self.branch)
+    }
+}
+
+/// Maps the schema `kind` token onto [`PinKind`], defaulting to remote
+/// source control for the v1 schema (which predates the field).
+fn pin_kind(token: Option<&str>, schema_version: u64) -> SwiftpmResult<PinKind> {
+    match (schema_version, token) {
+        (1, None) | (_, Some("remoteSourceControl")) => Ok(PinKind::RemoteSourceControl),
+        (_, Some("localSourceControl")) => Ok(PinKind::LocalSourceControl),
+        (_, Some("registry")) => Ok(PinKind::Registry),
+        (1, Some(other)) => Err(SwiftpmError::ResolvedInvalid {
+            detail: format!("the v1 schema carries no kind field, found {other:?}"),
+        }),
+        (_, Some(other)) => Err(SwiftpmError::ResolvedInvalid {
+            detail: format!("unknown pin kind {other:?}"),
+        }),
+        (_, None) => Err(SwiftpmError::ResolvedInvalid {
+            detail: "the v2/v3 schema requires a kind per pin".to_owned(),
+        }),
+    }
 }
 
 impl PackageResolved {
-    /// Parses a `Package.resolved` file (v2 `pins` or v1 `object.pins`).
+    /// Parses a `Package.resolved` file (v1 `object.pins`, v2 `pins`,
+    /// v3 `pins` + `originHash`) into the one model (HM-22 A4).
     ///
     /// # Errors
     ///
     /// [`SwiftpmError::ResolvedInvalid`] (`HBR-0503`) when the JSON does
-    /// not parse or matches neither schema.
+    /// not parse, matches no schema, or carries an unknown version/kind.
     pub fn from_json(text: &str) -> SwiftpmResult<Self> {
         let value: serde_json::Value =
             serde_json::from_str(text).map_err(|error| SwiftpmError::ResolvedInvalid {
                 detail: format!("JSON parse failed: {error}"),
             })?;
-        let resolved: ResolvedJson = serde_json::from_value(value.clone()).map_err(|error| {
-            SwiftpmError::ResolvedInvalid {
-                detail: format!("neither the v1 nor the v2 schema matches: {error}"),
-            }
-        })?;
-        let pins = match resolved {
-            ResolvedJson::V2 { pins, version } => {
-                expect_resolved_version(&version, 2)?;
-                pins.into_iter().map(Pin::from_json).collect()
-            }
-            ResolvedJson::V1 { object, version } => {
-                expect_resolved_version(&version, 1)?;
-                object.pins.into_iter().map(Pin::from_json).collect()
+        let schema_version = value
+            .get("version")
+            .and_then(serde_json::Value::as_u64)
+            .ok_or_else(|| SwiftpmError::ResolvedInvalid {
+                detail: "the schema version marker must be 1, 2 or 3".to_owned(),
+            })?;
+        let origin_hash = match schema_version {
+            1 | 2 => None,
+            3 => value
+                .get("originHash")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
+            other => {
+                return Err(SwiftpmError::ResolvedInvalid {
+                    detail: format!("unknown 'Package.resolved' version {other}"),
+                });
             }
         };
-        Ok(PackageResolved { pins })
+        let resolved: ResolvedJson =
+            serde_json::from_value(value).map_err(|error| SwiftpmError::ResolvedInvalid {
+                detail: format!("neither the v1 nor the v2/v3 schema matches: {error}"),
+            })?;
+        // Dispatch by shape: `object.pins` is the v1 shape; `pins` covers
+        // v2 and v3 (v3 = v2 + the optional originHash). A marker/shape
+        // mismatch fails closed.
+        let pins = match resolved {
+            ResolvedJson::V2 { pins } => {
+                if schema_version == 1 {
+                    return Err(SwiftpmError::ResolvedInvalid {
+                        detail: "version 1 declares the object.pins shape, found the pins shape"
+                            .to_owned(),
+                    });
+                }
+                pins.into_iter()
+                    .map(|json| Pin::from_json(json, schema_version))
+                    .collect::<SwiftpmResult<Vec<Pin>>>()?
+            }
+            ResolvedJson::V1 { object } => {
+                if schema_version != 1 {
+                    return Err(SwiftpmError::ResolvedInvalid {
+                        detail: format!(
+                            "version {schema_version} declares the pins shape, found \
+                             object.pins"
+                        ),
+                    });
+                }
+                object
+                    .pins
+                    .into_iter()
+                    .map(|json| Pin::from_json(json, schema_version))
+                    .collect::<SwiftpmResult<Vec<Pin>>>()?
+            }
+        };
+        // SwiftPM rejects duplicate identities on load
+        // (`ResolvedPackagesStorage.load`); the model mirrors that.
+        let mut seen = std::collections::BTreeSet::new();
+        for pin in &pins {
+            if !seen.insert(pin.identity.clone()) {
+                return Err(SwiftpmError::ResolvedInvalid {
+                    detail: format!("duplicated entry for package {:?}", pin.identity),
+                });
+            }
+        }
+        Ok(PackageResolved {
+            version: Some(match schema_version {
+                1 => ResolvedVersion::V1,
+                2 => ResolvedVersion::V2,
+                _ => ResolvedVersion::V3,
+            }),
+            origin_hash,
+            pins,
+        })
     }
 
     /// Looks a pin up by identity or by location URL.
@@ -116,20 +247,88 @@ impl PackageResolved {
             pin.identity == identity_or_location || pin.location == identity_or_location
         })
     }
+
+    /// Recomputes the origin hash from the root manifest texts and the
+    /// root dependency location strings and compares it with the stored
+    /// v3 `originHash` (HM-22 scope: "originHash mismatch warns").
+    ///
+    /// Returns the warning diagnostic when the stored hash exists and
+    /// differs; `None` when the file carries no hash (v1/v2, or a v3 file
+    /// without the marker) or when the hashes match. The recipe mirrors
+    /// `SwiftPM`'s `Workspace+Dependencies.swift`
+    /// `computeResolvedFileOriginHash` function.
+    #[must_use]
+    pub fn check_origin_hash(
+        &self,
+        manifests: &[&str],
+        dependency_locations: &[&str],
+    ) -> Option<hbr_diag::Diagnostic> {
+        let stored = self.origin_hash.as_deref()?;
+        let computed = origin_hash(manifests, dependency_locations);
+        if stored == computed {
+            return None;
+        }
+        let error = SwiftpmError::OriginHashMismatch {
+            detail: format!("stored {stored}, recomputed {computed}"),
+        };
+        Some(error.diagnostic())
+    }
+}
+
+/// Computes the `SwiftPM` origin hash (HM-22 scope: "originHash mismatch
+/// warns"): SHA-256 over the concatenated root manifest texts followed by
+/// the concatenated root dependency location strings — the exact recipe of
+/// the `SwiftPM` function `computeResolvedFileOriginHash` in
+/// `Sources/Workspace/Workspace+Dependencies.swift` (`content.sha256Checksum`).
+#[must_use]
+pub fn origin_hash(manifests: &[&str], dependency_locations: &[&str]) -> String {
+    let mut content = String::new();
+    for manifest in manifests {
+        content.push_str(manifest);
+    }
+    for location in dependency_locations {
+        content.push_str(location);
+    }
+    let digest = Sha256::digest(content.as_bytes());
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        let _ = std::fmt::Write::write_fmt(&mut hex, format_args!("{byte:02x}"));
+    }
+    hex
 }
 
 impl Pin {
-    fn from_json(json: PinJson) -> Pin {
-        let state = json.state.unwrap_or(StateJson {
-            revision: None,
-            version: None,
-        });
-        Pin {
-            identity: json.identity.or(json.package).unwrap_or_default(),
+    fn from_json(json: PinJson, schema_version: u64) -> SwiftpmResult<Pin> {
+        let kind = pin_kind(json.kind.as_deref(), schema_version)?;
+        let state = match json.state {
+            Some(StateView::Object(state)) => state.into_state(),
+            Some(StateView::Array(entries)) => match entries.into_iter().next() {
+                Some(state) => state.into_state(),
+                None => {
+                    return Err(SwiftpmError::ResolvedInvalid {
+                        detail: "the pin state array is empty".to_owned(),
+                    });
+                }
+            },
+            None => (None, None, None),
+        };
+        let (revision, version, branch) = state;
+        // The legacy v1 schema writes the package name; SwiftPM derives the
+        // identity by lowercasing it (`PackageIdentity` of the legacy name).
+        let identity = match (json.identity, json.package, schema_version) {
+            (Some(identity), _, _) => identity,
+            (None, Some(package), 1) => package.to_lowercase(),
+            (None, Some(package), _) => package,
+            (None, None, _) => String::new(),
+        };
+        Ok(Pin {
+            identity,
             location: json.location.unwrap_or_default(),
-            revision: state.revision,
-            version: state.version,
-        }
+            kind,
+            revision,
+            version,
+            branch,
+        })
     }
 }
 
@@ -159,5 +358,24 @@ mod tests {
             identity_for_url("https://github.com/apple/swift-log"),
             "swift-log"
         );
+    }
+
+    #[test]
+    fn the_origin_hash_is_the_sha256_of_the_concatenation() {
+        // The recipe: manifest texts, then dependency locations. The
+        // expected digest is built independently over the preimage
+        // "ABu1u2".
+        let hash = origin_hash(&["A", "B"], &["u1", "u2"]);
+        let mut preimage = String::new();
+        preimage.push('A');
+        preimage.push('B');
+        preimage.push_str("u1");
+        preimage.push_str("u2");
+        let digest = Sha256::digest(preimage.as_bytes());
+        let mut hex = String::with_capacity(digest.len() * 2);
+        for byte in digest {
+            let _ = std::fmt::Write::write_fmt(&mut hex, format_args!("{byte:02x}"));
+        }
+        assert_eq!(hash, hex);
     }
 }
