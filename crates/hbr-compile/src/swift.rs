@@ -1,0 +1,425 @@
+//! The settings-driven swiftc argv synthesis (HM-25 scope: "Driver mode
+//! policy: batch mode for debug, WMO for release; -num-threads.
+//! output-file-map generation … deterministic and tokenized.
+//! -emit-module, -emit-objc-header, -module-name, -parse-as-library,
+//! -target, -sdk, -F/-I, -swift-version, language modes, strict
+//! concurrency, -index-store-path, -file-prefix-map, -debug-prefix-map.
+//! Implicit module cache redirected to a `modcache/<toolchain-fp>` dir.
+//! Swift diagnostics parsed with spans") and the module product bundle —
+//! the CAS payload of one module compile.
+//!
+//! Like the clang synthesis ([`crate::clang`]) this is a pure function
+//! over the *expanded* build settings (the caller composes the
+//! `hbr-model` settings stack per HM-19; the `SwiftPM` lowering bakes the
+//! tools-version default `SWIFT_VERSION` into the target's settings per
+//! HM-21, which is the "tools-version defaults" of HM-25 A4). The executed
+//! argv is repo-relative — the driver runs every tool with `cwd =` the
+//! worktree root — so the checkout path appears only inside the two
+//! prefix-map flags (A2/A3). Unknown setting values fail closed with
+//! `HBR-0612` (§1 non-goals: never silently skip).
+//!
+//! FENCE (HM-25): no explicit modules, macros or file-level incrementality
+//! (HM-42/44/46). The `-emit-module` capability of the scope rides the
+//! module interface entry of the output-file-map (a separate `-emit-module`
+//! invocation would drop the objects) and the existing explicit-module
+//! factory ([`crate::swift_module_actions`], HM-09); both are untouched
+//! seams, not new HM-25 surface.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use hbr_model::Product;
+
+use crate::clang::words;
+use crate::error::{CompileError, CompileResult};
+
+/// The phase-1 deployment triplet stem (§1: macOS arm64 only; shared with
+/// the clang synthesis through the same `ARCH` constant).
+use crate::clang::ARCH;
+
+/// One swiftc compile plan: the inputs the argv synthesis needs beyond the
+/// worktree root and the probed SDK root. Pure data — see
+/// [`swift_compile_argv`].
+#[derive(Clone, Copy)]
+pub struct SwiftCompilePlan<'a> {
+    /// The module (target) name (`-module-name`).
+    pub module_name: &'a str,
+    /// Every source of the module (the output-file-map and the argv's
+    /// inputs), repo-relative.
+    pub sources: &'a [String],
+    /// The minimum deployment OS (`"13.0"`).
+    pub min_os: &'a str,
+    /// The expanded key-affecting build settings for this compile.
+    pub settings: &'a BTreeMap<String, String>,
+    /// The toolchain fingerprint (the implicit module cache directory is
+    /// fingerprint-scoped: `<build>/modcache/<fp>`).
+    pub toolchain_fingerprint: &'a str,
+    /// Library products parse as library (`-parse-as-library`).
+    pub parse_as_library: bool,
+    /// Whole-module compile parallelism (`-num-threads`); `None` omits the
+    /// flag.
+    pub num_threads: Option<usize>,
+}
+
+/// The normalized swift language mode (`4`, `4.2`, `5`, `6`).
+fn language_mode(settings: &BTreeMap<String, String>) -> CompileResult<String> {
+    let Some(value) = settings.get("SWIFT_VERSION") else {
+        // The compiler's tools-version default: mode 5 (the lowering bakes
+        // `SWIFT_VERSION` from the tools version, so absence means the
+        // model says nothing — the compiler default applies, HM-25 A4).
+        return Ok("5".to_owned());
+    };
+    match value.as_str() {
+        "4" | "4.0" => Ok("4".to_owned()),
+        "4.2" => Ok("4.2".to_owned()),
+        "5" | "5.0" | "5.1" | "5.2" | "5.3" | "5.4" | "5.5" | "5.6" | "5.7" | "5.8" | "5.9"
+        | "5.10" => Ok("5".to_owned()),
+        "6" | "6.0" | "6.1" | "6.2" | "6.3" => Ok("6".to_owned()),
+        _ => Err(CompileError::SwiftSettingInvalid {
+            setting: "SWIFT_VERSION".to_owned(),
+            value: value.clone(),
+        }),
+    }
+}
+
+/// The strict-concurrency level from the model: the `SWIFT_STRICT_CONCURRENCY`
+/// setting when set; the Swift 6 mode default (`complete`) when the derived
+/// language mode is 6; `None` otherwise (mode 5 compiles without the flag).
+fn strict_concurrency(
+    settings: &BTreeMap<String, String>,
+    mode: &str,
+) -> CompileResult<Option<String>> {
+    match settings.get("SWIFT_STRICT_CONCURRENCY") {
+        Some(level) if matches!(level.as_str(), "minimal" | "targeted" | "complete") => {
+            Ok(Some(level.clone()))
+        }
+        Some(level) => Err(CompileError::SwiftSettingInvalid {
+            setting: "SWIFT_STRICT_CONCURRENCY".to_owned(),
+            value: level.clone(),
+        }),
+        None if mode == "6" => Ok(Some("complete".to_owned())),
+        None => Ok(None),
+    }
+}
+
+/// The optimization level from the model (`SWIFT_OPTIMIZATION_LEVEL`):
+/// `-Onone` (or absence) is the debug default, `-O`/`-Osize`/`-Ounchecked`
+/// the release set. Unknown values fail closed.
+fn optimization(settings: &BTreeMap<String, String>) -> CompileResult<Option<&String>> {
+    match settings.get("SWIFT_OPTIMIZATION_LEVEL") {
+        Some(level) if matches!(level.as_str(), "-Onone" | "-O" | "-Osize" | "-Ounchecked") => {
+            Ok(Some(level))
+        }
+        Some(level) => Err(CompileError::SwiftSettingInvalid {
+            setting: "SWIFT_OPTIMIZATION_LEVEL".to_owned(),
+            value: level.clone(),
+        }),
+        None => Ok(None),
+    }
+}
+
+/// The driver-mode flag (HM-25 scope: "Driver mode policy: batch mode for
+/// debug, WMO for release"): `SWIFT_COMPILATION_MODE` overrides; absent,
+/// the optimization policy applies — `-Onone`/absent rides batch mode
+/// (debug), `-O*` rides whole-module optimization (release).
+fn driver_mode(settings: &BTreeMap<String, String>) -> CompileResult<Option<&'static str>> {
+    match settings.get("SWIFT_COMPILATION_MODE").map(String::as_str) {
+        Some("wholemodule") => Ok(Some("-wmo")),
+        Some("incremental") => Ok(Some("-enable-batch-mode")),
+        Some("singlefile") => Ok(None),
+        Some(mode) => Err(CompileError::SwiftSettingInvalid {
+            setting: "SWIFT_COMPILATION_MODE".to_owned(),
+            value: mode.to_owned(),
+        }),
+        None => Ok(match optimization(settings)?.map(String::as_str) {
+            Some("-Onone") | None => Some("-enable-batch-mode"),
+            Some(_) => Some("-wmo"),
+        }),
+    }
+}
+
+/// The deterministic interface header path for one module
+/// (`-emit-objc-header-path`), repo-relative.
+fn objc_header_path(module_name: &str, header_name: &str) -> String {
+    format!("build/{module_name}/{header_name}")
+}
+
+/// The deterministic implicit module-cache directory for one toolchain
+/// fingerprint (HM-25 scope: "Implicit module cache redirected to
+/// `<cache>/modcache/<toolchain-fp>/`"), repo-relative under the build
+/// tree so the path is hermetic and identical at every checkout root.
+#[must_use]
+pub fn module_cache_path(toolchain_fingerprint: &str) -> String {
+    format!("build/modcache/{toolchain_fingerprint}")
+}
+
+/// `true` when the product compiles with `-parse-as-library`: libraries
+/// (static, dynamic, framework) carry no `main.swift` semantics;
+/// executables, applications, bundles and test bundles do.
+#[must_use]
+pub const fn parse_as_library(product: Product) -> bool {
+    matches!(
+        product,
+        Product::StaticLib | Product::DynamicLib | Product::Framework
+    )
+}
+
+/// Synthesizes the full swiftc invocation argv for one compile plan (HM-25
+/// scope). The argv is repo-relative (the driver runs with `cwd =` the
+/// worktree root), in the documented order: module identity, parse mode,
+/// language mode, strict concurrency, target, SDK, framework and include
+/// search paths, verbatim flag group, driver mode, compile parallelism,
+/// module-cache redirect, prefix maps, dependency emission, the
+/// output-file-map, the index store, the objc interface header, the
+/// explicit-module flags, and the sources.
+///
+/// The probed SDK root rides `-sdk` with its absolute path — it sits
+/// outside the worktree root, so [`crate::swiftc_action`] strips the pair
+/// from the KEY argv and the SDK identity is carried by the key's
+/// `sdk_fingerprint` instead (the same contract the link stage applies to
+/// `-syslibroot`; §5.2 preimage rules).
+///
+/// # Errors
+///
+/// [`CompileError::SwiftSettingInvalid`] (`HBR-0612`) when a swift setting
+/// carries a value outside its documented set (`SWIFT_VERSION`,
+/// `SWIFT_STRICT_CONCURRENCY`, `SWIFT_OPTIMIZATION_LEVEL`,
+/// `SWIFT_COMPILATION_MODE`).
+pub fn swift_compile_argv(
+    root: &Path,
+    sdk_root: Option<&Path>,
+    plan: SwiftCompilePlan<'_>,
+) -> CompileResult<Vec<String>> {
+    let settings = plan.settings;
+    let mode = language_mode(settings)?;
+    let concurrency = strict_concurrency(settings, &mode)?;
+    let mode_flag = driver_mode(settings)?;
+
+    let mut argv = vec![
+        "swiftc".to_owned(),
+        "-module-name".to_owned(),
+        plan.module_name.to_owned(),
+    ];
+    if plan.parse_as_library {
+        argv.push("-parse-as-library".to_owned());
+    }
+    argv.push("-swift-version".to_owned());
+    argv.push(mode);
+    if let Some(level) = concurrency {
+        argv.push(format!("-strict-concurrency={level}"));
+    }
+    argv.push("-target".to_owned());
+    argv.push(format!("{ARCH}-apple-macos{}", plan.min_os));
+    if let Some(sdk) = sdk_root {
+        argv.push("-sdk".to_owned());
+        argv.push(sdk.display().to_string());
+    }
+    for path in words(settings.get("FRAMEWORK_SEARCH_PATHS")) {
+        argv.push(format!("-F{path}"));
+    }
+    for path in words(settings.get("HEADER_SEARCH_PATHS")) {
+        argv.push(format!("-I{path}"));
+    }
+    argv.extend(words(settings.get("OTHER_SWIFT_FLAGS")));
+    if let Some(flag) = mode_flag {
+        argv.push(flag.to_owned());
+    }
+    if let Some(threads) = plan.num_threads {
+        argv.push("-num-threads".to_owned());
+        argv.push(threads.to_string());
+    }
+    argv.push("-module-cache-path".to_owned());
+    argv.push(module_cache_path(plan.toolchain_fingerprint));
+    // The prefix maps are the only elements allowed to carry the checkout
+    // path: they exist to erase it from the tool's path handling (A2/A3).
+    argv.push(format!("-file-prefix-map={}=@repo", root.display()));
+    argv.push(format!("-debug-prefix-map={}=@repo", root.display()));
+    argv.push("-emit-dependencies".to_owned());
+    argv.push("-output-file-map".to_owned());
+    argv.push(format!("build/{}/output-file-map.json", plan.module_name));
+    if settings
+        .get("COMPILER_INDEX_STORE_ENABLE")
+        .map(String::as_str)
+        == Some("YES")
+    {
+        argv.push("-index-store-path".to_owned());
+        argv.push(format!("build/{}/index/store", plan.module_name));
+    }
+    if let Some(header) = settings
+        .get("SWIFT_OBJC_INTERFACE_HEADER_NAME")
+        .filter(|name| !name.is_empty())
+    {
+        argv.push("-emit-objc-header".to_owned());
+        argv.push("-emit-objc-header-path".to_owned());
+        argv.push(objc_header_path(plan.module_name, header));
+    }
+    Ok(argv)
+}
+
+/// The CAS payload of one module compile (HM-25): the canonical bundle of
+/// the module's declared products — every object plus the module
+/// interface — so a multi-output compile caches under its single action
+/// key without losing any product, and cache-hit consumers (the link
+/// stage's per-object digests) extract exactly the bytes each product had.
+///
+/// Encoding v1: `u32 LE` entry count, then per entry in sorted path order
+/// `u32 LE` path length, path bytes, `u32 LE` content length, content
+/// bytes. Sorting makes the encoding a pure function of the products;
+/// decoding is total: a truncated, overlong or empty payload fails closed
+/// with `HBR-0613` (a lying or poisoned payload never decodes into
+/// half a module).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModuleProduct {
+    /// The products, sorted by repo-relative path.
+    entries: Vec<(String, Vec<u8>)>,
+}
+
+impl ModuleProduct {
+    /// An empty bundle.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Inserts one product, keeping the list sorted by path (a repeated
+    /// path replaces its bytes deterministically).
+    pub fn push(&mut self, path: impl Into<String>, bytes: Vec<u8>) {
+        let path = path.into();
+        match self.entries.binary_search_by(|probe| probe.0.cmp(&path)) {
+            Ok(index) => self.entries[index] = (path, bytes),
+            Err(index) => self.entries.insert(index, (path, bytes)),
+        }
+    }
+
+    /// The products, sorted by repo-relative path.
+    #[must_use]
+    pub fn entries(&self) -> &[(String, Vec<u8>)] {
+        &self.entries
+    }
+
+    /// One product's bytes, by its repo-relative path.
+    #[must_use]
+    pub fn entry(&self, path: &str) -> Option<&[u8]> {
+        self.entries
+            .binary_search_by(|probe| probe.0.as_str().cmp(path))
+            .ok()
+            .map(|index| self.entries[index].1.as_slice())
+    }
+
+    /// Encodes the bundle (encoding v1; see the type docs).
+    ///
+    /// # Panics
+    ///
+    /// Only if a path or entry count exceeds `u32::MAX`, which no
+    /// addressable module product reaches.
+    #[must_use]
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(
+            &u32::try_from(self.entries.len())
+                .expect("entry count fits")
+                .to_le_bytes(),
+        );
+        for (path, bytes) in &self.entries {
+            out.extend_from_slice(
+                &u32::try_from(path.len())
+                    .expect("path length fits")
+                    .to_le_bytes(),
+            );
+            out.extend_from_slice(path.as_bytes());
+            out.extend_from_slice(
+                &u32::try_from(bytes.len())
+                    .expect("content length fits")
+                    .to_le_bytes(),
+            );
+            out.extend_from_slice(bytes);
+        }
+        out
+    }
+
+    /// Decodes a bundle, failing closed (HBR-0613) on a truncated, overlong
+    /// or empty payload.
+    ///
+    /// # Errors
+    ///
+    /// [`CompileError::ModuleProductInvalid`] when the payload is not a
+    /// well-formed encoding v1 bundle with at least one entry.
+    pub fn decode(bytes: &[u8]) -> CompileResult<Self> {
+        let mut cursor = 0usize;
+        let read_u32 = |cursor: &mut usize| -> CompileResult<u32> {
+            let slice = bytes.get(*cursor..*cursor + 4).ok_or_else(|| {
+                CompileError::ModuleProductInvalid {
+                    detail: "payload ends inside a length field".to_owned(),
+                }
+            })?;
+            *cursor += 4;
+            let raw = [slice[0], slice[1], slice[2], slice[3]];
+            Ok(u32::from_le_bytes(raw))
+        };
+        let count = read_u32(&mut cursor)?;
+        if count == 0 {
+            return Err(CompileError::ModuleProductInvalid {
+                detail: "payload carries zero entries".to_owned(),
+            });
+        }
+        let mut entries = Vec::with_capacity(count as usize);
+        for _ in 0..count {
+            let path_length = read_u32(&mut cursor)? as usize;
+            let path = bytes.get(cursor..cursor + path_length).ok_or_else(|| {
+                CompileError::ModuleProductInvalid {
+                    detail: "payload ends inside a path field".to_owned(),
+                }
+            })?;
+            cursor += path_length;
+            let path = String::from_utf8(path.to_vec()).map_err(|e| {
+                CompileError::ModuleProductInvalid {
+                    detail: format!("entry path is not UTF-8: {e}"),
+                }
+            })?;
+            let content_length = read_u32(&mut cursor)? as usize;
+            let content = bytes
+                .get(cursor..cursor + content_length)
+                .ok_or_else(|| CompileError::ModuleProductInvalid {
+                    detail: "payload ends inside a content field".to_owned(),
+                })?
+                .to_vec();
+            cursor += content_length;
+            entries.push((path, content));
+        }
+        if cursor != bytes.len() {
+            return Err(CompileError::ModuleProductInvalid {
+                detail: format!("payload carries {} trailing bytes", bytes.len() - cursor),
+            });
+        }
+        Ok(ModuleProduct { entries })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn language_mode_normalizes_the_documented_versions_and_fails_closed() {
+        let settings =
+            |value: &str| BTreeMap::from([("SWIFT_VERSION".to_owned(), value.to_owned())]);
+        assert_eq!(language_mode(&settings("6.0")).expect("6.0"), "6");
+        assert_eq!(language_mode(&settings("6")).expect("6"), "6");
+        assert_eq!(language_mode(&settings("5.0")).expect("5.0"), "5");
+        assert_eq!(language_mode(&settings("5.9")).expect("5.9"), "5");
+        assert_eq!(language_mode(&settings("4.2")).expect("4.2"), "4.2");
+        assert_eq!(language_mode(&settings("4.0")).expect("4.0"), "4");
+        assert_eq!(language_mode(&BTreeMap::new()).expect("absent"), "5");
+        let error = language_mode(&settings("3.0")).expect_err("3.0 fails closed");
+        assert_eq!(error.diagnostic().code().to_string(), "HBR-0612");
+        let error = language_mode(&settings("banana")).expect_err("banana fails closed");
+        assert_eq!(error.diagnostic().code().to_string(), "HBR-0612");
+    }
+
+    #[test]
+    fn module_cache_path_is_fingerprint_scoped_and_repo_relative() {
+        let path = module_cache_path("abc123");
+        assert_eq!(path, "build/modcache/abc123");
+        assert!(!path.starts_with('/'));
+    }
+}
