@@ -893,6 +893,20 @@ message = "Info.plist carries no CFBundleIdentifier"
 remediation = "set the bundle identifier via PRODUCT_BUNDLE_IDENTIFIER / INFOPLIST_KEY_CFBundleIdentifier or the [project].bundle_identifier manifest field (HM-12)"
 
 [[diag]]
+code = "HBR-0811"
+name = "plist_file_invalid"
+crate = "hbr-bundle"
+message = "the Info.plist input is invalid: {detail}"
+remediation = "INFOPLIST_FILE must be a repo-relative plist carrying the phase-1 subset (a top-level dict of string, integer, boolean and string-array values); nested dicts, data, dates and reals are refused until their owning milestone teaches the reader; check the file exists at the workspace root"
+
+[[diag]]
+code = "HBR-0812"
+name = "bundle_cache_unusable"
+crate = "hbr-bundle"
+message = "the cached bundle is unusable: {detail}"
+remediation = "the stored action manifest or its content blobs failed to read back (HBR-0110/0111/0109/0103); re-run the build — the bundle consult misses and re-assembles, and the unusable entry is replaced on the next store"
+
+[[diag]]
 code = "HBR-0901"
 name = "manifest_invalid"
 crate = "hbr-cli"
@@ -1134,6 +1148,21 @@ last = "HBR-0806"
 [[block]]
 crate = "hbr-sign"
 first = "HBR-0807"
+last = "HBR-0810"
+
+# Note (HM-29): the v1-heritage bundle codes filled 0801..0806 before the
+# data-driven blocks landed, and hbr-sign reserved the rest of 08xx at
+# HM-06. hbr-bundle continues its A.5 08xx allocation at 0811..0812; the
+# hbr-sign allocation resumes above 0812 (no code was renumbered or
+# reused — the HM-07 boundary-amendment precedent).
+[[block]]
+crate = "hbr-bundle"
+first = "HBR-0811"
+last = "HBR-0812"
+
+[[block]]
+crate = "hbr-sign"
+first = "HBR-0813"
 last = "HBR-0899"
 
 [[block]]
