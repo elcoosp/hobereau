@@ -700,6 +700,11 @@ pub const CLI_USAGE: u16 = 905;
 /// The message template of `HBR-0905` from the registry.
 pub const CLI_USAGE_MESSAGE: &str = "usage error: {detail}";
 
+/// `HBR-0906` message template.
+pub const CLI_CACHE_FAILED: u16 = 906;
+/// The message template of `HBR-0906` from the registry.
+pub const CLI_CACHE_FAILED_MESSAGE: &str = "cache operation failed: {detail}";
+
 /// `HBR-1001` message template.
 pub const XTASK_FRONT_MATTER_INVALID: u16 = 1001;
 /// The message template of `HBR-1001` from the registry.
