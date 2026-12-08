@@ -10,7 +10,7 @@ use hbr_events::{BuildId, Journal};
 use hbr_exec::ToolDriver;
 use hbr_exec::ToolResponse;
 use hbr_fixtures::{FakeDriver, ScriptStep, macho_object};
-use hbr_link::{Ld64Linker, LinkSession, PeregrineLinker};
+use hbr_link::{Ld64Linker, LinkKeyConfig, LinkSession, PeregrineLinker};
 
 /// A fresh scratch worktree rooted at `std::env::temp_dir()`.
 pub fn scratch(label: &str) -> PathBuf {
@@ -59,8 +59,9 @@ impl Common {
         self.pgr.clone()
     }
 
-    /// A [`LinkSession`] over this environment.
-    pub fn session(&self) -> LinkSession<'_> {
+    /// A [`LinkSession`] over this environment, keyed through `key_config`
+    /// (HM-26 A2).
+    pub fn session(&self, key_config: LinkKeyConfig) -> LinkSession<'_> {
         LinkSession {
             ld64: Ld64Linker::new(
                 self.ld_path(),
@@ -73,6 +74,7 @@ impl Common {
                 Arc::clone(&self.driver) as Arc<dyn ToolDriver>,
             )),
             journal: &self.journal,
+            key_config,
         }
     }
 
@@ -176,17 +178,27 @@ where
         ),
     ));
     for (path, bytes) in outputs(&root) {
-        let display = path.display().to_string();
+        // The HM-26 argv is root-independent: the `-o` value is the
+        // repo-relative output path, resolved by the driver's cwd.
+        let output_rel = path
+            .strip_prefix(&root)
+            .expect("outputs live under the scratch root")
+            .display()
+            .to_string();
         steps.push(
             ScriptStep::new(
-                &[ld.display().to_string().as_str(), "-o", display.as_str()],
+                &[ld.display().to_string().as_str(), "-o", output_rel.as_str()],
                 ToolResponse::plain(0, Vec::new(), Vec::new()),
             )
             .creates(path.clone(), bytes.clone()),
         );
         steps.push(
             ScriptStep::new(
-                &[pgr.display().to_string().as_str(), "-o", display.as_str()],
+                &[
+                    pgr.display().to_string().as_str(),
+                    "-o",
+                    output_rel.as_str(),
+                ],
                 ToolResponse::plain(0, Vec::new(), Vec::new()),
             )
             .creates(path, bytes),
