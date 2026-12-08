@@ -511,6 +511,49 @@ pub fn key_argv(argv: &[String], value_flags: &[&str]) -> Vec<String> {
     out
 }
 
+/// Builds the peregrine argv for one request (HM-27): the ld64-shaped
+/// body ([`build_ld64_argv`], elements 1-16) followed by the peregrine
+/// tail in the documented order, so an unconfigured request renders the
+/// exact ld64-shaped argv (the two backends share the request surface):
+///
+/// 17. `-cache <dir>` when the peregrine cache lane is configured (the
+///     HM-27 scope: under `<cache>/pgr-cache`, repo-relative);
+/// 18. `-verify` when the strict verifier gate is on (the output is
+///     never created when the gate fails);
+/// 19. `--time-json <path>` when the per-pass wall report is collected
+///     (parsed into `link_phase` events, HM-27 A4);
+/// 20. `--trace <path>` when the Chrome-trace timeline is collected.
+///
+/// Every option path is repo-relative (the caller resolves them against
+/// the worktree root), so the argv stays root-independent (A3).
+///
+/// # Errors
+///
+/// The [`build_ld64_argv`] refusals (an un-synthesizable library kind).
+pub fn build_pgr_argv(
+    tool: &Path,
+    req: &LinkRequest,
+    options: &crate::peregrine::PgrLinkOptions,
+) -> LinkResult<Vec<String>> {
+    let mut argv = build_ld64_argv(tool, req)?;
+    if let Some(cache_dir) = &options.cache_dir {
+        argv.push("-cache".to_owned());
+        argv.push(cache_dir.display().to_string());
+    }
+    if options.verify_gate {
+        argv.push("-verify".to_owned());
+    }
+    if let Some(time_json) = &options.time_json {
+        argv.push("--time-json".to_owned());
+        argv.push(time_json.display().to_string());
+    }
+    if let Some(trace) = &options.trace {
+        argv.push("--trace".to_owned());
+        argv.push(trace.display().to_string());
+    }
+    Ok(argv)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
