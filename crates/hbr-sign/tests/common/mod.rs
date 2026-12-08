@@ -1,5 +1,5 @@
 //! Shared T2 fixtures for the `hbr-sign` tests (§10): a scratch worktree
-//! assembled into a real `HelloApp.app` bundle through the HM-11
+//! assembled into a real `HelloApp.app` bundle through the HM-29
 //! pipeline, so every re-seal runs against the exact tree shape the
 //! builder produces.
 
@@ -18,7 +18,7 @@ pub fn scratch(label: &str) -> PathBuf {
     dir
 }
 
-/// The canonical demo target (the HM-11 fixture set: one application
+/// The canonical demo target (the HM-29 fixture set: one application
 /// target, one nested resource, the §7 bundle identifier).
 pub fn hello_target() -> Target {
     Target {
@@ -50,7 +50,7 @@ pub fn hello_target() -> Target {
 ///
 /// # Panics
 ///
-/// Panics when the HM-11 assembly fails (the fixtures are known-good).
+/// Panics when the HM-29 assembly fails (the fixtures are known-good).
 pub fn assemble_hello(root: &Path, target: &Target, text: &[u8]) -> PathBuf {
     let executable = root.join("build/bin/HelloApp");
     std::fs::create_dir_all(executable.parent().expect("exe parent")).expect("exe dir");
