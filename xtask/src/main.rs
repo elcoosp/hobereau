@@ -1,11 +1,14 @@
-//! The `xtask` binary: `cargo xtask gates` and `cargo xtask docs-check`.
+//! The `xtask` binary: `cargo xtask gates`, `cargo xtask docs-check`,
+//! `cargo xtask codegen` and `cargo xtask release` (HM-32).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use hbr_diag::render_human;
+use hbr_exec::{RealDriver, ToolDriver};
 use xtask::docs_check;
 use xtask::gates;
+use xtask::release::{self, BuildSpec};
 
 /// The repository root: the workspace containing this crate.
 #[must_use]
@@ -16,7 +19,8 @@ pub fn repo_root() -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from("."))
 }
 
-const USAGE: &str = "usage: cargo xtask <gates|docs-check|codegen>";
+const USAGE: &str = "usage: cargo xtask <gates|docs-check|codegen|release \
+<build|checksums|sbom|rebuild-check>>";
 
 /// Regenerates the checked-in `crates/hbr-diag/src/codes.rs` from the
 /// registry (HM-06 A1): adding a code requires editing only the registry.
@@ -48,8 +52,9 @@ fn run_codegen(root: &Path) -> Result<usize, xtask::error::XtaskError> {
 fn main() -> ExitCode {
     let root = repo_root();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let outcome = match args.first().map(String::as_str) {
-        Some("gates") => gates::run_gates_default(&root),
+    let outcome: Result<ExitCode, xtask::error::XtaskError> = match args.first().map(String::as_str)
+    {
+        Some("gates") => gates::run_gates_default(&root).map(|()| ExitCode::SUCCESS),
         Some("docs-check") => docs_check::check(&root).map(|report| {
             println!(
                 "docs-check ok: {} milestones, {} index rows, architecture v2: {}, \
@@ -59,20 +64,151 @@ fn main() -> ExitCode {
                 report.architecture_v2_present,
                 report.archive_v1_present,
             );
+            ExitCode::SUCCESS
         }),
         Some("codegen") => run_codegen(&root).map(|count| {
             println!("codegen ok: wrote {count} code constants to crates/hbr-diag/src/codes.rs");
+            ExitCode::SUCCESS
         }),
+        Some("release") => run_release(&root, &args[1..]),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
         }
     };
     match outcome {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(error) => {
             eprintln!("{}", render_human(&error.diagnostic()));
             ExitCode::FAILURE
         }
     }
+}
+
+/// The parsed `cargo xtask release` flag set (all optional; the defaults
+/// come from the workspace itself).
+struct ReleaseFlags {
+    tag: Option<String>,
+    target: Option<String>,
+    epoch: Option<u64>,
+    dist: Option<PathBuf>,
+}
+
+/// Parses the `--tag/--target/--epoch/--dist` flag pairs; `None` on an
+/// unknown or dangling flag (the caller prints the usage line and exits
+/// with the usage code).
+fn parse_release_flags(args: &[String]) -> Option<ReleaseFlags> {
+    let mut flags = ReleaseFlags {
+        tag: None,
+        target: None,
+        epoch: None,
+        dist: None,
+    };
+    let mut index = 0;
+    while index < args.len() {
+        let value = args.get(index + 1)?;
+        match args[index].as_str() {
+            "--tag" => flags.tag = Some(value.clone()),
+            "--target" => flags.target = Some(value.clone()),
+            "--dist" => flags.dist = Some(PathBuf::from(value)),
+            "--epoch" => flags.epoch = Some(value.parse().ok()?),
+            _ => return None,
+        }
+        index += 2;
+    }
+    Some(flags)
+}
+
+/// Runs one `cargo xtask release <build|checksums|sbom|rebuild-check>`
+/// command (HM-32): every spawn rides the `hbr-exec` [`RealDriver`] seam
+/// (HM-07 A1). The default tag is `v<workspace version>`, the default
+/// epoch is the checked-out commit's (`git log -1 --format=%ct`), the
+/// default dist dir is `dist/`.
+///
+/// # Errors
+///
+/// [`xtask::error::XtaskError::ReleaseStep`] when a build/probe/clean step
+/// fails or a rebuild verdict is not reproducible,
+/// [`xtask::error::XtaskError::RepoFile`] /
+/// [`xtask::error::XtaskError::FrontMatter`] when the workspace manifest
+/// or lockfile cannot serve the pipeline.
+fn run_release(root: &Path, args: &[String]) -> Result<ExitCode, xtask::error::XtaskError> {
+    let driver = RealDriver::new();
+    let mut runner = |request: &hbr_exec::ToolRequest| driver.run(request);
+    let Some(command) = args.first().map(String::as_str) else {
+        eprintln!("{USAGE}");
+        return Ok(ExitCode::from(2));
+    };
+    // The flags trail the subcommand (`release build --tag v0.1.0`).
+    let Some(flags) = parse_release_flags(&args[1..]) else {
+        eprintln!("{USAGE}");
+        return Ok(ExitCode::from(2));
+    };
+    let dist = flags.dist.clone().unwrap_or_else(|| PathBuf::from("dist"));
+    let version = release::workspace_version(root)?;
+    let tag = flags.tag.clone().unwrap_or_else(|| format!("v{version}"));
+    let epoch = match flags.epoch {
+        Some(epoch) => epoch,
+        None => release::commit_epoch(root, &mut runner)?,
+    };
+    let spec = BuildSpec {
+        tag: tag.clone(),
+        source_date_epoch: epoch,
+        package: "hbr-cli",
+        binary: "hobereau",
+    };
+    match command {
+        "build" => {
+            let artifact =
+                release::build_artifact(root, &spec, flags.target.as_deref(), &dist, &mut runner)?;
+            release::write_checksums(&dist)?;
+            let sbom = release::write_sbom(root, &dist, "hobereau", &version)?;
+            let manifest = serde_json::json!({
+                "tag": tag,
+                "source_date_epoch": epoch,
+                "target": flags.target.clone().unwrap_or_else(|| String::from("host")),
+                "artifacts": [artifact],
+                "checksums": release::CHECKSUMS_FILE,
+                "sbom": sbom
+                    .file_name()
+                    .map_or_else(String::new, |name| name.to_string_lossy().to_string()),
+            });
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&manifest).expect("value serializes")
+            );
+        }
+        "checksums" => {
+            let text = release::write_checksums(&dist)?;
+            print!("{text}");
+        }
+        "sbom" => {
+            let path = release::write_sbom(root, &dist, "hobereau", &version)?;
+            println!("sbom written: {}", path.display());
+        }
+        "rebuild-check" => {
+            let verdict = release::rebuild_check(root, &spec, &mut runner)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&verdict).expect("struct serializes")
+            );
+            if !verdict.reproducible {
+                return Err(xtask::error::XtaskError::ReleaseStep {
+                    step: "rebuild-check".to_owned(),
+                    exit: 1,
+                    detail: format!(
+                        "the second build differs ({} != {}): {}",
+                        verdict.digests[0],
+                        verdict.digests[1],
+                        verdict.differing.join(", "),
+                    ),
+                });
+            }
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            return Ok(ExitCode::from(2));
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
