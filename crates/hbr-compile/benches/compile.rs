@@ -10,7 +10,8 @@ use std::sync::Arc;
 use criterion::{Criterion, criterion_group, criterion_main};
 
 use hbr_compile::{
-    ClangUnit, clang_action, clang_compile_argv, normalize_depfile, parse_scan_dependencies,
+    ClangUnit, SwiftUnit, clang_action, clang_compile_argv, normalize_depfile,
+    parse_scan_dependencies, swiftc_action,
 };
 use hbr_fixtures::FakeDriver;
 use hbr_graph::Action as _;
@@ -151,11 +152,60 @@ fn bench_clang_argv_synthesis(c: &mut Criterion) {
     });
 }
 
+/// The HM-25 swift module action over an eight-source module (digest +
+/// preimage hashing across every source), no I/O beyond the source writes
+/// the harness performs once.
+fn bench_swift_key_build(c: &mut Criterion) {
+    let root = std::env::temp_dir().join(format!("hbr-compile-bench-swift-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("Sources/App")).expect("bench root is creatable");
+    let sources: Vec<String> = (0..8)
+        .map(|index| format!("Sources/App/File{index}.swift"))
+        .collect();
+    for (index, source) in sources.iter().enumerate() {
+        std::fs::write(root.join(source), format!("let value{index} = {index}\n"))
+            .expect("bench source is writable");
+    }
+    let config = hbr_compile::CompileConfig {
+        root: root.clone(),
+        driver: Arc::new(FakeDriver::new(Vec::new())),
+        toolchain_fingerprint: "bench-toolchain".to_owned(),
+        sdk_fingerprint: Some("bench-sdk".to_owned()),
+        sdk_root: None,
+        settings_stack: None,
+        env_path: "/usr/bin:/bin".to_owned(),
+        platform: "macos".to_owned(),
+        min_os: "13.0".to_owned(),
+    };
+    let unit = SwiftUnit {
+        module_name: "App".to_owned(),
+        sources: sources.clone(),
+        module_map: None,
+        imported_modules: Vec::new(),
+        min_os: "13.0".to_owned(),
+        platform: "macos".to_owned(),
+        settings: std::collections::BTreeMap::from([
+            ("SWIFT_VERSION".to_owned(), "6.0".to_owned()),
+            ("HEADER_SEARCH_PATHS".to_owned(), "include".to_owned()),
+        ]),
+        parse_as_library: true,
+        num_threads: None,
+    };
+    c.bench_function("swiftc_action_key_build", |b| {
+        b.iter(|| {
+            let action =
+                swiftc_action(black_box(&config), black_box(&unit)).expect("bench unit builds");
+            assert!(action.key().to_string().starts_with("hbr:v1:swiftc:"));
+        });
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 criterion_group!(
     benches,
     bench_depfile,
     bench_scan_parse_and_waves,
     bench_clang_key_build,
-    bench_clang_argv_synthesis
+    bench_clang_argv_synthesis,
+    bench_swift_key_build
 );
 criterion_main!(benches);
