@@ -1,12 +1,16 @@
-//! The `SwiftPM` seam for `hobereau` (milestones/HM-21.md, docs/
-//! ARCHITECTURE.md §A.5 importer lane): the declarative `Package.swift`
-//! subset parser that parses with zero subprocess calls (HM-21 A1), the
-//! `swift package dump-package` fallback driven through the
-//! [`hbr_exec::ToolDriver`] seam with a scrubbed env and cached by
-//! (manifest digest, toolchain fingerprint) (HM-21 A2), unsupported
-//! constructs named with their [`hbr_diag::Span`] (HM-21 A3), the typed
-//! [`PackageDescription`] serde model for the dumped JSON, and the
-//! lowering of the target graph into [`hbr_model::Target`]s.
+//! The `SwiftPM` seam for `hobereau` (milestones/HM-21.md,
+//! milestones/HM-22.md, docs/ARCHITECTURE.md §A.5 importer lane): the
+//! declarative `Package.swift` subset parser that parses with zero
+//! subprocess calls (HM-21 A1), the `swift package dump-package` fallback
+//! driven through the [`hbr_exec::ToolDriver`] seam with a scrubbed env
+//! and cached by (manifest digest, toolchain fingerprint) (HM-21 A2),
+//! unsupported constructs named with their [`hbr_diag::Span`] (HM-21 A3),
+//! the typed [`PackageDescription`] serde model for the dumped JSON, the
+//! lowering of the target graph into [`hbr_model::Target`]s, and the
+//! HM-22 resolution seam: `Package.resolved` v1/v2/v3 pins in one model,
+//! git fetch through the [`hbr_exec::ToolDriver`] seam into
+//! `<cache>/repos`, the verified checkout revision (A1) and the
+//! digest-keyed fetch skip (A3).
 //!
 //! The DAG (§A.5) gives this crate `hbr-diag`, `hbr-model`,
 //! `hbr-toolchain`, `hbr-cas` and `hbr-exec`; the `ToolDriver` trait lives
@@ -17,6 +21,7 @@
 
 mod dump;
 mod error;
+mod fetch;
 mod load;
 mod lower;
 mod manifest;
@@ -28,6 +33,10 @@ pub use dump::{
     PackageDescription, load_package, manifest_digest,
 };
 pub use error::{SwiftpmError, SwiftpmResult};
+pub use fetch::{
+    CheckoutLedger, CheckoutRecord, Resolution, ResolvedDependency, checkout_digest,
+    resolve_checkouts,
+};
 pub use load::{LoadedManifest, ManifestSource, load_manifest};
 pub use lower::lower_package;
 pub use manifest::{
@@ -35,4 +44,4 @@ pub use manifest::{
     ProductDecl, ProductKind, ResourceDecl, ResourceRule, SettingEntry, TargetDecl,
     TargetDependency, TargetKind, UnsupportedReason, parse_manifest,
 };
-pub use resolved::{PackageResolved, Pin, identity_for_url};
+pub use resolved::{PackageResolved, Pin, PinKind, ResolvedVersion, identity_for_url, origin_hash};
