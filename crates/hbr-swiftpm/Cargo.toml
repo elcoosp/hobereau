@@ -17,8 +17,13 @@ hbr-diag = { path = "../hbr-diag" }
 hbr-exec = { path = "../hbr-exec" }
 hbr-model = { path = "../hbr-model" }
 hbr-toolchain = { path = "../hbr-toolchain" }
+# sha2 is on the approved list (ARCHITECTURE.md §3: "only where Apple formats
+# require SHA"). The `Package.resolved` v3 `originHash` is a SwiftPM format
+# hashed with SHA-256 (SwiftPM `Workspace+Dependencies.swift`
+# `computeResolvedFileOriginHash`); HM-22 mirrors the recipe (resolved.rs).
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
