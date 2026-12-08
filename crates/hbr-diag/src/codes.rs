@@ -495,6 +495,16 @@ pub const COMPILE_SOURCE_TYPE_UNSUPPORTED: u16 = 609;
 /// The message template of `HBR-0609` from the registry.
 pub const COMPILE_SOURCE_TYPE_UNSUPPORTED_MESSAGE: &str = "source file type is unsupported: {path}";
 
+/// `HBR-0610` message template.
+pub const COMPILE_SETTING_UNRESOLVED: u16 = 610;
+/// The message template of `HBR-0610` from the registry.
+pub const COMPILE_SETTING_UNRESOLVED_MESSAGE: &str = "build setting failed to expand: {setting}";
+
+/// `HBR-0611` message template.
+pub const COMPILE_TOOL_DIAGNOSTIC: u16 = 611;
+/// The message template of `HBR-0611` from the registry.
+pub const COMPILE_TOOL_DIAGNOSTIC_MESSAGE: &str = "the compile tool emitted a diagnostic: {detail}";
+
 /// `HBR-0701` message template.
 pub const LINK_REQUEST_INVALID: u16 = 701;
 /// The message template of `HBR-0701` from the registry.
