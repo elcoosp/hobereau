@@ -1,0 +1,53 @@
+# git-cliff configuration (HM-32): the release changelog is generated from
+# the Conventional Commits history (ROADMAP C.3) between the release tags —
+# the peregrine precedent. The release workflow renders CHANGELOG.md with
+# this file before publishing.
+
+[changelog]
+# The changelog header.
+header = """
+# Changelog
+
+All notable changes to hobereau are documented here, generated from the
+Conventional Commits history between release tags.
+"""
+# Conventional Commits grouped by type, newest first.
+body = """
+{% if version %}\
+## {{ version }} — {{ timestamp | date(format="%Y-%m-%d") }}
+{% else %}\
+## Unreleased
+{% endif %}\
+{% for group, commits in commits | group_by(attribute="group") %}\
+
+### {{ group | upper_first }}
+
+{% for commit in commits %}\
+- {{ commit.message | upper_first }} ({{ commit.id | truncate(length=7, end="") }})
+{% endfor %}\
+{% endfor %}\n
+"""
+# Trim the leading newline in the template output.
+trim = true
+
+[git]
+# C.3: Conventional Commits; scopes are crate names without the `hbr-`
+# prefix. Unconventional commits still land (under "Other") — the history
+# is never hidden.
+conventional_commits = true
+filter_unconventional = false
+split_commits = false
+protect_breaking_commits = true
+tag_pattern = "v[0-9]*"
+commit_parsers = [
+    { message = "^feat", group = "Features" },
+    { message = "^fix", group = "Bug Fixes" },
+    { message = "^perf", group = "Performance" },
+    { message = "^refactor", group = "Refactoring" },
+    { message = "^doc", group = "Documentation" },
+    { message = "^test", group = "Testing" },
+    { message = "^build", group = "Build" },
+    { message = "^ci", group = "CI" },
+    { message = "^chore|^style|^revert", group = "Miscellaneous" },
+    { message = ".*", group = "Other" },
+]
