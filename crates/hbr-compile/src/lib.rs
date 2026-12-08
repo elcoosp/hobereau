@@ -1,39 +1,46 @@
-//! The compile seam for `hobereau` (docs/ARCHITECTURE.md §12, HM-09): the
-//! swiftc/clang action factories whose [`ActionKey`](hbr_cas) preimages
-//! carry the toolchain fingerprint, the normalized argv and the sorted
-//! input digests (A3), the `.d` dependency-file normalization that feeds
+//! The compile seam for `hobereau` (Architecture v2 A.6 "Tools"; the clang
+//! action factory is HM-24): the settings-driven clang argv synthesis and
+//! PCH actions whose [`ActionKey`](hbr_cas) preimages carry the toolchain
+//! fingerprint, the normalized argv and the sorted input digests (A1), the
+//! repo-relative argv whose checkout path appears only inside the two
+//! prefix-map flags (A2), the `.d` dependency-file normalization that feeds
 //! header invalidation — a header edit changes exactly the dependent
-//! translation units' keys (A1) — and the explicit-module scan graph
-//! (`swift-frontend -frontend -scan-dependencies` JSON → topological
-//! waves → `-explicit-swift-module-map-file`, `-Xcc -fmodule-file=`) where
-//! cycles fail closed with an HBR diagnostic (A2).
+//! translation units' keys — the prefix-header PCH actions whose dependents
+//! invalidate exactly when the prefix header or its includes change (A4),
+//! the tool-diagnostic parser ([`parse_tool_diagnostics`], spans included),
+//! and the `compile_commands.json` fragment emission for HM-106.
 //!
-//! Every tool invocation rides the §5.4 [`hbr_toolchain::ToolDriver`]
-//! seam with a §6-
-//! scrubbed env; actions emit their compile products as CAS payloads.
-//! The DAG (§3) allows only `hbr-diag`, `hbr-fs`, `hbr-cas`, `hbr-graph`,
-//! `hbr-model` and `hbr-toolchain` dependencies; the `ToolDriver` trait
-//! reaches this crate through the `hbr-toolchain` re-export. Per the §5.6
-//! rule the factories' consumer entry point takes the canonical
+//! Every tool invocation rides the [`hbr_toolchain::ToolDriver`] seam with
+//! a §6-scrubbed env (`EnvPolicy`, `ZERO_AR_DATE=1` included); actions
+//! emit their compile products as CAS payloads. The A.5 dependency rules
+//! allow only `hbr-diag`, `hbr-fs`, `hbr-cas`, `hbr-graph`, `hbr-model` and
+//! `hbr-toolchain` dependencies; the `ToolDriver` trait reaches this crate
+//! through the `hbr-toolchain` re-export. Per the A.5 model rule the
+//! factories' consumer entry point takes the canonical
 //! [`hbr_model::Target`], never importer types.
 //!
-//! FENCE (phase 2, not implemented here): Swift ABI-boundary pruning,
-//! .swiftdeps tier-2 keying, per-file cross-module pruning.
+//! FENCE (HM-24): no explicit PCM / module dependency handling (HM-42);
+//! `CLANG_ENABLE_MODULES` maps onto the single `-fmodules` flag only.
 
 #![deny(missing_docs)]
 
 mod actions;
+mod clang;
 mod depfile;
+mod diagnostics;
 mod error;
 mod filemap;
 mod scan;
 mod target;
 
 pub use actions::{
-    ClangAction, ClangUnit, CompileConfig, ScanAction, SwiftModuleAction, SwiftUnit, clang_action,
-    scan_action, swift_module_actions, swiftc_action,
+    ClangAction, ClangUnit, CompileConfig, PchAction, PchInput, PchUnit, ScanAction,
+    SwiftModuleAction, SwiftcAction, clang_action, pch_action, scan_action, swift_module_actions,
+    swiftc_action,
 };
+pub use clang::{ClangCompilePlan, CompileCommandFragment, clang_compile_argv, source_language};
 pub use depfile::normalize_depfile;
+pub use diagnostics::parse_tool_diagnostics;
 pub use error::{CompileError, CompileResult};
 pub use filemap::{module_map_file, output_file_map};
 pub use scan::{ModuleScanGraph, ModuleScanNode, parse_scan_dependencies};
