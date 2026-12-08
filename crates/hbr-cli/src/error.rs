@@ -1,10 +1,10 @@
 //! The `hbr-cli` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0901`…`HBR-0906`, the append-only registry 09xx block, HM-30).
-//! Diagnostics raised by the workspace crates ride through unchanged in
-//! [`CliError::Failure`] — the registry code is theirs. `HBR-0903`
-//! (verify mirror) stays registered from the pre-HM-30 surface; the
-//! verify command lands with HM-31 and will consume it again — codes are
-//! never removed or reused.
+//! (`HBR-0901`…`HBR-0909`, the append-only registry 09xx block, HM-30 and
+//! HM-31). Diagnostics raised by the workspace crates ride through
+//! unchanged in [`CliError::Failure`] — the registry code is theirs.
+//! `HBR-0903` (verify mirror) was registered by the pre-HM-30 surface and
+//! is consumed again by the HM-31 verify command — codes are never
+//! removed or reused.
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -15,12 +15,20 @@ mod codes {
     /// `HBR-0902`: the build orchestration failed (package lowering,
     /// source materialization, request assembly).
     pub const ORCHESTRATION: u16 = 902;
+    /// `HBR-0903`: the verify command's scratch mirror failed to prepare.
+    pub const VERIFY_MIRROR: u16 = 903;
     /// `HBR-0904`: the clean command failed to remove repo state.
     pub const CLEAN_FAILED: u16 = 904;
     /// `HBR-0905`: the CLI usage is invalid (exit code 2).
     pub const USAGE: u16 = 905;
     /// `HBR-0906`: a cache command (stats/gc/verify) failed.
     pub const CACHE_FAILED: u16 = 906;
+    /// `HBR-0907`: the why query matched no build evidence.
+    pub const WHY_UNMATCHED: u16 = 907;
+    /// `HBR-0908`: the diff artifacts are unreadable or unsupported.
+    pub const DIFF_UNREADABLE: u16 = 908;
+    /// `HBR-0909`: explain was asked for an unregistered code.
+    pub const EXPLAIN_UNKNOWN_CODE: u16 = 909;
 }
 
 /// Errors raised by the `hobereau` CLI while wiring the workspace crates.
@@ -46,6 +54,38 @@ pub enum CliError {
     CleanFailed {
         /// What could not be removed.
         detail: String,
+    },
+    /// The verify command's scratch mirror failed to prepare
+    /// (`HBR-0903`): the package inputs could not be copied to the fresh
+    /// checkout root the mirror build runs in.
+    #[error("verify mirror failed: {detail}")]
+    VerifyMirror {
+        /// What the mirror could not do.
+        detail: String,
+    },
+    /// The why query matched no build evidence (`HBR-0907`): no state
+    /// record, journal event or input token carries the queried target,
+    /// file or action id.
+    #[error("no build evidence matches the query: {query}")]
+    WhyUnmatched {
+        /// The query that matched nothing.
+        query: String,
+    },
+    /// The diff artifacts are unreadable or unsupported (`HBR-0908`): a
+    /// path is missing, a file pair is not Mach-O, or the pair mixes a
+    /// file with a directory.
+    #[error("diff cannot read the artifacts: {detail}")]
+    DiffUnreadable {
+        /// What the differ rejected.
+        detail: String,
+    },
+    /// explain was asked for an unregistered code (`HBR-0909`): the text
+    /// parses as `HBR-xxxx` but the append-only registry has no entry
+    /// under it.
+    #[error("no diagnostic is registered under {code}")]
+    ExplainUnknownCode {
+        /// The code the registry does not carry.
+        code: String,
     },
     /// The CLI usage is invalid (`HBR-0905`, exit code 2).
     #[error("usage error: {detail}")]
@@ -92,12 +132,46 @@ impl CliError {
                  failing; the global cache is never touched by clean",
                 detail.clone(),
             ),
+            CliError::VerifyMirror { detail } => plain(
+                codes::VERIFY_MIRROR,
+                format!("verify mirror failed: {detail}"),
+                "the scratch mirror copies package inputs (Package.swift, sources, resources) \
+                 into a fresh root; check disk space and permissions",
+                detail.clone(),
+            ),
+            CliError::WhyUnmatched { query } => plain(
+                codes::WHY_UNMATCHED,
+                format!("no build evidence matches the query: {query}"),
+                "run `hobereau build` first — why reads the per-repo state and the build \
+                 journals; query a target name (HelloApp), a repo-relative file \
+                 (Sources/HelloApp/Hello.swift) or an action id (swiftc:<module>, \
+                 scan:<module>, link:<target>, bundle:<target>)",
+                query.clone(),
+            ),
+            CliError::DiffUnreadable { detail } => plain(
+                codes::DIFF_UNREADABLE,
+                format!("diff cannot read the artifacts: {detail}"),
+                "diff compares two repo-relative files (Mach-O, parsed headers, load \
+                 commands, sections and symbols) or two directories (bundle trees); check \
+                 both paths exist under the worktree root and form a file pair or a \
+                 directory pair",
+                detail.clone(),
+            ),
+            CliError::ExplainUnknownCode { code } => plain(
+                codes::EXPLAIN_UNKNOWN_CODE,
+                format!("no diagnostic is registered under {code}"),
+                "the registered codes live in crates/hbr-diag/registry.toml with their \
+                 owning blocks; explain prints the long-form text for every registered \
+                 HBR-xxxx code",
+                code.clone(),
+            ),
             CliError::Usage { detail } => plain(
                 codes::USAGE,
                 format!("usage error: {detail}"),
                 "run `hobereau <command> --help` for the exact surface: doctor | plan | \
-                 build | clean | cache (stats | gc | verify) with --repo, --json, --dry-run, \
-                 --jobs, --linker, --verify-cas, --verbose",
+                 build | clean | cache (stats | gc | verify) | verify | why | graph | \
+                 diff | explain with --repo, --json, --dry-run, --jobs, --linker, \
+                 --verify-cas, --verbose",
                 detail.clone(),
             ),
             CliError::CacheFailed { detail } => plain(
@@ -139,7 +213,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(CliError, &str); 6] = [
+        let cases: [(CliError, &str); 9] = [
             (
                 CliError::ManifestInvalid {
                     detail: "no [project]".to_owned(),
@@ -151,6 +225,12 @@ mod tests {
                     detail: "no sources".to_owned(),
                 },
                 "HBR-0902",
+            ),
+            (
+                CliError::VerifyMirror {
+                    detail: "copy failed".to_owned(),
+                },
+                "HBR-0903",
             ),
             (
                 CliError::CleanFailed {
@@ -171,17 +251,39 @@ mod tests {
                 "HBR-0906",
             ),
             (
-                CliError::Failure(Diagnostic::new(
-                    Code::new(601),
-                    "source unreadable",
-                    "check the file",
-                )),
-                "HBR-0601",
+                CliError::WhyUnmatched {
+                    query: "Nope".to_owned(),
+                },
+                "HBR-0907",
+            ),
+            (
+                CliError::DiffUnreadable {
+                    detail: "not mach-o".to_owned(),
+                },
+                "HBR-0908",
+            ),
+            (
+                CliError::ExplainUnknownCode {
+                    code: "HBR-9999".to_owned(),
+                },
+                "HBR-0909",
             ),
         ];
         for (error, code) in cases {
             assert_eq!(error.diagnostic().code().to_string(), code);
         }
+        assert_eq!(
+            CliError::Failure(Diagnostic::new(
+                Code::new(601),
+                "source unreadable",
+                "check the file"
+            ))
+            .diagnostic()
+            .code()
+            .to_string(),
+            "HBR-0601",
+            "foreign diagnostics keep their own registered code"
+        );
         assert_eq!(
             CliError::Usage {
                 detail: String::new()
