@@ -1,6 +1,6 @@
-//! HM-12 CLI benchmarks (criterion, `sample_size(10)` per §10): the
-//! §5.4-free plan-dump path over a materialized target (the wiring the
-//! binary does per invocation).
+//! HM-30 CLI benchmarks (criterion, `sample_size(10)` per the repo
+//! convention): the tool-free plan-dump wiring and the no-change rebuild
+//! fast path (A2) over a materialized fixture.
 
 use std::collections::BTreeMap;
 use std::hint::black_box;
@@ -11,6 +11,7 @@ use criterion::{Criterion, criterion_group, criterion_main};
 
 use hbr_cli::pipeline::Pipeline;
 use hbr_exec::ToolDriver;
+use hbr_fixtures::FakeDriver;
 use hbr_link::BackendConfig;
 
 /// A pipeline over a scratch root with the no-op driver: `plan` invokes no
@@ -57,6 +58,7 @@ let package = Package(
         cache_dir: root.join("cache"),
         backend: BackendConfig::Auto,
         verify_cas: false,
+        progress: None,
     };
     (root, pipeline)
 }
@@ -93,5 +95,103 @@ fn bench_plan_wiring(c: &mut Criterion) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-criterion_group!(benches, bench_plan_wiring);
+/// The rebuild bench: one warm build through the fake tools, then the
+/// timed no-change rebuild — cache lookups, digest checks, state write
+/// and the bundle replay, with zero tool invocations (A2's fast path).
+fn bench_no_change_rebuild(c: &mut Criterion) {
+    let (root, pipeline, fake, warm_count) = rebuild_bench_setup();
+    c.bench_function("no_change_rebuild_one_module", |b| {
+        b.iter(|| {
+            let value = hbr_cli::pipeline::build(black_box(&pipeline)).expect("rebuild");
+            assert_eq!(
+                value["targets"][0]["bundle_cache"].as_str().expect("cache"),
+                "hit",
+                "the rebuild replays the bundle"
+            );
+            assert_eq!(
+                fake.invocations().len(),
+                warm_count,
+                "the rebuild invokes zero tools (A2)"
+            );
+        });
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The rebuild bench fixture: one one-file module, a fake developer dir
+/// and the scripted fake tools (the same shape the T2 tests use). Returns
+/// the warm build's invocation count — the rebuild must not add one.
+fn rebuild_bench_setup() -> (PathBuf, Pipeline, Arc<FakeDriver>, usize) {
+    let root = std::env::temp_dir().join(format!("hbr-cli-bench-rebuild-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("bench root");
+    let package = r#"// swift-tools-version:5.9
+import PackageDescription
+let package = Package(
+    name: "BenchApp",
+    platforms: [.macOS(.v13)],
+    targets: [.executableTarget(name: "BenchApp")]
+)
+"#;
+    std::fs::write(root.join("Package.swift"), package).expect("Package.swift");
+    std::fs::write(
+        root.join("hobereau.toml"),
+        "[project]\nname = \"BenchApp\"\nplatforms = [\"macos\"]\nmin_os = \"13.0\"\nbundle_identifier = \"dev.elcoosp.bench\"\n\n[build]\njobs = 2\n",
+    )
+    .expect("hobereau.toml");
+    let source = root.join("Sources/BenchApp/main.swift");
+    std::fs::create_dir_all(source.parent().expect("source dir")).expect("dir");
+    std::fs::write(&source, "// one module\n").expect("source");
+
+    let developer_dir = root.join("fake-dev");
+    let usr_bin = developer_dir.join("Toolchains/XcodeDefault.xctoolchain/usr/bin");
+    std::fs::create_dir_all(&usr_bin).expect("dev dir");
+    for tool in ["swiftc", "clang", "ld"] {
+        std::fs::write(usr_bin.join(tool), b"fake").expect("tool");
+    }
+    let ld = usr_bin.join("ld");
+    let object = hbr_fixtures::macho_object(b"BenchApp compile product").expect("fixture fits");
+    let binary = hbr_fixtures::macho_object(b"BenchApp linked binary").expect("fixture fits");
+    let ld_pattern = ld.display().to_string();
+    let fake = Arc::new(FakeDriver::new(vec![
+        hbr_fixtures::ScriptStep::new(
+            &["swiftc", "-module-name"],
+            hbr_exec::ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates("build/BenchApp/Sources/BenchApp/main.o", object)
+        .creates("build/BenchApp/BenchApp.swiftmodule", b"interface".to_vec()),
+        hbr_fixtures::ScriptStep::new(
+            &[ld_pattern.as_str(), "-o"],
+            hbr_exec::ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates("build/bin/BenchApp", binary),
+    ]));
+
+    let env = BTreeMap::from([
+        (
+            "HBR_DEVELOPER_DIR".to_owned(),
+            developer_dir.display().to_string(),
+        ),
+        (
+            "HBR_CACHE_DIR".to_owned(),
+            root.join("cache").display().to_string(),
+        ),
+    ]);
+    let pipeline = Pipeline {
+        root: root.clone(),
+        driver: Arc::clone(&fake) as Arc<dyn ToolDriver>,
+        env,
+        jobs: 2,
+        cache_dir: root.join("cache"),
+        backend: BackendConfig::Auto,
+        verify_cas: false,
+        progress: None,
+    };
+    let first = hbr_cli::pipeline::build(&pipeline).expect("the warm build");
+    assert_eq!(first["targets"][0]["bundle_cache"], "miss");
+    let warm_count = fake.invocations().len();
+    (root, pipeline, fake, warm_count)
+}
+
+criterion_group!(benches, bench_plan_wiring, bench_no_change_rebuild);
 criterion_main!(benches);
