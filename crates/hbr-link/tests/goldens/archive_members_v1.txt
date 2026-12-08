@@ -1,0 +1,3 @@
+alpha.o
+beta-longer-than-fifteen-chars.o
+gamma.o
