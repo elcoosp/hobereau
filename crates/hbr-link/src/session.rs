@@ -2,18 +2,21 @@
 //! (docs/ARCHITECTURE.md §5.5): `auto` prefers a green peregrine probe and
 //! falls back to ld64 with an explicit reason event; explicit
 //! `backend = "peregrine"` fails closed (A1); every link journals its
-//! backend (A2); `verify` double-links and compares digests (A3).
+//! backend and its A.6 link key (HM-26 A2); `verify` double-links and
+//! compares digests (A3).
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::str::FromStr;
 
+use hbr_cas::ActionKey;
 use hbr_diag::Diagnostic;
 use hbr_events::{Event, EventSink, Journal};
 use hbr_fixtures::FixtureSet;
 use serde_json::Value;
 
 use crate::error::LinkError;
+use crate::key::{LinkKeyConfig, link_key};
 use crate::ld64::Ld64Linker;
 use crate::linker::{LinkOutput, Linker, LinkerId};
 use crate::peregrine::PeregrineLinker;
@@ -52,8 +55,22 @@ impl FromStr for BackendConfig {
     }
 }
 
-/// One journaled linking context: both linkers and the hbr-events journal
-/// (ADR-0007). The policy (§5.5) lives in [`LinkSession::link`].
+impl BackendConfig {
+    /// The canonical §7 name (`auto | peregrine | ld64`), the key's
+    /// `backend` setting and the journal's backend evidence.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            BackendConfig::Auto => "auto",
+            BackendConfig::Peregrine => "peregrine",
+            BackendConfig::Ld64 => "ld64",
+        }
+    }
+}
+
+/// One journaled linking context: both linkers, the hbr-events journal
+/// (ADR-0007) and the A.6 key identity inputs (HM-26). The policy (§5.5)
+/// lives in [`LinkSession::link`].
 pub struct LinkSession<'a> {
     /// The Apple ld64 backend.
     pub ld64: Ld64Linker,
@@ -62,6 +79,10 @@ pub struct LinkSession<'a> {
     /// The journal sink for this build (the build id rides on the
     /// journal's envelope, not on the session).
     pub journal: &'a Journal,
+    /// The link key identity inputs (HM-26 A2): root, fingerprints and
+    /// the configured backend. Every journalled `action_start`/`action_end`
+    /// event carries the key computed from these.
+    pub key_config: LinkKeyConfig,
 }
 
 impl LinkSession<'_> {
@@ -87,25 +108,26 @@ impl LinkSession<'_> {
         });
     }
 
-    /// Emits the typed start event plus the backend evidence. Journal
-    /// emits never fail; io failures are observational (`HBR-1102`) and
-    /// never change the link verdict.
-    fn journal_start(&self, backend: &str, output: &Path) {
+    /// Emits the typed start event (carrying the HM-26 A2 key) plus the
+    /// backend evidence. Journal emits never fail; io failures are
+    /// observational (`HBR-1102`) and never change the link verdict.
+    fn journal_start(&self, backend: &str, key: &ActionKey, output: &Path) {
         self.journal.emit(Event::ActionStart {
             action_id: Self::action_id(output),
             domain: "link".to_owned(),
-            key: String::new(),
+            key: key.to_string(),
             deps: Vec::new(),
         });
         self.journal_backend(backend, "start", output);
     }
 
-    /// Emits the typed end event plus the backend evidence (A2).
-    fn journal_end(&self, backend: &str, output: &Path) {
+    /// Emits the typed end event (carrying the HM-26 A2 key) plus the
+    /// backend evidence (A2).
+    fn journal_end(&self, backend: &str, key: &ActionKey, output: &Path) {
         self.journal.emit(Event::ActionEnd {
             action_id: Self::action_id(output),
             domain: "link".to_owned(),
-            key: String::new(),
+            key: key.to_string(),
             dur_ms: 0,
         });
         self.journal_backend(backend, "end", output);
@@ -129,18 +151,37 @@ impl LinkSession<'_> {
         });
     }
 
-    /// Runs `linker` with the backend journalled on start and end (A2:
-    /// "every link journals backend").
+    /// Computes the request's A.6 link key (HM-26 A2) or fails closed:
+    /// a link whose key cannot be built must not run ungoverned. The
+    /// failure is journalled.
+    fn link_key_or_fail(&self, req: &LinkRequest) -> Result<ActionKey, Diagnostic> {
+        match link_key(req, &self.key_config) {
+            Ok(key) => Ok(key),
+            Err(error) => {
+                let diagnostic = error.diagnostic();
+                self.journal_diagnostic(
+                    &diagnostic.code().to_string(),
+                    diagnostic.message(),
+                    &req.output,
+                );
+                Err(diagnostic)
+            }
+        }
+    }
+
+    /// Runs `linker` with the backend and the A.6 key journalled on
+    /// start and end (A2: "every link journals backend", HM-26: the key).
     fn run(
         &self,
         backend: &str,
         linker: &dyn Linker,
         req: &LinkRequest,
+        key: &ActionKey,
     ) -> Result<LinkOutput, Diagnostic> {
-        self.journal_start(backend, &req.output);
+        self.journal_start(backend, key, &req.output);
         match linker.link(req) {
             Ok(output) => {
-                self.journal_end(backend, &req.output);
+                self.journal_end(backend, key, &req.output);
                 Ok(output)
             }
             Err(diagnostic) => {
@@ -158,9 +199,10 @@ impl LinkSession<'_> {
     ///
     /// # Errors
     ///
-    /// A [`Diagnostic`] with a registered HBR code: `HBR-0703` when a
-    /// forced peregrine probe fails (A1, fail closed), `HBR-0705`/`HBR-0706`
-    /// for tool/output failures, `HBR-0701` for invalid requests.
+    /// A [`Diagnostic`] with a registered HBR code: `HBR-0701` for an
+    /// invalid request, `HBR-0709` when the key cannot be built (fail
+    /// closed, HM-26), `HBR-0703` when a forced peregrine probe fails
+    /// (A1, fail closed), `HBR-0705`/`HBR-0706` for tool/output failures.
     pub fn link(
         &self,
         config: BackendConfig,
@@ -169,26 +211,33 @@ impl LinkSession<'_> {
     ) -> Result<LinkOutput, Diagnostic> {
         req.validate().map_err(|e| e.diagnostic())?;
         match config {
-            BackendConfig::Ld64 => self.run(LinkerId::Ld64.as_str(), &self.ld64, req),
-            BackendConfig::Auto => match &self.peregrine {
-                Some(peregrine) => match peregrine.probe(fx) {
-                    // Green probe: peregrine is the chosen backend.
-                    Ok(_) => self.run(LinkerId::Peregrine.as_str(), peregrine, req),
-                    // Fallback carries an explicit reason event (A2).
-                    Err(probe_error) => {
-                        self.journal_fallback(
-                            LinkerId::Ld64.as_str(),
-                            probe_error.message(),
-                            &req.output,
-                        );
-                        self.run(LinkerId::Ld64.as_str(), &self.ld64, req)
-                    }
-                },
-                // No pgr located: ld64 without a fallback event — there was
-                // never a peregrine candidate to fall back from.
-                None => self.run(LinkerId::Ld64.as_str(), &self.ld64, req),
-            },
+            BackendConfig::Ld64 => {
+                let key = self.link_key_or_fail(req)?;
+                self.run(LinkerId::Ld64.as_str(), &self.ld64, req, &key)
+            }
+            BackendConfig::Auto => {
+                let key = self.link_key_or_fail(req)?;
+                match &self.peregrine {
+                    Some(peregrine) => match peregrine.probe(fx) {
+                        // Green probe: peregrine is the chosen backend.
+                        Ok(_) => self.run(LinkerId::Peregrine.as_str(), peregrine, req, &key),
+                        // Fallback carries an explicit reason event (A2).
+                        Err(probe_error) => {
+                            self.journal_fallback(
+                                LinkerId::Ld64.as_str(),
+                                probe_error.message(),
+                                &req.output,
+                            );
+                            self.run(LinkerId::Ld64.as_str(), &self.ld64, req, &key)
+                        }
+                    },
+                    // No pgr located: ld64 without a fallback event — there was
+                    // never a peregrine candidate to fall back from.
+                    None => self.run(LinkerId::Ld64.as_str(), &self.ld64, req, &key),
+                }
+            }
             BackendConfig::Peregrine => {
+                let key = self.link_key_or_fail(req)?;
                 let Some(peregrine) = &self.peregrine else {
                     return Err(LinkError::ProbeFailed {
                         detail: "no peregrine binary was located".to_owned(),
@@ -204,7 +253,7 @@ impl LinkSession<'_> {
                     );
                     return Err(probe_error);
                 }
-                self.run(LinkerId::Peregrine.as_str(), peregrine, req)
+                self.run(LinkerId::Peregrine.as_str(), peregrine, req, &key)
             }
         }
     }
