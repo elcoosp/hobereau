@@ -1,6 +1,7 @@
 //! Deterministic `output-file-map.json` and explicit-module map synthesis
 //! (docs/ARCHITECTURE.md §12 HM-09: "output-file-map …
-//! `-explicit-swift-module-map-file`, `-Xcc -fmodule-file=`").
+//! `-explicit-swift-module-map-file`, `-Xcc -fmodule-file=`"; the five
+//! entry kinds and the primary-file module interface are HM-25).
 
 use std::collections::BTreeMap;
 
@@ -11,28 +12,40 @@ use crate::scan::ModuleScanGraph;
 /// The deterministic output layout prefix for a module's build products.
 const MODULE_OUT_PREFIX: &str = "build";
 
-/// Renders the `output-file-map.json` for one Swift module (§12 HM-09):
-/// every source maps to its object and dependency-file paths, in a
-/// canonical sorted serialization (a `BTreeMap` emits sorted keys). Paths
-/// are repo-relative; the tool runs with the worktree root as cwd, so the
-/// map stays hermetic and two different checkout roots render it
-/// identically.
+/// Renders the `output-file-map.json` for one Swift module (§12 HM-09;
+/// entry kinds per HM-25 scope: "object, swiftmodule, swiftdeps,
+/// dependencies, diagnostics … deterministic and tokenized"): every source
+/// maps to its object, swiftdeps, dependencies and diagnostics paths, and
+/// the module interface (`swiftmodule`) rides the primary source — the
+/// first source in sorted order, so the choice is a pure function of the
+/// source list — when `interface` names the module. Serialized with sorted
+/// keys (a `BTreeMap`). Paths are repo-relative; the tool runs with the
+/// worktree root as cwd, so the map stays hermetic and two different
+/// checkout roots render it byte-identically (HM-25 A2).
 ///
 /// Object paths are `build/<module>/<source stem>.o` (the `.swift`
 /// extension is replaced, directories preserved), so distinct sources never
 /// collide and the layout is a pure function of the source list.
 #[must_use]
-pub fn output_file_map(module_name: &str, sources: &[String]) -> String {
+pub fn output_file_map(module_name: &str, sources: &[String], interface: Option<&str>) -> String {
     let mut map = BTreeMap::new();
+    let primary = sources.iter().min();
     for source in sources {
         let stem = source.trim_end_matches(".swift");
-        map.insert(
-            source.clone(),
-            json!({
-                "object": format!("{MODULE_OUT_PREFIX}/{module_name}/{stem}.o"),
-                "dependencies": format!("{MODULE_OUT_PREFIX}/{module_name}/{stem}.d"),
-            }),
-        );
+        let mut entry = json!({
+            "object": format!("{MODULE_OUT_PREFIX}/{module_name}/{stem}.o"),
+            "swiftdeps": format!("{MODULE_OUT_PREFIX}/{module_name}/{stem}.swiftdeps"),
+            "dependencies": format!("{MODULE_OUT_PREFIX}/{module_name}/{stem}.d"),
+            "diagnostics": format!("{MODULE_OUT_PREFIX}/{module_name}/{stem}.dia"),
+        });
+        if Some(source) == primary
+            && let Some(interface_module) = interface
+        {
+            entry["swiftmodule"] = json!(format!(
+                "{MODULE_OUT_PREFIX}/{interface_module}/{interface_module}.swiftmodule"
+            ));
+        }
+        map.insert(source.clone(), entry);
     }
     serde_json::to_string(&map).unwrap_or_else(|e| {
         // Keys are plain strings and values are serde_json values; this
@@ -70,8 +83,8 @@ mod tests {
             "Sources/App/main copy.swift".to_owned(),
             "Sources/App/Zed.swift".to_owned(),
         ];
-        let first = output_file_map("App", &sources);
-        let second = output_file_map("App", &sources);
+        let first = output_file_map("App", &sources, Some("App"));
+        let second = output_file_map("App", &sources, Some("App"));
         assert_eq!(first, second, "the map is a pure function of its inputs");
         let map: serde_json::Map<String, serde_json::Value> =
             serde_json::from_str(&first).expect("the map is valid JSON");
@@ -88,6 +101,30 @@ mod tests {
         let entry = &map["Sources/App/main.swift"];
         assert_eq!(entry["object"], "build/App/Sources/App/main.o");
         assert_eq!(entry["dependencies"], "build/App/Sources/App/main.d");
+    }
+
+    #[test]
+    fn the_module_interface_rides_the_primary_source_only() {
+        let sources = vec![
+            "Sources/App/b.swift".to_owned(),
+            "Sources/App/a.swift".to_owned(),
+        ];
+        let map: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&output_file_map("App", &sources, Some("App")))
+                .expect("the map is valid JSON");
+        assert_eq!(
+            map["Sources/App/a.swift"]["swiftmodule"], "build/App/App.swiftmodule",
+            "the first sorted source carries the interface"
+        );
+        assert!(
+            map["Sources/App/b.swift"].get("swiftmodule").is_none(),
+            "non-primary sources carry no swiftmodule entry"
+        );
+        // Without an interface module no entry carries a swiftmodule path.
+        let plain: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&output_file_map("App", &sources, None))
+                .expect("the map is valid JSON");
+        assert!(plain["Sources/App/a.swift"].get("swiftmodule").is_none());
     }
 
     #[test]
