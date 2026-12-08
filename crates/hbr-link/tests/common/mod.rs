@@ -20,17 +20,17 @@ pub fn scratch(label: &str) -> PathBuf {
 }
 
 /// The fake ld path, mirroring §5.5's developer-dir layout.
-fn ld_path(root: &Path) -> PathBuf {
+pub fn ld_path(root: &Path) -> PathBuf {
     root.join("Toolchains/XcodeDefault.xctoolchain/usr/bin/ld")
 }
 
 /// The fake pgr path (§5.5: config → `HBR_PGR` → `PATH`).
-fn pgr_path(root: &Path) -> PathBuf {
+pub fn pgr_path(root: &Path) -> PathBuf {
     root.join("tools/pgr")
 }
 
 /// The linked-output bytes the fake driver writes: a real Mach-O object.
-fn linked_bytes(tag: &str) -> Vec<u8> {
+pub fn linked_bytes(tag: &str) -> Vec<u8> {
     macho_object(format!("{tag} text section").as_bytes()).expect("fixture fits")
 }
 
