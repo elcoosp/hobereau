@@ -1,6 +1,6 @@
 [package]
 name = "hbr-cli"
-description = "The hobereau binary: doctor/plan/build/clean/cache over the hermetic, content-addressed action graph (HM-30)"
+description = "The hobereau binary: doctor/plan/build/clean/cache/verify/why/graph/diff/explain over the hermetic, content-addressed action graph (HM-30, HM-31)"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -27,6 +27,10 @@ hbr-link = { path = "../hbr-link" }
 hbr-model = { path = "../hbr-model" }
 hbr-swiftpm = { path = "../hbr-swiftpm" }
 hbr-toolchain = { path = "../hbr-toolchain" }
+# The HM-31 artifact differ reads Mach-O symbol tables through the
+# approved read-only `object` crate (A.5 approved list; the raw header
+# and load-command walk is byte-level in src/diff.rs).
+object = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
