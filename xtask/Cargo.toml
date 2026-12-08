@@ -15,6 +15,24 @@ workspace = true
 hbr-diag = { path = "../crates/hbr-diag" }
 hbr-exec = { path = "../crates/hbr-exec" }
 thiserror = { workspace = true }
+# HM-32 release pipeline: `sha2` writes the SHA256SUMS manifest the
+# installer verifies (SHA-256 is the checksum-file convention; approved,
+# ARCHITECTURE.md §3), `toml` + `serde` parse the workspace Cargo.lock the
+# SBOM enumerates, `serde_json` renders the CycloneDX document. All four
+# are workspace-approved dependencies already used elsewhere.
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+toml = { workspace = true }
 
 [dev-dependencies]
 blake3 = { workspace = true }
+# HM-32: the release tests share the golden-file harness (compare-or-update
+# behind HBR_UPDATE_GOLDENS) with the product crates.
+hbr-fixtures = { path = "../crates/hbr-fixtures" }
+
+[features]
+# The A.12 real-tool tier gate (HM-32 A1's byte-identity clause is a full
+# release build run twice): `cargo test -p xtask --features corpus -- --ignored`
+# runs it locally; the release workflow runs the same pipeline on tags.
+corpus = []
