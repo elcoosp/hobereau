@@ -1,5 +1,5 @@
 //! The `hbr-swiftpm` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0501`…`HBR-0512`, docs/ARCHITECTURE.md §A.10).
+//! (`HBR-0501`…`HBR-0516`, docs/ARCHITECTURE.md §A.10).
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -36,6 +36,19 @@ mod codes {
     /// `HBR-0512`: the `Package.resolved` v3 `originHash` does not match
     /// the manifest dependency set (HM-22 scope: mismatch warns).
     pub const ORIGIN_HASH_MISMATCH: u16 = 512;
+    /// `HBR-0513`: source discovery failed — no target sources under the
+    /// declared path or a predefined root, or mixed-language sources
+    /// (HM-23 A2; mixed-language stays fenced until HM-43).
+    pub const SOURCE_DISCOVERY_FAILED: u16 = 513;
+    /// `HBR-0514`: a settings member requires a newer tools version than
+    /// the manifest declares (HM-23 A4: never silently apply).
+    pub const TOOLS_VERSION_GATE: u16 = 514;
+    /// `HBR-0515`: a settings member is outside the phase-1 settings
+    /// mapping (HM-23 scope: fail closed, never dropped).
+    pub const SETTINGS_MEMBER_UNSUPPORTED: u16 = 515;
+    /// `HBR-0516`: one file is covered by two resource rules (HM-23 A1:
+    /// nested declarations inside a declared directory).
+    pub const RESOURCE_RULE_DUPLICATE: u16 = 516;
 }
 
 /// Errors raised by `hbr-swiftpm` loading and lowering. Every variant maps
@@ -129,6 +142,37 @@ pub enum SwiftpmError {
         /// The stored and recomputed hashes.
         detail: String,
     },
+    /// Source discovery cannot produce a target source list (HM-23 A2): no
+    /// sources under the declared path or any predefined root, an invalid
+    /// declared path, or mixed Swift and C-family sources (fenced until
+    /// HM-43).
+    #[error("source discovery failed: {detail}")]
+    SourceDiscovery {
+        /// The offending target and why discovery stopped.
+        detail: String,
+    },
+    /// A settings member requires a newer tools version than the manifest
+    /// declares (HM-23 A4): the setting is diagnosed, never silently
+    /// applied.
+    #[error("settings member is newer than the declared tools version: {detail}")]
+    ToolsVersionGate {
+        /// The member, its minimum tools version and the declared one.
+        detail: String,
+    },
+    /// A settings member has no phase-1 mapping into the model settings
+    /// (HM-23 scope). Fails closed: unsupported members are never dropped.
+    #[error("settings member is outside the phase-1 mapping: {detail}")]
+    SettingsMemberUnsupported {
+        /// The member and its tool array.
+        detail: String,
+    },
+    /// One file is covered by two resource rules (HM-23): a declaration
+    /// nested inside an already-declared directory.
+    #[error("duplicate resource rule: {detail}")]
+    ResourceRuleDuplicate {
+        /// The file and the two rules covering it.
+        detail: String,
+    },
 }
 
 impl SwiftpmError {
@@ -142,7 +186,10 @@ impl SwiftpmError {
     /// dependency not pinned at resolution (HM-22 A2), `HBR-0509`
     /// registry-backed pin unsupported (HM-22 fence), `HBR-0510` fetch
     /// failure, `HBR-0511` checkout revision mismatch (HM-22 A1),
-    /// `HBR-0512` origin-hash mismatch (HM-22 scope: warns).
+    /// `HBR-0512` origin-hash mismatch (HM-22 scope: warns), `HBR-0513`
+    /// source discovery failure (HM-23 A2), `HBR-0514` tools-version gate
+    /// (HM-23 A4), `HBR-0515` settings member outside the phase-1 mapping,
+    /// `HBR-0516` duplicate resource rule.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -197,7 +244,7 @@ impl SwiftpmError {
                  fallback take over; the fallback needs a swift toolchain and runs hermetically",
                 &reason.detail,
             ),
-            variant => hm22_parts(variant),
+            variant => hm23_parts(variant),
         };
         let mut diagnostic = Diagnostic::new(Code::new(code), message, remediation)
             .with_context("origin", "hbr-swiftpm")
@@ -216,6 +263,44 @@ impl SwiftpmError {
             _ => {}
         }
         diagnostic
+    }
+}
+
+/// The registered parts of the HM-23 lowering variants (codes, message,
+/// remediation and detail): split out of [`SwiftpmError::diagnostic`] to
+/// keep each mapping readable.
+fn hm23_parts(error: &SwiftpmError) -> (u16, String, &'static str, &String) {
+    match error {
+        SwiftpmError::SourceDiscovery { detail } => (
+            codes::SOURCE_DISCOVERY_FAILED,
+            format!("source discovery failed: {detail}"),
+            "check that the target's sources sit under the declared path or a predefined root \
+             (Sources, Source, src, srcs; Tests for test targets); mixed-language targets are \
+             fenced until HM-43",
+            detail,
+        ),
+        SwiftpmError::ToolsVersionGate { detail } => (
+            codes::TOOLS_VERSION_GATE,
+            format!("settings member is newer than the declared tools version: {detail}"),
+            "raise the swift-tools-version header to the member's minimum or drop the setting; \
+             a newer feature never silently applies",
+            detail,
+        ),
+        SwiftpmError::SettingsMemberUnsupported { detail } => (
+            codes::SETTINGS_MEMBER_UNSUPPORTED,
+            format!("settings member is outside the phase-1 mapping: {detail}"),
+            "move the manifest to the dump-package fallback or drop the member; unsupported \
+             members fail closed instead of being dropped",
+            detail,
+        ),
+        SwiftpmError::ResourceRuleDuplicate { detail } => (
+            codes::RESOURCE_RULE_DUPLICATE,
+            format!("duplicate resource rule: {detail}"),
+            "declare each file under exactly one resource rule; nested declarations inside an \
+             already-declared directory are duplicates",
+            detail,
+        ),
+        other => hm22_parts(other),
     }
 }
 
@@ -359,6 +444,51 @@ mod tests {
             unsupported.labels().iter().any(|label| label.primary),
             "the span rides as the primary label"
         );
+    }
+
+    #[test]
+    fn hm23_variants_map_to_their_registered_codes() {
+        let cases = [
+            (
+                SwiftpmError::SourceDiscovery {
+                    detail: "Solo has no sources under Sources/Solo".to_owned(),
+                },
+                "HBR-0513",
+            ),
+            (
+                SwiftpmError::ToolsVersionGate {
+                    detail: "enableUpcomingFeature needs 5.8, manifest declares 5.7".to_owned(),
+                },
+                "HBR-0514",
+            ),
+            (
+                SwiftpmError::SettingsMemberUnsupported {
+                    detail: "strictMemorySafety in swiftSettings".to_owned(),
+                },
+                "HBR-0515",
+            ),
+            (
+                SwiftpmError::ResourceRuleDuplicate {
+                    detail: "Assets/Photo.png is covered twice".to_owned(),
+                },
+                "HBR-0516",
+            ),
+        ];
+        for (error, code) in cases {
+            assert_eq!(
+                error.diagnostic().code(),
+                Code::from_str(code).expect("valid code"),
+                "{code} mapping"
+            );
+            assert_eq!(
+                error
+                    .diagnostic()
+                    .context()
+                    .get("origin")
+                    .map(String::as_str),
+                Some("hbr-swiftpm")
+            );
+        }
     }
 
     #[test]
