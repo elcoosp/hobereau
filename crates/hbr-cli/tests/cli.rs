@@ -334,7 +334,10 @@ fn plan_dump_is_stable_across_runs() {
     let second = pipeline::plan(&pipeline).expect("plan again");
     assert_eq!(first, second, "the plan dump is stable");
     let plan = first["plan"].as_str().expect("plan JSON string");
-    assert!(plan.contains("swiftc:Sources/HelloApp/Hello.swift"));
+    assert!(
+        plan.contains("swiftc:HelloApp"),
+        "the swift target lowers ONE module action (HM-25): {plan}"
+    );
 }
 
 /// `clean` removes the per-repo build outputs and `.hobereau` state
