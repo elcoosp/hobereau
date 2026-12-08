@@ -1,49 +1,56 @@
-//! The swiftc/clang action factories (docs/ARCHITECTURE.md §12 HM-09):
-//! per-translation-unit compile actions whose [`ActionKey`]s are built from
-//! the A.6 TLV preimage via the HM-09 [`KeyBuilder`]/[`KeyRewriter`]
-//! (toolchain fingerprint, tokenized argv, sorted typed input digests), the
-//! scan action behind the A.6 [`ToolDriver`] seam, and the explicit-module
-//! actions scheduled from the scan graph (A2).
+//! The swiftc/clang action factories (Architecture v2 A.6 "Tools"; the
+//! clang factory is HM-24): per-translation-unit compile actions whose
+//! [`ActionKey`]s are built from the ADR-0002 TLV preimage via the HM-09
+//! [`KeyBuilder`]/[`KeyRewriter`] (toolchain fingerprint, tokenized argv,
+//! sorted typed input digests), the HM-24 settings-driven clang/PCH argv
+//! synthesis ([`clang_compile_argv`]), and the scan action behind the A.6
+//! [`ToolDriver`] seam with the explicit-module actions scheduled from the
+//! scan graph.
 //!
 //! All tool invocations ride [`ToolDriver`] with a scrubbed env; the
 //! action output is the compile product's bytes, stored into the CAS under
-//! the action key.
+//! the action key. The synthesized clang/PCH argv is repo-relative — the
+//! checkout path appears only inside the two prefix-map flags (HM-24 A2).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hbr_cas::{ActionKey, Domain, KeyBuilder, KeyRewriter};
+use hbr_cas::{ActionKey, ArgToken, Domain, KeyBuilder, KeyRewriter};
 use hbr_diag::Diagnostic;
 use hbr_exec::{EnvPolicy, ToolDriver, ToolRequest, ToolResponse};
 use hbr_fs::{Digest, PathToken, StatCache, write_atomic};
 use hbr_graph::{Action, ActionId, ActionKind, ActionOutput, ExecCtx};
 
+use crate::clang::{ARCH, ClangCompilePlan, clang_compile_argv, source_language};
+use crate::diagnostics::parse_tool_diagnostics;
 use crate::error::{CompileError, CompileResult};
 use crate::filemap::{module_map_file, output_file_map};
 use crate::scan::ModuleScanGraph;
 
-/// The phase-1 architecture (§1: macOS arm64 only).
-const ARCH: &str = "arm64";
-
-/// The clang-compiled source extensions (§12 HM-09: swiftc/clang factories;
-/// everything else fails closed via `target_compile_actions`).
-pub(crate) const CLANG_EXTENSIONS: [&str; 5] = ["c", "cc", "cpp", "m", "mm"];
-
 /// The shared compile-plan context: the worktree root, the §5.4 tool
-/// driver, the toolchain/SDK fingerprints (§5.2 key preimage) and the §6
-/// env whitelist inputs.
+/// driver, the toolchain/SDK fingerprints (§5.2 key preimage), the §6
+/// env whitelist inputs, the probed SDK root (`-isysroot`) and the
+/// composed settings stack (`hbr-model`, HM-19) for the target wiring.
 #[derive(Clone)]
 pub struct CompileConfig {
-    /// The worktree root; absolute argv paths are rewritten to `@repo`
-    /// tokens relative to it when keys are built.
+    /// The worktree root; the synthesized argv is repo-relative to it and
+    /// the driver runs with `cwd =` it.
     pub root: PathBuf,
     /// Every invocation goes through this driver (§5.4).
     pub driver: Arc<dyn ToolDriver>,
-    /// The BLAKE3 toolchain fingerprint (hbr-toolchain, HM-06).
+    /// The BLAKE3 toolchain fingerprint (hbr-toolchain, HM-16).
     pub toolchain_fingerprint: String,
     /// The SDK fingerprint, when a SDK was probed.
     pub sdk_fingerprint: Option<String>,
+    /// The probed SDK root (`-isysroot`); `None` compiles without a
+    /// sysroot flag (T2 fakes, Linux hosts without a probed SDK).
+    pub sdk_root: Option<PathBuf>,
+    /// The composed settings stack for the target wiring: when `Some`,
+    /// `target_compile_actions` expands the known C settings through it;
+    /// when `None`, the target's own settings layer is the stack (callers
+    /// without a project compose via `hbr_model::target_settings_stack`).
+    pub settings_stack: Option<hbr_model::SettingsStack>,
     /// The constructed minimal `PATH` passed through the §6 scrubber.
     pub env_path: String,
     /// The canonical platform name (`"macos"`).
@@ -53,8 +60,10 @@ pub struct CompileConfig {
 }
 
 /// One clang translation unit: its module, source, discovered header
-/// inputs (from `.d` normalization, empty on the first build), and the
-/// deterministic output paths — all repo-relative.
+/// inputs (from `.d` normalization, empty on the first build), the
+/// expanded settings its argv synthesizes from, its optional precompiled
+/// header input (HM-24 A4), and the deterministic output paths — all
+/// repo-relative.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClangUnit {
     /// The module (target) name the unit belongs to.
@@ -63,6 +72,11 @@ pub struct ClangUnit {
     pub source: String,
     /// Header inputs discovered by `.d` normalization, repo-relative.
     pub headers: Vec<String>,
+    /// The expanded build settings the argv synthesizes from (HM-24).
+    pub settings: BTreeMap<String, String>,
+    /// The precompiled header this unit loads (`-include-pch`), when its
+    /// target declares a prefix header (HM-24 A4).
+    pub pch: Option<PchInput>,
     /// The object output path, repo-relative.
     pub out_object: String,
     /// The `.d` output path, repo-relative.
@@ -71,6 +85,40 @@ pub struct ClangUnit {
     pub platform: String,
     /// The minimum deployment OS (`"13.0"`).
     pub min_os: String,
+}
+
+/// The precompiled-header input one clang unit loads: the `.pch` path plus
+/// the PCH action key, embedded in the unit's key so dependents invalidate
+/// exactly when the PCH does (HM-24 A4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PchInput {
+    /// The `.pch` file path, repo-relative.
+    pub path: String,
+    /// The key of the PCH action that produced the file.
+    pub key: ActionKey,
+}
+
+/// One precompiled-header action unit: the prefix header, its discovered
+/// include inputs (from the PCH's own `.d`, empty on the first build), and
+/// the deterministic output paths — all repo-relative.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PchUnit {
+    /// The module (target) name the PCH belongs to.
+    pub module_name: String,
+    /// The prefix header source, repo-relative.
+    pub prefix_header: String,
+    /// Include inputs discovered by the PCH's `.d` normalization.
+    pub headers: Vec<String>,
+    /// The `.pch` output path, repo-relative.
+    pub out_pch: String,
+    /// The PCH's own `.d` output path, repo-relative.
+    pub dep_file: String,
+    /// The canonical platform name (`"macos"`).
+    pub platform: String,
+    /// The minimum deployment OS (`"13.0"`).
+    pub min_os: String,
+    /// The expanded build settings the argv synthesizes from (HM-24).
+    pub settings: BTreeMap<String, String>,
 }
 
 /// One swift per-file compile unit: the file's own inputs plus the module
@@ -92,10 +140,27 @@ pub struct SwiftUnit {
     pub min_os: String,
 }
 
-/// A clang compile action (`HBR` domain `clang`): invokes `clang -MD -MF …`
-/// with the §6.2 debug prefix map and emits the object bytes.
+/// A clang compile action (`HBR` domain `clang`, HM-24): invokes the
+/// settings-synthesized `clang` argv (repo-relative, `-MD -MF`, both
+/// prefix maps, R0 date-time strict mode) and emits the object bytes.
 #[derive(Clone)]
 pub struct ClangAction {
+    id: ActionId,
+    key: ActionKey,
+    argv: Vec<String>,
+    normalized: Vec<ArgToken>,
+    env_path: String,
+    root: PathBuf,
+    source: String,
+    out_path: PathBuf,
+    driver: Arc<dyn ToolDriver>,
+}
+
+/// A precompiled-header action (`HBR` domain `clang`, HM-24 A4): compiles
+/// the prefix header with `clang -x c-header` into a `.pch`, keyed on the
+/// prefix header and its discovered includes.
+#[derive(Clone)]
+pub struct PchAction {
     id: ActionId,
     key: ActionKey,
     argv: Vec<String>,
@@ -157,6 +222,45 @@ impl ClangAction {
     pub fn argv(&self) -> &[String] {
         &self.argv
     }
+
+    /// The key's normalized argv: the executed argv with every path
+    /// rewritten to `@repo` tokens (HM-24 A2 — the checkout path appears
+    /// nowhere in this rendering, prefix-map flags included).
+    #[must_use]
+    pub fn normalized_argv(&self) -> Vec<String> {
+        self.normalized.iter().map(render_token).collect()
+    }
+
+    /// The `compile_commands.json` fragment for this action (HM-24, for
+    /// HM-106 to aggregate). Consumer artifact — never part of a key.
+    #[must_use]
+    pub fn compile_command(&self) -> crate::clang::CompileCommandFragment {
+        crate::clang::CompileCommandFragment {
+            directory: self.root.display().to_string(),
+            arguments: self.argv.clone(),
+            file: self.root.join(&self.source).display().to_string(),
+        }
+    }
+}
+
+impl PchAction {
+    /// The invocation argv (`argv[0]` names the tool).
+    #[must_use]
+    pub fn argv(&self) -> &[String] {
+        &self.argv
+    }
+}
+
+/// Renders one typed argv token for the normalized argv (the rewriter only
+/// produces literals and path tokens; the remaining variants are rendered
+/// for completeness).
+fn render_token(token: &ArgToken) -> String {
+    match token {
+        ArgToken::Lit(text) => text.clone(),
+        ArgToken::Path(path) => path.as_str().to_owned(),
+        ArgToken::Cas(digest) => digest.to_string(),
+        ArgToken::OutputSlot(slot) => slot.to_string(),
+    }
 }
 
 impl SwiftcAction {
@@ -209,8 +313,10 @@ fn invoke(
     driver.run(&request)
 }
 
-/// Turns a non-zero tool exit into `HBR-0606`.
-fn expect_ok(response: ToolResponse, tool: &str) -> Result<ToolResponse, Diagnostic> {
+/// Turns a non-zero tool exit into `HBR-0606`, with the tool's stderr
+/// parsed into typed diagnostics (HM-24: "Diagnostics parsed into
+/// `Diagnostic` with spans") attached as related diagnostics.
+fn expect_ok(response: ToolResponse, tool: &str, root: &Path) -> Result<ToolResponse, Diagnostic> {
     if response.exit == 0 {
         return Ok(response);
     }
@@ -222,7 +328,11 @@ fn expect_ok(response: ToolResponse, tool: &str) -> Result<ToolResponse, Diagnos
             stderr.trim()
         ),
     };
-    Err(error.diagnostic())
+    let mut diagnostic = error.diagnostic();
+    for parsed in parse_tool_diagnostics(&stderr, root) {
+        diagnostic = diagnostic.with_related(parsed);
+    }
+    Err(diagnostic)
 }
 
 /// Reads a run product into the CAS payload, `HBR-0607` when missing.
@@ -289,16 +399,20 @@ fn build_key(
     Ok(ActionKey::of(&builder.build()))
 }
 
-/// Builds one clang compile action (HM-09 A1/A3): the key inputs are the
-/// source and its discovered header digests; the argv carries the §6.2
-/// debug prefix map, `-MD -MF`, the deployment target and the input/output
-/// paths (absolute under `root`, so the key normalizes them to tokens).
+/// Builds one clang compile action (HM-24): the argv comes from the
+/// settings-driven synthesis ([`clang_compile_argv`], repo-relative, both
+/// prefix maps, `-MD -MF`, R0 date-time strict mode); the key inputs are
+/// the source and its discovered header digests, and the key settings
+/// carry the module identity plus the PCH action key when the unit loads a
+/// precompiled header (A4).
 ///
 /// # Errors
 ///
-/// [`CompileError::SourceUnreadable`] (`HBR-0601`) when an input cannot be
-/// digested; [`CompileError::KeyInvalid`] (`HBR-0608`) when the preimage
-/// cannot be keyed.
+/// [`CompileError::SourceUnsupported`] (`HBR-0609`) when the source
+/// extension is outside the clang set; [`CompileError::SourceUnreadable`]
+/// (`HBR-0601`) when an input cannot be digested;
+/// [`CompileError::KeyInvalid`] (`HBR-0608`) when the preimage cannot be
+/// keyed.
 ///
 /// # Panics
 ///
@@ -306,49 +420,118 @@ fn build_key(
 /// happen: the id prefix guarantees it is non-empty.
 pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<ClangAction> {
     let root = &config.root;
+    let language =
+        source_language(&unit.source).ok_or_else(|| CompileError::SourceUnsupported {
+            path: unit.source.clone(),
+        })?;
     let source_token = PathToken::new(&unit.source).map_err(|_| CompileError::DepPathOutside {
         path: unit.source.clone(),
     })?;
-    let mut headers: BTreeMap<PathToken, Digest> = BTreeMap::new();
+    let mut inputs = BTreeMap::new();
     for header in &unit.headers {
         let token = PathToken::new(header).map_err(|_| CompileError::DepPathOutside {
             path: header.clone(),
         })?;
-        headers.insert(token.clone(), digest_input(root, &token)?);
+        inputs.insert(token.clone(), digest_input(root, &token)?);
     }
     let source_digest = digest_input(root, &source_token)?;
-    let mut inputs = headers;
     inputs.insert(source_token, source_digest);
 
-    let argv = vec![
-        "clang".to_owned(),
-        "-MD".to_owned(),
-        "-MF".to_owned(),
-        root.join(&unit.dep_file).display().to_string(),
-        format!("-fdebug-prefix-map={}=@repo", root.display()),
-        "-arch".to_owned(),
-        ARCH.to_owned(),
-        format!("-mmacosx-version-min={}", unit.min_os),
-        "-c".to_owned(),
-        root.join(&unit.source).display().to_string(),
-        "-o".to_owned(),
-        root.join(&unit.out_object).display().to_string(),
-    ];
-    let key = build_key(
-        config,
-        Domain::Clang,
-        &argv,
-        inputs,
-        base_settings(&unit.module_name, &unit.platform, &unit.min_os),
-    )?;
+    let argv = clang_compile_argv(
+        root,
+        config.sdk_root.as_deref(),
+        ClangCompilePlan {
+            language,
+            source: &unit.source,
+            output: &unit.out_object,
+            dep_file: &unit.dep_file,
+            min_os: &unit.min_os,
+            settings: &unit.settings,
+            pch: unit.pch.as_ref().map(|pch| pch.path.as_str()),
+        },
+    );
+    let mut settings = base_settings(&unit.module_name, &unit.platform, &unit.min_os);
+    if let Some(pch) = &unit.pch {
+        settings.insert("pch".to_owned(), pch.key.to_string());
+    }
+    let key = build_key(config, Domain::Clang, &argv, inputs, settings)?;
+    let rewriter = KeyRewriter::new(root);
+    let normalized = rewriter
+        .rewrite_argv(&argv)
+        .map_err(|e| CompileError::KeyInvalid {
+            detail: e.to_string(),
+        })?;
     let id = ActionId::new(format!("clang:{}", unit.source)).expect("source ids are non-empty");
     Ok(ClangAction {
         id,
         key,
         argv,
+        normalized,
         env_path: config.env_path.clone(),
         root: config.root.clone(),
+        source: unit.source.clone(),
         out_path: PathBuf::from(&unit.out_object),
+        driver: Arc::clone(&config.driver),
+    })
+}
+
+/// Builds one precompiled-header action (HM-24 A4): compiles the prefix
+/// header with `clang -x c-header` into the `.pch`, carrying the header's
+/// discovered include digests as key inputs (the PCH's own `.d` feeds the
+/// same re-plan loop a TU's does). Dependents carry this action's key in
+/// their own key via [`PchInput`], so a prefix header or include edit
+/// invalidates exactly the PCH and its dependents.
+///
+/// # Errors
+///
+/// [`CompileError::SourceUnreadable`] (`HBR-0601`) and
+/// [`CompileError::KeyInvalid`] (`HBR-0608`) as for [`clang_action`].
+///
+/// # Panics
+///
+/// Only if `ActionId::new` rejects the `pch:<module>` id, which cannot
+/// happen: the id prefix guarantees it is non-empty.
+pub fn pch_action(config: &CompileConfig, unit: &PchUnit) -> CompileResult<PchAction> {
+    let root = &config.root;
+    let mut inputs = BTreeMap::new();
+    for header in &unit.headers {
+        let token = PathToken::new(header).map_err(|_| CompileError::DepPathOutside {
+            path: header.clone(),
+        })?;
+        inputs.insert(token.clone(), digest_input(root, &token)?);
+    }
+    let header_token =
+        PathToken::new(&unit.prefix_header).map_err(|_| CompileError::DepPathOutside {
+            path: unit.prefix_header.clone(),
+        })?;
+    let header_digest = digest_input(root, &header_token)?;
+    inputs.insert(header_token, header_digest);
+
+    let argv = clang_compile_argv(
+        root,
+        config.sdk_root.as_deref(),
+        ClangCompilePlan {
+            // The honest subset: C prefix headers. Objective-C++ PCH
+            // dialects are a documented follow-up, not a silent skip.
+            language: "c-header",
+            source: &unit.prefix_header,
+            output: &unit.out_pch,
+            dep_file: &unit.dep_file,
+            min_os: &unit.min_os,
+            settings: &unit.settings,
+            pch: None,
+        },
+    );
+    let settings = base_settings(&unit.module_name, &unit.platform, &unit.min_os);
+    let key = build_key(config, Domain::Clang, &argv, inputs, settings)?;
+    let id = ActionId::new(format!("pch:{}", unit.module_name)).expect("module ids are non-empty");
+    Ok(PchAction {
+        id,
+        key,
+        argv,
+        env_path: config.env_path.clone(),
+        root: config.root.clone(),
+        out_path: PathBuf::from(&unit.out_pch),
         driver: Arc::clone(&config.driver),
     })
 }
@@ -603,7 +786,32 @@ impl Action for ClangAction {
 
     fn run(&self, ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
         let response = invoke(&self.argv, &self.env_path, &self.root, &*self.driver, ctx)?;
-        expect_ok(response, "clang")?;
+        expect_ok(response, "clang", &self.root)?;
+        let payload = read_output(&self.root, &self.out_path)?;
+        Ok(ActionOutput { payload })
+    }
+}
+
+impl Action for PchAction {
+    fn kind(&self) -> ActionKind {
+        ActionKind::compile()
+    }
+
+    fn id(&self) -> ActionId {
+        self.id.clone()
+    }
+
+    fn key(&self) -> ActionKey {
+        self.key.clone()
+    }
+
+    fn deps(&self) -> &[ActionId] {
+        &[]
+    }
+
+    fn run(&self, ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
+        let response = invoke(&self.argv, &self.env_path, &self.root, &*self.driver, ctx)?;
+        expect_ok(response, "clang", &self.root)?;
         let payload = read_output(&self.root, &self.out_path)?;
         Ok(ActionOutput { payload })
     }
@@ -629,7 +837,7 @@ impl Action for SwiftcAction {
     fn run(&self, ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
         write_map(&self.map_path, &self.map_content)?;
         let response = invoke(&self.argv, &self.env_path, &self.root, &*self.driver, ctx)?;
-        expect_ok(response, "swiftc")?;
+        expect_ok(response, "swiftc", &self.root)?;
         let payload = read_output(&self.root, &self.out_path)?;
         Ok(ActionOutput { payload })
     }
@@ -654,7 +862,7 @@ impl Action for ScanAction {
 
     fn run(&self, ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
         let response = invoke(&self.argv, &self.env_path, &self.root, &*self.driver, ctx)?;
-        let response = expect_ok(response, "swift-frontend")?;
+        let response = expect_ok(response, "swift-frontend", &self.root)?;
         let stdout = String::from_utf8(response.stdout).map_err(|e| {
             CompileError::ScanOutputInvalid {
                 detail: format!("scanner stdout is not UTF-8: {e}"),
@@ -688,7 +896,7 @@ impl Action for SwiftModuleAction {
     fn run(&self, ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
         write_map(&self.map_path, &self.map_content)?;
         let response = invoke(&self.argv, &self.env_path, &self.root, &*self.driver, ctx)?;
-        expect_ok(response, "swiftc")?;
+        expect_ok(response, "swiftc", &self.root)?;
         let payload = read_output(&self.root, &self.out_path)?;
         Ok(ActionOutput { payload })
     }
@@ -740,6 +948,8 @@ mod tests {
             driver: Arc::new(RecordingDriver(Mutex::new(Vec::new()))),
             toolchain_fingerprint: "t".to_owned(),
             sdk_fingerprint: None,
+            sdk_root: None,
+            settings_stack: None,
             env_path: "/usr/bin:/bin".to_owned(),
             platform: "macos".to_owned(),
             min_os: "13.0".to_owned(),
