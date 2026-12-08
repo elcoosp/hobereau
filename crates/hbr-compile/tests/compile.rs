@@ -15,13 +15,17 @@ mod common;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use hbr_compile::{ClangUnit, clang_action, normalize_depfile};
+use hbr_compile::{
+    ClangCompilePlan, ClangUnit, clang_action, clang_compile_argv, normalize_depfile,
+};
 use hbr_exec::ToolResponse;
 use hbr_fixtures::{FakeDriver, ScriptStep};
 use hbr_graph::Action as _;
 
 /// Builds the fake clang script: one step per translation unit, matched by
-/// the `-MF` dep path, creating the object and the `.d` the real tool would.
+/// the synthesized argv through the `-MF` dep path (the script pins the
+/// factory's own synthesis), creating the object and the `.d` the real
+/// tool would.
 fn clang_script(root: &std::path::Path, tus: &[(&str, &str, &str)]) -> FakeDriver {
     let mut steps = Vec::new();
     for (source, stem, deps) in tus {
@@ -31,27 +35,35 @@ fn clang_script(root: &std::path::Path, tus: &[(&str, &str, &str)]) -> FakeDrive
             format!("build/app/{stem}.o: src/{source} {deps}\n")
         };
         let dep_text = dep_line;
+        let argv = clang_compile_argv(
+            root,
+            None,
+            ClangCompilePlan {
+                language: "c",
+                source: &format!("src/{source}"),
+                output: &format!("build/app/{stem}.o"),
+                dep_file: &format!("build/app/{stem}.d"),
+                min_os: "13.0",
+                settings: &BTreeMap::new(),
+                pch: None,
+            },
+        );
+        let end = argv
+            .iter()
+            .position(|element| element == "-MF")
+            .expect("-MF is synthesized")
+            + 2;
+        let pattern: Vec<&str> = argv[..end].iter().map(String::as_str).collect();
         steps.push(
-            ScriptStep::new(
-                &[
-                    "clang",
-                    "-MD",
-                    "-MF",
-                    &root
-                        .join(format!("build/app/{stem}.d"))
-                        .display()
-                        .to_string(),
-                ],
-                ToolResponse::plain(0, Vec::new(), Vec::new()),
-            )
-            .creates(
-                root.join(format!("build/app/{stem}.o")),
-                format!("{stem} object bytes").into_bytes(),
-            )
-            .creates(
-                root.join(format!("build/app/{stem}.d")),
-                dep_text.into_bytes(),
-            ),
+            ScriptStep::new(&pattern, ToolResponse::plain(0, Vec::new(), Vec::new()))
+                .creates(
+                    root.join(format!("build/app/{stem}.o")),
+                    format!("{stem} object bytes").into_bytes(),
+                )
+                .creates(
+                    root.join(format!("build/app/{stem}.d")),
+                    dep_text.into_bytes(),
+                ),
         );
     }
     FakeDriver::new(steps)
@@ -67,6 +79,8 @@ fn unit(_root: &std::path::Path, source: &str, headers: &[&str]) -> ClangUnit {
         module_name: "app".to_owned(),
         source: format!("src/{source}"),
         headers: headers.iter().map(|h| (*h).to_owned()).collect(),
+        settings: BTreeMap::new(),
+        pch: None,
         out_object: format!("build/app/{stem}.o"),
         dep_file: format!("build/app/{stem}.d"),
         platform: "macos".to_owned(),
@@ -110,7 +124,7 @@ fn a1_header_edit_invalidates_exactly_the_dependent_translation_units() {
         ("third.c", "third", "other.h"),
     ];
     let driver = Arc::new(clang_script(&root, &tus));
-    let config = common::config(&root, Arc::clone(&driver));
+    let config = common::config(&root, Arc::clone(&driver) as Arc<dyn hbr_exec::ToolDriver>);
     let ctx = common::exec_ctx(&root);
 
     // First build: headers are unknown before any tool ran, so the units
@@ -212,14 +226,20 @@ fn a3_keys_include_fingerprint_normalized_argv_and_sorted_input_digests() {
     fixture(&root_a, "0");
     fixture(&root_b, "0");
     let driver = Arc::new(FakeDriver::new(Vec::new()));
-    let mut config = common::config(&root_a, Arc::clone(&driver));
+    let mut config = common::config(
+        &root_a,
+        Arc::clone(&driver) as Arc<dyn hbr_exec::ToolDriver>,
+    );
 
     let main_a =
         clang_action(&config, &unit(&root_a, "main.c", &["header.h"])).expect("unit builds");
 
     // Same fixture content at a different checkout root: the argv holds
     // root-absolute paths, so equal keys prove argv normalization (A3).
-    let config_b = common::config(&root_b, Arc::clone(&driver));
+    let config_b = common::config(
+        &root_b,
+        Arc::clone(&driver) as Arc<dyn hbr_exec::ToolDriver>,
+    );
     let main_b =
         clang_action(&config_b, &unit(&root_b, "main.c", &["header.h"])).expect("unit builds");
     assert_eq!(
@@ -323,7 +343,7 @@ fn run_invokes_the_tool_with_a_scrubbed_section_6_env() {
     let root = common::scratch("env");
     common::put(&root, "src/main.c", "int main(void) { return 0; }\n");
     let driver = Arc::new(clang_script(&root, &[("main.c", "main", "")]));
-    let config = common::config(&root, Arc::clone(&driver));
+    let config = common::config(&root, Arc::clone(&driver) as Arc<dyn hbr_exec::ToolDriver>);
     let action = clang_action(&config, &unit(&root, "main.c", &[])).expect("unit builds");
     let ctx = common::exec_ctx(&root);
     action.run(&ctx).expect("fake clang run succeeds");
@@ -359,7 +379,7 @@ fn a3_action_output_payload_is_the_object_file_bytes() {
     let root = common::scratch("payload");
     common::put(&root, "src/main.c", "int main(void) { return 0; }\n");
     let driver = Arc::new(clang_script(&root, &[("main.c", "main", "")]));
-    let config = common::config(&root, Arc::clone(&driver));
+    let config = common::config(&root, Arc::clone(&driver) as Arc<dyn hbr_exec::ToolDriver>);
     let action = clang_action(&config, &unit(&root, "main.c", &[])).expect("unit builds");
     let ctx = common::exec_ctx(&root);
     let output = action.run(&ctx).expect("fake clang run succeeds");
