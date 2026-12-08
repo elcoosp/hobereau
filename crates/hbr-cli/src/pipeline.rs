@@ -1,18 +1,20 @@
-//! The command pipeline (docs/ARCHITECTURE.md §12 HM-12): the orchestration
-//! behind `hobereau doctor | plan | build | link | verify | clean` — the
-//! fingerprint (HM-06), compile actions over the canonical model
-//! (HM-09), the §5.3 scheduler with CAS short-circuit, the §5.5 link
-//! policy (HM-10), the HM-11 bundle assembly, and the §9 journal that
-//! proves every claim. Every command returns ONE final JSON object (§7).
+//! The command pipeline (HM-30; ROADMAP A.11): the orchestration behind
+//! `hobereau doctor | plan | build | clean | cache` — the config stage
+//! resolves through HM-20 layers before the pipeline is built, the import
+//! stage lowers the `SwiftPM` package (HM-23), the plan stage covers
+//! compile (HM-25), link (HM-27) and bundle (HM-29) shapes, the build
+//! schedules the action graph (HM-13..HM-15) and assembles through the
+//! HM-29 cached action. Every tool invocation rides the §5.4 driver seam
+//! and is journalled (`Event::ToolExec`), so the journal proves what ran.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hbr_bundle::{BundlePlan, assemble, bundle_digest};
-use hbr_cas::{ActionCache, ActionKey, CasStore, Get};
+use hbr_bundle::{BundleKeyInput, BundlePlan, assemble_cached};
+use hbr_cas::{ActionCache, ActionKey, CasStore, Digest, Get, OutputManifest};
 use hbr_compile::{CompileConfig, ModuleProduct, target_compile_plan};
-use hbr_diag::Diagnostic;
+use hbr_diag::{Code, Diagnostic};
 use hbr_events::{BuildId, CacheTier, Event, EventSink, Journal};
 use hbr_exec::ToolDriver;
 use hbr_fixtures::FixtureSet;
@@ -26,31 +28,38 @@ use hbr_link::{
     OutputKind, PeregrineLinker,
 };
 use hbr_model::{Manifest, Target};
-use hbr_sign::{SealMechanism, reseal};
 use hbr_toolchain::{Fingerprints, ToolchainLayout, fingerprint, probe};
 
 use crate::error::{CliError, CliResult};
+use crate::journal::JournalDriver;
 use crate::project::{LoadedProject, effective_env, load_project};
+use crate::style;
 
 /// One configured command run: the repo root, the §5.4 driver, the raw
-/// env, scheduler concurrency, the cache dir and the link backend.
+/// env, the config-resolved scheduler concurrency, cache dir, link
+/// backend and verify flag.
 pub struct Pipeline {
     /// The worktree root (`--repo`, default `.`).
     pub root: PathBuf,
     /// Every tool invocation rides this driver (§5.4); the binary installs
     /// the `RealDriver`, tests install the `FakeDriver`.
     pub driver: Arc<dyn ToolDriver>,
-    /// The raw env (the §7 `HBR_*` contract maps out of it).
+    /// The raw env (the `HBR_*` contract maps out of it; `NO_COLOR` and
+    /// the config env layer read it).
     pub env: BTreeMap<String, String>,
-    /// Bounded scheduler concurrency (`--jobs`, 0 = `num_cpus`).
+    /// Bounded scheduler concurrency (`build.jobs`, 0 = `num_cpus`).
     pub jobs: usize,
-    /// The cache dir (`HBR_CACHE_DIR` / §7 `[cache].dir`).
+    /// The cache root (the `cache.dir` config key, `~` expanded).
     pub cache_dir: PathBuf,
-    /// The §5.5 backend policy (`--linker` / `[link].backend`).
+    /// The §5.5 backend policy (`link.backend`).
     pub backend: BackendConfig,
-    /// The §5.2 `--verify-cas` flag: re-execute cache-hit compile actions
-    /// and compare output digests.
+    /// The §5.2 verify flag (`cache.verify` / `--verify-cas`): re-execute
+    /// cache-hit compile actions and compare output digests.
     pub verify_cas: bool,
+    /// The progress buffer (A.11 progress lines): the CLI drains it to
+    /// stderr after the command; `None` silences progress (direct library
+    /// calls in tests).
+    pub progress: Option<Arc<std::sync::Mutex<Vec<u8>>>>,
 }
 
 /// One compiled object of one target: its repo-relative path and the CAS
@@ -65,23 +74,15 @@ struct ObjectEntry {
     bundle: bool,
 }
 
-/// The per-target result of a build: the linked binary digest and the
-/// assembled bundle digest.
+/// The per-target result of a build: the linked binary digest, the
+/// assembled bundle digest and how the bundle stage ran.
 struct TargetOutputs {
     name: String,
     product: String,
     binary_digest: String,
     bundle_digest: String,
-    /// The HM-13 re-seal evidence, when the target carries a bundle.
-    signature: Option<SignatureSummary>,
-}
-
-/// The re-seal evidence of one signed bundle: the blob digest, the
-/// `CodeResources` digest and how the blob was written.
-struct SignatureSummary {
-    blob_sha256: String,
-    code_resources_sha256: String,
-    mechanism: &'static str,
+    app_dir: String,
+    bundle_hit: bool,
 }
 
 /// The shared prologue of every command: the loaded project, probed
@@ -94,7 +95,7 @@ struct BuildContext {
     env: BTreeMap<String, String>,
 }
 
-/// `hobereau doctor` (HM-17 A1/A3 at the CLI level): per-check ok|warn|fail
+/// `hobereau doctor` (HM-17 at the CLI level): per-check ok|warn|fail
 /// with HBR codes and remediation, as one final JSON object.
 ///
 /// # Errors
@@ -128,28 +129,41 @@ pub fn doctor(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
     }))
 }
 
-/// `hobereau plan` (§5.3 `--dry-run`): the deterministic sorted JSON dump
-/// of the compile-action DAG, stable across runs.
+/// `hobereau plan`: the deterministic JSON dump of the plan stage over all
+/// three domains — the compile-action DAG (`hbr-graph plan_json`), the
+/// per-target link shapes under the backend policy and the per-target
+/// bundle shapes with their Info.plist digests — beside the resolved
+/// config values the command will build with.
 ///
 /// # Errors
 ///
 /// [`CliError::Orchestration`] (`HBR-0902`) when the project, probe or
-/// action graph cannot be built.
+/// action graph cannot be built; [`CliError::Failure`] rides foreign
+/// diagnostics (compile plan, link keys, bundle plans).
 pub fn plan(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
     let context = prepare(pipeline)?;
-    let (graph, _, _) = compile_graph(pipeline, &context)?;
+    let (graph, objects, _) = compile_graph(pipeline, &context, Arc::clone(&pipeline.driver))?;
     let dump = plan_json(&graph).map_err(|error| CliError::Failure(error.diagnostic()))?;
+    let link = link_shapes(pipeline, &context, &objects)?;
+    let bundle = bundle_shapes(pipeline, &context)?;
     Ok(serde_json::json!({
         "command": "plan",
+        "config": {
+            "jobs": pipeline.jobs,
+            "backend": pipeline.backend.as_str(),
+        },
         "targets": target_summaries(&context.loaded.targets),
         "actions": graph.actions().len(),
+        "link": link,
+        "bundle": bundle,
         "plan": dump,
     }))
 }
 
-/// `hobereau build` (§12 HM-12 A1/A2): compiles, links and assembles the
+/// `hobereau build` (HM-30 A1/A2): compiles, links and assembles the
 /// fixture app through the fake tools on Linux — with a no-change rebuild
-/// performing zero tool invocations (the journal proves it).
+/// performing zero tool invocations (the journal proves it: every real
+/// invocation is a `tool_exec` event through the driver seam).
 ///
 /// # Errors
 ///
@@ -157,8 +171,22 @@ pub fn plan(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
 /// [`CliError::Orchestration`] (`HBR-0902`) for wiring failures.
 pub fn build(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
     let context = prepare(pipeline)?;
-    let (graph, objects, actions) = compile_graph(pipeline, &context)?;
+    // The journal opens first: every later invocation through the driver
+    // seam lands in it as a `tool_exec` event (A2 evidence).
     let (build_id, journal) = open_journal(pipeline);
+    let journalled: Arc<dyn ToolDriver> = Arc::new(JournalDriver::new(
+        Arc::clone(&pipeline.driver),
+        Arc::clone(&journal),
+    ));
+    journal.emit(Event::Phase {
+        phase: "compile".to_owned(),
+    });
+    let (graph, objects, actions) = compile_graph(pipeline, &context, Arc::clone(&journalled))?;
+    progress(
+        pipeline,
+        "plan",
+        &format!("{} actions", graph.actions().len()),
+    );
     let report = run_scheduler(
         pipeline,
         &context,
@@ -166,11 +194,17 @@ pub fn build(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
         Arc::clone(&journal),
         pipeline.jobs,
         build_id.clone(),
+        Arc::clone(&journalled),
     )?;
+    progress(
+        pipeline,
+        "compile",
+        &format!("ran {} cached {}", report.ran, report.cached),
+    );
     if !report.is_success() {
         let diagnostic = report.diagnostics.first().cloned().unwrap_or_else(|| {
             Diagnostic::new(
-                hbr_diag::Code::new(902),
+                Code::new(902),
                 "the build failed",
                 "inspect the journal for the failing action",
             )
@@ -178,9 +212,21 @@ pub fn build(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
         return Err(CliError::Failure(diagnostic));
     }
     if pipeline.verify_cas {
-        verify_cached_compile_actions(&context, &actions, build_id.as_str(), pipeline)?;
+        verify_cached_compile_actions(
+            pipeline,
+            &context,
+            &actions,
+            build_id.as_str(),
+            &journalled,
+        )?;
     }
-    let linked = link_targets(pipeline, &context, &journal, &objects)?;
+    journal.emit(Event::Phase {
+        phase: "link".to_owned(),
+    });
+    let linked = link_targets(pipeline, &context, &journal, &objects, &journalled)?;
+    journal.emit(Event::Phase {
+        phase: "bundle".to_owned(),
+    });
     let bundled = bundle_targets(pipeline, &context, &journal, &linked)?;
     Ok(serde_json::json!({
         "command": "build",
@@ -192,96 +238,8 @@ pub fn build(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
     }))
 }
 
-/// `hobereau link` (§5.5 at the CLI level): runs the link stage only,
-/// under the backend policy, with every choice journalled.
-///
-/// # Errors
-///
-/// [`CliError::Failure`] with the link diagnostics; the forced-peregrine
-/// probe failure fails closed (HM-10 A1).
-pub fn link_cmd(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
-    let context = prepare(pipeline)?;
-    let (_, objects, _) = compile_graph(pipeline, &context)?;
-    let (build_id, journal) = open_journal(pipeline);
-    let linked = link_targets(pipeline, &context, &journal, &objects)?;
-    let outputs: Vec<TargetOutputs> = linked
-        .iter()
-        .map(|(name, digest, _)| {
-            let product = context
-                .loaded
-                .targets
-                .iter()
-                .find(|target| target.name == *name)
-                .map_or_else(
-                    || "Application".to_owned(),
-                    |target| target.product.to_string(),
-                );
-            TargetOutputs {
-                name: name.clone(),
-                product,
-                binary_digest: digest.clone(),
-                bundle_digest: String::new(),
-                signature: None,
-            }
-        })
-        .collect();
-    Ok(serde_json::json!({
-        "command": "link",
-        "build_id": build_id.as_str(),
-        "journal": journal.path().display().to_string(),
-        "targets": target_output_summaries(&outputs),
-    }))
-}
-
-/// `hobereau verify` (§6.5, HM-12 A3/R0): re-runs the build into a scratch
-/// mirror root and diffs the final binary digests.
-///
-/// # Errors
-///
-/// [`CliError::VerifyMirror`] (`HBR-0903`) when the mirror fails;
-/// [`CliError::Failure`] when either build fails outright.
-pub fn verify(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
-    let scratch = mirror_root(pipeline)?;
-    let mirrored = Pipeline {
-        root: scratch.clone(),
-        driver: Arc::clone(&pipeline.driver),
-        env: pipeline.env.clone(),
-        jobs: pipeline.jobs,
-        cache_dir: scratch.join("cache"),
-        backend: pipeline.backend,
-        verify_cas: pipeline.verify_cas,
-    };
-    let main_build = build(pipeline)?;
-    let scratch_build = build(&mirrored)?;
-    let main_digests = digests_of(&main_build);
-    let scratch_digests = digests_of(&scratch_build);
-    // R0 covers the FINAL binary: the link digest and the HM-13 sealed
-    // blob digest must both be cross-root identical.
-    let main_sealed = sealed_digests_of(&main_build);
-    let scratch_sealed = sealed_digests_of(&scratch_build);
-    let mut differing: Vec<String> = main_digests
-        .iter()
-        .filter(|(name, digest)| {
-            scratch_digests.get(name.as_str()).map(String::as_str) != Some(digest.as_str())
-        })
-        .chain(main_sealed.iter().filter(|(name, digest)| {
-            scratch_sealed.get(name.as_str()).map(String::as_str) != Some(digest.as_str())
-        }))
-        .map(|(name, _)| name.clone())
-        .collect();
-    differing.sort();
-    differing.dedup();
-    Ok(serde_json::json!({
-        "command": "verify",
-        "reproducible": differing.is_empty(),
-        "differing": differing,
-        "main": main_digests,
-        "scratch": scratch_digests,
-    }))
-}
-
-/// `hobereau clean` (§7): removes `<repo>/build` and `<repo>/.hobereau`;
-/// the global cache is never touched.
+/// `hobereau clean`: removes `<repo>/build` and `<repo>/.hobereau`; the
+/// global cache is never touched.
 ///
 /// # Errors
 ///
@@ -304,6 +262,142 @@ pub fn clean(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
     }))
 }
 
+/// `hobereau cache stats` (HM-10's stats API at the CLI level): the blob
+/// count and byte total of the content-addressed store.
+///
+/// # Errors
+///
+/// [`CliError::CacheFailed`] (`HBR-0906`) when the store cannot be opened
+/// or walked.
+pub fn cache_stats(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
+    let cas = open_cas(pipeline)?;
+    let stats = cas.stats().map_err(|error| CliError::CacheFailed {
+        detail: error.to_string(),
+    })?;
+    Ok(serde_json::json!({
+        "command": "cache",
+        "subcommand": "stats",
+        "cache_dir": pipeline.cache_dir.display().to_string(),
+        "blobs": stats.blobs,
+        "bytes": stats.bytes,
+    }))
+}
+
+/// `hobereau cache gc` (HM-10's mark-sweep at the CLI level): the roots
+/// are the per-repo state's declared action keys and output digests plus
+/// every content digest an action-cache manifest references; every other
+/// blob is swept. Unparseable state records are skipped — corrupt state
+/// is never trusted (HM-15 A4).
+///
+/// # Errors
+///
+/// [`CliError::CacheFailed`] (`HBR-0906`) when the store, state or
+/// manifests cannot be read, or a sweep fails.
+pub fn cache_gc(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
+    let cas = open_cas(pipeline)?;
+    let (action_roots, content_roots) = gc_roots(pipeline)?;
+    // One combined pass: the per-family sweeps each remove every blob
+    // outside their own marks (the families are indistinguishable by blob
+    // name), so the union mark set is the only safe composition —
+    // `CasStore::mark_sweep_all` (hbr-cas).
+    let report = cas
+        .mark_sweep_all(&action_roots, &content_roots)
+        .map_err(|error| CliError::CacheFailed {
+            detail: error.to_string(),
+        })?;
+    Ok(serde_json::json!({
+        "command": "cache",
+        "subcommand": "gc",
+        "removed_blobs": report.removed_blobs,
+        "removed_meta": report.removed_meta,
+        "kept_blobs": report.kept_blobs,
+    }))
+}
+
+/// `hobereau cache verify` (HM-10's verify at the CLI level): every
+/// content blob an action-cache manifest references is re-hashed against
+/// its name; a mismatch is quarantined.
+///
+/// # Errors
+///
+/// [`CliError::CacheFailed`] (`HBR-0906`) when the store or a manifest
+/// cannot be read.
+pub fn cache_verify(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
+    let cas = open_cas(pipeline)?;
+    let digests = manifest_content_digests(pipeline)?;
+    let report = cas
+        .verify(&digests)
+        .map_err(|error| CliError::CacheFailed {
+            detail: error.to_string(),
+        })?;
+    Ok(serde_json::json!({
+        "command": "cache",
+        "subcommand": "verify",
+        "verified": report.verified,
+        "quarantined": report.quarantined,
+    }))
+}
+
+/// Opens the CAS under the pipeline's cache root.
+fn open_cas(pipeline: &Pipeline) -> CliResult<Arc<CasStore>> {
+    CasStore::open(&pipeline.cache_dir)
+        .map(Arc::new)
+        .map_err(|error| CliError::CacheFailed {
+            detail: error.to_string(),
+        })
+}
+
+/// The gc roots: the per-repo state's declared keys and output digests
+/// (when a state store exists) plus every action-cache manifest's entry
+/// digests.
+fn gc_roots(pipeline: &Pipeline) -> CliResult<(Vec<ActionKey>, Vec<Digest>)> {
+    let mut actions = Vec::new();
+    let mut contents = Vec::new();
+    let state_dir = pipeline.root.join(".hobereau").join("state");
+    if state_dir.is_dir() {
+        let state =
+            StateStore::open(&state_dir).map_err(|error| CliError::Failure(error.diagnostic()))?;
+        let loaded = state.load();
+        for record in loaded.records.values() {
+            if let Ok(key) = record.declared_key.parse::<ActionKey>() {
+                actions.push(key);
+            }
+            if let Ok(digest) = record.output_digest.parse::<Digest>() {
+                contents.push(digest);
+            }
+        }
+    }
+    contents.extend(manifest_content_digests(pipeline)?);
+    Ok((actions, contents))
+}
+
+/// Every content digest the action-cache manifests reference: one
+/// manifest per action key under `<cache>/ac/v1/<2-hex>/<hex>`, walked
+/// sorted; unreadable files are skipped (a manifest that cannot be parsed
+/// is a cache miss to its consumers too).
+fn manifest_content_digests(pipeline: &Pipeline) -> CliResult<Vec<Digest>> {
+    let cache = ActionCache::open(&pipeline.cache_dir).map_err(|error| CliError::CacheFailed {
+        detail: error.to_string(),
+    })?;
+    let mut digests = Vec::new();
+    let Ok(tokens) = hbr_fs::walk_sorted(cache.root()) else {
+        return Ok(digests);
+    };
+    for token in tokens {
+        let path = cache.root().join(token.as_path());
+        if !path.is_file() {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        if let Ok(manifest) = serde_json::from_str::<OutputManifest>(&text) {
+            digests.extend(manifest.entries().iter().map(|entry| entry.digest));
+        }
+    }
+    Ok(digests)
+}
+
 /// Loads the project, probes the toolchain, fingerprints it and opens the
 /// CAS.
 fn prepare(pipeline: &Pipeline) -> CliResult<BuildContext> {
@@ -313,10 +407,7 @@ fn prepare(pipeline: &Pipeline) -> CliResult<BuildContext> {
         .map_err(|error| CliError::Failure(error.diagnostic()))?;
     let fingerprints =
         fingerprint(&layout).map_err(|error| CliError::Failure(error.diagnostic()))?;
-    let cas = Arc::new(
-        CasStore::open(&pipeline.cache_dir)
-            .map_err(|error| CliError::Failure(error.diagnostic()))?,
-    );
+    let cas = open_cas(pipeline)?;
     Ok(BuildContext {
         loaded,
         layout,
@@ -331,13 +422,17 @@ fn prepare(pipeline: &Pipeline) -> CliResult<BuildContext> {
 /// `--verify-cas` re-run evidence).
 type CompiledWorkspace = (ActionGraph, Vec<ObjectEntry>, Vec<Arc<dyn Action>>);
 
-/// Builds the compile-action graph for every target (HM-09) and returns it
-/// with the per-target object entries (the link stage's inputs) and the
-/// actions themselves (the `--verify-cas` re-run evidence).
-fn compile_graph(pipeline: &Pipeline, context: &BuildContext) -> CliResult<CompiledWorkspace> {
+/// Builds the compile-action graph for every target (HM-25) over `driver`
+/// — the journalled wrapper during a build, the pipeline driver for plan
+/// — and returns it with the per-target object entries and the actions.
+fn compile_graph(
+    pipeline: &Pipeline,
+    context: &BuildContext,
+    driver: Arc<dyn ToolDriver>,
+) -> CliResult<CompiledWorkspace> {
     let config = CompileConfig {
         root: pipeline.root.clone(),
-        driver: Arc::clone(&pipeline.driver),
+        driver,
         toolchain_fingerprint: context.fingerprints.toolchain.clone(),
         sdk_fingerprint: context.fingerprints.sdk.clone(),
         sdk_root: None,
@@ -377,9 +472,87 @@ fn compile_graph(pipeline: &Pipeline, context: &BuildContext) -> CliResult<Compi
 /// executable's repo-relative path.
 type LinkedTarget = (String, String, String);
 
+/// The per-target link shape for `plan`: output path, backend policy and
+/// input count. Digests do not exist at plan time (no object has run), so
+/// the shape reports the deterministic output and the compile plan's
+/// object count — the same objects `build` will link.
+fn link_shapes(
+    pipeline: &Pipeline,
+    context: &BuildContext,
+    objects: &[ObjectEntry],
+) -> CliResult<Vec<serde_json::Value>> {
+    let mut shapes = Vec::new();
+    for target in &context.loaded.targets {
+        if target.product.to_string() != "Application" {
+            continue;
+        }
+        let inputs = objects
+            .iter()
+            .filter(|entry| entry.target_name == target.name)
+            .count();
+        if inputs == 0 {
+            return Err(CliError::Orchestration {
+                detail: format!("target {} has no objects to link", target.name),
+            });
+        }
+        shapes.push(serde_json::json!({
+            "target": target.name,
+            "output": format!("build/bin/{}", target.name),
+            "backend": pipeline.backend.as_str(),
+            "inputs": inputs,
+        }));
+    }
+    Ok(shapes)
+}
+
+/// The per-target bundle shape for `plan`: the app dir, resource count
+/// and Info.plist digest, computed from the real plan construction.
+fn bundle_shapes(pipeline: &Pipeline, context: &BuildContext) -> CliResult<Vec<serde_json::Value>> {
+    let mut shapes = Vec::new();
+    for target in &context.loaded.targets {
+        if target.product.to_string() != "Application" {
+            continue;
+        }
+        let executable = format!("build/bin/{}", target.name);
+        let plan =
+            BundlePlan::for_target_in_workspace(target, executable.clone(), &pipeline.root, None)
+                .map_err(|error| CliError::Failure(error.diagnostic()))?;
+        shapes.push(serde_json::json!({
+            "target": target.name,
+            "app_dir": format!("build/{}", plan.app_dir_name()),
+            "resources": plan.resources.len(),
+            "info_plist_digest": plan
+                .info_plist
+                .digest_hex()
+                .map_err(|error| CliError::Failure(error.diagnostic()))?,
+        }));
+    }
+    Ok(shapes)
+}
+
+/// One progress line (HM-30 scope: progress lines): a marker
+/// (`ok`/`FAIL`, NO_COLOR-aware) and the stage text, buffered for the CLI
+/// to drain to stderr — `--json` is unaffected, progress never touches
+/// stdout, and direct library calls without a buffer stay silent.
+fn progress(pipeline: &Pipeline, stage: &str, detail: &str) {
+    let Some(buffer) = &pipeline.progress else {
+        return;
+    };
+    let line = format!(
+        "[{}] {}: {}\n",
+        style::ok_marker(&pipeline.env),
+        stage,
+        detail
+    );
+    if let Ok(mut guard) = buffer.lock() {
+        guard.extend_from_slice(line.as_bytes());
+    }
+}
+
 /// Runs the §5.3 scheduler over the graph (ready-queue, bounded
 /// concurrency, `CacheProvider` short-circuit, cancellation and a
-/// jobserver when one is configured — HM-13).
+/// jobserver when one is configured — HM-13). `driver` is the
+/// journalled wrapper every action's [`ExecCtx`] sees.
 fn run_scheduler(
     pipeline: &Pipeline,
     context: &BuildContext,
@@ -387,6 +560,7 @@ fn run_scheduler(
     journal: Arc<Journal>,
     jobs: usize,
     build_id: BuildId,
+    driver: Arc<dyn ToolDriver>,
 ) -> CliResult<RunReport> {
     let jobs = jobs.max(1);
     let scratch = scratch_dir_for(pipeline)?;
@@ -422,13 +596,14 @@ fn run_scheduler(
         build_id,
         &scratch,
     )
-    .with_state(state);
+    .with_state(state)
+    .with_driver(driver);
     runtime
         .block_on(scheduler.run())
         .map_err(|error| CliError::Failure(error.diagnostic()))
 }
 
-/// The §7 scratch root for one build: `<cache>/tmp`.
+/// The scratch root for one build: `<cache>/tmp`.
 fn scratch_dir_for(pipeline: &Pipeline) -> CliResult<PathBuf> {
     let dir = pipeline.cache_dir.join("tmp");
     std::fs::create_dir_all(&dir).map_err(|error| CliError::Orchestration {
@@ -446,28 +621,30 @@ fn open_journal(pipeline: &Pipeline) -> (BuildId, Arc<Journal>) {
     (build_id, Arc::new(journal))
 }
 
-/// A no-op event sink for the verify path: re-runs are verified against
-/// the CAS, not journalled as build events (they are not part of the
-/// build the journal belongs to).
+/// A no-op event sink for the `--verify-cas` re-runs: they are verified
+/// against the CAS, not journalled as build events (they are not part of
+/// the build the journal belongs to).
 struct NullSink;
 
-impl EventSink for NullSink {
+impl hbr_events::EventSink for NullSink {
     fn emit(&self, _event: Event) {}
 }
 
 /// The §5.2 `--verify-cas` check: re-executes cache-hit compile actions
 /// and compares the re-run payload digests against the CAS blobs; a
-/// mismatch is a hard error.
+/// mismatch is a hard error. The re-runs ride the journalled driver, so
+/// they are invocation evidence like any other.
 fn verify_cached_compile_actions(
+    pipeline: &Pipeline,
     context: &BuildContext,
     actions: &[Arc<dyn Action>],
     build_id: &str,
-    pipeline: &Pipeline,
+    driver: &Arc<dyn ToolDriver>,
 ) -> CliResult<()> {
     let ctx = ExecCtx {
         build_id: build_id.to_owned(),
         scratch_dir: pipeline.cache_dir.join("tmp/verify"),
-        driver: Arc::clone(&pipeline.driver),
+        driver: Arc::clone(driver),
         sink: Arc::new(NullSink),
         cancel: CancelToken::new(),
     };
@@ -507,21 +684,18 @@ fn link_targets(
     context: &BuildContext,
     journal: &Journal,
     objects: &[ObjectEntry],
+    driver: &Arc<dyn ToolDriver>,
 ) -> CliResult<Vec<LinkedTarget>> {
     let ld = context.layout.toolchain_dir.join("usr/bin/ld");
     let peregrine = PeregrineLinker::locate(
         peregrine_config_path(&context.loaded.manifest),
         &context.env,
-        Arc::clone(&pipeline.driver),
+        Arc::clone(driver),
         pipeline.root.clone(),
     )
     .ok();
     let session = LinkSession {
-        ld64: Ld64Linker::new(
-            ld.clone(),
-            pipeline.root.clone(),
-            Arc::clone(&pipeline.driver),
-        ),
+        ld64: Ld64Linker::new(ld.clone(), pipeline.root.clone(), Arc::clone(driver)),
         peregrine,
         journal,
         key_config: LinkKeyConfig {
@@ -531,8 +705,14 @@ fn link_targets(
             backend: pipeline.backend,
         },
     };
+    // The fixture set the §5.5 session consumes: forced by hbr-link's
+    // public API (`LinkSession::link` takes `&FixtureSet`) — documented
+    // drift (A.5 wants fixtures dev-only; the seam fix belongs to a link
+    // milestone).
+    let fx = FixtureSet::build().map_err(|error| CliError::Failure(error.diagnostic()))?;
 
     let mut linked = Vec::new();
+    let mut link_keys: Vec<(String, ActionKey)> = Vec::new();
     for target in &context.loaded.targets {
         if target.product.to_string() != "Application" {
             continue;
@@ -540,8 +720,9 @@ fn link_targets(
         let request = link_request(pipeline, context, target, objects)?;
         let key = link_key_for_pipeline(pipeline, context, &request)?;
         let output_rel = request.output.clone();
+        link_keys.push((target.name.clone(), key.clone()));
         if context.cas.contains(&key) {
-            // Cache hit: the link never runs again (HM-12 A2). The binary
+            // Cache hit: the link never runs again (A2). The binary
             // materializes from the CAS with identical bytes.
             let bytes = match context
                 .cas
@@ -560,13 +741,15 @@ fn link_targets(
             let destination = pipeline.root.join(&output_rel);
             write_atomic(&destination, &bytes)
                 .map_err(|error| CliError::Failure(error.diagnostic()))?;
-            journal_event(
-                journal,
-                Event::CacheHit {
-                    action_id: format!("link:{}", target.name),
-                    key: key.to_string(),
-                    tier: CacheTier::Local,
-                },
+            journal.emit(Event::CacheHit {
+                action_id: format!("link:{}", target.name),
+                key: key.to_string(),
+                tier: CacheTier::Local,
+            });
+            progress(
+                pipeline,
+                "link",
+                &format!("{} {} (cache hit)", target.name, bytes_hex_prefix(&bytes)),
             );
             linked.push((
                 target.name.clone(),
@@ -575,82 +758,132 @@ fn link_targets(
             ));
             continue;
         }
-        let output = run_uncached_link(
+        let run = LinkRun {
             pipeline,
             context,
-            &session,
+            session: &session,
             journal,
-            target.name.as_str(),
-            &key,
-            &request,
-        )?;
+            fx: &fx,
+        };
+        let output = run.run(target.name.as_str(), &key, &request)?;
         linked.push((
             target.name.clone(),
             output,
             output_rel.display().to_string(),
         ));
     }
+    record_link_keys(pipeline, &link_keys)?;
     Ok(linked)
 }
 
-/// Runs one uncached link through the session, stores the output bytes in
-/// the CAS and journals the keyed start/end pair (HM-26 A2). Returns the
-/// binary digest.
-fn run_uncached_link(
-    pipeline: &Pipeline,
-    context: &BuildContext,
-    session: &LinkSession<'_>,
-    journal: &Journal,
-    target: &str,
-    key: &ActionKey,
-    request: &LinkRequest,
-) -> CliResult<String> {
-    let fx = FixtureSet::build().map_err(|error| CliError::Failure(error.diagnostic()))?;
-    journal_event(
-        journal,
-        Event::ActionStart {
+/// Persists the link stage's action keys into the per-repo state (A.11):
+/// the scheduler records the compile graph; the link stage runs outside
+/// it, so its keys are merged here — the `cache gc` roots need them, and
+/// the state remains the one place the repo's action history lives.
+///
+/// # Errors
+///
+/// [`CliError::Failure`] rides the state-store diagnostics (`HBR-02xx`).
+fn record_link_keys(pipeline: &Pipeline, link_keys: &[(String, ActionKey)]) -> CliResult<()> {
+    if link_keys.is_empty() {
+        return Ok(());
+    }
+    let state = StateStore::open(&pipeline.root.join(".hobereau").join("state"))
+        .map_err(|error| CliError::Failure(error.diagnostic()))?;
+    let mut records = state.load().records;
+    for (name, key) in link_keys {
+        let id = hbr_graph::ActionId::new(format!("link:{name}"))
+            .map_err(|error| CliError::Failure(error.diagnostic()))?;
+        records.insert(
+            id,
+            hbr_graph::ActionRecord::from_declared(
+                &hbr_graph::ActionId::new(format!("link:{name}"))
+                    .map_err(|error| CliError::Failure(error.diagnostic()))?,
+                key,
+            ),
+        );
+    }
+    state
+        .save(&records)
+        .map_err(|error| CliError::Failure(error.diagnostic()))
+}
+
+/// The short digest prefix a progress line shows (12 hex chars).
+fn bytes_hex_prefix(bytes: &[u8]) -> String {
+    blake3::hash(bytes)
+        .to_hex()
+        .to_string()
+        .chars()
+        .take(12)
+        .collect()
+}
+
+/// One uncached link run: the shared wiring (`pipeline`, `context`,
+/// `session`, `journal`, fixture set) held once, with the per-target
+/// pieces (`target`, `key`, `request`) riding [`LinkRun::run`] — the
+/// §5.5 session runs, the output bytes enter the CAS and the keyed
+/// start/end pair lands in the journal (HM-26 A2).
+struct LinkRun<'a> {
+    pipeline: &'a Pipeline,
+    context: &'a BuildContext,
+    session: &'a LinkSession<'a>,
+    journal: &'a Journal,
+    fx: &'a FixtureSet,
+}
+
+impl LinkRun<'_> {
+    /// Runs one uncached link and returns the binary digest.
+    ///
+    /// # Errors
+    ///
+    /// [`CliError::Failure`] with the link diagnostics; the output bytes
+    /// enter the CAS under `key` before the end event journals.
+    fn run(&self, target: &str, key: &ActionKey, request: &LinkRequest) -> CliResult<String> {
+        self.journal.emit(Event::ActionStart {
             action_id: format!("link:{target}"),
             domain: "link".to_owned(),
             key: key.to_string(),
             deps: Vec::new(),
-        },
-    );
-    let output = session
-        .link(pipeline.backend, request, &fx)
-        .map_err(CliError::Failure)?;
-    // LinkOutput.path is repo-relative (HM-26 A3); read it under the
-    // worktree root.
-    let bytes = std::fs::read(pipeline.root.join(&output.path)).map_err(|error| {
-        CliError::Orchestration {
-            detail: format!("link output is unreadable: {error}"),
-        }
-    })?;
-    context
-        .cas
-        .put(key, &bytes, output.dur_ms)
-        .map_err(|error| CliError::Failure(error.diagnostic()))?;
-    journal_event(
-        journal,
-        Event::ActionEnd {
+        });
+        let output = self
+            .session
+            .link(self.pipeline.backend, request, self.fx)
+            .map_err(CliError::Failure)?;
+        // LinkOutput.path is repo-relative (HM-26 A3); read it under the
+        // worktree root.
+        let bytes = std::fs::read(self.pipeline.root.join(&output.path)).map_err(|error| {
+            CliError::Orchestration {
+                detail: format!("link output is unreadable: {error}"),
+            }
+        })?;
+        self.context
+            .cas
+            .put(key, &bytes, output.dur_ms)
+            .map_err(|error| CliError::Failure(error.diagnostic()))?;
+        self.journal.emit(Event::ActionEnd {
             action_id: format!("link:{target}"),
             domain: "link".to_owned(),
             key: key.to_string(),
             dur_ms: 0,
-        },
-    );
-    Ok(output.digest)
+        });
+        Ok(output.digest)
+    }
 }
 
-/// Assembles every linked application target into its `.app` (HM-11): a
-/// resource-only edit re-assembles without re-linking (A3) because no
-/// tool runs here.
+/// Assembles every linked application target into its `.app` through the
+/// HM-29 cached action: a consult under the bundle state key — a miss
+/// assembles and stores, a hit replays the stored manifest, re-normalizes
+/// and re-digests. No tool runs in this stage either way (A3 of the v1
+/// bundle milestone; HM-29 supplies the cached action the CLI consumes).
 fn bundle_targets(
     pipeline: &Pipeline,
     context: &BuildContext,
     journal: &Journal,
-    linked: &[(String, String, String)],
+    linked: &[LinkedTarget],
 ) -> CliResult<Vec<TargetOutputs>> {
     let copy = FileCopy::new();
+    let action_cache = ActionCache::open(&pipeline.cache_dir)
+        .map_err(|error| CliError::Failure(error.diagnostic()))?;
     let mut outputs = Vec::with_capacity(linked.len());
     for (name, binary_digest, executable_rel) in linked {
         let target = context
@@ -661,67 +894,116 @@ fn bundle_targets(
             .ok_or_else(|| CliError::Orchestration {
                 detail: format!("linked target {name} vanished from the model"),
             })?;
-        journal_event(
-            journal,
-            Event::ActionStart {
+        let plan = BundlePlan::for_target_in_workspace(
+            target,
+            executable_rel.clone(),
+            &pipeline.root,
+            None,
+        )
+        .map_err(|error| CliError::Failure(error.diagnostic()))?;
+        let key_input = bundle_key_input(
+            &pipeline.root,
+            context,
+            target,
+            &plan,
+            executable_rel,
+            binary_digest,
+        )?;
+        journal.emit(Event::ActionStart {
+            action_id: format!("bundle:{name}"),
+            domain: "bundle".to_owned(),
+            key: String::new(),
+            deps: Vec::new(),
+        });
+        let cached = assemble_cached(
+            &plan,
+            &pipeline.root,
+            &copy,
+            &key_input,
+            &action_cache,
+            &context.cas,
+        )
+        .map_err(|error| CliError::Failure(error.diagnostic()))?;
+        journal.emit(Event::ActionEnd {
+            action_id: format!("bundle:{name}"),
+            domain: "bundle".to_owned(),
+            key: cached.key.to_string(),
+            dur_ms: 0,
+        });
+        if cached.hit {
+            journal.emit(Event::CacheHit {
                 action_id: format!("bundle:{name}"),
-                domain: "bundle".to_owned(),
-                key: String::new(),
-                deps: Vec::new(),
-            },
-        );
-        let plan = BundlePlan::for_target(target, executable_rel.clone())
-            .map_err(|error| CliError::Failure(error.diagnostic()))?;
-        let out = assemble(&plan, &pipeline.root, &copy)
-            .map_err(|error| CliError::Failure(error.diagnostic()))?;
-        journal_event(
-            journal,
-            Event::ActionEnd {
-                action_id: format!("bundle:{name}"),
-                domain: "bundle".to_owned(),
-                key: String::new(),
-                dur_ms: 0,
-            },
-        );
-
-        // The HM-13 re-seal: after every mutation (re-link, resource
-        // edit, plist edit) the assembled tree re-seals deterministically
-        // and with zero tool invocations (docs/HM-13-SIGN.md §4). The
-        // reported bundle digest covers the SEALED tree.
-        journal_event(
-            journal,
-            Event::ActionStart {
-                action_id: format!("sign:{name}"),
-                domain: "sign".to_owned(),
-                key: String::new(),
-                deps: Vec::new(),
-            },
-        );
-        let seal = reseal(&out.app_dir).map_err(|error| CliError::Failure(error.diagnostic()))?;
-        let digest =
-            bundle_digest(&out.app_dir).map_err(|error| CliError::Failure(error.diagnostic()))?;
-        journal_event(
-            journal,
-            Event::ActionEnd {
-                action_id: format!("sign:{name}"),
-                domain: "sign".to_owned(),
-                key: String::new(),
-                dur_ms: 0,
-            },
+                key: cached.key.to_string(),
+                tier: CacheTier::Local,
+            });
+        }
+        progress(
+            pipeline,
+            "bundle",
+            &format!(
+                "{} {} ({})",
+                name,
+                &cached.output.digest[..12],
+                if cached.hit { "cache hit" } else { "assembled" }
+            ),
         );
         outputs.push(TargetOutputs {
             name: name.clone(),
             product: target.product.to_string(),
             binary_digest: binary_digest.clone(),
-            bundle_digest: digest,
-            signature: Some(SignatureSummary {
-                blob_sha256: seal.blob_sha256,
-                code_resources_sha256: seal.code_resources_sha256,
-                mechanism: mechanism_name(seal.mechanism),
-            }),
+            bundle_digest: cached.output.digest.clone(),
+            app_dir: cached
+                .output
+                .app_dir
+                .strip_prefix(&pipeline.root)
+                .unwrap_or(&cached.output.app_dir)
+                .display()
+                .to_string(),
+            bundle_hit: cached.hit,
         });
     }
     Ok(outputs)
+}
+
+/// The bundle key input for one target: the fingerprints, the executable
+/// and resource digests, the plist digest and the product-shaped
+/// settings (HM-29's `BundleKeyInput`).
+fn bundle_key_input(
+    root: &Path,
+    context: &BuildContext,
+    target: &Target,
+    plan: &BundlePlan,
+    executable_rel: &str,
+    binary_digest: &str,
+) -> CliResult<BundleKeyInput> {
+    let executable_token = PathToken::new(executable_rel).map_err(|_| CliError::Orchestration {
+        detail: format!("executable path {executable_rel:?} is not a repo-relative token"),
+    })?;
+    let stat_cache = StatCache::new();
+    let mut resources = BTreeMap::new();
+    for resource in &plan.resources {
+        let token = PathToken::new(resource).map_err(|_| CliError::Orchestration {
+            detail: format!("resource {resource:?} is not a repo-relative token"),
+        })?;
+        let digest = stat_cache
+            .digest(root, &token)
+            .map_err(|error| CliError::Failure(error.diagnostic()))?;
+        resources.insert(token, digest.to_hex());
+    }
+    let info_plist_digest = plan
+        .info_plist
+        .digest_hex()
+        .map_err(|error| CliError::Failure(error.diagnostic()))?;
+    Ok(BundleKeyInput {
+        toolchain_fingerprint: context.fingerprints.toolchain.clone(),
+        sdk_fingerprint: context.fingerprints.sdk.clone().unwrap_or_default(),
+        executable: (executable_token, binary_digest.to_owned()),
+        resources,
+        info_plist_digest,
+        product: target.product.to_string(),
+        platform: plan.platform.clone(),
+        min_os: plan.min_os.clone(),
+    })
 }
 
 /// The link request for one application target: the target's compile
@@ -840,83 +1122,6 @@ fn link_key_for_pipeline(
     hbr_link::link_key(request, &config).map_err(|error| CliError::Failure(error.diagnostic()))
 }
 
-/// Journals one pipeline-stage event (§9 schema).
-/// Emits one typed journal event through the hbr-events sink (ADR-0007;
-/// the v1 §9 string schema migrated into hbr-events at HM-11).
-fn journal_event(journal: &Journal, event: Event) {
-    journal.emit(event);
-}
-
-/// Mirrors the repo inputs into a fresh scratch root (§6.5): every file
-/// except `build/`, `.hobereau/` and the cache dir.
-fn mirror_root(pipeline: &Pipeline) -> CliResult<PathBuf> {
-    let scratch = std::env::temp_dir().join(format!(
-        "hbr-cli-verify-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|duration| duration.as_nanos())
-            .unwrap_or_default()
-    ));
-    let _ = std::fs::remove_dir_all(&scratch);
-    std::fs::create_dir_all(&scratch).map_err(|error| CliError::VerifyMirror {
-        detail: format!("cannot create {}: {error}", scratch.display()),
-    })?;
-    for entry in walk_files(&pipeline.root) {
-        let relative = entry
-            .strip_prefix(&pipeline.root)
-            .map_err(|_| CliError::VerifyMirror {
-                detail: "the mirror walk escaped the root".to_owned(),
-            })?;
-        let first = relative
-            .components()
-            .next()
-            .map(|component| component.as_os_str().to_string_lossy().to_string());
-        if matches!(first.as_deref(), Some("build" | ".hobereau")) {
-            continue;
-        }
-        if first.as_deref() == Some("cache") && pipeline.cache_dir.starts_with(&pipeline.root) {
-            continue;
-        }
-        let destination = scratch.join(relative);
-        std::fs::create_dir_all(
-            destination
-                .parent()
-                .expect("mirror destinations always have a parent"),
-        )
-        .map_err(|error| CliError::VerifyMirror {
-            detail: format!("cannot create {}: {error}", destination.display()),
-        })?;
-        std::fs::copy(&entry, &destination).map_err(|error| CliError::VerifyMirror {
-            detail: format!("cannot copy {}: {error}", entry.display()),
-        })?;
-    }
-    Ok(scratch)
-}
-
-/// Every file under `root`, sorted (the mirror's walk).
-fn walk_files(root: &Path) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
-        entries.sort_by_key(std::fs::DirEntry::file_name);
-        for entry in entries {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-            } else {
-                files.push(path);
-            }
-        }
-    }
-    files.sort();
-    files
-}
-
 /// The `[link].peregrine` config path, when set.
 fn peregrine_config_path(manifest: &Manifest) -> Option<&Path> {
     let configured = manifest.link.peregrine.trim();
@@ -942,69 +1147,20 @@ fn target_summaries(targets: &[Target]) -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// The per-target build/link summary with the digests.
+/// The per-target build summary with the digests and the bundle-stage
+/// evidence.
 fn target_output_summaries(outputs: &[TargetOutputs]) -> Vec<serde_json::Value> {
     outputs
         .iter()
         .map(|output| {
-            let signature = output.signature.as_ref().map(|signature| {
-                serde_json::json!({
-                    "blob_sha256": signature.blob_sha256,
-                    "code_resources_sha256": signature.code_resources_sha256,
-                    "mechanism": signature.mechanism,
-                })
-            });
             serde_json::json!({
                 "name": output.name,
                 "product": output.product,
                 "binary_digest": output.binary_digest,
                 "bundle_digest": output.bundle_digest,
-                "code_signature": signature,
+                "bundle": output.app_dir,
+                "bundle_cache": if output.bundle_hit { "hit" } else { "miss" },
             })
         })
         .collect()
-}
-
-/// The wire name of a seal mechanism (§5.2 `sign`-domain evidence).
-fn mechanism_name(mechanism: SealMechanism) -> &'static str {
-    match mechanism {
-        SealMechanism::Patched { .. } => "patched",
-        SealMechanism::Appended => "appended",
-    }
-}
-
-/// The (name → binary digest) map of a build/link summary.
-fn digests_of(summary: &serde_json::Value) -> BTreeMap<String, String> {
-    summary["targets"]
-        .as_array()
-        .map(|targets| {
-            targets
-                .iter()
-                .filter_map(|entry| {
-                    let name = entry["name"].as_str()?.to_owned();
-                    let digest = entry["binary_digest"].as_str()?.to_owned();
-                    Some((name, digest))
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// The (name → sealed-blob digest) map of a build summary: the R0
-/// evidence of the FINAL binary (the sealed bundle executable). Targets
-/// without a bundle are absent.
-fn sealed_digests_of(summary: &serde_json::Value) -> BTreeMap<String, String> {
-    summary["targets"]
-        .as_array()
-        .map(|targets| {
-            targets
-                .iter()
-                .filter_map(|entry| {
-                    let name = entry["name"].as_str()?.to_owned();
-                    let digest = entry["code_signature"]["blob_sha256"].as_str()?.to_owned();
-                    Some((name, digest))
-                })
-                .collect()
-        })
-        .unwrap_or_default()
 }
