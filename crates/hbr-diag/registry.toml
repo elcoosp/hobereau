@@ -578,6 +578,34 @@ message = "Package.resolved origin hash does not match the manifest: {detail}"
 remediation = "the manifest dependency set changed since the lockfile was written; re-resolve to refresh Package.resolved and its origin hash"
 
 [[diag]]
+code = "HBR-0513"
+name = "source_discovery_failed"
+crate = "hbr-swiftpm"
+message = "source discovery failed: {detail}"
+remediation = "check that the target's sources sit under the declared path or a predefined root (Sources, Source, src, srcs; Tests for test targets); mixed-language targets are fenced until HM-43"
+
+[[diag]]
+code = "HBR-0514"
+name = "tools_version_gate"
+crate = "hbr-swiftpm"
+message = "settings member is newer than the declared tools version: {detail}"
+remediation = "raise the swift-tools-version header to the member's minimum or drop the setting; a newer feature never silently applies"
+
+[[diag]]
+code = "HBR-0515"
+name = "settings_member_unsupported"
+crate = "hbr-swiftpm"
+message = "settings member is outside the phase-1 mapping: {detail}"
+remediation = "move the manifest to the dump-package fallback or drop the member; unsupported members fail closed instead of being dropped"
+
+[[diag]]
+code = "HBR-0516"
+name = "resource_rule_duplicate"
+crate = "hbr-swiftpm"
+message = "duplicate resource rule: {detail}"
+remediation = "declare each file under exactly one resource rule; nested declarations inside an already-declared directory are duplicates"
+
+[[diag]]
 code = "HBR-0601"
 name = "input_unreadable"
 crate = "hbr-compile"
