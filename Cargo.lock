@@ -599,7 +599,6 @@ dependencies = [
  "hbr-graph",
  "hbr-link",
  "hbr-model",
- "hbr-sign",
  "hbr-swiftpm",
  "hbr-toolchain",
  "serde_json",
