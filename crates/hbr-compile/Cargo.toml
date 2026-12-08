@@ -29,6 +29,11 @@ hbr-fixtures = { path = "../hbr-fixtures" }
 criterion = { workspace = true }
 tokio = { workspace = true }
 
+[features]
+# The real-toolchain (T3) tier: feature-gated, `#[ignore]`d tests that run
+# a host clang (docs/ARCHITECTURE.md A.12; never a session gate).
+corpus = []
+
 [[bench]]
 name = "compile"
 harness = false
