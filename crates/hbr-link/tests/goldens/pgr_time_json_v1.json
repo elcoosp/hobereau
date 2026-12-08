@@ -1,0 +1,1 @@
+{"rows":[{"phase":"parse","detail":"objects","wall_us":1200,"permille":250},{"phase":"resolve","detail":"symbols","wall_us":2400,"permille":500},{"phase":"layout","detail":"segments","wall_us":1200,"permille":250}],"notes":["resolve-reuse fallback"]}
