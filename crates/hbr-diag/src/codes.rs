@@ -564,6 +564,34 @@ pub const LINK_LINK_KEY_INVALID: u16 = 709;
 /// The message template of `HBR-0709` from the registry.
 pub const LINK_LINK_KEY_INVALID_MESSAGE: &str = "the link key preimage is invalid: {detail}";
 
+/// `HBR-0710` message template.
+pub const LINK_PGR_TIME_JSON_INVALID: u16 = 710;
+/// The message template of `HBR-0710` from the registry.
+pub const LINK_PGR_TIME_JSON_INVALID_MESSAGE: &str = "pgr --time-json output is invalid: {detail}";
+
+/// `HBR-0711` message template.
+pub const LINK_DEPENDENCY_INFO_INVALID: u16 = 711;
+/// The message template of `HBR-0711` from the registry.
+pub const LINK_DEPENDENCY_INFO_INVALID_MESSAGE: &str =
+    "the -dependency_info record is invalid: {detail}";
+
+/// `HBR-0712` message template.
+pub const LINK_PEREGRINE_PIN_DRIFT: u16 = 712;
+/// The message template of `HBR-0712` from the registry.
+pub const LINK_PEREGRINE_PIN_DRIFT_MESSAGE: &str =
+    "the peregrine.lock pin does not match the probed pgr: {detail}";
+
+/// `HBR-0713` message template.
+pub const LINK_PGR_TRACE_INVALID: u16 = 713;
+/// The message template of `HBR-0713` from the registry.
+pub const LINK_PGR_TRACE_INVALID_MESSAGE: &str = "pgr --trace output is invalid: {detail}";
+
+/// `HBR-0714` message template.
+pub const LINK_PEREGRINE_UPSTREAM_GAP: u16 = 714;
+/// The message template of `HBR-0714` from the registry.
+pub const LINK_PEREGRINE_UPSTREAM_GAP_MESSAGE: &str =
+    "a recorded peregrine upstream gap was hit: {detail}";
+
 /// `HBR-0801` message template.
 pub const BUNDLE_PLAN_INVALID: u16 = 801;
 /// The message template of `HBR-0801` from the registry.
