@@ -9,7 +9,9 @@ use std::sync::Arc;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 
-use hbr_compile::{ClangUnit, clang_action, normalize_depfile, parse_scan_dependencies};
+use hbr_compile::{
+    ClangUnit, clang_action, clang_compile_argv, normalize_depfile, parse_scan_dependencies,
+};
 use hbr_fixtures::FakeDriver;
 use hbr_graph::Action as _;
 
@@ -71,6 +73,8 @@ fn bench_clang_key_build(c: &mut Criterion) {
         driver: Arc::new(FakeDriver::new(Vec::new())),
         toolchain_fingerprint: "bench-toolchain".to_owned(),
         sdk_fingerprint: Some("bench-sdk".to_owned()),
+        sdk_root: None,
+        settings_stack: None,
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
@@ -79,6 +83,8 @@ fn bench_clang_key_build(c: &mut Criterion) {
         module_name: "app".to_owned(),
         source: "Sources/App/main.c".to_owned(),
         headers: (0..8).map(|i| format!("Sources/App/h{i}.h")).collect(),
+        settings: std::collections::BTreeMap::new(),
+        pch: None,
         out_object: "build/app/main.o".to_owned(),
         dep_file: "build/app/main.d".to_owned(),
         platform: "macos".to_owned(),
@@ -101,10 +107,55 @@ fn bench_clang_key_build(c: &mut Criterion) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The HM-24 argv synthesis over a settings-rich plan (pure flag mapping,
+/// no I/O).
+fn bench_clang_argv_synthesis(c: &mut Criterion) {
+    let settings = std::collections::BTreeMap::from([
+        (
+            "GCC_PREPROCESSOR_DEFINITIONS".to_owned(),
+            "A=1 B=2 C=3".to_owned(),
+        ),
+        (
+            "HEADER_SEARCH_PATHS".to_owned(),
+            "include/a include/b include/c".to_owned(),
+        ),
+        (
+            "OTHER_CFLAGS".to_owned(),
+            "-fno-exceptions -fno-rtti".to_owned(),
+        ),
+        ("C_LANGUAGE_STANDARD".to_owned(), "gnu17".to_owned()),
+        ("CLANG_ENABLE_MODULES".to_owned(), "YES".to_owned()),
+        ("GCC_OPTIMIZATION_LEVEL".to_owned(), "2".to_owned()),
+        (
+            "GCC_GENERATE_DEBUGGING_SYMBOLS".to_owned(),
+            "YES".to_owned(),
+        ),
+    ]);
+    c.bench_function("clang_compile_argv_synthesis", |b| {
+        b.iter(|| {
+            let argv = clang_compile_argv(
+                black_box(Path::new("/bench-root")),
+                Some(black_box(Path::new("/bench-sdk"))),
+                hbr_compile::ClangCompilePlan {
+                    language: "c",
+                    source: "Sources/App/main.c",
+                    output: "build/app/main.o",
+                    dep_file: "build/app/main.d",
+                    min_os: "13.0",
+                    settings: black_box(&settings),
+                    pch: None,
+                },
+            );
+            assert!(argv.len() > 20);
+        });
+    });
+}
+
 criterion_group!(
     benches,
     bench_depfile,
     bench_scan_parse_and_waves,
-    bench_clang_key_build
+    bench_clang_key_build,
+    bench_clang_argv_synthesis
 );
 criterion_main!(benches);
