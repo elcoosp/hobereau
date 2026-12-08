@@ -11,6 +11,14 @@ repository.workspace = true
 [lints]
 workspace = true
 
+# HM-32: cargo-binstall installs the GitHub release archives; the template
+# names match the release workflow's staging exactly
+# (hobereau-<target>.tar.gz containing the `hobereau` binary).
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/hobereau-{ target }.tar.gz"
+pkg-fmt = "tgz"
+bin-dir = "hobereau{ binary-ext }"
+
 [dependencies]
 blake3 = { workspace = true }
 clap = { workspace = true }
