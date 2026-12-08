@@ -1,5 +1,5 @@
 //! The `hbr-swiftpm` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0501`…`HBR-0507`, docs/ARCHITECTURE.md §A.10).
+//! (`HBR-0501`…`HBR-0512`, docs/ARCHITECTURE.md §A.10).
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -22,6 +22,20 @@ mod codes {
     /// `HBR-0507`: the manifest is outside the declarative subset (HM-21
     /// A3: construct + span).
     pub const MANIFEST_UNSUPPORTED: u16 = 507;
+    /// `HBR-0508`: a remote dependency has no usable pin during
+    /// resolution (HM-22 A2: fail closed, fix names `hobereau resolve`).
+    pub const RESOLVE_DEPENDENCY_UNPINNED: u16 = 508;
+    /// `HBR-0509`: a registry-backed pin cannot be fetched by git (HM-22
+    /// fence: no registry before HM-51).
+    pub const REGISTRY_PIN_UNSUPPORTED: u16 = 509;
+    /// `HBR-0510`: the git fetch/clone subprocess failed.
+    pub const FETCH_FAILED: u16 = 510;
+    /// `HBR-0511`: the checkout revision does not equal the pin (HM-22
+    /// A1 verification).
+    pub const CHECKOUT_REVISION_MISMATCH: u16 = 511;
+    /// `HBR-0512`: the `Package.resolved` v3 `originHash` does not match
+    /// the manifest dependency set (HM-22 scope: mismatch warns).
+    pub const ORIGIN_HASH_MISMATCH: u16 = 512;
 }
 
 /// Errors raised by `hbr-swiftpm` loading and lowering. Every variant maps
@@ -75,6 +89,46 @@ pub enum SwiftpmError {
         /// The construct, its span and the why.
         reason: UnsupportedReason,
     },
+    /// A remote dependency has no usable pin at resolution time (HM-22
+    /// A2): no pin, a pin without a revision, or a version-only pin that
+    /// phase 1 cannot resolve (HM-51 owns version solving).
+    #[error("dependency is not pinned: {detail}")]
+    DependencyUnpinned {
+        /// The dependency identity and why its pin is not usable.
+        detail: String,
+    },
+    /// The matching pin is registry-backed: there is no git location to
+    /// fetch and the registry lane is fenced until HM-51.
+    #[error("registry-backed pin is unsupported: {detail}")]
+    RegistryPinUnsupported {
+        /// The dependency identity that carries the registry pin.
+        detail: String,
+    },
+    /// The git fetch/clone subprocess failed (HM-22 A3: fetch is the only
+    /// network I/O and runs through the
+    /// [`ToolDriver`](hbr_exec::ToolDriver) seam).
+    #[error("dependency fetch failed: {detail}")]
+    FetchFailed {
+        /// The failing argv, exit code and captured stderr.
+        detail: String,
+    },
+    /// The verified checkout does not sit at the pinned revision (HM-22
+    /// A1): the immutable-checkout contract is broken.
+    #[error("checkout revision does not match the pin: {detail}")]
+    CheckoutRevisionMismatch {
+        /// The pin and the observed checkout revision.
+        detail: String,
+    },
+    /// The `Package.resolved` v3 `originHash` does not match the manifest
+    /// dependency set (HM-22 scope: "originHash mismatch warns"). Never
+    /// returned on the `Result` path:
+    /// [`PackageResolved::check_origin_hash`](crate::resolved::PackageResolved::check_origin_hash)
+    /// surfaces it as a warning diagnostic.
+    #[error("Package.resolved origin hash does not match the manifest: {detail}")]
+    OriginHashMismatch {
+        /// The stored and recomputed hashes.
+        detail: String,
+    },
 }
 
 impl SwiftpmError {
@@ -84,7 +138,11 @@ impl SwiftpmError {
     /// `HBR-0501` unreadable manifest, `HBR-0502` unpinned remote,
     /// `HBR-0503` invalid resolved, `HBR-0504` dump failure, `HBR-0505`
     /// invalid dump output, `HBR-0506` invalid target graph, `HBR-0507`
-    /// manifest outside the declarative subset (HM-21 A3).
+    /// manifest outside the declarative subset (HM-21 A3), `HBR-0508`
+    /// dependency not pinned at resolution (HM-22 A2), `HBR-0509`
+    /// registry-backed pin unsupported (HM-22 fence), `HBR-0510` fetch
+    /// failure, `HBR-0511` checkout revision mismatch (HM-22 A1),
+    /// `HBR-0512` origin-hash mismatch (HM-22 scope: warns).
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -139,16 +197,69 @@ impl SwiftpmError {
                  fallback take over; the fallback needs a swift toolchain and runs hermetically",
                 &reason.detail,
             ),
+            variant => hm22_parts(variant),
         };
         let mut diagnostic = Diagnostic::new(Code::new(code), message, remediation)
             .with_context("origin", "hbr-swiftpm")
             .with_context("detail", detail.clone());
-        if let SwiftpmError::ManifestUnsupported { reason } = self {
-            diagnostic = diagnostic
-                .with_label(reason.span.clone(), reason.construct.clone(), true)
-                .with_severity(hbr_diag::Severity::Warning);
+        match self {
+            SwiftpmError::ManifestUnsupported { reason } => {
+                diagnostic = diagnostic
+                    .with_label(reason.span.clone(), reason.construct.clone(), true)
+                    .with_severity(hbr_diag::Severity::Warning);
+            }
+            // HM-22 scope: "originHash mismatch warns" — the stale lockfile
+            // is observable, not fatal.
+            SwiftpmError::OriginHashMismatch { .. } => {
+                diagnostic = diagnostic.with_severity(hbr_diag::Severity::Warning);
+            }
+            _ => {}
         }
         diagnostic
+    }
+}
+
+/// The registered parts of the HM-22 resolution variants (codes, message,
+/// remediation and detail): split out of [`SwiftpmError::diagnostic`] to
+/// keep each mapping readable.
+fn hm22_parts(error: &SwiftpmError) -> (u16, String, &'static str, &String) {
+    match error {
+        SwiftpmError::DependencyUnpinned { detail } => (
+            codes::RESOLVE_DEPENDENCY_UNPINNED,
+            format!("dependency is not pinned: {detail}"),
+            "run `hobereau resolve` to record pins in Package.resolved; phase 1 fails \
+             closed on unpinned remote dependencies and does not version-solve (HM-51)",
+            detail,
+        ),
+        SwiftpmError::RegistryPinUnsupported { detail } => (
+            codes::REGISTRY_PIN_UNSUPPORTED,
+            format!("registry-backed pin is unsupported: {detail}"),
+            "pin the dependency from its source-control URL; registry-backed pins arrive \
+             with version resolution (HM-51)",
+            detail,
+        ),
+        SwiftpmError::FetchFailed { detail } => (
+            codes::FETCH_FAILED,
+            format!("dependency fetch failed: {detail}"),
+            "check that git is on the scrubbed PATH and the URL is reachable; fetch is \
+             the only network I/O and runs through ToolDriver with a scrubbed environment",
+            detail,
+        ),
+        SwiftpmError::CheckoutRevisionMismatch { detail } => (
+            codes::CHECKOUT_REVISION_MISMATCH,
+            format!("checkout revision does not match the pin: {detail}"),
+            "the checkout must equal the pinned revision; refresh Package.resolved with \
+             swift package resolve and clear the fetch ledger",
+            detail,
+        ),
+        SwiftpmError::OriginHashMismatch { detail } => (
+            codes::ORIGIN_HASH_MISMATCH,
+            format!("Package.resolved origin hash does not match the manifest: {detail}"),
+            "the manifest dependency set changed since the lockfile was written; \
+             re-resolve to refresh Package.resolved and its origin hash",
+            detail,
+        ),
+        other => unreachable!("hm22_parts is only called for the HM-22 variants: {other:?}"),
     }
 }
 
@@ -248,5 +359,63 @@ mod tests {
             unsupported.labels().iter().any(|label| label.primary),
             "the span rides as the primary label"
         );
+    }
+
+    #[test]
+    fn hm22_variants_map_to_their_registered_codes() {
+        let cases = [
+            (
+                SwiftpmError::DependencyUnpinned {
+                    detail: "swift-log has no usable pin".to_owned(),
+                },
+                "HBR-0508",
+            ),
+            (
+                SwiftpmError::RegistryPinUnsupported {
+                    detail: "swift-log is registry-backed".to_owned(),
+                },
+                "HBR-0509",
+            ),
+            (
+                SwiftpmError::FetchFailed {
+                    detail: "exit 128".to_owned(),
+                },
+                "HBR-0510",
+            ),
+            (
+                SwiftpmError::CheckoutRevisionMismatch {
+                    detail: "HEAD is c8ed, pin is 532d".to_owned(),
+                },
+                "HBR-0511",
+            ),
+            (
+                SwiftpmError::OriginHashMismatch {
+                    detail: "stored 9af6, computed 1b77".to_owned(),
+                },
+                "HBR-0512",
+            ),
+        ];
+        for (error, code) in cases {
+            assert_eq!(
+                error.diagnostic().code(),
+                Code::from_str(code).expect("valid code"),
+                "{code} mapping"
+            );
+            assert_eq!(
+                error
+                    .diagnostic()
+                    .context()
+                    .get("origin")
+                    .map(String::as_str),
+                Some("hbr-swiftpm")
+            );
+        }
+        // HM-22 scope: "originHash mismatch warns" — the diagnostic is a
+        // warning, never a hard failure.
+        let stale = SwiftpmError::OriginHashMismatch {
+            detail: "stored 9af6, computed 1b77".to_owned(),
+        }
+        .diagnostic();
+        assert_eq!(stale.severity(), hbr_diag::Severity::Warning);
     }
 }
