@@ -397,6 +397,34 @@ pub const SWIFTPM_MANIFEST_OUTSIDE_SUBSET: u16 = 507;
 pub const SWIFTPM_MANIFEST_OUTSIDE_SUBSET_MESSAGE: &str =
     "Package.swift is outside the declarative subset: {construct} at {span}: {detail}";
 
+/// `HBR-0508` message template.
+pub const SWIFTPM_RESOLVE_DEPENDENCY_UNPINNED: u16 = 508;
+/// The message template of `HBR-0508` from the registry.
+pub const SWIFTPM_RESOLVE_DEPENDENCY_UNPINNED_MESSAGE: &str = "dependency is not pinned: {detail}";
+
+/// `HBR-0509` message template.
+pub const SWIFTPM_REGISTRY_PIN_UNSUPPORTED: u16 = 509;
+/// The message template of `HBR-0509` from the registry.
+pub const SWIFTPM_REGISTRY_PIN_UNSUPPORTED_MESSAGE: &str =
+    "registry-backed pin is unsupported: {detail}";
+
+/// `HBR-0510` message template.
+pub const SWIFTPM_FETCH_FAILED: u16 = 510;
+/// The message template of `HBR-0510` from the registry.
+pub const SWIFTPM_FETCH_FAILED_MESSAGE: &str = "dependency fetch failed: {detail}";
+
+/// `HBR-0511` message template.
+pub const SWIFTPM_CHECKOUT_REVISION_MISMATCH: u16 = 511;
+/// The message template of `HBR-0511` from the registry.
+pub const SWIFTPM_CHECKOUT_REVISION_MISMATCH_MESSAGE: &str =
+    "checkout revision does not match the pin: {detail}";
+
+/// `HBR-0512` message template.
+pub const SWIFTPM_ORIGIN_HASH_MISMATCH: u16 = 512;
+/// The message template of `HBR-0512` from the registry.
+pub const SWIFTPM_ORIGIN_HASH_MISMATCH_MESSAGE: &str =
+    "Package.resolved origin hash does not match the manifest: {detail}";
+
 /// `HBR-0601` message template.
 pub const COMPILE_INPUT_UNREADABLE: u16 = 601;
 /// The message template of `HBR-0601` from the registry.
