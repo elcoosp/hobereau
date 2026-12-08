@@ -1,5 +1,5 @@
 //! The `hbr-bundle` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0801`…`HBR-0806`, docs/ARCHITECTURE.md §8, HM-11).
+//! (`HBR-0801`…`HBR-0812`, docs/ARCHITECTURE.md §A.10, HM-29).
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -18,6 +18,12 @@ mod codes {
     pub const TREE_UNREADABLE: u16 = 805;
     /// `HBR-0806`: the bundle state key could not be built.
     pub const KEY_INVALID: u16 = 806;
+    /// `HBR-0811`: an Info.plist input (`INFOPLIST_FILE` or the phase-1
+    /// reader input) is missing, unparsable or outside the subset.
+    pub const PLIST_FILE_INVALID: u16 = 811;
+    /// `HBR-0812`: the cached bundle (action manifest or its blobs) is
+    /// unusable and the consult cannot proceed.
+    pub const CACHE_UNUSABLE: u16 = 812;
 }
 
 /// Errors raised by `hbr-bundle` while planning and assembling bundles.
@@ -60,10 +66,27 @@ pub enum BundleError {
         /// The underlying error text.
         detail: String,
     },
-    /// The bundle state key could not be built (§5.2 preimage violation).
+    /// The bundle state key could not be built (§A.6 preimage violation).
     #[error("bundle state key is invalid: {detail}")]
     KeyInvalid {
         /// Why the key preimage was rejected.
+        detail: String,
+    },
+    /// An Info.plist input is missing, unparsable or outside the phase-1
+    /// subset (`INFOPLIST_FILE` handling).
+    #[error("the Info.plist input is invalid: {detail}")]
+    PlistFileInvalid {
+        /// The repo-relative file the input was read from (or the
+        /// reader-internal attribution when the caller has no path).
+        path: String,
+        /// What is wrong with the file.
+        detail: String,
+    },
+    /// The cached bundle is unusable: the stored action manifest or one
+    /// of its content blobs failed to read back.
+    #[error("the cached bundle is unusable: {detail}")]
+    CacheUnusable {
+        /// The underlying cache/read failure text.
         detail: String,
     },
 }
@@ -74,7 +97,8 @@ impl BundleError {
     /// Codes (append-only registry, `crates/hbr-diag/registry.toml`):
     /// `HBR-0801` invalid plan, `HBR-0802` missing required Info.plist
     /// keys, `HBR-0803` assembly failure, `HBR-0804` product not
-    /// bundle-shaped, `HBR-0805` unreadable tree, `HBR-0806` invalid key.
+    /// bundle-shaped, `HBR-0805` unreadable tree, `HBR-0806` invalid key,
+    /// `HBR-0811` invalid Info.plist input, `HBR-0812` unusable cache.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -108,7 +132,7 @@ impl BundleError {
                 format!("product {product} is not assembled as a bundle in phase 1"),
                 "phase 1 assembles Application, Framework, Bundle, AppExtension and TestBundle \
                  products (a Contents layout); static and dynamic libraries are single files \
-                 and skip bundle assembly (§5.6, HM-11)",
+                 and skip bundle assembly (HM-29)",
                 product.clone(),
             ),
             BundleError::TreeUnreadable { path, detail } => (
@@ -123,7 +147,24 @@ impl BundleError {
                 format!("bundle state key is invalid: {detail}"),
                 "the key preimage must be buildable from domain, fingerprints, sorted input \
                  digests and key-affecting settings only; check for absolute paths or \
-                 non-whitelisted inputs (§5.2)",
+                 non-whitelisted inputs (A.6)",
+                detail.clone(),
+            ),
+            BundleError::PlistFileInvalid { path, detail } => (
+                codes::PLIST_FILE_INVALID,
+                format!("the Info.plist input is invalid: {detail}"),
+                "INFOPLIST_FILE must be a repo-relative plist carrying the phase-1 subset (a \
+                 top-level dict of string, integer, boolean and string-array values); nested \
+                 dicts, data, dates and reals are refused until their owning milestone teaches \
+                 the reader; check the file exists at the workspace root",
+                format!("{path}: {detail}"),
+            ),
+            BundleError::CacheUnusable { detail } => (
+                codes::CACHE_UNUSABLE,
+                format!("the cached bundle is unusable: {detail}"),
+                "the stored action manifest or its content blobs failed to read back \
+                 (HBR-0110/0111/0109/0103); re-run the build — the bundle consult misses and \
+                 re-assembles, and the unusable entry is replaced on the next store",
                 detail.clone(),
             ),
         };
@@ -180,6 +221,19 @@ mod tests {
                     detail: "absolute argv".to_owned(),
                 },
                 "HBR-0806",
+            ),
+            (
+                BundleError::PlistFileInvalid {
+                    path: "Sources/HelloApp/Info.plist".to_owned(),
+                    detail: "nested dicts are outside the phase-1 subset".to_owned(),
+                },
+                "HBR-0811",
+            ),
+            (
+                BundleError::CacheUnusable {
+                    detail: "blob missing".to_owned(),
+                },
+                "HBR-0812",
             ),
         ];
         for (error, code) in cases {
