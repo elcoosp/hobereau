@@ -67,7 +67,7 @@ pub struct Pipeline {
 /// module action (HM-25) the payload under the key is the canonical
 /// [`ModuleProduct`] bundle of the whole module's products — `bundle`
 /// marks the entries that decode it for their per-object digests.
-struct ObjectEntry {
+pub(crate) struct ObjectEntry {
     target_name: String,
     out_rel: String,
     key: ActionKey,
@@ -87,7 +87,7 @@ struct TargetOutputs {
 
 /// The shared prologue of every command: the loaded project, probed
 /// layout, fingerprints and the CAS.
-struct BuildContext {
+pub(crate) struct BuildContext {
     loaded: LoadedProject,
     layout: ToolchainLayout,
     fingerprints: Fingerprints,
@@ -399,8 +399,8 @@ fn manifest_content_digests(pipeline: &Pipeline) -> CliResult<Vec<Digest>> {
 }
 
 /// Loads the project, probes the toolchain, fingerprints it and opens the
-/// CAS.
-fn prepare(pipeline: &Pipeline) -> CliResult<BuildContext> {
+/// CAS. Shared by the plan-side commands (`plan`, `graph`) and the build.
+pub(crate) fn prepare(pipeline: &Pipeline) -> CliResult<BuildContext> {
     let env = effective_env(&pipeline.env);
     let loaded = load_project(&pipeline.root, &env, &pipeline.driver)?;
     let layout = probe(&env, pipeline.driver.as_ref())
@@ -425,7 +425,7 @@ type CompiledWorkspace = (ActionGraph, Vec<ObjectEntry>, Vec<Arc<dyn Action>>);
 /// Builds the compile-action graph for every target (HM-25) over `driver`
 /// — the journalled wrapper during a build, the pipeline driver for plan
 /// — and returns it with the per-target object entries and the actions.
-fn compile_graph(
+pub(crate) fn compile_graph(
     pipeline: &Pipeline,
     context: &BuildContext,
     driver: Arc<dyn ToolDriver>,
