@@ -1,161 +1,153 @@
-# STATUS.md — hobereau handoff (session of 2026-12-08, ninth session)
+# STATUS.md — hobereau handoff (session of 2026-12-08, tenth session)
 
-> Session nine summary: **HM-23 shipped** (hbr-swiftpm III: lowering into
-> the model — source discovery, resource bundles with `Bundle.module`
-> accessors, synthesized C module maps, settings lowering under the
-> tools-version gates — green end-to-end, tree left dirty, no commits).
-> The session verified the session-eight handoff: HM-22 was landed in
-> commits (`0ba34c4`..`d225612`), HM-19/HM-20 done in code
-> (`tests/hm19_pins.rs`, `tests/hm20_pins.rs`). Registry now 134
-> constants (HBR-0513..0516 added). Next milestone: **HM-24 (hbr-compile
-> I: clang action factory; depends HM-14+HM-17+HM-19+HM-09, all done in
-> code)**. `ship validate` must be run on the dirty tree.
+> Session ten summary: **HM-24 shipped** (hbr-compile I: clang action
+> factory — settings-driven argv synthesis, PCH actions, tool-diagnostic
+> parsing, compile_commands fragments, R0 date-time hygiene — green
+> end-to-end, tree left dirty, no commits). The session verified the
+> session-nine handoff: HM-23 was landed in commits (`93c8b8b`..`e676c83`),
+> and the earlier rows' pin files were spot-checked (hm15/hm17/hm19/hm20/
+> hm23). Registry now 136 constants (HBR-0610..0611 added). Next
+> milestone: **HM-25 (hbr-compile II: swiftc action factory; depends
+> HM-24, done in this session's tree)**. `ship validate` must be run on
+> the dirty tree.
 
 ## What was completed this session
 
 One milestone, full TDD per pin, all gates green, tree dirty:
 
-- **HM-23 — hbr-swiftpm III: lowering into the model** (was `missing`:
-  the v2-era `lower.rs` carried declared paths only, explicitly deferred
-  settings/discovery/bundles/maps to HM-23):
-  - `crates/hbr-swiftpm/src/discover.rs` (new): the on-disk discovery
-    engine mirroring SwiftPM's loader, verified against the SwiftPM 6.0
-    snapshot sources (sparse-cloned during the session; facts cited
-    inline): predefined roots (`Sources`/`Source`/`src`/`srcs`, `Tests`
-    for test targets, `Plugins`), declared `path:`, `<root>/<name>`
-    candidate, tools ≥ 5.9 whole-directory rule for a single common-root
-    target, the `moduleNotFound` text on failure (A2); sorted walk with
-    dot-file skip, `xcodeproj`/`playground`/`xcworkspace` skip,
-    manifest-file skip at the package root, exact-path exclusion pruning,
-    opaque directories as single resource entries (tools ≥ 5.3), `.lproj`
-    localization parents; the rule tables (swift / clang / asm tools ≥ 5
-    / modulemap / headers / resource extensions), declared `sources:`
-    disabling only auto-compile matching; `.process`/`.copy` rules with
-    descendant matching (A1); mixed-language fail closed (HM-43 fence).
-  - `crates/hbr-swiftpm/src/lower.rs`: `LoweredPackage` +
-    `lower_package_at` — the end-to-end seam: discovered sources/
-    headers/resources into `hbr_model::Target`, `ResourceBundle`
-    (`<Pkg>_<Target>` naming per SwiftPM `PackageBuilder:982`) with the
-    synthesized hermetic `Bundle.module` accessor (A1), and the C target
-    module maps via the `ModuleMapGenerator` rules + exact content shape
-    (A3, golden `tests/golden/hm23_module_map.txt`); settings lowering
-    maps the four arrays onto SwiftPM's assignment table
-    (`GCC_PREPROCESSOR_DEFINITIONS` / `SWIFT_ACTIVE_COMPILATION_
-    CONDITIONS` / `HEADER_SEARCH_PATHS` / `LINK_LIBRARIES` /
-    `LINK_FRAMEWORKS` / `OTHER_*FLAGS` / `SWIFT_VERSION`) with the
-    default `SWIFT_VERSION` from the tools version; `lower_package`
-    (declaration-only, unchanged signature) now lowers settings too.
-  - `crates/hbr-swiftpm/src/tools_version.rs` (new): `ToolsVersion`
-    (numeric component order) + the member gate table per the versioned
-    `PackageDescription` overlays: 5.0 (define/unsafeFlags/
-    headerSearchPath/linkedLibrary/linkedFramework), 5.8
-    (enableUpcomingFeature/enableExperimentalFeature), 5.9
-    (interoperabilityMode), 6.0 (swiftLanguageMode, SE-0435) — A4: newer
-    features fail closed `HBR-0514`, unmapped members fail closed
-    `HBR-0515`.
-  - `crates/hbr-swiftpm/src/manifest.rs`: settings arguments accept
-    enum-case words (`.swiftLanguageMode(.v5)`); the args loop is
-    extracted into `parse_setting_args` (was 101 lines over the pedantic
-    cap).
-  - `crates/hbr-swiftpm/src/error.rs`: `SourceDiscovery` (HBR-0513),
-    `ToolsVersionGate` (0514), `SettingsMemberUnsupported` (0515),
-    `ResourceRuleDuplicate` (0516) — every variant typed with
-    `diagnostic()` and crate-origin context.
-  - Registry: HBR-0513..0516 appended to the 05xx block; `cargo xtask
-    codegen` → 134 constants; block order ascending.
-  - `examples/spm_lower.rs`: new HM-23 section builds a real fixture
-    tree under a temp dir and runs `lower_package_at` end-to-end.
-- Pins A1–A4 verbatim in `tests/hm23_pins.rs` (12 tests on the real
-  seams: real temp-dir file systems, the golden harness, typed
-  diagnostics; the declaration-only contract `tests/lower.rs` stays
-  green untouched).
-- No bench added: HM-23 names no performance budget (DoD: benches where
-  a budget exists).
+- **HM-24 — hbr-compile I: clang action factory** (the v1-era factory
+  keyed correctly but synthesized a fixed five-flag argv; HM-24's nouns
+  were `missing`):
+  - `crates/hbr-compile/src/clang.rs` (new): the pure settings→argv
+    synthesis (`clang_compile_argv`, `ClangCompilePlan`): `-x` per family,
+    `-target arm64-apple-macos<min>` + `-arch arm64`, `-isysroot` from the
+    probed SDK root (`CompileConfig::sdk_root`, the HM-17 seam), defines
+    (quote-grouped values), include paths, `OTHER_CFLAGS`/`OTHER_CPLUSPLUSFLAGS`
+    routed per family, `-std` per family, `-fmodules`, `-O<level>`, `-g`,
+    both prefix maps, `-Wdate-time`/`-Werror=date-time` (R0 strict, A.7),
+    `-MD -MF`, `-include-pch`; `source_language` (extension routing, fail
+    closed HBR-0609); `CompileCommandFragment` + JSON for HM-106 (A1/A2).
+  - `crates/hbr-compile/src/actions.rs`: `ClangUnit` gains `settings` +
+    `pch` (`PchInput` = path + PCH action key); new `PchUnit`/`PchAction`/
+    `pch_action` (`clang -x c-header` → `build/<target>/<stem>.pch`, keys on
+    the prefix header + discovered includes, dependents embed the PCH key —
+    A4); the executed argv is now repo-relative (the checkout path appears
+    only inside the prefix-map flags — A2); `ClangAction::normalized_argv()`
+    renders the key's typed argv; `CompileConfig` gains `sdk_root` +
+    `settings_stack`; `expect_ok` attaches parsed related diagnostics to
+    `HBR-0606`.
+  - `crates/hbr-compile/src/diagnostics.rs` (new): `parse_tool_diagnostics`
+    — clang stderr → typed `Diagnostic`s (`HBR-0611`) with severity mapping
+    and repo-relative span labels; unparsable lines ride as notes.
+  - `crates/hbr-compile/src/target.rs`: fail-closed expansion of the 11
+    known C-family settings through the effective stack (`HBR-0610` on
+    failure), `GCC_PREFIX_HEADER` → one PCH action per target wired into
+    every clang unit, `MACOSX_DEPLOYMENT_TARGET` overrides `Target::min_os`.
+  - `crates/hbr-compile/src/error.rs`: `SettingUnresolved` (`HBR-0610`).
+  - Registry: HBR-0610 (`setting_unresolved`), HBR-0611 (`tool_diagnostic`)
+    appended to the 06xx block; `cargo xtask codegen` → 136 constants.
+  - `examples/compile_clang_fake.rs` (the named HM-24 deliverable): HM-19
+    stack → PCH + clang units → two scheduled builds (cache short-circuit)
+    → A4 include-discovery invalidation → fragment + parsed diagnostic
+    printouts. Zero real tools.
+- Pins A1–A4 verbatim in `tests/hm24_pins.rs` (12 tests + 1 `#[ignore]`d
+  T3 real-clang R0 test behind the new `corpus` feature, per A.12).
+- Bench added (no budget named by HM-24; kept in the existing target):
+  `clang_compile_argv_synthesis` ≈ 1.55 µs; existing
+  `clang_action_key_build` ≈ 84.5 µs (sandbox hardware, not a claim).
 
 ## Architectural decisions made
 
-- The full lowering returns `LoweredPackage` (targets + bundles + module
-  maps) rather than mutating `hbr-model`: the model crate is untouched
-  (HM-18 fence preserved), and the bundle/module-map records are the
-  hand-off seams for HM-24 (compile), HM-29 (bundle) and HM-72
-  (resources). No importer types leak past `hbr-model`.
-- Hermeticity deltas vs SwiftPM, documented in `discover.rs` and the PR
-  body: module-map and accessor paths are target-relative (SwiftPM uses
-  absolute paths and embeds the absolute build path in the accessor
-  probe); the accessor probes the name-derived candidates only.
-- `.docc` ignored / `.xcprivacy` copied (Xcode-build choice) — flagged
-  for HM-72.
-- Conditional (`.when`) settings cannot reach the lowering today (the
-  flat subset routes those manifests to the dump fallback, and the
-  dumped JSON carries no settings) — reported as drift with the
-  follow-up, not silently skipped.
+- **Repo-relative executed argv** (A2 literally true of the executed argv,
+  not just the keyed preimage): the driver already ran tools with `cwd =`
+  the root. The in-repo fake scripts (`tests/compile.rs`, both examples)
+  now pin the factory's own synthesized argv through `-MF`, so a synthesis
+  regression fails loudly.
+- **The factory consumes expanded settings** (expansion stays in
+  `hbr-model` per HM-19): `CompileConfig::settings_stack` takes the
+  canonical `target_settings_stack` composition; `None` falls back to the
+  target's own layer with condition parameters absent. The known-setting
+  set is closed (`KNOWN_SETTINGS`, 11 names) and fails closed `HBR-0610`.
+- **PCH dependents embed the PCH action key** as a key setting — the same
+  constructive-trace pattern the HM-09 explicit-module actions use; no new
+  key mechanism.
+- **`-target` + `-arch` both synthesized** (the scope names both); the
+  deployment triplet replaces the old `-mmacosx-version-min`-only argv.
+- The T3 tier rides a new `corpus` feature on hbr-compile (A.12's
+  `#[cfg(feature = "corpus")] #[ignore]` convention; no crate had one
+  before).
 
 ## Gate state (verified this session)
 
 `cargo fmt --all --check` clean; `cargo clippy --workspace --all-targets
 --all-features -- -D warnings -W clippy::pedantic` 0 errors; allow/expect
-grep over crates/ xtask/ tests/ benches/ examples/ = 0;
-`cargo test --workspace --all-features` 663 passed / 0 failed;
-`cargo test --workspace --benches` exit 0 (36 bench targets);
-`cargo test -p hbr-cli --test cli r0` 1 passed;
-`RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` clean;
-`cargo xtask docs-check` 129/129; **G7 MSRV `cargo +1.90 check
---workspace --all-targets` exit 0** (toolchain installed this session).
-**G4 `cargo deny` NOT run** (cargo-deny not installed in the sandbox;
-this milestone adds no external dependency). All three hbr-swiftpm
-examples run (exit 0). Build env: rustup/rustc 1.99.1 installed this
-session; export `PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+grep over src/ crates/ tests/ benches/ examples/ = 0;
+`cargo test --workspace --all-features` **679 passed / 0 failed**;
+`cargo test --workspace --benches` exit 0; `cargo test --workspace
+--all-features r0` 1 passed; `RUSTDOCFLAGS="-D warnings" cargo doc
+--workspace --no-deps` clean; `cargo xtask docs-check` 129/129; **G7 MSRV
+`cargo +1.90 check --workspace --all-targets` exit 0** (toolchain installed
+this session). Both hbr-compile examples run (exit 0). Build env: rustup/
+rustc 1.99.1; export `PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
 CARGO_PROFILE_DEV_DEBUG=0`.
-Gotchas (new this session): (1) clippy `doc_markdown` also fires on
-pin-quotes inside `///` docs — backtick `SwiftPM`/`hbr-model` inside the
-verbatim quotes (same convention as `tests/lower.rs`); (2)
-`clippy::format_push_string`/`write_with_newline` — build strings with
-`writeln!` into `String`; (3) `clippy::unnecessary_wraps` on helpers
-whose `Result` is never `Err` — return the plain value; (4) the
-filesystem filled up mid-gate (9.9G root): `cargo clean` + removing the
-old MSRV toolchain frees ~6 GB; a stray rust-lld `core` dump appeared at
-the repo root once — delete it before zipping; (5) registry entries stay
-globally ascending — 0513..0516 taken, next swiftpm codes start at 0517.
+**G4 `cargo deny` NOT run** (cargo-deny not installed in the sandbox; this
+milestone adds no external dependency).
+**T3 A3 real-clang NOT run** (no clang in the sandbox and no root to
+install one — apt denied; the test is feature-gated + `#[ignore]`d, CI owns
+the run).
+Gotchas for the next session: (1) `ScriptStep` matches segment-wise argv
+prefixes — after the synthesis change the fake scripts must pin the
+synthesized argv (see `tu_pattern` in `examples/compile_clang_fake.rs`);
+(2) `common::config` now takes `Arc<dyn ToolDriver>` — clone with
+`Arc::clone(&x) as Arc<dyn ToolDriver>` at `Arc<FakeDriver>` call sites
+(the T3 test passes a `RealDriver` through the same helper); (3) clippy
+`doc_markdown` fires on bare `compile_commands` in `///` docs — backtick
+it; (4) registry entries stay globally ascending — 0610/0611 taken, next
+hbr-compile codes start at 0612; (5) `xtask codegen` writes codes.rs —
+run it after any registry edit.
 
 ## Explicitly left undone (next milestones)
 
-- **HM-24 (hbr-compile I: clang action factory, size L) is next and
-  eligible** — depends HM-14+HM-17+HM-19+HM-09, all done in code. Read
-  `milestones/HM-24.md` fully, then inventory `crates/hbr-compile/src/`
-  (the v2-era factories) against its pins before writing the red tests.
-- HM-25 (hbr-compile II: swiftc action factory) needs HM-24.
-- The HM-23 drift items in the PR body (conditional settings reach the
-  lowering, `.define("X", to: "V")` label form) are follow-ups, not
-  blockers for HM-24.
+- **HM-25 (hbr-compile II: swiftc action factory, size L) is next and
+  eligible** — depends HM-24 (done in this tree). Read
+  `milestones/HM-25.md` fully, then inventory `swiftc_action`
+  (`crates/hbr-compile/src/actions.rs` — it still carries the v1-era fixed
+  argv) against its pins before writing the red tests. The HM-24 synthesis
+  pattern (`clang.rs`) and the `settings_stack`/`sdk_root` config fields
+  are the model to follow; `LoweredPackage` (`crates/hbr-swiftpm/src/lower.rs`)
+  is the importer hand-off to consume.
+- HM-26 (hbr-link I) needs HM-13/HM-17/HM-19/HM-09 — all done; it is the
+  parallel-lane alternative (rule B.3: two milestones touching different
+  crates may go in parallel, but one session = one milestone).
+- The HM-23 drift items (conditional settings reach the lowering,
+  `.define` label form) and the HBR-0503 remediation text remain open
+  follow-ups, not blockers for HM-25.
 - `cargo deny` not run this session (tool unavailable in sandbox).
-- Milestone front-matter drift untouched per C.8: HM-07..HM-23 say
-  `todo` but are implemented (this file is the evidence; a docs milestone
-  or the human merge step marks them).
-- The registry remediation text of `HBR-0503` predates v3 support
-  (append-only; needs a docs milestone).
+- Milestone front-matter drift untouched per C.8: HM-07..HM-24 say `todo`
+  but are implemented (status.md + the PR scoreboard are the evidence; a
+  docs milestone or the human merge step marks them).
 
 ## Where the next session should start
 
 1. Set `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
    CARGO_PROFILE_DEV_DEBUG=0`. Read `ROADMAP.md` Part C, then
-   `milestones/HM-24.md` fully, then `crates/hbr-compile/src/` —
-   inventory what the current factories do vs HM-24's pins (quote each
-   pin verbatim and mark done/partial/missing first). `LoweredPackage`
-   (`crates/hbr-swiftpm/src/lower.rs`) is the importer hand-off to
-   consume.
-2. First micro-step (TDD red): create
-   `crates/hbr-compile/tests/hm24_pins.rs` quoting HM-24's pins; the
-   not-yet-implemented ones must fail before any change lands.
-3. Registry: next swiftpm codes start at HBR-0517; hbr-compile owns the
-   06xx block (verify with `grep -c '\[\[diag\]\]'
-   crates/hbr-diag/registry.toml` = 134).
+   `milestones/HM-25.md` fully, then `crates/hbr-compile/src/actions.rs`
+   (`swiftc_action`) and `src/filemap.rs` — inventory what the current
+   swiftc factory does vs HM-25's pins (quote each pin verbatim and mark
+   done/partial/missing first). Reuse the HM-24 synthesis shape
+   (`ClangCompilePlan` → a `SwiftCompilePlan`) and the
+   `settings_stack`/`sdk_root` fields.
+2. First micro-step (TDD red): create `crates/hbr-compile/tests/hm25_pins.rs`
+   quoting HM-25's pins; the not-yet-implemented ones must fail before any
+   change lands.
+3. Registry: next hbr-compile codes start at HBR-0612 (verify with `grep -c
+   MESSAGE crates/hbr-diag/src/codes.rs` = 136).
 4. Gates before handoff: fmt, clippy pedantic (`-D warnings -W
    clippy::pedantic`), `cargo test --workspace --all-features`,
-   `cargo test --workspace --benches`, the allow/expect grep, the
-   `-D warnings` doc build, `cargo +1.90 check --workspace
-   --all-targets`, `cargo xtask docs-check`, run every touched example
-   once. Leave the tree dirty; refresh `ship.toml` (one [[commit]] per
-   dirty file, `base_commit` = `git rev-parse HEAD`),
-   `.github/pr-body.md`, and this file. Zip = full tracked tree +
-   explicit untracked enumeration (never
+   `cargo test --workspace --benches`, the allow/expect grep, the `-D
+   warnings` doc build, `cargo +1.90 check --workspace --all-targets`,
+   `cargo xtask docs-check`, run every touched example once. Leave the
+   tree dirty; refresh `ship.toml` (one [[commit]] per dirty file,
+   `base_commit` = `git rev-parse HEAD`), `.github/pr-body.md`, and this
+   file. Zip = full tracked tree + explicit untracked enumeration (never
    `git ls-files --others --exclude-standard` alone).
