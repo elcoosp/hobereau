@@ -8,7 +8,10 @@ use std::hint::black_box;
 use criterion::{Criterion, criterion_group, criterion_main};
 
 use hbr_exec::{ToolDriver, ToolRequest, ToolResponse};
-use hbr_swiftpm::{DumpCache, PackageResolved, load_manifest, lower_package, parse_manifest};
+use hbr_swiftpm::{
+    CheckoutLedger, DumpCache, PackageResolved, load_manifest, lower_package, origin_hash,
+    parse_manifest, resolve_checkouts,
+};
 
 /// A declarative manifest with several targets — the realistic parse
 /// workload.
@@ -139,8 +142,70 @@ impl ToolDriver for WarmDumpDriver {
     }
 }
 
+/// The warm-up git fake for the resolve bench: clone/checkout succeed and
+/// `rev-parse HEAD` reports the pinned revision so the ledger holds a
+/// verified checkout before the measured loop.
+struct WarmGitDriver;
+
+impl ToolDriver for WarmGitDriver {
+    fn run(&self, req: &ToolRequest) -> Result<ToolResponse, hbr_diag::Diagnostic> {
+        let revision = "c8edc0f0a26b37cb29b3cfcbc6d4bc86ec590fd6";
+        if req.argv[..2] == ["git", "rev-parse"] {
+            Ok(ToolResponse::plain(
+                0,
+                format!("{revision}\n").into_bytes(),
+                Vec::new(),
+            ))
+        } else {
+            Ok(ToolResponse::plain(0, Vec::new(), Vec::new()))
+        }
+    }
+}
+
 const IMPERATIVE: &str =
     "// swift-tools-version:5.9\n#if os(macOS)\nlet package = Package(name: \"X\")\n#endif\n";
 
-criterion_group!(benches, bench_parse, bench_lower, bench_load);
+// HM-22 in the hot path: the resolution dispatch (pin lookup + ledger
+// digest skip) and the origin-hash recipe over the manifest text. The
+// bench driver must never be invoked — the ledger hit path is the
+// measured surface (HM-22 A3's skip contract).
+fn bench_resolve(c: &mut Criterion) {
+    let manifest = parse_manifest(DECLARATIVE).expect("parses");
+    let resolved = PackageResolved::from_json(PINNED).expect("pins parse");
+    let mut ledger = CheckoutLedger::new();
+    // Warm the ledger once through the scripted git fake so the measured
+    // path is the digest skip.
+    resolve_checkouts(
+        &WarmGitDriver,
+        std::path::Path::new("/tmp/hbr-spm-bench"),
+        &BTreeMap::new(),
+        &manifest,
+        &resolved,
+        std::path::Path::new("/tmp/hbr-spm-bench-repos"),
+        &mut ledger,
+    )
+    .expect("the warm-up pins the ledger");
+    let mut group = c.benchmark_group("swiftpm_resolve");
+    group.sample_size(10);
+    group.bench_function("resolve_two_deps_second_hit", |b| {
+        b.iter(|| {
+            resolve_checkouts(
+                &NoDumpDriver,
+                std::path::Path::new("/tmp/hbr-spm-bench"),
+                &BTreeMap::new(),
+                black_box(&manifest),
+                black_box(&resolved),
+                std::path::Path::new("/tmp/hbr-spm-bench-repos"),
+                &mut ledger,
+            )
+            .expect("resolves")
+        });
+    });
+    group.bench_function("origin_hash_manifest_recipe", |b| {
+        b.iter(|| origin_hash(black_box(&[DECLARATIVE]), black_box(&[])));
+    });
+    group.finish();
+}
+
+criterion_group!(benches, bench_parse, bench_lower, bench_load, bench_resolve);
 criterion_main!(benches);
