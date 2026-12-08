@@ -1,0 +1,130 @@
+name: release
+
+# HM-32 (A1): "Release artifacts are built from a tag in CI, carry checksums
+# and provenance attestations, and a second build of the same tag yields
+# byte-identical Linux binaries."
+#
+# The build matrix is the HM-32 scope (macOS arm64/x86_64, Linux
+# x86_64/aarch64); `cargo xtask release` stages the artifacts, writes the
+# SHA256SUMS manifest and the CycloneDX SBOM, and the reproducibility job
+# proves the byte-identity clause with the double-build verdict.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-apple-darwin
+            os: macos-13
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history: the changelog and the tag-commit epoch need the
+          # tag ancestry.
+          fetch-depth: 0
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Pin SOURCE_DATE_EPOCH to the tag commit
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct "${GITHUB_REF_NAME}")" >> "$GITHUB_ENV"
+      - name: Build (locked, remapped paths)
+        run: cargo build --release --locked --target "$TARGET" --package hbr-cli
+        env:
+          RUSTFLAGS: --remap-path-prefix ${{ github.workspace }}=/hobereau
+      - name: Stage the release artifacts
+        run: |
+          mkdir -p dist
+          cp "target/$TARGET/release/hobereau" "dist/hobereau-$TARGET"
+          tar --sort=name --owner=0 --group=0 \
+            --mtime="@${SOURCE_DATE_EPOCH}" \
+            -czf "dist/hobereau-$TARGET.tar.gz" \
+            -C "target/$TARGET/release" hobereau
+      - name: Write SHA256SUMS
+        run: cargo xtask release checksums --dist dist
+      - name: Write the CycloneDX SBOM
+        run: cargo xtask release sbom --dist dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/
+  attest:
+    # A1: provenance attestations over the staged artifacts.
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/
+  release:
+    needs: attest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Generate the changelog (git-cliff)
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          args: --latest --strip all
+        env:
+          OUTPUT: CHANGELOG.md
+          GITHUB_REPO: ${{ github.repository }}
+      - name: Publish the GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/**
+            CHANGELOG.md
+      - name: Update the Homebrew tap
+        if: env.HOMEBREW_TAP_TOKEN != ''
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: ./packaging/update_homebrew_tap.sh "$GITHUB_REF_NAME" dist
+  reproducibility:
+    # A1: "a second build of the same tag yields byte-identical Linux
+    # binaries" — the double-build verdict over the pinned environment
+    # (`SOURCE_DATE_EPOCH`, `--locked`, remapped paths); exits non-zero on
+    # any difference.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Pin SOURCE_DATE_EPOCH to the tag commit
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct "${GITHUB_REF_NAME}")" >> "$GITHUB_ENV"
+      - name: Double-build verdict
+        run: cargo xtask release rebuild-check --epoch "$SOURCE_DATE_EPOCH"
