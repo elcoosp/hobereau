@@ -543,6 +543,41 @@ message = "Package.swift is outside the declarative subset: {construct} at {span
 remediation = "move the manifest inside the declarative subset or let the dump-package fallback take over; the fallback needs a swift toolchain and runs hermetically"
 
 [[diag]]
+code = "HBR-0508"
+name = "resolve_dependency_unpinned"
+crate = "hbr-swiftpm"
+message = "dependency is not pinned: {detail}"
+remediation = "run `hobereau resolve` to record pins in Package.resolved; phase 1 fails closed on unpinned remote dependencies and does not version-solve (HM-51)"
+
+[[diag]]
+code = "HBR-0509"
+name = "registry_pin_unsupported"
+crate = "hbr-swiftpm"
+message = "registry-backed pin is unsupported: {detail}"
+remediation = "pin the dependency from its source-control URL; registry-backed pins arrive with version resolution (HM-51)"
+
+[[diag]]
+code = "HBR-0510"
+name = "fetch_failed"
+crate = "hbr-swiftpm"
+message = "dependency fetch failed: {detail}"
+remediation = "check that git is on the scrubbed PATH and the URL is reachable; fetch is the only network I/O and runs through ToolDriver with a scrubbed environment"
+
+[[diag]]
+code = "HBR-0511"
+name = "checkout_revision_mismatch"
+crate = "hbr-swiftpm"
+message = "checkout revision does not match the pin: {detail}"
+remediation = "the checkout must equal the pinned revision; refresh Package.resolved with swift package resolve and clear the fetch ledger"
+
+[[diag]]
+code = "HBR-0512"
+name = "origin_hash_mismatch"
+crate = "hbr-swiftpm"
+message = "Package.resolved origin hash does not match the manifest: {detail}"
+remediation = "the manifest dependency set changed since the lockfile was written; re-resolve to refresh Package.resolved and its origin hash"
+
+[[diag]]
 code = "HBR-0601"
 name = "input_unreadable"
 crate = "hbr-compile"
