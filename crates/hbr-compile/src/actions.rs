@@ -27,6 +27,7 @@ use crate::diagnostics::parse_tool_diagnostics;
 use crate::error::{CompileError, CompileResult};
 use crate::filemap::{module_map_file, output_file_map};
 use crate::scan::ModuleScanGraph;
+use crate::swift::{ModuleProduct, SwiftCompilePlan, swift_compile_argv};
 
 /// The shared compile-plan context: the worktree root, the §5.4 tool
 /// driver, the toolchain/SDK fingerprints (§5.2 key preimage), the §6
@@ -121,16 +122,16 @@ pub struct PchUnit {
     pub settings: BTreeMap<String, String>,
 }
 
-/// One swift per-file compile unit: the file's own inputs plus the module
-/// context that drives the output-file-map and the explicit-module flags.
+/// One swift module compile unit (HM-25): the whole module — every source
+/// rides one batch/WMO invocation, keyed by the sorted source digests —
+/// plus the model-derived swift configuration the synthesis consumes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SwiftUnit {
-    /// The module (target) name the unit belongs to.
+    /// The module (target) name the unit compiles.
     pub module_name: String,
-    /// Every source of the module (drives `output-file-map.json`).
-    pub module_sources: Vec<String>,
-    /// This action's source file, repo-relative.
-    pub source: String,
+    /// Every source of the module, repo-relative (drives the
+    /// output-file-map and the action's key inputs).
+    pub sources: Vec<String>,
     /// The explicit-module map path (repo-relative), when the scan graph
     /// is available; `None` compiles without explicit modules.
     pub module_map: Option<String>,
@@ -138,6 +139,16 @@ pub struct SwiftUnit {
     pub imported_modules: Vec<String>,
     /// The minimum deployment OS (`"13.0"`).
     pub min_os: String,
+    /// The canonical platform name (`"macos"`).
+    pub platform: String,
+    /// The expanded build settings the argv synthesizes from (HM-25 A4:
+    /// the language mode and strict concurrency derive from the model).
+    pub settings: BTreeMap<String, String>,
+    /// Library products parse as library (`-parse-as-library`).
+    pub parse_as_library: bool,
+    /// Whole-module compile parallelism (`-num-threads`); `None` omits the
+    /// flag.
+    pub num_threads: Option<usize>,
 }
 
 /// A clang compile action (`HBR` domain `clang`, HM-24): invokes the
@@ -170,19 +181,24 @@ pub struct PchAction {
     driver: Arc<dyn ToolDriver>,
 }
 
-/// A swift per-file compile action (`HBR` domain `swiftc`): invokes
-/// `swiftc -c` with the §6.2 prefix maps, the output-file-map and, when
-/// explicit modules are in play, `-Xcc -fmodule-file=`.
+/// A swift module compile action (`HBR` domain `swiftc`, HM-25): invokes
+/// one settings-synthesized `swiftc` batch/WMO argv over the whole module
+/// (repo-relative, `-output-file-map`, both prefix maps, the
+/// fingerprint-scoped module-cache redirect) and emits the module's
+/// products — every object plus the interface — as the canonical
+/// [`ModuleProduct`] bundle.
 #[derive(Clone)]
 pub struct SwiftcAction {
     id: ActionId,
     key: ActionKey,
     argv: Vec<String>,
+    normalized: Vec<ArgToken>,
     env_path: String,
     root: PathBuf,
-    out_path: PathBuf,
     map_path: PathBuf,
     map_content: String,
+    objects: Vec<String>,
+    interface: Option<String>,
     driver: Arc<dyn ToolDriver>,
 }
 
@@ -268,6 +284,40 @@ impl SwiftcAction {
     #[must_use]
     pub fn argv(&self) -> &[String] {
         &self.argv
+    }
+
+    /// The key's normalized argv: the KEY argv (the executed argv without
+    /// the `-sdk` pair — SDK identity rides the fingerprint) with every
+    /// path rewritten to `@repo` tokens (HM-25 A2 — the checkout path
+    /// appears nowhere in this rendering, prefix-map flags included).
+    #[must_use]
+    pub fn normalized_argv(&self) -> Vec<String> {
+        self.normalized.iter().map(render_token).collect()
+    }
+
+    /// The module's object outputs, repo-relative (the link stage's
+    /// inputs; HM-25's per-module action declares one per source).
+    #[must_use]
+    pub fn objects(&self) -> &[String] {
+        &self.objects
+    }
+
+    /// The module interface (`.swiftmodule`) output path, repo-relative.
+    #[must_use]
+    pub fn interface_path(&self) -> Option<&str> {
+        self.interface.as_deref()
+    }
+
+    /// The output-file-map path, repo-relative.
+    #[must_use]
+    pub fn map_path(&self) -> &Path {
+        &self.map_path
+    }
+
+    /// The synthesized output-file-map content (byte-stable, HM-25 A2).
+    #[must_use]
+    pub fn map_content(&self) -> &str {
+        &self.map_content
     }
 }
 
@@ -454,10 +504,11 @@ pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<C
     if let Some(pch) = &unit.pch {
         settings.insert("pch".to_owned(), pch.key.to_string());
     }
-    let key = build_key(config, Domain::Clang, &argv, inputs, settings)?;
+    let key_side = key_argv(&argv, &["-isysroot"]);
+    let key = build_key(config, Domain::Clang, &key_side, inputs, settings)?;
     let rewriter = KeyRewriter::new(root);
     let normalized = rewriter
-        .rewrite_argv(&argv)
+        .rewrite_argv(&key_side)
         .map_err(|e| CompileError::KeyInvalid {
             detail: e.to_string(),
         })?;
@@ -522,8 +573,9 @@ pub fn pch_action(config: &CompileConfig, unit: &PchUnit) -> CompileResult<PchAc
             pch: None,
         },
     );
+    let key_side = key_argv(&argv, &["-isysroot"]);
     let settings = base_settings(&unit.module_name, &unit.platform, &unit.min_os);
-    let key = build_key(config, Domain::Clang, &argv, inputs, settings)?;
+    let key = build_key(config, Domain::Clang, &key_side, inputs, settings)?;
     let id = ActionId::new(format!("pch:{}", unit.module_name)).expect("module ids are non-empty");
     Ok(PchAction {
         id,
@@ -536,93 +588,133 @@ pub fn pch_action(config: &CompileConfig, unit: &PchUnit) -> CompileResult<PchAc
     })
 }
 
-/// Builds one swift per-file compile action (HM-09 A3). The key inputs are
-/// this file's digest; the argv carries the §6.2 `-file-prefix-map` /
-/// `-debug-prefix-map` pair, the module's deterministic output-file-map
-/// (§12 HM-09) and, when `unit.module_map` is set, the explicit-module
-/// flags `-explicit-swift-module-map-file` and `-Xcc -fmodule-file=`.
+/// The key-side view of an executed argv: drops the value pairs of the
+/// named flags. The SDK root sits outside the worktree root and cannot
+/// enter a preimage (§5.2; the [`KeyRewriter`] rejects out-of-root absolute
+/// paths), so `-sdk`/`-isysroot` pairs ride out of the KEY argv and SDK
+/// identity is carried by the key's `sdk_fingerprint` — the same contract
+/// the link stage applies to `-syslibroot`.
+fn key_argv(argv: &[String], value_flags: &[&str]) -> Vec<String> {
+    let mut out = Vec::with_capacity(argv.len());
+    let mut skip = false;
+    for element in argv {
+        if skip {
+            skip = false;
+            continue;
+        }
+        if value_flags.contains(&element.as_str()) {
+            skip = true;
+            continue;
+        }
+        out.push(element.clone());
+    }
+    out
+}
+
+/// Builds one swift module compile action (HM-25). The key inputs are the
+/// sorted digests of every module source (one batch/WMO invocation compiles
+/// the whole module, so any source edit moves exactly the owning module's
+/// key — A1); the argv comes from the settings-driven synthesis
+/// ([`swift_compile_argv`], repo-relative, both prefix maps, the
+/// fingerprint-scoped module-cache redirect) and the key argv drops the
+/// `-sdk` pair (SDK identity rides the fingerprint).
 ///
 /// # Errors
 ///
-/// [`CompileError::SourceUnreadable`] (`HBR-0601`) and
+/// [`CompileError::SwiftSettingInvalid`] (`HBR-0612`) when a swift setting
+/// carries a value outside its documented set;
+/// [`CompileError::SourceUnreadable`] (`HBR-0601`) /
 /// [`CompileError::KeyInvalid`] (`HBR-0608`) as for [`clang_action`].
 ///
 /// # Panics
 ///
-/// Only if `ActionId::new` rejects the `swiftc:<source>` id, which cannot
+/// Only if `ActionId::new` rejects the `swiftc:<module>` id, which cannot
 /// happen: the id prefix guarantees it is non-empty.
 pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<SwiftcAction> {
     let root = &config.root;
-    let source_token = PathToken::new(&unit.source).map_err(|_| CompileError::DepPathOutside {
-        path: unit.source.clone(),
-    })?;
-    let source_digest = digest_input(root, &source_token)?;
     let mut inputs = BTreeMap::new();
-    inputs.insert(source_token, source_digest);
+    for source in &unit.sources {
+        let token = PathToken::new(source).map_err(|_| CompileError::DepPathOutside {
+            path: source.clone(),
+        })?;
+        inputs.insert(token.clone(), digest_input(root, &token)?);
+    }
 
-    let map_rel = match &unit.module_map {
-        Some(map) => map.clone(),
-        None => format!("build/{}/output-file-map.json", unit.module_name),
-    };
-    let map_content = output_file_map(&unit.module_name, &unit.module_sources);
+    let output_map_rel = format!("build/{}/output-file-map.json", unit.module_name);
+    let interface_rel = format!(
+        "build/{}/{}.swiftmodule",
+        unit.module_name, unit.module_name
+    );
+    let map_content = output_file_map(&unit.module_name, &unit.sources, Some(&unit.module_name));
 
-    let mut argv = vec![
-        "swiftc".to_owned(),
-        "-module-name".to_owned(),
-        unit.module_name.clone(),
-        "-c".to_owned(),
-        root.join(&unit.source).display().to_string(),
-        "-o".to_owned(),
-        root.join(swift_object_path(&unit.module_name, &unit.source))
-            .display()
-            .to_string(),
-        "-emit-dependencies".to_owned(),
-        format!("-file-prefix-map={}=@repo", root.display()),
-        format!("-debug-prefix-map={}=@repo", root.display()),
-        "-output-file-map".to_owned(),
-        root.join(&map_rel).display().to_string(),
-        "-target".to_owned(),
-        format!("{ARCH}-apple-macos{}", unit.min_os),
-    ];
+    let mut argv = swift_compile_argv(
+        root,
+        config.sdk_root.as_deref(),
+        SwiftCompilePlan {
+            module_name: &unit.module_name,
+            sources: &unit.sources,
+            min_os: &unit.min_os,
+            settings: &unit.settings,
+            toolchain_fingerprint: &config.toolchain_fingerprint,
+            parse_as_library: unit.parse_as_library,
+            num_threads: unit.num_threads,
+        },
+    )?;
     if let Some(map) = &unit.module_map {
         argv.push("-explicit-swift-module-map-file".to_owned());
-        argv.push(root.join(map).display().to_string());
+        argv.push(map.clone());
     }
     for module in &unit.imported_modules {
         argv.push("-Xcc".to_owned());
         argv.push(format!(
-            "-fmodule-file={module}={}",
-            root.join(format!("build/{module}/{module}.swiftmodule"))
-                .display()
+            "-fmodule-file={module}=build/{module}/{module}.swiftmodule"
         ));
     }
+    for source in &unit.sources {
+        argv.push(source.clone());
+    }
 
+    let key_side = key_argv(&argv, &["-sdk"]);
     let key = build_key(
         config,
         Domain::Swiftc,
-        &argv,
+        &key_side,
         inputs,
-        base_settings(&unit.module_name, "macos", &unit.min_os),
+        base_settings(&unit.module_name, &unit.platform, &unit.min_os),
     )?;
-    let id = ActionId::new(format!("swiftc:{}", unit.source)).expect("source ids are non-empty");
+    let rewriter = KeyRewriter::new(root);
+    let normalized = rewriter
+        .rewrite_argv(&key_side)
+        .map_err(|e| CompileError::KeyInvalid {
+            detail: e.to_string(),
+        })?;
+    let id =
+        ActionId::new(format!("swiftc:{}", unit.module_name)).expect("module ids are non-empty");
+    let objects: Vec<String> = unit
+        .sources
+        .iter()
+        .map(|source| swift_object_path(&unit.module_name, source))
+        .collect();
     Ok(SwiftcAction {
         id,
         key,
         argv,
+        normalized,
         env_path: config.env_path.clone(),
         root: config.root.clone(),
-        out_path: swift_object_path(&unit.module_name, &unit.source),
-        map_path: root.join(&map_rel),
+        map_path: root.join(&output_map_rel),
         map_content,
+        objects,
+        interface: Some(interface_rel),
         driver: Arc::clone(&config.driver),
     })
 }
 
 /// The deterministic per-file object path, mirroring
 /// [`crate::filemap::output_file_map`].
-fn swift_object_path(module_name: &str, source: &str) -> PathBuf {
+fn swift_object_path(module_name: &str, source: &str) -> String {
     let stem = source.trim_end_matches(".swift");
-    PathBuf::from(format!("build/{module_name}/{stem}.o"))
+    format!("build/{module_name}/{stem}.o")
 }
 
 /// Builds the scan action for one module (HM-09 A1/A2): the key covers the
@@ -838,8 +930,19 @@ impl Action for SwiftcAction {
         write_map(&self.map_path, &self.map_content)?;
         let response = invoke(&self.argv, &self.env_path, &self.root, &*self.driver, ctx)?;
         expect_ok(response, "swiftc", &self.root)?;
-        let payload = read_output(&self.root, &self.out_path)?;
-        Ok(ActionOutput { payload })
+        // The module's products: every object plus the interface, read
+        // back and bundled canonically (the CAS payload; the per-object
+        // bytes survive cache hits for the link stage's digests).
+        let mut product = ModuleProduct::new();
+        let mut declared: Vec<&str> = self.objects.iter().map(String::as_str).collect();
+        declared.extend(self.interface.iter().map(String::as_str));
+        for path in declared {
+            let bytes = read_output(&self.root, Path::new(path))?;
+            product.push(path, bytes);
+        }
+        Ok(ActionOutput {
+            payload: product.encode(),
+        })
     }
 }
 
@@ -958,11 +1061,14 @@ mod tests {
             &config,
             &SwiftUnit {
                 module_name: "App".to_owned(),
-                module_sources: vec!["Sources/App/main.swift".to_owned()],
-                source: "Sources/App/main.swift".to_owned(),
+                sources: vec!["Sources/App/main.swift".to_owned()],
                 module_map: Some("build/modules/module-map.json".to_owned()),
                 imported_modules: vec!["Util".to_owned()],
                 min_os: "13.0".to_owned(),
+                platform: "macos".to_owned(),
+                settings: BTreeMap::new(),
+                parse_as_library: false,
+                num_threads: None,
             },
         )
         .expect("unit builds");
@@ -973,10 +1079,7 @@ mod tests {
                 .iter()
                 .any(|(a, _b)| a.as_str() == "-explicit-swift-module-map-file")
         );
-        let expected_file = format!(
-            "-fmodule-file=Util={}",
-            root.join("build/Util/Util.swiftmodule").display()
-        );
+        let expected_file = "-fmodule-file=Util=build/Util/Util.swiftmodule".to_owned();
         assert!(
             windows
                 .iter()
