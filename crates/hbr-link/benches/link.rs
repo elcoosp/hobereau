@@ -1,6 +1,7 @@
 //! HM-10 link benchmarks (criterion, `sample_size(10)` per §10): the
-//! ld64-shaped argv build, the flag-table validation and — HM-26 — the
-//! A.6 `link`-domain key build over the 64-input workload.
+//! ld64-shaped argv build, the flag-table validation, the A.6
+//! `link`-domain key build over the 64-input workload (HM-26) and the
+//! `--time-json` parse over the 64-row report (HM-27).
 
 use std::hint::black_box;
 use std::path::PathBuf;
@@ -100,10 +101,35 @@ fn bench_link_key_build(c: &mut Criterion) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn bench_time_json_parse(c: &mut Criterion) {
+    // The 64-row peregrine wall report: the parse cost per machine-
+    // readable output (HM-27 A4).
+    let rows: Vec<String> = (0..64)
+        .map(|index| {
+            format!(
+                r#"{{"phase":"phase{index}","detail":"detail{index}","wall_us":{index},"permille":{}}}"#,
+                index % 1000
+            )
+        })
+        .collect();
+    let payload = format!(
+        r#"{{"rows":[{}],"notes":["resolve-reuse fallback"]}}"#,
+        rows.join(",")
+    );
+    c.bench_function("pgr_time_json_parse_64_rows", |b| {
+        b.iter(|| {
+            let report = hbr_link::parse_time_json(black_box(payload.as_bytes()))
+                .expect("the report parses");
+            assert_eq!(report.rows.len(), 64);
+        });
+    });
+}
+
 criterion_group!(
     benches,
     bench_ld64_argv_build,
     bench_flag_validation,
-    bench_link_key_build
+    bench_link_key_build,
+    bench_time_json_parse
 );
 criterion_main!(benches);
