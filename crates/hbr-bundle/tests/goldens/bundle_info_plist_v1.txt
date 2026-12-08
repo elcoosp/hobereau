@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleExecutable</key>
+  <string>HelloApp</string>
+  <key>CFBundleIdentifier</key>
+  <string>dev.elcoosp.hello</string>
+  <key>CFBundleName</key>
+  <string>HelloApp</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>1.2.0</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>DTCompiler</key>
+  <string>com.apple.compilers.llvm.clang.1_0</string>
+  <key>DTPlatformBuild</key>
+  <string>23A339</string>
+  <key>DTPlatformName</key>
+  <string>macos</string>
+  <key>DTSDKBuild</key>
+  <string>23A339</string>
+  <key>DTSDKName</key>
+  <string>macosx13.0</string>
+  <key>DTXcodeBuild</key>
+  <string>15A240d</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.developer-tools</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>13.0</string>
+</dict>
+</plist>
