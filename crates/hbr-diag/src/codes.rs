@@ -425,6 +425,28 @@ pub const SWIFTPM_ORIGIN_HASH_MISMATCH: u16 = 512;
 pub const SWIFTPM_ORIGIN_HASH_MISMATCH_MESSAGE: &str =
     "Package.resolved origin hash does not match the manifest: {detail}";
 
+/// `HBR-0513` message template.
+pub const SWIFTPM_SOURCE_DISCOVERY_FAILED: u16 = 513;
+/// The message template of `HBR-0513` from the registry.
+pub const SWIFTPM_SOURCE_DISCOVERY_FAILED_MESSAGE: &str = "source discovery failed: {detail}";
+
+/// `HBR-0514` message template.
+pub const SWIFTPM_TOOLS_VERSION_GATE: u16 = 514;
+/// The message template of `HBR-0514` from the registry.
+pub const SWIFTPM_TOOLS_VERSION_GATE_MESSAGE: &str =
+    "settings member is newer than the declared tools version: {detail}";
+
+/// `HBR-0515` message template.
+pub const SWIFTPM_SETTINGS_MEMBER_UNSUPPORTED: u16 = 515;
+/// The message template of `HBR-0515` from the registry.
+pub const SWIFTPM_SETTINGS_MEMBER_UNSUPPORTED_MESSAGE: &str =
+    "settings member is outside the phase-1 mapping: {detail}";
+
+/// `HBR-0516` message template.
+pub const SWIFTPM_RESOURCE_RULE_DUPLICATE: u16 = 516;
+/// The message template of `HBR-0516` from the registry.
+pub const SWIFTPM_RESOURCE_RULE_DUPLICATE_MESSAGE: &str = "duplicate resource rule: {detail}";
+
 /// `HBR-0601` message template.
 pub const COMPILE_INPUT_UNREADABLE: u16 = 601;
 /// The message template of `HBR-0601` from the registry.
