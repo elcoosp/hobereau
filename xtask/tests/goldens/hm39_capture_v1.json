@@ -1,0 +1,19 @@
+{
+  "build_settings": {
+    "PRODUCT_NAME": "HelloApp",
+    "SDK_VERSION": "99.0"
+  },
+  "schema": "settings-oracle-capture-v1",
+  "stamps": {
+    "sdk_version": "99.0",
+    "xcode_build": "99F1000",
+    "xcode_version": "Xcode 99.0"
+  },
+  "tuple": {
+    "configuration": "Debug",
+    "id": "hello-macos-app-debug",
+    "project": "examples/hello-macos",
+    "sdk": "macosx",
+    "target": "HelloApp"
+  }
+}
