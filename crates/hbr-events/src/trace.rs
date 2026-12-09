@@ -169,6 +169,7 @@ fn action_id_of(event: &Event) -> Option<&str> {
         | Event::Fallback { action_id, .. }
         | Event::Diagnostic { action_id, .. }
         | Event::ActionReason { action_id, .. }
+        | Event::ActionExpanded { action_id, .. }
         | Event::ToolExec { action_id, .. } => Some(action_id),
         Event::BuildStart
         | Event::BuildEnd { .. }
@@ -245,12 +246,7 @@ fn args_for(event: &Event) -> Map<String, Value> {
             domain,
             key,
             deps,
-        } => {
-            args.insert("action_id".to_owned(), Value::from(action_id.clone()));
-            args.insert("deps".to_owned(), Value::from(deps.clone()));
-            args.insert("domain".to_owned(), Value::from(domain.clone()));
-            args.insert("key".to_owned(), Value::from(key.clone()));
-        }
+        } => action_start_args(&mut args, action_id, domain, key, deps),
         Event::ActionEnd {
             action_id,
             domain,
@@ -304,22 +300,24 @@ fn args_for(event: &Event) -> Map<String, Value> {
             args.insert("reason".to_owned(), Value::from(reason.clone()));
             args.insert("detail".to_owned(), Value::from(detail.clone()));
         }
+        Event::ActionExpanded {
+            action_id,
+            expanded,
+        } => action_expanded_args(&mut args, action_id, expanded),
         Event::ToolExec {
             action_id,
             argv_digest,
             exit,
             dur_ms,
             maxrss_kb,
-        } => {
-            args.insert("action_id".to_owned(), Value::from(action_id.clone()));
-            args.insert("argv_digest".to_owned(), Value::from(argv_digest.clone()));
-            args.insert("dur_ms".to_owned(), Value::from(*dur_ms));
-            args.insert("exit".to_owned(), Value::from(*exit));
-            args.insert(
-                "maxrss_kb".to_owned(),
-                maxrss_kb.map_or(Value::Null, Value::from),
-            );
-        }
+        } => tool_exec_args(
+            &mut args,
+            action_id,
+            argv_digest,
+            *exit,
+            *dur_ms,
+            *maxrss_kb,
+        ),
         Event::Phase { phase } => {
             args.insert("phase".to_owned(), Value::from(phase.clone()));
         }
@@ -335,13 +333,56 @@ fn args_for(event: &Event) -> Map<String, Value> {
     args
 }
 
+/// The trace args of [`Event::ActionExpanded`] (extracted from `args_for`
+/// to keep the match readable).
+fn action_expanded_args(args: &mut Map<String, Value>, action_id: &str, expanded: &[String]) {
+    args.insert("action_id".to_owned(), Value::from(action_id));
+    args.insert("expanded".to_owned(), Value::from(expanded.to_vec()));
+}
+
+/// The trace args of [`Event::ActionStart`] (extracted from `args_for` to
+/// keep the match readable).
+fn action_start_args(
+    args: &mut Map<String, Value>,
+    action_id: &str,
+    domain: &str,
+    key: &str,
+    deps: &[String],
+) {
+    args.insert("action_id".to_owned(), Value::from(action_id));
+    args.insert("deps".to_owned(), Value::from(deps.to_vec()));
+    args.insert("domain".to_owned(), Value::from(domain));
+    args.insert("key".to_owned(), Value::from(key));
+}
+
+/// The trace args of [`Event::ToolExec`] (extracted from `args_for` to
+/// keep the match readable).
+fn tool_exec_args(
+    args: &mut Map<String, Value>,
+    action_id: &str,
+    argv_digest: &str,
+    exit: i32,
+    dur_ms: u64,
+    maxrss_kb: Option<u64>,
+) {
+    args.insert("action_id".to_owned(), Value::from(action_id));
+    args.insert("argv_digest".to_owned(), Value::from(argv_digest));
+    args.insert("dur_ms".to_owned(), Value::from(dur_ms));
+    args.insert("exit".to_owned(), Value::from(exit));
+    args.insert(
+        "maxrss_kb".to_owned(),
+        maxrss_kb.map_or(Value::Null, Value::from),
+    );
+}
+
 /// The trace category an event kind lands in.
 fn cat_for(event: &Event) -> &'static str {
     match event {
         Event::BuildStart | Event::BuildEnd { .. } => "build",
-        Event::ActionStart { .. } | Event::ActionEnd { .. } | Event::ActionReason { .. } => {
-            "action"
-        }
+        Event::ActionStart { .. }
+        | Event::ActionEnd { .. }
+        | Event::ActionReason { .. }
+        | Event::ActionExpanded { .. } => "action",
         Event::CacheHit { .. } | Event::CacheMiss { .. } => "cache",
         Event::Fallback { .. } => "policy",
         Event::Diagnostic { .. } => "diagnostic",
