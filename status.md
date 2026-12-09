@@ -1,3 +1,162 @@
+# STATUS.md — hobereau handoff (session of 2026-12-09, twenty-first session)
+
+> Session twenty-one summary: **HM-36 shipped** (hbr-pbxproj II: object
+> graph and lowering — the plan row `pbx_import`, milestone
+> `milestones/HM-36.md`, front matter `crates: [hbr-pbxproj]`,
+> `depends_on: [HM-35, HM-18, HM-34, HM-23]`, size L, tier T1/T2, the
+> Diagnostic blocks `HBR-04xx+30xx`). The gating spike S13 (pbxproj
+> objectVersion differences) closed FIRST as ADR-0017
+> (`docs/adr/0017-s13-pbxproj-objectversions-and-synchronized-folders.md`,
+> web-evidenced: 46 = legacy floor, 56 = the Xcode 13/14 baseline, 60 =
+> Xcode 15 string catalogs, 70 = Xcode 16 beta, 77 = Xcode 16.0+ through
+> Xcode 26 — with `minimizedProjectReferenceProxies` and
+> `preferredProjectObjectVersion` tolerated; Xcode 27.2's `project.xcproj`
+> JSON format recorded as upstream drift owned by HM-127). Production
+> code followed only after the ADR named its decisions: the lowering rides
+> the canonical AST view (decision 1), behavior gates on object shape with
+> objectVersion 46-77 gating acceptance only (decision 2, `HBR-0425`
+> outside), unknown isa kinds are recorded not fatal while product types
+> stay the closed A1 set (decision 3), `PBXAggregateTarget` lowers with the
+> additive `Product::Aggregate` (the tenth kind) and `PBXLegacyTarget`
+> fails closed `HBR-0420` (decision 4), sourceTree resolves to five
+> renderings `@repo/@sdk/@toolchain/@products/absolute-verbatim` (decision
+> 5, `HBR-0421`), synchronized groups enumerate the REAL directory with
+> per-target file/folder exception sets (decision 6, `HBR-0424`),
+> cross-project container proxies resolve through `remoteInfo` into
+> Product-kind edges or fail closed `HBR-0423` (decision 7), Swift package
+> references lower into Package-kind edges plus a typed requirement enum
+> (`HBR-0422`, decision 8), and six registry codes `HBR-0420..0425`
+> appended (167 constants after `cargo xtask codegen`; nothing renumbered).
+> The implementation: `src/graph.rs` (isa index, 24-hex reference rule,
+> child→parent map, unknown-isa report), `src/sourcetree.rs` (the five
+> renderings + `HBR-0421` fail-closed on unknown/escaping kinds),
+> `src/sync.rs` (sorted recursive walk, `SyncExceptions` files/folders,
+> Xcode's on-disk classification: compiler sources, headers, everything
+> else resources), `src/lower.rs` (the project lowering: native + aggregate
+> targets, configuration merging with base configurations loaded through
+> the REAL `hbr-xcconfig` loader — the DAG edge
+> `hbr-pbxproj <- xcconfig` now declared in Cargo.toml —, sources/resources/
+> headers from phases with group-ancestry resolution, synchronized groups,
+> dependencies, package product deps, dedupe, provenance). The red-first
+> pins `tests/hm36_pins.rs` (A1-A4 quoted verbatim; captured RED as 5
+> unresolved v2-API errors before any implementation), the golden
+> `tests/golden/hm36_sourcetree_v1.json` (all 7 sourceTree kinds),
+> example `pbx_lower.rs` (demonstrates the fail-closed text-only path
+> `HBR-0424` and the real-root path with sorted enumeration and per-target
+> exceptions), benches `import_project_graph_5mb` 144.7 ms and
+> `enumerate_2000_files` 3.09 ms (sample_size(10); the HM-35 numbers hold:
+> parse_cst 54.8 ms, to_ast 94.6 ms, print 15.1 ms, compat 108.0 ms, v1
+> import 125.3 ms). hbr-model: `Product::Aggregate` added (the additive
+> tenth kind per ADR-0017 decision 4), validation exempts aggregate
+> targets from the sources invariant, the HM-18 pin tests updated with the
+> ADR pointer (9 → 10 kinds). The v1 contract holds: `ast_*.json` goldens,
+> `tests/parser.rs`, `tests/import.rs` and the HM-35 pins pass unchanged.
+> Gates G0-G7 green (`cargo xtask gates`; G7 on +1.90.0), docs-check ok
+> (129 milestones), allow/expect grep empty; tree left dirty, no commits;
+> `ship validate` run on the dirty tree. Next milestone: **HM-37
+> (hbr-pbxproj III: build phases lowering; depends HM-36 — done)**, size L
+> — phase order preserved (A1), typed ScriptPhase/ScriptRule gated to
+> HM-52 (A2), OTHER_LDFLAGS typed LinkFlags or refusal (A3), CopyFiles
+> bundle-relative tokens (A4); it needs the hbr-model `Phase` record
+> design first (the dump schema carries additive phase fields).
+
+## What was completed this session (session twenty-one)
+
+One milestone (all three slices), full TDD per pin, all gates green,
+tree dirty:
+
+- **HM-36 — hbr-pbxproj II: object graph and lowering**
+  (`milestones/HM-36.md`):
+  - Spike S13 first (one session bound): ADR-0017 with the recorded
+    version matrix and the synchronized-folder/proxy/package object
+    shapes; the recorded fixtures are the hand-written documents in the
+    pins test (real-corpus capture stays with the macOS sessions).
+  - Slice a (graph + resolution): `src/graph.rs` (`ObjectGraph::from_ast`
+    — version matrix check, isa index, `resolve()` enforcing the 24-hex
+    reference rule with `HBR-0407`, `parent_of` from every group's
+    `children`, `unknown_isas`), `src/sourcetree.rs` (`ResolvedPath`
+    Repo/Sdk/Toolchain/Products/Absolute + `resolve()` with the
+    fail-closed escape rules).
+  - Slice b (lowering): `src/lower.rs` (`import_project`/
+    `import_project_str`/`import_project_report`/`import_project_ast*`;
+    config-list merging sorted by name with base configurations through
+    `hbr_xcconfig::load_file` + `lower_into`; phase-file extraction with
+    group-ancestry sourceTree resolution; synchronized enumeration with
+    per-target exception sets; local/proxy/package dependency lowering;
+    platform + min_os from the merged settings), `src/sync.rs` (the
+    disk-backed walk).
+  - Slice c (model + registry + docs): `Product::Aggregate`, validation
+    exemption, HM-18 pin updates, registry `HBR-0420..0425`, error enum +
+    diagnostics, rustdoc on every public item, example, benches.
+- Micro-debt cleaned: none carried in; the session's own dead helper
+  (`source_tree_diagnostic`) was removed before handoff.
+
+## Architectural decisions made
+
+- ADR-0017 (S13): the version matrix, the AST-view riding, shape-gated
+  behavior, the five sourceTree renderings (incl. `@products/` as a
+  pbxproj-level namespace and verbatim-absolute never tokenized), the
+  unknown-isa report vs the closed product set, the aggregate tenth kind,
+  `remoteInfo` as the cross-project contract.
+- The `hbr-pbxproj <- hbr-xcconfig` DAG edge is now DECLARED
+  (`crates/hbr-pbxproj/Cargo.toml`) — it was allowed by A.5 and needed by
+  the baseConfigurationReference noun.
+
+## Gate state (verified this session)
+
+- `cargo xtask gates` — G0 fmt, G1 clippy pedantic (`-D warnings -W
+  clippy::pedantic`), G2 `test --workspace --all-features`, G3
+  `test --workspace --benches`, G4 `cargo deny check licenses bans`,
+  G5 registry r0, G6 `cargo doc --workspace --no-deps` (built clean),
+  G7 `cargo +1.90 check --workspace --all-targets` — all green, exit 0.
+- allow/expect grep (`#\!?\[allow|#\!?\[expect|cfg_attr(...allow`) over
+  src/, crates/, tests/, benches/, examples/, xtask/src/: EMPTY. The only
+  lint relaxation remains the workspace `[lints.clippy]`
+  `result_large_err` allow with its rationale comment.
+- `cargo xtask docs-check`: ok (129 milestones, 129 index rows).
+- Benches (criterion, sample_size(10)): `pbxproj_parse/parse_cst_5mb`
+  54.8 ms, `to_ast_5mb` 94.6 ms, `print_cst_5mb` 15.1 ms,
+  `parse_document_ast_5mb` 108.0 ms, `import_targets_5mb` 125.3 ms,
+  `import_project_graph_5mb` 144.7 ms (NEW), `enumerate_2000_files`
+  3.09 ms (NEW).
+
+## Explicitly left undone (next milestones)
+
+- **HM-37** (build phases lowering, size L): untouched — every noun is
+  proven undone (`grep -c "PhaseKind\|ScriptPhase\|CopyFiles" crates/hbr-model/src/ crates/hbr-pbxproj/src/` = 0 matches for the v2 records).
+  Deferred per the no-partial-milestone rule: an L row with model record
+  design (Phase/ScriptPhase/ScriptRule/LinkFlags), a dump-schema additive
+  change and a golden refresh does not fit behind this session's already
+  complete M1.
+- HM-22 owns consuming the package references (`LoweringReport::packages`)
+  for lock resolution; HM-38 workspaces/schemes; HM-52 script execution.
+
+## Where the next session should start
+
+1. Set `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `ROADMAP.md` Part C, then
+   `milestones/HM-37.md` fully, then `crates/hbr-pbxproj/src/lower.rs` +
+   `crates/hbr-model/src/target.rs` — inventory what exists vs HM-37's
+   pins (quote each pin verbatim and mark done/partial/missing first).
+   The HM-36 pattern (`tests/hm36_pins.rs`, ADR-first for any spike) is
+   the model to follow.
+2. First micro-step (TDD red): create the HM-37 pins test quoting the
+   milestone's pins; the not-yet-implemented ones must fail before any
+   change lands. Decide the hbr-model `Phase` record shape FIRST (it
+   drives the dump schema and the golden refresh).
+3. Registry: next hbr-pbxproj codes continue the 0426..0499 range
+   (`grep -c MESSAGE crates/hbr-diag/src/codes.rs` = 167 constants).
+4. Gates before handoff: fmt, clippy pedantic (`-D warnings -W
+   clippy::pedantic`), `cargo test --workspace --all-features`,
+   `cargo test --workspace --benches`, the allow/expect grep, the doc
+   build, `cargo +1.90 check --workspace --all-targets`,
+   `cargo deny check licenses bans`, `cargo xtask docs-check`, run every
+   touched example once. Leave the tree dirty; refresh `ship.toml` (one
+   [[commit]] per dirty file, `base_commit` = `git rev-parse HEAD`),
+   `.github/pr-body.md`, and this file. Zip = full tracked tree +
+   explicit untracked enumeration (never
+   `git ls-files --others --exclude-standard` alone).
+
 # STATUS.md — hobereau handoff (session of 2026-12-09, twentieth session)
 
 > Session twenty summary: **HM-35 shipped** (hbr-pbxproj I: lossless
