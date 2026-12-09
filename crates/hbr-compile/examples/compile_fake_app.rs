@@ -73,6 +73,7 @@ fn fake_script(root: &Path) -> FakeDriver {
             min_os: "13.0",
             settings: &BTreeMap::new(),
             pch: None,
+            module_files: &[],
         },
     );
     let end = clang_argv
@@ -142,6 +143,7 @@ fn main() {
         toolchain_fingerprint: "example-toolchain-fingerprint".to_owned(),
         sdk_fingerprint: Some("example-sdk-fingerprint".to_owned()),
         sdk_root: None,
+        sdk: None,
         settings_stack: None,
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
@@ -170,7 +172,7 @@ fn main() {
     let mut actions: Vec<Arc<dyn Action>> =
         target_compile_actions(&config, &target).expect("target lowers into compile actions");
     actions.push(Arc::new(
-        scan_action(&config, "HelloApp", &["Sources/HelloApp/main.swift"])
+        scan_action(&config, "HelloApp", &["Sources/HelloApp/main.swift"], &[])
             .expect("scan action builds"),
     ));
 
@@ -229,6 +231,7 @@ fn header_edit_demo(root: &Path, config: &CompileConfig) -> bool {
             dep_file: "build/HelloApp/src/bridge.d".to_owned(),
             platform: "macos".to_owned(),
             min_os: "13.0".to_owned(),
+            modules: Vec::new(),
         }
     };
     let before = clang_action(config, &unit(&headers))
