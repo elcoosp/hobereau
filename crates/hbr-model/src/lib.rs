@@ -68,7 +68,7 @@ pub use scheme::{
 };
 pub use settings::{
     CANONICAL_LAYERS, SettingSpec, SettingType, SettingsCatalog, SettingsContext, SettingsLayer,
-    SettingsStack, layer_names, target_settings_stack,
+    SettingsStack, layer_names, resolved_settings, target_settings_stack,
 };
 pub use target::{BuildPhase, PhaseKind, Target};
 pub use workspace::{WORKSPACE_SCHEMA, Workspace};
