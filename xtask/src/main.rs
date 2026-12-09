@@ -1,12 +1,14 @@
 //! The `xtask` binary: `cargo xtask gates`, `cargo xtask docs-check`,
 //! `cargo xtask codegen`, `cargo xtask release` (HM-32), `cargo xtask
-//! corpus` (HM-33) and `cargo xtask oracle` (HM-39).
+//! corpus` (HM-33), `cargo xtask oracle` (HM-39) and `cargo xtask
+//! argv-oracle` (HM-40).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use hbr_diag::render_human;
 use hbr_exec::{RealDriver, ToolDriver};
+use xtask::argv_oracle;
 use xtask::corpus;
 use xtask::docs_check;
 use xtask::gates;
@@ -24,7 +26,7 @@ pub fn repo_root() -> PathBuf {
 
 const USAGE: &str = "usage: cargo xtask <gates|docs-check|codegen|release \
 <build|checksums|sbom|rebuild-check>|corpus <run|validate|ledger>|oracle \
-<diff|refresh>>";
+<diff|refresh>|argv-oracle <diff|refresh>>";
 
 /// Regenerates the checked-in `crates/hbr-diag/src/codes.rs` from the
 /// registry (HM-06 A1): adding a code requires editing only the registry.
@@ -77,6 +79,7 @@ fn main() -> ExitCode {
         Some("release") => run_release(&root, &args[1..]),
         Some("corpus") => run_corpus(&root, &args[1..]),
         Some("oracle") => run_oracle(&root, &args[1..]),
+        Some("argv-oracle") => run_argv_oracle(&root, &args[1..]),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -435,6 +438,92 @@ fn run_oracle(root: &Path, args: &[String]) -> Result<ExitCode, xtask::error::Xt
                 flags.tuples.as_deref(),
                 flags.captures.as_deref(),
                 flags.ratchet.as_deref(),
+                &mut runner,
+            )?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&verdict).expect("struct serializes")
+            );
+            if verdict.refused {
+                // The capture needs the real xcodebuild: on this host the
+                // command cannot run (the usage code, with the verdict
+                // printed as the evidence).
+                Ok(ExitCode::from(2))
+            } else {
+                Ok(ExitCode::SUCCESS)
+            }
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            Ok(ExitCode::from(2))
+        }
+    }
+}
+
+/// Runs one `cargo xtask argv-oracle <diff|refresh>` command (HM-40).
+/// `diff` loads the recorded captures, synthesizes the planned
+/// invocations through the real seams, prints the conformance table (or
+/// the `--json` report) and exits `1` on an unexplained oracle-only flag
+/// (A3). `refresh` is the A1 one-command capture: it needs the real
+/// `xcodebuild`, refuses honestly without one (the usage code, the
+/// corpus A1 verdict pattern) and on macOS writes the stamped captures
+/// and shrinks the ratchet.
+///
+/// # Errors
+///
+/// [`xtask::error::XtaskError::RepoFile`] when a file cannot be read or
+/// written, [`xtask::error::XtaskError::FrontMatter`] when the tuples
+/// manifest, a capture or the ratchet does not validate,
+/// [`xtask::error::XtaskError::OracleStep`] when a capture or planning
+/// step fails.
+fn run_argv_oracle(root: &Path, args: &[String]) -> Result<ExitCode, xtask::error::XtaskError> {
+    let driver = RealDriver::new();
+    let mut runner = |request: &hbr_exec::ToolRequest| driver.run(request);
+    let Some(command) = args.first().map(String::as_str) else {
+        eprintln!("{USAGE}");
+        return Ok(ExitCode::from(2));
+    };
+    let Some(flags) = parse_oracle_flags(&args[1..]) else {
+        eprintln!("{USAGE}");
+        return Ok(ExitCode::from(2));
+    };
+    match command {
+        "diff" => {
+            let captures_dir = flags
+                .captures
+                .clone()
+                .unwrap_or_else(|| root.join(argv_oracle::DEFAULT_CAPTURES_DIR));
+            let captures = argv_oracle::load_captures(&captures_dir)?;
+            let ratchet_path = flags
+                .ratchet
+                .clone()
+                .unwrap_or_else(|| root.join(argv_oracle::DEFAULT_RATCHET));
+            let ratchet = argv_oracle::load_ratchet(&ratchet_path)?;
+            let report = argv_oracle::diff(&captures, &ratchet, &mut |capture| {
+                argv_oracle::planned_invocations(root, capture, "oracle-fingerprint")
+            })?;
+            if flags.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report.to_json_value())
+                        .expect("struct serializes")
+                );
+            } else {
+                print!("{}", argv_oracle::render_report_table(&report));
+            }
+            if report.conformance {
+                Ok(ExitCode::SUCCESS)
+            } else {
+                Ok(ExitCode::FAILURE)
+            }
+        }
+        "refresh" => {
+            let verdict = argv_oracle::refresh(
+                root,
+                flags.tuples.as_deref(),
+                flags.captures.as_deref(),
+                flags.ratchet.as_deref(),
+                None,
                 &mut runner,
             )?;
             println!(
