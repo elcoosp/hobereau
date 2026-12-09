@@ -88,6 +88,23 @@ pub enum XtaskError {
         /// The step's stderr tail (capped) or the parse failure detail.
         detail: String,
     },
+    /// A corpus-run step exited non-zero (HM-33: the `cargo xtask corpus`
+    /// steps drive the real CLI build, verify and diff through the
+    /// `hbr-exec` seam; a failed build, probe, verify or diff rides this
+    /// variant). Maps to the same registered code as
+    /// [`XtaskError::GateFailed`] — a failed command — because HM-33's
+    /// front matter allocates no diagnostic block and codes are never
+    /// reused or renumbered. A non-reproducible R0 attempt is never this
+    /// variant: it is a verdict the caller renders.
+    #[error("corpus step failed: {step} (exit {exit}): {detail}")]
+    CorpusStep {
+        /// The step label (`build`, `verify`, `diff`, `xcode-version`).
+        step: String,
+        /// The command's exit status (`-1` when it never produced one).
+        exit: i32,
+        /// The step's stderr tail (capped) or the parse failure detail.
+        detail: String,
+    },
 }
 
 impl XtaskError {
@@ -95,8 +112,9 @@ impl XtaskError {
     ///
     /// Codes (append-only registry): `HBR-1001` front matter,
     /// `HBR-1002` dependency reference, `HBR-1003` index mismatch,
-    /// `HBR-1004` gate failed (also the release-step failure — HM-32
-    /// allocates no diagnostic block), `HBR-1005` repository file.
+    /// `HBR-1004` gate failed (also the release-step and corpus-step
+    /// failures — HM-32 and HM-33 allocate no diagnostic block),
+    /// `HBR-1005` repository file.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, context): (u16, String, &str, Vec<(&str, String)>) =
@@ -160,6 +178,18 @@ impl XtaskError {
                         ("detail", detail.clone()),
                     ],
                 ),
+                XtaskError::CorpusStep { step, exit, detail } => (
+                    codes::GATE_FAILED,
+                    format!("corpus step failed: {step} (exit {exit}): {detail}"),
+                    "inspect the step's stderr in the diagnostic context; the corpus runs only \
+                     on macOS CI (HM-33 A1), so re-run cargo xtask corpus run on a macOS runner \
+                     and check the pinned manifest first",
+                    vec![
+                        ("step", step.clone()),
+                        ("exit", exit.to_string()),
+                        ("detail", detail.clone()),
+                    ],
+                ),
             };
         let mut diagnostic =
             Diagnostic::new(Code::new(code), message, remediation).with_context("origin", "xtask");
@@ -186,7 +216,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(XtaskError, &str); 6] = [
+        let cases: [(XtaskError, &str); 7] = [
             (
                 XtaskError::FrontMatter {
                     milestone: "HM-04".to_owned(),
@@ -228,6 +258,14 @@ mod tests {
                     step: "build".to_owned(),
                     exit: 101,
                     detail: "lockfile drift".to_owned(),
+                },
+                "HBR-1004",
+            ),
+            (
+                XtaskError::CorpusStep {
+                    step: "verify".to_owned(),
+                    exit: 101,
+                    detail: "verify crashed".to_owned(),
                 },
                 "HBR-1004",
             ),
