@@ -1,23 +1,25 @@
 //! The canonical [`Target`] record and its ordered build phases (HM-18;
 //! the archived v1 §5.6 sketch's single-platform, string-dep record is
 //! superseded: the v2 target carries `platforms`, `headers`, typed
-//! [`Dependency`] edges, ordered [`BuildPhase`]s and
-//! [`ImportProvenance`]).
+//! [`Dependency`] edges, ordered [`BuildPhase`]s, typed build rules and
+//! [`ImportProvenance`]; HM-37 adds the phase payloads and the rules).
 
 use std::collections::BTreeMap;
 
 use crate::dependency::Dependency;
+use crate::phase::{PhasePayload, ScriptRule};
 use crate::product::{Platform, Product};
 use crate::provenance::ImportProvenance;
 
 /// The kind of one ordered build phase (HM-18 scope: "ordered phases").
-/// The set covers the phase-1 lowering surface; resource compilers and
-/// copy destinations arrive with HM-72+ and extend it.
+/// The set covers the phase-1 lowering surface plus HM-37's script
+/// phases; resource compilers and richer copy destinations arrive with
+/// HM-72+ and extend it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PhaseKind {
     /// Compile sources (the primary phase).
     Sources,
-    /// Copy headers (public/private header maps).
+    /// Copy headers (public/private/project header maps).
     Headers,
     /// Copy resources into the bundle.
     Resources,
@@ -25,10 +27,12 @@ pub enum PhaseKind {
     Frameworks,
     /// A generic copy-files phase.
     CopyFiles,
+    /// A shell script phase (typed by HM-37; execution gated to HM-52).
+    Script,
 }
 
 impl PhaseKind {
-    /// The canonical lowercase name (`"sources"`, `"resources"`, …).
+    /// The canonical lowercase name (`"sources"`, `"copy-files"`, …).
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -37,6 +41,7 @@ impl PhaseKind {
             PhaseKind::Resources => "resources",
             PhaseKind::Frameworks => "frameworks",
             PhaseKind::CopyFiles => "copy-files",
+            PhaseKind::Script => "script",
         }
     }
 }
@@ -47,22 +52,67 @@ impl std::fmt::Display for PhaseKind {
     }
 }
 
-/// One ordered build phase: a kind and the ordered inputs the importer
-/// produced. Phase order is semantic (the graph lowers phases in order),
-/// so the Vec is never re-sorted by dumps or validation.
+/// One ordered build phase: a kind, the ordered inputs the importer
+/// produced and the typed [`PhasePayload`] detail (HM-37). Phase order is
+/// semantic (Xcode executes phases in document order), so the Vec is
+/// never re-sorted by dumps or validation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuildPhase {
     /// The phase kind.
     pub kind: PhaseKind,
     /// The ordered inputs (repo-relative paths or phase-specific names).
     pub inputs: Vec<String>,
+    /// The typed detail beyond kind and inputs: per-file settings, a
+    /// copy destination or a script record ([`PhasePayload::Plain`] for
+    /// phases that carry only inputs).
+    pub payload: PhasePayload,
 }
 
 impl BuildPhase {
-    /// A phase of `kind` over ordered `inputs`.
+    /// A plain phase of `kind` over ordered `inputs` (no payload detail).
     #[must_use]
     pub fn new(kind: PhaseKind, inputs: Vec<String>) -> Self {
-        BuildPhase { kind, inputs }
+        BuildPhase {
+            kind,
+            inputs,
+            payload: PhasePayload::Plain,
+        }
+    }
+
+    /// A phase of `kind` over ordered `inputs` with per-file settings
+    /// keyed by the resolved input path (sources, headers, frameworks).
+    #[must_use]
+    pub fn with_files(
+        kind: PhaseKind,
+        inputs: Vec<String>,
+        files: BTreeMap<String, crate::phase::FileSettings>,
+    ) -> Self {
+        BuildPhase {
+            kind,
+            inputs,
+            payload: PhasePayload::Files(files),
+        }
+    }
+
+    /// A copy-files phase over ordered `inputs` with its bundle-relative
+    /// destination (HM-37 A4).
+    #[must_use]
+    pub fn copy_files(inputs: Vec<String>, destination: crate::phase::CopyDestination) -> Self {
+        BuildPhase {
+            kind: PhaseKind::CopyFiles,
+            inputs,
+            payload: PhasePayload::Copy(destination),
+        }
+    }
+
+    /// A shell script phase carrying its typed record (HM-37 A2).
+    #[must_use]
+    pub fn script(script: crate::phase::ScriptPhase) -> Self {
+        BuildPhase {
+            kind: PhaseKind::Script,
+            inputs: Vec::new(),
+            payload: PhasePayload::Script(script),
+        }
     }
 }
 
@@ -105,6 +155,9 @@ pub struct Target {
     pub settings: BTreeMap<String, String>,
     /// The ordered build phases, in importer order.
     pub phases: Vec<BuildPhase>,
+    /// The target's build rules (`PBXBuildRule` objects), lowered into
+    /// typed untrusted records by HM-37 (execution gated to HM-52).
+    pub build_rules: Vec<ScriptRule>,
     /// Where the target was lowered from ([`ImportProvenance`]).
     pub provenance: Option<ImportProvenance>,
 }
@@ -125,6 +178,7 @@ impl Target {
             deps: Vec::new(),
             settings: BTreeMap::new(),
             phases: Vec::new(),
+            build_rules: Vec::new(),
             provenance: None,
         }
     }
@@ -161,6 +215,13 @@ impl Target {
     #[must_use]
     pub fn with_phase(mut self, phase: BuildPhase) -> Self {
         self.phases.push(phase);
+        self
+    }
+
+    /// Appends one build rule (HM-37; untrusted until HM-52).
+    #[must_use]
+    pub fn with_build_rule(mut self, rule: ScriptRule) -> Self {
+        self.build_rules.push(rule);
         self
     }
 
