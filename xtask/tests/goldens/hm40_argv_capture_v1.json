@@ -1,0 +1,43 @@
+{
+  "invocations": [
+    {
+      "argv": [
+        "/Applications/Xcode.app/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc",
+        "-enable-batch-mode",
+        "-emit-dependencies",
+        "-enable-testing",
+        "-module-name",
+        "HelloApp",
+        "-swift-version",
+        "5",
+        "-target",
+        "arm64-apple-macos13.0.0",
+        "-sdk",
+        "/Applications/Xcode.app/SDKs/MacOSX.sdk",
+        "/repo/Sources/HelloApp/Hello.swift"
+      ],
+      "tool": "swiftc",
+      "tu": "HelloApp",
+      "working_directory": "/repo"
+    }
+  ],
+  "manifest_path": "Build/Intermediates.noop/XCBuildData/99F1000.xcbuilddata/manifest.json",
+  "roots": {
+    "derived": "/derived",
+    "repo": "/repo",
+    "sdk": "/Applications/Xcode.app/SDKs/MacOSX.sdk"
+  },
+  "schema": "argv-oracle-capture-v1",
+  "stamps": {
+    "sdk_version": "99.0",
+    "xcode_build": "99F1000",
+    "xcode_version": "Xcode 99.0"
+  },
+  "tuple": {
+    "configuration": "Debug",
+    "id": "hello-macos-app-debug",
+    "project": "examples/hello-macos",
+    "sdk": "macosx",
+    "target": "HelloApp"
+  }
+}
