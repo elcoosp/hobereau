@@ -36,11 +36,16 @@ pub enum Product {
     /// An `XCFramework` product (consumed or produced; creation lands with
     /// HM-69).
     XCFramework,
+    /// A `PBXAggregateTarget` (HM-36): no product of its own — the target
+    /// exists to batch dependency edges. Validation exempts it from the
+    /// sources invariant.
+    Aggregate,
 }
 
 impl Product {
-    /// All products in declaration order (HM-18: nine kinds).
-    pub const ALL: [Product; 9] = [
+    /// All products in declaration order (HM-18: nine kinds; HM-36 adds
+    /// the aggregate target as the tenth).
+    pub const ALL: [Product; 10] = [
         Product::Application,
         Product::Framework,
         Product::StaticLib,
@@ -50,6 +55,7 @@ impl Product {
         Product::TestBundle,
         Product::CommandLineTool,
         Product::XCFramework,
+        Product::Aggregate,
     ];
 
     /// The canonical product name (`"Application"`, `"StaticLib"`, …).
@@ -65,6 +71,7 @@ impl Product {
             Product::TestBundle => "TestBundle",
             Product::CommandLineTool => "CommandLineTool",
             Product::XCFramework => "XCFramework",
+            Product::Aggregate => "Aggregate",
         }
     }
 
@@ -86,8 +93,9 @@ impl Product {
             "TestBundle" => Ok(Product::TestBundle),
             "CommandLineTool" => Ok(Product::CommandLineTool),
             "XCFramework" => Ok(Product::XCFramework),
+            "Aggregate" => Ok(Product::Aggregate),
             other => Err(ModelError::UnknownProduct {
-                detail: format!("{other:?} is not one of the nine product names"),
+                detail: format!("{other:?} is not one of the ten product names"),
             }),
         }
     }
@@ -160,7 +168,10 @@ mod tests {
 
     #[test]
     fn product_names_are_exactly_the_v2_set() {
-        assert_eq!(Product::ALL.len(), 9);
+        // HM-18 pinned nine kinds; HM-36 (ADR-0017 decision 4) adds the
+        // aggregate target as the additive tenth — the `non_exhaustive`
+        // set anticipated growth, and the enum stays closed.
+        assert_eq!(Product::ALL.len(), 10);
         for product in Product::ALL {
             assert_eq!(Product::from_name(product.as_str()), Ok(product));
         }
