@@ -33,6 +33,10 @@ pub(crate) mod codes {
     /// `HBR-0212`: a persisted action-record state read or write failed
     /// (HM-15).
     pub const STATE_IO: u16 = 212;
+    /// `HBR-0213`: an action's declared weight exceeds the resource pool's
+    /// total capacity (HM-41: the scheduler refuses a build it could not
+    /// finish instead of deadlocking the pool).
+    pub const RESOURCE_OVERWEIGHT: u16 = 213;
 }
 
 /// Remediation hints for the registry codes this crate emits, kept in
@@ -76,6 +80,10 @@ mod remediations {
     /// `HBR-0212`
     pub const STATE_IO: &str = "check the state directory permissions and free space; \
                                stale state only costs rebuild reasons, never correctness";
+    /// `HBR-0213`
+    pub const RESOURCE_OVERWEIGHT: &str = "raise the pool's cpu slots or memory budget, or \
+                                          lower the action's declared weight; the scheduler \
+                                          refuses to start a build it could not finish";
 }
 
 /// Errors raised by `hbr-graph` operations. Every variant maps to a
@@ -154,6 +162,14 @@ pub enum GraphError {
         /// The failing operation and the underlying io error.
         detail: String,
     },
+    /// An action's declared weight exceeds the resource pool's total
+    /// capacity (HM-41): it could never start, so the run refuses before
+    /// anything executes instead of deadlocking the pool.
+    #[error("action weight exceeds the resource pool: {detail}")]
+    ResourceOverweight {
+        /// The action id and the weight versus the pool budgets.
+        detail: String,
+    },
 }
 
 impl GraphError {
@@ -227,6 +243,12 @@ impl GraphError {
                 format!("action-record state io failed: {detail}"),
                 vec![("detail", detail.clone())],
             ),
+            GraphError::ResourceOverweight { detail } => (
+                codes::RESOURCE_OVERWEIGHT,
+                remediations::RESOURCE_OVERWEIGHT,
+                format!("action weight exceeds the resource pool: {detail}"),
+                vec![("detail", detail.clone())],
+            ),
         };
         let mut diagnostic = Diagnostic::new(Code::new(code), message, remediation)
             .with_context("origin", "hbr-graph");
@@ -246,7 +268,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(GraphError, &str); 10] = [
+        let cases: [(GraphError, &str); 11] = [
             (
                 GraphError::InvalidGraph {
                     detail: "duplicate action id a".to_owned(),
@@ -306,6 +328,12 @@ mod tests {
                     detail: "cannot write .hobereau/state/graph.v1: EACCES".to_owned(),
                 },
                 "HBR-0212",
+            ),
+            (
+                GraphError::ResourceOverweight {
+                    detail: "heavy declares 2000 MiB against a 1000 MiB pool".to_owned(),
+                },
+                "HBR-0213",
             ),
         ];
         for (error, code) in cases {
