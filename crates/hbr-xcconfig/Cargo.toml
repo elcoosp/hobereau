@@ -1,0 +1,27 @@
+[package]
+name = "hbr-xcconfig"
+description = "xcconfig parser: include chains, conditionals, spans and lowering into settings layers (hobereau)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hbr-diag = { path = "../hbr-diag" }
+hbr-model = { path = "../hbr-model" }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+hbr-fixtures = { path = "../hbr-fixtures" }
+serde_json = { workspace = true }
+
+[[bench]]
+name = "xcconfig"
+harness = false
