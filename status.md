@@ -1,4 +1,53 @@
-# STATUS.md — hobereau handoff (session of 2026-12-09, twenty-fifth session)
+# STATUS.md — hobereau handoff (session of 2026-12-09, twenty-sixth session)
+
+> Session twenty-six summary: **HM-41 shipped** — hbr-graph V: dynamic
+> expansion and resource-aware scheduling (the plan row `graph_dynamic`,
+> `milestones/HM-41.md`, `crates: [hbr-graph]`, `depends_on: [HM-15]` —
+> done IN CODE by the v2-migration sessions with its pin suite in
+> `crates/hbr-graph/tests/hm15_pins.rs`, size L, tiers T1/T2). Dynamic
+> expansion: `Action::may_expand` declares the point (the `plan_json` dump
+> lists the sorted `expansion_points` — HM-12 A4 stability preserved,
+> `tests/golden/plan_diamond.json` regenerated) and `Action::expand(&ExecCtx)`
+> returns the batch AFTER a successful run OR a verified cache hit (the
+> batch is a deterministic function of the settled output, so no-change
+> rebuilds re-derive the same dynamic graph with zero executions); the
+> scheduler validates every batch by building the UNION graph
+> (base + absorbed expansions + batch) and running the HM-12 invariants —
+> duplicate id / unknown dep → `HBR-0201`, cycle → `HBR-0202`, output
+> conflict → `HBR-0205` — and a rejected batch fails the expansion point
+> (its dependents never start, keep-going still finishes independent
+> branches); the incremental `Plan::absorb` joins the batch into the live
+> planning data (indegree over not-yet-settled deps only, live
+> dependents edges only, batch-internal critical paths via a Kahn pass).
+> `Scheduler::resolve_dynamic` runs the scan closure (expansion points ∪
+> transitive deps) only, ignoring everything else (`ResolveReport`
+> counts `ignored`, collects `expansions` per point, never runs the
+> batch). Resource awareness: `ResourcePool` (cpu slots + memory MB)
+> with live accounting — an action starts only while its declared
+> `ActionWeight` fits the free budgets (on top of `--jobs`; non-fitting
+> actions stay ready and retry as completions release), and an
+> over-capacity weight refuses the whole run before anything executes
+> (`HBR-0213` resource_overweight, registry appended, codegen 181
+> constants). Recorded cost history: `ActionRecord.cost_ms` (the frame
+> schema bumps to v2 — a v1 state discards per A4, reasons rebuild from
+> the cache) persists every executed action's measured duration; the
+> critical-path priority is built from the recorded costs (state store ∪
+> `with_cost_history` overlay, `cost_hint` fallback). Seeded ties:
+> `with_seed` makes equal-priority admission deterministic per seed
+> (splitmix64 over `seed ^ fnv1a(id)`); the critical-path priority stays
+> a hard order, so the seed explores equal-priority interleavings while
+> A3's invariant holds under every seed. `Event::ActionExpanded`
+> (additive kind `action_expanded`, trace args/category arms, the
+> journal_replay example arm). Pins red-first `tests/hm41_pins.rs`
+> (A1-A4 verbatim + scope tests, 13 tests; captured RED as
+> unresolved-API compile errors before any implementation); example
+> `examples/graph_dynamic.rs` (runnable on Linux); bench
+> `graph_dynamic_hm41/run_scan_expand_64_pool` ≈ 17.3 ms (65 actions,
+> pool-gated). Gates G0-G7 green, docs-check ok (129 milestones), tree
+> left dirty, no commits. Next: HM-42 (hbr-compile III: explicit module
+> builds) is the lowest-ID todo row; note HM-39/HM-40's macOS capture
+> halves still ride the nightly job (their T2 halves landed).
+
 
 > Session twenty-five summary: **HM-40 shipped at T2 (status: open per
 > C.7 until the real captures land)** — Differential oracle II: planned
