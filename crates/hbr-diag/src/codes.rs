@@ -415,6 +415,49 @@ pub const PBXPROJ_PHASE_UNSUPPORTED: u16 = 428;
 /// The message template of `HBR-0428` from the registry.
 pub const PBXPROJ_PHASE_UNSUPPORTED_MESSAGE: &str = "build phase is unsupported: {detail}";
 
+/// `HBR-0429` message template.
+pub const PBXPROJ_SCHEME_ENTRY_UNKNOWN: u16 = 429;
+/// The message template of `HBR-0429` from the registry.
+pub const PBXPROJ_SCHEME_ENTRY_UNKNOWN_MESSAGE: &str = "scheme entry is unknown: {detail}";
+
+/// `HBR-0430` message template.
+pub const PBXPROJ_SCHEME_ORDER_CYCLE: u16 = 430;
+/// The message template of `HBR-0430` from the registry.
+pub const PBXPROJ_SCHEME_ORDER_CYCLE_MESSAGE: &str = "scheme build order cycle: {detail}";
+
+/// `HBR-0431` message template.
+pub const PBXPROJ_WORKSPACE_DOCUMENT_INVALID: u16 = 431;
+/// The message template of `HBR-0431` from the registry.
+pub const PBXPROJ_WORKSPACE_DOCUMENT_INVALID_MESSAGE: &str =
+    "workspace document is invalid: {detail}";
+
+/// `HBR-0432` message template.
+pub const PBXPROJ_WORKSPACE_LOCATION_UNRESOLVABLE: u16 = 432;
+/// The message template of `HBR-0432` from the registry.
+pub const PBXPROJ_WORKSPACE_LOCATION_UNRESOLVABLE_MESSAGE: &str =
+    "workspace location is unresolvable: {detail}";
+
+/// `HBR-0433` message template.
+pub const PBXPROJ_SCHEME_DOCUMENT_INVALID: u16 = 433;
+/// The message template of `HBR-0433` from the registry.
+pub const PBXPROJ_SCHEME_DOCUMENT_INVALID_MESSAGE: &str = "scheme document is invalid: {detail}";
+
+/// `HBR-0434` message template.
+pub const PBXPROJ_SCHEME_OBJECT_INVALID: u16 = 434;
+/// The message template of `HBR-0434` from the registry.
+pub const PBXPROJ_SCHEME_OBJECT_INVALID_MESSAGE: &str = "scheme object is invalid: {detail}";
+
+/// `HBR-0435` message template.
+pub const PBXPROJ_DESTINATION_KEY_UNKNOWN: u16 = 435;
+/// The message template of `HBR-0435` from the registry.
+pub const PBXPROJ_DESTINATION_KEY_UNKNOWN_MESSAGE: &str = "destination key is unknown: {detail}";
+
+/// `HBR-0436` message template.
+pub const PBXPROJ_DESTINATION_VALUE_INVALID: u16 = 436;
+/// The message template of `HBR-0436` from the registry.
+pub const PBXPROJ_DESTINATION_VALUE_INVALID_MESSAGE: &str =
+    "destination value is invalid: {detail}";
+
 /// `HBR-0501` message template.
 pub const SWIFTPM_MANIFEST_UNREADABLE: u16 = 501;
 /// The message template of `HBR-0501` from the registry.
