@@ -567,6 +567,66 @@ crate = "hbr-pbxproj"
 message = "build phase is unsupported: {detail}"
 remediation = "write one of the lowered phase isas (PBXSourcesBuildPhase, PBXHeadersBuildPhase, PBXFrameworksBuildPhase, PBXResourcesBuildPhase, PBXCopyFilesBuildPhase, PBXShellScriptBuildPhase); exotic phases fail closed naming the isa"
 
+# HM-38 (hbr-pbxproj IV) continues the crate's HBR-0420..HBR-0499 block:
+# the workspace document/location codes (A1), the scheme document/object
+# and build-order codes (A2/A4) and the destination codes (A3).
+
+[[diag]]
+code = "HBR-0429"
+name = "scheme_entry_unknown"
+crate = "hbr-pbxproj"
+message = "scheme entry is unknown: {detail}"
+remediation = "name an existing target in the scheme's BuildActionEntry (the BlueprintName resolves against the project's targets); unknown entries fail closed, never silently skip"
+
+[[diag]]
+code = "HBR-0430"
+name = "scheme_order_cycle"
+crate = "hbr-pbxproj"
+message = "scheme build order cycle: {detail}"
+remediation = "break the dependency cycle between the named targets; Workspace::validate reports the same cycle with its full path"
+
+[[diag]]
+code = "HBR-0431"
+name = "workspace_document_invalid"
+crate = "hbr-pbxproj"
+message = "workspace document is invalid: {detail}"
+remediation = "contents.xcworkspacedata is a Workspace-rooted XML document whose children are FileRef and Group elements; malformed XML and unknown elements fail closed"
+
+[[diag]]
+code = "HBR-0432"
+name = "workspace_location_unresolvable"
+crate = "hbr-pbxproj"
+message = "workspace location is unresolvable: {detail}"
+remediation = "write one of the mapped location prefixes (group:, container:, absolute:, self:) with a path inside its root; unknown prefixes and escapes fail closed, never silently skip"
+
+[[diag]]
+code = "HBR-0433"
+name = "scheme_document_invalid"
+crate = "hbr-pbxproj"
+message = "scheme document is invalid: {detail}"
+remediation = "an .xcscheme document is Scheme-rooted XML carrying at least a BuildAction; malformed XML and missing build actions fail closed"
+
+[[diag]]
+code = "HBR-0434"
+name = "scheme_object_invalid"
+crate = "hbr-pbxproj"
+message = "scheme object is invalid: {detail}"
+remediation = "every BuildActionEntry and TestableReference carries a full BuildableReference (BlueprintIdentifier, BuildableName, BlueprintName, ReferencedContainer) and every buildFor* attribute is YES or NO"
+
+[[diag]]
+code = "HBR-0435"
+name = "destination_key_unknown"
+crate = "hbr-pbxproj"
+message = "destination key is unknown: {detail}"
+remediation = "use one of the mapped -destination keys (platform, variant, arch, device, name, id, OS) or the generic/platform=<platform> form; unknown keys fail closed naming the key"
+
+[[diag]]
+code = "HBR-0436"
+name = "destination_value_invalid"
+crate = "hbr-pbxproj"
+message = "destination value is invalid: {detail}"
+remediation = "write comma-separated key=value pairs with non-empty values and no duplicate keys; the generic/platform form rides alone"
+
 [[diag]]
 code = "HBR-0501"
 name = "manifest_unreadable"
