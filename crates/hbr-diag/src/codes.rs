@@ -834,3 +834,15 @@ pub const XCCONFIG_XCCONFIG_INCLUDE_CYCLE_MESSAGE: &str = "include cycle skipped
 pub const XCCONFIG_XCCONFIG_UNREADABLE: u16 = 1204;
 /// The message template of `HBR-1204` from the registry.
 pub const XCCONFIG_XCCONFIG_UNREADABLE_MESSAGE: &str = "xcconfig file is unreadable: {detail}";
+
+/// `HBR-3001` message template.
+pub const PBXPROJ_PARSE_DEPTH_LIMIT: u16 = 3001;
+/// The message template of `HBR-3001` from the registry.
+pub const PBXPROJ_PARSE_DEPTH_LIMIT_MESSAGE: &str =
+    "document nesting exceeds the {limit}-level parse limit";
+
+/// `HBR-3002` message template.
+pub const PBXPROJ_PARSE_SIZE_LIMIT: u16 = 3002;
+/// The message template of `HBR-3002` from the registry.
+pub const PBXPROJ_PARSE_SIZE_LIMIT_MESSAGE: &str =
+    "input of {actual} bytes exceeds the {limit}-byte parse limit";
