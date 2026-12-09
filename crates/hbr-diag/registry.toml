@@ -1095,6 +1095,34 @@ crate = "hbr-events"
 message = "trace document is not a valid Trace Event Format document: {detail}"
 remediation = "export traces through the hbr-events Perfetto exporter so every event carries name, cat, ph, ts, pid and tid"
 
+[[diag]]
+code = "HBR-1201"
+name = "xcconfig_syntax"
+crate = "hbr-xcconfig"
+message = "xcconfig syntax error: {detail}"
+remediation = "fix the line at the reported span; assignments are KEY[conditions] = value and directives are #include and #include? with quoted paths"
+
+[[diag]]
+code = "HBR-1202"
+name = "xcconfig_include_missing"
+crate = "hbr-xcconfig"
+message = "could not find included file: {detail}"
+remediation = "check the quoted path against the including file's directory, or the DEVELOPER_DIR form for paths under <DEVELOPER_DIR>, or use the optional #include? form"
+
+[[diag]]
+code = "HBR-1203"
+name = "xcconfig_include_cycle"
+crate = "hbr-xcconfig"
+message = "include cycle skipped: {detail}"
+remediation = "remove the include that closes the cycle; the whole cycle path is named in the message"
+
+[[diag]]
+code = "HBR-1204"
+name = "xcconfig_unreadable"
+crate = "hbr-xcconfig"
+message = "xcconfig file is unreadable: {detail}"
+remediation = "check that the file is a readable regular file with UTF-8 content"
+
 # Data-driven crate-to-range ownership (HM-06 A3): validation reads the
 # crate-to-block table from this registry, never from hard-coded Rust.
 # Blocks are append-only allocations: extending one is a registry edit,
@@ -1212,3 +1240,8 @@ last = "HBR-1099"
 crate = "hbr-events"
 first = "HBR-1101"
 last = "HBR-1199"
+
+[[block]]
+crate = "hbr-xcconfig"
+first = "HBR-1201"
+last = "HBR-1299"
