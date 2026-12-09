@@ -26,11 +26,17 @@
 //! factories' consumer entry point takes the canonical
 //! [`hbr_model::Target`], never importer types.
 //!
-//! FENCE (HM-24): no explicit PCM / module dependency handling (HM-42);
-//! `CLANG_ENABLE_MODULES` maps onto the single `-fmodules` flag only.
-//! FENCE (HM-25): no explicit modules, macros or file-level
-//! incrementality (HM-42/44/46) — the existing HM-09 explicit-module seam
-//! is untouched.
+//! The explicit-module seam is HM-42: the scan-dependencies JSON (the real
+//! swift-frontend serializer schema, kind-id pairs over the plan's five
+//! module kinds) parses into [`ModuleScanGraph`]; [`module_actions`] merges
+//! several targets' scans into one module table — one action per module
+//! name, so two targets importing the same module share one action and key
+//! (A3) — schedules it topologically (A2) and lowers swift modules to
+//! [`SwiftModuleAction`] and clang modules to [`ClangPcmAction`] (the
+//! scanner-recorded command line replayed). FENCE (HM-24): the clang TU
+//! factory still maps `CLANG_ENABLE_MODULES` onto the single `-fmodules`
+//! flag only — TU-level PCM consumption is HM-42 slice 3. FENCE (HM-25):
+//! no macros or file-level incrementality (HM-44/46).
 
 #![deny(missing_docs)]
 
@@ -45,16 +51,16 @@ mod swift;
 mod target;
 
 pub use actions::{
-    ClangAction, ClangUnit, CompileConfig, PchAction, PchInput, PchUnit, ScanAction,
-    SwiftModuleAction, SwiftUnit, SwiftcAction, clang_action, pch_action, scan_action,
-    swift_module_actions, swiftc_action,
+    ClangAction, ClangPcmAction, ClangUnit, CompileConfig, ModuleBuildAction, PchAction, PchInput,
+    PchUnit, ScanAction, SwiftModuleAction, SwiftUnit, SwiftcAction, clang_action, module_actions,
+    pch_action, scan_action, swift_module_actions, swiftc_action,
 };
 pub use clang::{ClangCompilePlan, CompileCommandFragment, clang_compile_argv, source_language};
 pub use depfile::normalize_depfile;
 pub use diagnostics::parse_tool_diagnostics;
 pub use error::{CompileError, CompileResult};
 pub use filemap::{module_map_file, output_file_map};
-pub use scan::{ModuleScanGraph, ModuleScanNode, parse_scan_dependencies};
+pub use scan::{ModuleScanGraph, ModuleScanNode, ScanModuleKind, parse_scan_dependencies};
 pub use swift::{
     ModuleProduct, SwiftCompilePlan, module_cache_path, parse_as_library, swift_compile_argv,
 };
