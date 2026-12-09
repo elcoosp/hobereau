@@ -1,6 +1,6 @@
-//! The HM-36 lowering: the pbxproj object graph into the canonical
-//! `hbr-model` [`Project`] (milestones/HM-36.md; ADR-0017 pins the
-//! decisions).
+//! The HM-36/HM-37 lowering: the pbxproj object graph into the canonical
+//! `hbr-model` [`Project`] (milestones/HM-36.md, milestones/HM-37.md;
+//! ADR-0017 pins the HM-36 decisions).
 //!
 //! The lowering rides the canonical AST view (`Cst::to_ast` /
 //! [`PlistValue`]) per ADR-0017 decision 1; lowering errors name the
@@ -29,14 +29,24 @@
 //! - base configuration references load through the real `hbr-xcconfig`
 //!   loader when a project root is available; filesystem-backed lowering
 //!   without a root fails closed with `HBR-0424`;
+//! - HM-37 lowers the build phases themselves: every phase of a target
+//!   becomes an ordered [`BuildPhase`] (A1: "Phase order is preserved as
+//!   Xcode executes it"), sources/headers/frameworks carry their per-file
+//!   settings (`PBXBuildFile.settings`), copy phases map
+//!   `dstSubfolderSpec` to bundle-relative [`CopyToken`]s (`HBR-0426`
+//!   outside the mapped set), shell script phases and build rules lower
+//!   into typed untrusted records (A2; execution gated to HM-52), and the
+//!   linker settings parse into typed [`LinkFlags`] on the report or
+//!   refuse naming the token (`HBR-0427`);
 //! - targets are returned sorted by name (the v1 convention).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use hbr_model::{
-    Dependency, DependencyKind, ImportProvenance, Importer, Platform, Product, Project,
-    SettingsStack, Target,
+    BuildPhase, CopyDestination, CopyToken, Dependency, DependencyKind, FileSettings,
+    ImportProvenance, Importer, LinkFlags, PhaseKind, Platform, Product, Project, ScriptPhase,
+    ScriptRule, SettingsStack, Target,
 };
 
 use crate::error::{PbxprojError, PbxprojResult};
@@ -147,7 +157,8 @@ pub enum PackageRef {
 }
 
 /// What the lowering recorded beyond the model: unknown isa kinds
-/// (ADR-0017 decision 3) and the package references (decision 8).
+/// (ADR-0017 decision 3), the package references (decision 8) and the
+/// per-target typed linker flags (HM-37 A3).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LoweringReport {
     /// isa kinds outside the known set, sorted and deduped — recorded, not
@@ -155,6 +166,11 @@ pub struct LoweringReport {
     pub unknown_isas: BTreeSet<String>,
     /// The document's Swift package references, sorted.
     pub packages: Vec<PackageRef>,
+    /// The typed linker flags per target name (HM-37 A3): the arch lists
+    /// (`ARCHS`/`VALID_ARCHS`/`EXCLUDED_ARCHS`), the runpath search paths
+    /// and the mapped `OTHER_LDFLAGS` tokens. A target whose flags refuse
+    /// fails the import (`HBR-0427`) and never lands here.
+    pub link_flags: BTreeMap<String, LinkFlags>,
 }
 
 /// Lowers the first (and only) `PBXProject` of a document into the
@@ -491,24 +507,28 @@ impl<'doc> LoweringContext<'_, 'doc> {
             .map_err(|error| invalid_object(format!("{context}: {error}")))
     }
 
-    /// One phase's build files, resolved in document order.
-    fn phase_files(
+    /// One phase's build files, resolved in document order with their
+    /// per-file settings (HM-37): the `PBXBuildFile.settings` dictionary
+    /// maps `COMPILER_FLAGS` (string) and `ATTRIBUTES` (string or array)
+    /// into the typed [`FileSettings`]; unknown keys fail closed.
+    fn phase_build_files(
         &mut self,
         phase_id: &str,
         expected_isa: &str,
         context: &str,
-    ) -> PbxprojResult<Vec<ResolvedPath>> {
+    ) -> PbxprojResult<Vec<(ResolvedPath, FileSettings)>> {
         let phase = self.graph.resolve(phase_id, expected_isa, context)?;
         let files = phase
             .strict_id_list("files")
             .map_err(|_| invalid_object(format!("{expected_isa} {phase_id} has no files array")))?;
-        let mut paths = Vec::with_capacity(files.len());
+        let mut built = Vec::with_capacity(files.len());
         for file_id in files {
             let build_file = self.graph.resolve(
                 file_id,
                 "PBXBuildFile",
                 &format!("{context} build file {file_id}"),
             )?;
+            let settings = Self::build_file_settings(build_file, file_id)?;
             let Some(file_ref_id) = build_file.id_field("fileRef") else {
                 return Err(invalid_object(format!(
                     "build file {file_id} has no fileRef"
@@ -519,9 +539,168 @@ impl<'doc> LoweringContext<'_, 'doc> {
                 "PBXFileReference",
                 &format!("build file {file_id}"),
             )?;
-            paths.push(self.resolve_file_ref(file_ref, context)?);
+            let path = self.resolve_file_ref(file_ref, context)?;
+            built.push((path, settings));
         }
-        Ok(paths)
+        Ok(built)
+    }
+
+    /// The typed per-file settings of one `PBXBuildFile` (HM-37 scope):
+    /// `COMPILER_FLAGS` verbatim, `ATTRIBUTES` normalized to a list. A
+    /// non-string value or an unknown settings key fails closed (`HBR-0407`).
+    fn build_file_settings(
+        build_file: &PbxObject<'doc>,
+        file_id: &str,
+    ) -> PbxprojResult<FileSettings> {
+        let Some(dict) = build_file
+            .fields
+            .get("settings")
+            .and_then(PlistValue::as_dict)
+        else {
+            return Ok(FileSettings::default());
+        };
+        let mut settings = FileSettings::default();
+        for (key, value) in dict {
+            match key.as_str() {
+                "COMPILER_FLAGS" => {
+                    let Some(flags) = value.as_str() else {
+                        return Err(invalid_object(format!(
+                            "build file {file_id} has a non-string COMPILER_FLAGS"
+                        )));
+                    };
+                    settings.compiler_flags = Some(flags.to_owned());
+                }
+                "ATTRIBUTES" => match value {
+                    PlistValue::Str(attribute) => {
+                        settings.attributes.push(attribute.clone());
+                    }
+                    PlistValue::Array(attributes) => {
+                        for attribute in attributes {
+                            let Some(attribute) = attribute.as_str() else {
+                                return Err(invalid_object(format!(
+                                    "build file {file_id} has a non-string ATTRIBUTES entry"
+                                )));
+                            };
+                            settings.attributes.push(attribute.to_owned());
+                        }
+                    }
+                    _ => {
+                        return Err(invalid_object(format!(
+                            "build file {file_id} has a non-string ATTRIBUTES value"
+                        )));
+                    }
+                },
+                other => {
+                    return Err(invalid_object(format!(
+                        "build file {file_id} has an unknown settings key {other:?} (the \
+                         mapped keys are COMPILER_FLAGS and ATTRIBUTES)"
+                    )));
+                }
+            }
+        }
+        Ok(settings)
+    }
+
+    /// The bundle-relative destination of one `PBXCopyFilesBuildPhase`
+    /// (HM-37 A4): the `dstSubfolderSpec` integer maps to a [`CopyToken`]
+    /// and `dstPath` rides along verbatim as the subpath. A missing,
+    /// non-integer or unmapped spec fails closed with `HBR-0426`.
+    fn copy_destination(phase: &PbxObject<'doc>, phase_id: &str) -> PbxprojResult<CopyDestination> {
+        let refused = |detail: String| PbxprojError::CopyDestinationUnknown {
+            detail: format!("copy phase {phase_id}: {detail}"),
+        };
+        let spec = phase
+            .str_field("dstSubfolderSpec")
+            .ok_or_else(|| refused("carries no dstSubfolderSpec".to_owned()))?;
+        let spec: i64 = spec
+            .parse()
+            .map_err(|_| refused(format!("dstSubfolderSpec {spec:?} is not an integer")))?;
+        let token = match spec {
+            0 => CopyToken::Absolute,
+            1 => CopyToken::Wrapper,
+            6 => CopyToken::Executables,
+            7 => CopyToken::Resources,
+            10 => CopyToken::Frameworks,
+            11 => CopyToken::SharedFrameworks,
+            12 => CopyToken::SharedSupport,
+            13 => CopyToken::PlugIns,
+            15 => CopyToken::JavaResources,
+            16 => CopyToken::ProductsDirectory,
+            other => {
+                return Err(refused(format!(
+                    "dstSubfolderSpec {other} is outside the mapped destination set (0, 1, 6, \
+                     7, 10, 11, 12, 13, 15, 16)"
+                )));
+            }
+        };
+        Ok(CopyDestination {
+            token,
+            subpath: phase.str_field("dstPath").unwrap_or("").to_owned(),
+        })
+    }
+
+    /// The typed shell script record of one `PBXShellScriptBuildPhase`
+    /// (HM-37 A2). The record lowers `trusted: false` — nothing trusts a
+    /// script before the HM-52 trust model — and a missing `shellScript`
+    /// fails closed (`HBR-0407`).
+    fn shell_script(phase: &PbxObject<'doc>, phase_id: &str) -> PbxprojResult<ScriptPhase> {
+        let Some(shell_script) = phase.str_field("shellScript") else {
+            return Err(invalid_object(format!(
+                "shell script phase {phase_id} has no shellScript"
+            )));
+        };
+        let bool_field =
+            |key: &str| -> bool { matches!(phase.str_field(key), Some("1" | "YES" | "true")) };
+        Ok(ScriptPhase {
+            name: phase.str_field("name").map(ToOwned::to_owned),
+            shell_script: shell_script.to_owned(),
+            input_paths: Self::string_list(phase, "inputPaths"),
+            output_paths: Self::string_list(phase, "outputPaths"),
+            input_file_lists: phase.str_field("inputFileLists").map(ToOwned::to_owned),
+            output_file_lists: phase.str_field("outputFileLists").map(ToOwned::to_owned),
+            run_only_for_deployment_postprocessing: bool_field(
+                "runOnlyForDeploymentPostprocessing",
+            ),
+            trusted: false,
+        })
+    }
+
+    /// The typed build rule record of one `PBXBuildRule` (HM-37 scope).
+    /// The record lowers `trusted: false` (the HM-52 gate); a missing
+    /// `compilerSpec` fails closed (`HBR-0407`).
+    fn build_rule(object: &PbxObject<'doc>, rule_id: &str) -> PbxprojResult<ScriptRule> {
+        let Some(compiler_spec) = object.str_field("compilerSpec") else {
+            return Err(invalid_object(format!(
+                "build rule {rule_id} has no compilerSpec"
+            )));
+        };
+        Ok(ScriptRule {
+            name: object.str_field("name").map(ToOwned::to_owned),
+            compiler_spec: compiler_spec.to_owned(),
+            file_type: object.str_field("fileType").map(ToOwned::to_owned),
+            file_patterns: object.str_field("filePatterns").map(ToOwned::to_owned),
+            script: object.str_field("script").map(ToOwned::to_owned),
+            input_files: Self::string_list(object, "inputFiles"),
+            output_files: Self::string_list(object, "outputFiles"),
+            trusted: false,
+        })
+    }
+
+    /// The string entries of an object's list field (non-string entries
+    /// are skipped by the loose read; the strict path is the id lists).
+    fn string_list(object: &PbxObject<'doc>, key: &str) -> Vec<String> {
+        object
+            .fields
+            .get(key)
+            .and_then(PlistValue::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(PlistValue::as_str)
+                    .map(ToOwned::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// The exception sets of one synchronized group that apply to
@@ -815,6 +994,7 @@ impl<'doc> LoweringContext<'_, 'doc> {
         self.lower_shared(object, &mut target)?;
         self.lower_package_dependencies(target_id, &mut target)?;
         target.deps = dedupe_deps(target.deps);
+        self.lower_link_flags(&target, &format!("target {target_id} ({name})"))?;
         Ok(target)
     }
 
@@ -828,11 +1008,13 @@ impl<'doc> LoweringContext<'_, 'doc> {
         let mut target = Target::new(name, Product::Aggregate, Vec::new());
         self.lower_shared(object, &mut target)?;
         target.deps = dedupe_deps(target.deps);
+        self.lower_link_flags(&target, &format!("aggregate target {target_id} ({name})"))?;
         Ok(target)
     }
 
     /// The lowering shared by native and aggregate targets: settings,
-    /// phases, synchronized groups, dependencies, platform.
+    /// ordered phases (HM-37 A1), synchronized groups, build rules,
+    /// dependencies, platform.
     fn lower_shared(&mut self, object: &PbxObject<'doc>, target: &mut Target) -> PbxprojResult<()> {
         let target_id = object.id;
         let target_name = target.name.clone();
@@ -850,34 +1032,8 @@ impl<'doc> LoweringContext<'_, 'doc> {
         target.settings = settings;
         target.min_os = min_os;
 
-        for phase_id in object.strict_id_list("buildPhases")? {
-            let Some(phase) = self.graph.get(phase_id) else {
-                return Err(invalid_object(format!(
-                    "{context} references missing build phase {phase_id}"
-                )));
-            };
-            match phase.isa {
-                "PBXSourcesBuildPhase" => {
-                    for path in self.phase_files(phase_id, "PBXSourcesBuildPhase", &context)? {
-                        target.sources.push(path.to_string());
-                    }
-                }
-                "PBXResourcesBuildPhase" => {
-                    for path in self.phase_files(phase_id, "PBXResourcesBuildPhase", &context)? {
-                        target.resources.push(path.to_string());
-                    }
-                }
-                "PBXHeadersBuildPhase" => {
-                    for path in self.phase_files(phase_id, "PBXHeadersBuildPhase", &context)? {
-                        target.headers.push(path.to_string());
-                    }
-                }
-                // Frameworks/copy/script phases and friends are recorded
-                // objects the phase-1 lowering does not consume (HM-37
-                // lowers the phases themselves).
-                _ => {}
-            }
-        }
+        self.lower_phases(object, target, &context)?;
+        self.lower_build_rules(object, target, target_id)?;
 
         self.lower_synchronized(
             target_id,
@@ -887,6 +1043,144 @@ impl<'doc> LoweringContext<'_, 'doc> {
         target.deps = self.lower_dependencies(target_id, &target_name)?;
 
         target.platforms = vec![platform_from_sdkroot(&sdk_root)?];
+        Ok(())
+    }
+
+    /// The build phases of one target, lowered in buildPhases document
+    /// order (HM-37 A1: "Phase order is preserved as Xcode executes it")
+    /// — the flat lists keep their HM-36 contract and the ordered record
+    /// carries the typed detail. Unknown phase isas fail closed with
+    /// `HBR-0428` (the Risks row's typed unsupported diagnostic).
+    fn lower_phases(
+        &mut self,
+        object: &PbxObject<'doc>,
+        target: &mut Target,
+        context: &str,
+    ) -> PbxprojResult<()> {
+        for phase_id in object.strict_id_list("buildPhases")? {
+            let Some(phase) = self.graph.get(phase_id) else {
+                return Err(invalid_object(format!(
+                    "{context} references missing build phase {phase_id}"
+                )));
+            };
+            let build_phase = match phase.isa {
+                "PBXSourcesBuildPhase" => {
+                    let files =
+                        self.phase_build_files(phase_id, "PBXSourcesBuildPhase", context)?;
+                    let mut inputs = Vec::with_capacity(files.len());
+                    let mut per_file = BTreeMap::new();
+                    for (path, settings) in &files {
+                        let rendered = path.to_string();
+                        per_file.insert(rendered.clone(), settings.clone());
+                        target.sources.push(rendered.clone());
+                        inputs.push(rendered);
+                    }
+                    BuildPhase::with_files(PhaseKind::Sources, inputs, per_file)
+                }
+                "PBXHeadersBuildPhase" => {
+                    let files =
+                        self.phase_build_files(phase_id, "PBXHeadersBuildPhase", context)?;
+                    let mut inputs = Vec::with_capacity(files.len());
+                    let mut per_file = BTreeMap::new();
+                    for (path, settings) in &files {
+                        let rendered = path.to_string();
+                        per_file.insert(rendered.clone(), settings.clone());
+                        target.headers.push(rendered.clone());
+                        inputs.push(rendered);
+                    }
+                    BuildPhase::with_files(PhaseKind::Headers, inputs, per_file)
+                }
+                "PBXFrameworksBuildPhase" => {
+                    let files =
+                        self.phase_build_files(phase_id, "PBXFrameworksBuildPhase", context)?;
+                    let mut inputs = Vec::with_capacity(files.len());
+                    let mut per_file = BTreeMap::new();
+                    for (path, settings) in &files {
+                        let rendered = path.to_string();
+                        per_file.insert(rendered.clone(), settings.clone());
+                        inputs.push(rendered);
+                    }
+                    BuildPhase::with_files(PhaseKind::Frameworks, inputs, per_file)
+                }
+                "PBXResourcesBuildPhase" => {
+                    let files =
+                        self.phase_build_files(phase_id, "PBXResourcesBuildPhase", context)?;
+                    let mut inputs = Vec::with_capacity(files.len());
+                    for (path, _) in &files {
+                        let rendered = path.to_string();
+                        target.resources.push(rendered.clone());
+                        inputs.push(rendered);
+                    }
+                    BuildPhase::new(PhaseKind::Resources, inputs)
+                }
+                "PBXCopyFilesBuildPhase" => {
+                    let resolved =
+                        self.graph
+                            .resolve(phase_id, "PBXCopyFilesBuildPhase", context)?;
+                    let destination = Self::copy_destination(resolved, phase_id)?;
+                    let mut inputs = Vec::new();
+                    for (path, _) in
+                        self.phase_build_files(phase_id, "PBXCopyFilesBuildPhase", context)?
+                    {
+                        inputs.push(path.to_string());
+                    }
+                    BuildPhase::copy_files(inputs, destination)
+                }
+                "PBXShellScriptBuildPhase" => {
+                    let resolved =
+                        self.graph
+                            .resolve(phase_id, "PBXShellScriptBuildPhase", context)?;
+                    let script = Self::shell_script(resolved, phase_id)?;
+                    BuildPhase::script(script)
+                }
+                other => {
+                    return Err(PbxprojError::UnsupportedPhase {
+                        detail: format!(
+                            "{context} references the build phase {phase_id} with isa \
+                             {other:?}; the lowered phase set is sources, headers, \
+                             frameworks, resources, copy-files and shell script (wider \
+                             phases need HM-72)"
+                        ),
+                    });
+                }
+            };
+            target.phases.push(build_phase);
+        }
+        Ok(())
+    }
+
+    /// The build rules of one target, lowered into typed untrusted
+    /// records (HM-37 A2; the execution gate is the model record's, the
+    /// trust model HM-52's).
+    fn lower_build_rules(
+        &mut self,
+        object: &PbxObject<'doc>,
+        target: &mut Target,
+        target_id: &str,
+    ) -> PbxprojResult<()> {
+        for rule_id in object.id_list("buildRules") {
+            let rule =
+                self.graph
+                    .resolve(rule_id, "PBXBuildRule", &format!("target {target_id}"))?;
+            target.build_rules.push(Self::build_rule(rule, rule_id)?);
+        }
+        Ok(())
+    }
+
+    /// The typed linker flags of one target (HM-37 A3): the arch and
+    /// runpath settings land as token lists, the `OTHER_LDFLAGS` tokens
+    /// map into [`hbr_model::LinkFlag`] variants, and a token outside the
+    /// mapped set refuses the import naming the token (`HBR-0427`).
+    /// Targets that carry none of the five settings record nothing.
+    fn lower_link_flags(&mut self, target: &Target, context: &str) -> PbxprojResult<()> {
+        let flags = LinkFlags::from_settings(&target.settings).map_err(|refusal| {
+            PbxprojError::LinkFlagRefused {
+                detail: format!("{context}: {refusal}"),
+            }
+        })?;
+        if !flags.is_empty() {
+            self.report.link_flags.insert(target.name.clone(), flags);
+        }
         Ok(())
     }
 }
