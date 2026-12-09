@@ -19,6 +19,9 @@ pub(crate) mod catalog;
 pub(crate) mod condition;
 pub(crate) mod expansion;
 pub(crate) mod modifiers;
+pub mod resolved;
+
+pub use resolved::resolved_settings;
 
 use std::collections::BTreeMap;
 
