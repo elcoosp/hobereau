@@ -67,6 +67,30 @@ jobs:
         # a claims-ledger row per attempt); a non-reproducible verdict
         # fails the job and uploads the differing-artifacts report.
         run: cargo xtask corpus run --attempts 2
+      - name: Settings oracle — capture the pinned tuples (HM-39)
+        # HM-39 A3: "Captures record Xcode version, build number and SDK
+        # version and refresh with one command." The one command is
+        # `oracle refresh`: the real `xcodebuild -showBuildSettings
+        # -json` capture per tuple with the recorded stamps; a Linux
+        # host cannot run it, so this macOS job is where the captures
+        # and the parity enforcement live.
+        run: cargo xtask oracle refresh
+      - name: Settings oracle — enforce the parity diff (HM-39 A1/A2)
+        # A1: every captured tuple's non-allowlisted keys equal the
+        # oracle or sit in the ratchet; A2: the ratchet can only shrink —
+        # a previously matching key regressing fails the job. The fresh
+        # captures and the shrunk ratchet upload as artifacts for the
+        # checked-in-fixture update.
+        run: cargo xtask oracle diff --json
+      - name: Upload the settings-oracle captures and the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: settings-oracle
+          path: |
+            tools/oracle/captures/
+            tools/oracle/ratchet.json
+          if-no-files-found: warn
       - name: Record the ledger in the job summary
         if: always()
         run: |
