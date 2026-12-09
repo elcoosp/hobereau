@@ -618,6 +618,8 @@ pub fn planned_invocations(
             Product::Framework | Product::StaticLib | Product::DynamicLib
         ),
         num_threads: None,
+        // The oracle replays the implicit-cache argv (HM-40 captures).
+        explicit_modules: false,
     };
     let argv = swift_compile_argv(root, sdk_root.as_deref(), plan).map_err(|error| {
         XtaskError::OracleStep {
