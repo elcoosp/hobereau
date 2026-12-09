@@ -1,3 +1,208 @@
+# STATUS.md — hobereau handoff (session of 2026-12-08, eighteenth session)
+
+> Session eighteen summary: **HM-33 shipped** (macOS CI: pinned corpus and
+> T3 job — the T1/T2 nouns fully implemented and green on this host, the
+> real-toolchain execution honestly not-run: it is macOS-runner-only by
+> design and owned by the new nightly workflow). The pinned corpus
+> manifest (`corpus/manifest.toml`, schema `corpus-manifest-v1`: the
+> SwiftPM sample `examples/hello-macos` pinned to its last-touching commit
+> `a4a233d2e52f0c05a7b308f88b45f1cb48d137e7`, license and tool-version
+> expectation; unpinned entries fail validation with HBR-1001-class
+> diagnostics) validated by `cargo xtask corpus validate`; the corpus run
+> (`cargo xtask corpus run --attempts 2`) probes the host through the
+> hbr-exec seam and REFUSES on any non-macOS host before entry work (the
+> A1 verdict, exit 2), then drives the REAL `hobereau verify` double-build
+> over the pinned sample, records the Xcode identity (`xcodebuild
+> -version`) and a claims-ledger row per attempt (the recorded retry
+> policy), and writes the differing-artifacts report
+> (`corpus-diff-<entry>.json`, a real cross-root `hobereau diff` when the
+> artifacts exist, digest-only fallback when they do not) on a regression;
+> the claims-ledger stub (`LedgerRow` NDJSON, deterministic, no wall
+> clock; HM-65 owns the real ledger) golden-pinned; the nightly macOS
+> workflow `.github/workflows/macos.yml` (T3 `-- --ignored` behind
+> `xtask/corpus,hbr-link/corpus,hbr-compile/corpus`, `corpus validate` +
+> `corpus run --attempts 2`, the optional pgr build pinned to `PGR_TAG`
+> v0.22.0 with `continue-on-error`, Xcode + runner identity recorded, job
+> summary + ledger + diff-report artifacts, differing build trees
+> uploaded on failure); `XtaskError::CorpusStep` shares HBR-1004 (HM-33
+> allocates no diagnostic block, registry untouched at 155 constants);
+> example `ci_macos_corpus.rs` (manifest validation + fake ledger row +
+> the LIVE A1 refusal on this Linux host, exit 0). Red first: the six
+> corpus tests failed against the missing module/workflow/golden before
+> any implementation. Green end-to-end, tree left dirty, no commits).
+> Next milestone: **HM-34 (hbr-xcconfig: xcconfig parser; depends HM-19 +
+> HM-06 — both done in code)**, size M. `ship validate` must be run on
+> the dirty tree.
+
+## What was completed this session (session eighteen)
+
+One milestone (all three slices), full TDD per pin, all gates green,
+tree dirty:
+
+- **HM-33 — macOS CI: pinned corpus and T3 job**
+  (`milestones/HM-33.md`, front matter `crates: [xtask]`,
+  `depends_on: [HM-31]`, tiers T1/T2, `Diagnostic blocks: none`):
+  - Red first: `xtask/tests/corpus.rs` written against the not-yet-existing
+    `xtask::corpus` module, workflow and golden — compile-fail red, then
+    the four missing-artifact failures (`macos.yml`, the golden) captured
+    before the implementation landed.
+  - Slice a (A2 manifest): `corpus/manifest.toml` (the pinned sample
+    entry) + `xtask/src/corpus.rs` `parse_manifest`/`validate_entries`/
+    `load_manifest` — schema check, unique ids, known `kind`/`source`
+    (P2 fails closed), 40-hex lowercase commit SHA, non-empty license and
+    tool-version expectation; workspace entries must exist with
+    `Package.swift` + `hobereau.toml`. Every refusal is
+    `XtaskError::FrontMatter` naming the manifest and the entry (the
+    HM-32 manifest-field precedent).
+  - Slice b (A1 + A3 run): `corpus::run` — the host probe rides
+    `release::host_triple` through the runner seam; non-macOS hosts get
+    the refusal VERDICT (never an error, no ledger touched, exit 2 at the
+    CLI); macOS hosts record the Xcode identity, ensure the CLI binary
+    (`cargo build --release --locked -p hbr-cli`), and per entry run the
+    real `hobereau verify --repo examples/hello-macos --json` (exit 1 is
+    a REGRESSION VERDICT — `run_verify` bypasses the non-zero-failure
+    check because verify's contract prints the verdict then exits 1), a
+    `LedgerRow` per attempt, early-break on a pass, and
+    `write_diff_report` on a regression (per-target both-side digests +
+    the real `hobereau diff` over the mirror artifact staged inside
+    `.hobereau/tmp/corpus-diff/`, digest-only fallback when the copy or
+    the diff spawn fails honestly).
+  - Slice c (workflow + ledger + example): `.github/workflows/macos.yml`
+    (nightly cron + dispatch, macos-latest only, the T3 tier, the corpus
+    run with `--attempts 2`, `PGR_TAG` optional pgr, summary + artifact
+    uploads), the `LedgerRow`/`append_ledger`/`read_ledger` stub +
+    golden `hm33_ledger_row_v1.jsonl`, `cargo xtask corpus
+    run|validate|ledger` dispatch in `main.rs` (ledger treats an absent
+    file as empty), `XtaskError::CorpusStep` sharing HBR-1004, example
+    `ci_macos_corpus.rs`, `.gitignore` += the corpus run outputs, HM-33
+    Progress log updated.
+  - Tests: `xtask/tests/corpus.rs` — A1 (the `gates()` list and `ci.yml`
+    carry no corpus/`-- --ignored`; the Linux-probe refusal verdict with
+    no ledger writes; the nightly macOS-only workflow), A2 (the
+    checked-in manifest pins; 8 unpinned shapes + unknown source + ghost
+    workspace path + foreign schema all fail), A3 (honest pass = one
+    row + embedded verify evidence + no report; regression = 2 rows
+    under the retry policy + the diff report naming the differing
+    artifacts with both digests), the deterministic ledger golden +
+    round-trip, the workflow contract, the checked-in-manifest
+    provenance (the pinned SHA equals `git log -1 -- examples/hello-macos`
+    probed through the seam) + the corpus-gated `#[ignore]` real run.
+
+## Architectural decisions made
+
+- **The A1 refusal is a verdict, not an error**: `corpus::run` returns
+  `CorpusVerdict { refused: true }` with the milestone line as the
+  reason; the CLI prints the verdict and exits with the usage code. The
+  refusal happens after the manifest validates but before any entry
+  work, so nothing is written and nothing is claimed.
+- **The regression is also a verdict**: a non-reproducible R0 attempt is
+  never `CorpusStep` — verify's exit 1 carries the verdict JSON, so
+  `run_verify` spawns directly through the seam (bypassing
+  `run_step`'s non-zero check) and the verdict decides the exit code.
+  Only infrastructure failures (build, probe, unparsable output)
+  map to `CorpusStep`/HBR-1004.
+- **The manifest validation reuses the registered front-matter code**:
+  HM-33 allocates no diagnostic block, so an unpinned manifest is
+  `XtaskError::FrontMatter` with the manifest path in the milestone slot
+  (the HM-32 `Cargo.lock` precedent); no registry edit, no renumbering.
+- **The ledger stub is deterministic on purpose**: no wall clock, no
+  absolute paths (P1) — runs are identified by entry + pinned commit +
+  host + attempt, so the NDJSON is golden-pinnable and comparable across
+  runners; HM-65 replaces it with the real claims ledger.
+- **The sample entry pins provenance, not a floating ref**: a workspace
+  entry's `commit` records the last workspace commit that touched the
+  fixture (format-validated by A2, checked against `git log` by the pin
+  test); external entries will be cloned at their SHA when HM-120
+  expands the corpus.
+
+## Gate state (verified this session)
+
+`cargo fmt --all --check` clean; `cargo clippy --workspace --all-targets
+--all-features -- -D warnings -W clippy::pedantic` 0 errors; allow/expect
+grep over crates/ xtask (src/tests/benches/examples + build.rs) empty;
+`cargo test --workspace --all-features` green (**823 passed / 0 failed /
+5 ignored** — the ignored are the corpus-gated T3 tests: the HM-32
+release double-build, hbr-link's two, hbr-compile's one and HM-33's real
+corpus run, visible-but-ignored under `--all-features`); `cargo test
+--workspace --benches` green (261 passed); `RUSTDOCFLAGS="-D warnings"
+cargo doc --workspace --no-deps` clean; `cargo xtask docs-check` green
+(129/129); **G7 MSRV `cargo +1.90 check --workspace --all-targets` exit
+0**; G4 `cargo deny check licenses bans` (see PR body — run recorded
+there). Real runs this session: `cargo run -p xtask --example
+ci_macos_corpus` (exit 0: manifest ok, fake ledger row round-trip, the
+live A1 refusal verdict on this Linux host); `cargo xtask corpus
+validate` (ok: 1 entries). Build env: rustup/rustc 1.99.1 + 1.90 both
+installed fresh this session; export
+`PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. **HM-33's real-toolchain execution is
+explicitly NOT-RUN on this host** (macOS-runner-only by design per A1);
+the workflow owns it and the corpus-gated `#[ignore]` test encodes it.
+
+Gotchas for the next session: (1) `run_verify` spawns through the seam
+directly — do NOT route it via `run_step`, which fails every non-zero
+exit (verify's exit 1 is the regression verdict, not an infra failure);
+(2) the spawn-seam hygiene test greps `crates/` AND `xtask/` INCLUDING
+test files — `xtask/tests/corpus.rs` probes `git log` through
+`RealDriver` + `ToolRequest` (HM-32's installer tests are the pattern);
+(3) goldens update only with `HBR_UPDATE_GOLDENS=1` (one new file:
+`hm33_ledger_row_v1.jsonl`); (4) registry unchanged at 155 constants;
+(5) `corpus run` on a non-macOS host exits 2 by design (the A1 verdict
+prints first) — `corpus validate` is the session-safe command; (6) the
+`ship validate` union check wants exactly one [[commit]] per dirty file
+— status.md and HM-33.md are part of the set; ship.toml and
+.github/pr-body.md stay gitignored; (7) the corpus ledger default path
+`corpus/ledger.jsonl` (and `corpus-diff-*.json`) are gitignored — a
+local macOS run must not dirty the tree; (8) `common/mod.rs` is compiled
+per test target — the HM-33 fixtures live inside `tests/corpus.rs` for
+that reason.
+
+## Explicitly left undone (next milestones)
+
+- **HM-34 (hbr-xcconfig: xcconfig parser) is next and eligible** (size M;
+  depends HM-19 + HM-06 — both done in code). The crate does not exist
+  yet: creating it (workspace member + A.5 DAG edges diag+model + the
+  parser + public API + tests + example) IS the milestone. The `HBR-12xx`
+  diagnostic block is allocated by HM-34 itself per the A.5 table.
+- The HM-23 drift items (conditional settings reach the lowering,
+  `.define` label form), the HBR-0503 remediation text and hbr-link's
+  A.5 violation (normal `hbr-fixtures` dependency) remain open
+  follow-ups, not blockers.
+- **Compile actions are still single-level** (no `preimage()` override in
+  hbr-compile) — documented as drift since HM-31.
+- **HM-33's real-toolchain execution is not-run here** (macOS-runner-only
+  by design): the nightly workflow and the corpus-gated `#[ignore]` test
+  own it; the first macOS run should record its ledger row and, if the
+  A.5 `pgr` tag moved, note it in the PR drift section.
+- Milestone front-matter drift untouched per C.8: HM-07..HM-33 say
+  `todo` but are implemented (status.md + the PR scoreboard are the
+  evidence; a docs milestone or the human merge step marks them).
+
+## Where the next session should start
+
+1. Set `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `ROADMAP.md` Part C, then
+   `milestones/HM-34.md` fully — inventory what exists vs the pins (quote
+   each pin verbatim and mark done/partial/missing first). The HM-33
+   pins test (`xtask/tests/corpus.rs`) and the HM-24/25 pins are the
+   models for a new-crate milestone (HM-07..HM-23 show the crate-creation
+   pattern: workspace member, registry block, T1/T2, example).
+2. First micro-step (TDD red): create the HM-34 pins test quoting the
+   milestone's pins; the not-yet-implemented ones must fail before any
+   change lands (a missing crate is a compile-fail red).
+3. Registry: HM-34 allocates the `HBR-12xx` block in
+   `crates/hbr-diag/registry.toml` (append-only; `cargo xtask codegen`
+   after the edit). Current count: 155 constants.
+4. Gates before handoff: fmt, clippy pedantic (`-D warnings -W
+   clippy::pedantic`), `cargo test --workspace --all-features`,
+   `cargo test --workspace --benches`, the allow/expect grep, the `-D
+   warnings` doc build, `cargo +1.90 check --workspace --all-targets`,
+   `cargo deny check licenses bans`, `cargo xtask docs-check`, run every
+   touched example once. Leave the tree dirty; refresh `ship.toml` (one
+   [[commit]] per dirty file, `base_commit` = `git rev-parse HEAD`),
+   `.github/pr-body.md`, and this file. Zip = full tracked tree +
+   explicit untracked enumeration (never
+   `git ls-files --others --exclude-standard` alone).
+
 # STATUS.md — hobereau handoff (session of 2026-12-08, seventeenth session)
 
 > Session seventeen summary: **HM-32 shipped** (release engineering:
