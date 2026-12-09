@@ -91,6 +91,31 @@ jobs:
             tools/oracle/captures/
             tools/oracle/ratchet.json
           if-no-files-found: warn
+      - name: Argv oracle — capture the pinned tuples (HM-40)
+        # HM-40 A1: "A recorded oracle for the SwiftPM sample and one
+        # pbxproj sample is checked in with Xcode version stamps." The
+        # one command is `argv-oracle refresh`: the real xcodebuild
+        # builds persist the build description manifests (ADR-0018),
+        # the ingest records the per-TU argv with the recorded stamps;
+        # a Linux host cannot run it, so this macOS job is where the
+        # captures and the conformance enforcement live.
+        run: cargo xtask argv-oracle refresh
+      - name: Argv oracle — enforce the conformance diff (HM-40 A2/A3)
+        # A2: the report lists oracle-only and hobereau-only flags per
+        # TU outside the hermeticity allowlist; A3: unexplained
+        # oracle-only flags can only decrease — a fresh unexplained flag
+        # fails the job. The fresh captures and the shrunk ratchet
+        # upload as artifacts for the checked-in-fixture update.
+        run: cargo xtask argv-oracle diff --json
+      - name: Upload the argv-oracle captures and the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: argv-oracle
+          path: |
+            tools/argv-oracle/captures/
+            tools/argv-oracle/ratchet.json
+          if-no-files-found: warn
       - name: Record the ledger in the job summary
         if: always()
         run: |
