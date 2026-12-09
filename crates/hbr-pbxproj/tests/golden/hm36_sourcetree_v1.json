@@ -1,0 +1,32 @@
+{
+  "<absolute>": {
+    "kind": "<absolute>",
+    "path": "/opt/local/X.framework",
+    "resolved": "/opt/local/X.framework"
+  },
+  "BUILT_PRODUCTS_DIR": {
+    "kind": "BUILT_PRODUCTS_DIR",
+    "path": "App.app",
+    "resolved": "@products/App.app"
+  },
+  "DEVELOPER_DIR": {
+    "kind": "DEVELOPER_DIR",
+    "path": "usr/bin/clang",
+    "resolved": "@toolchain/usr/bin/clang"
+  },
+  "SDKROOT": {
+    "kind": "SDKROOT",
+    "path": "usr/lib/libz.dylib",
+    "resolved": "@sdk/usr/lib/libz.dylib"
+  },
+  "SOURCE_ROOT": {
+    "kind": "SOURCE_ROOT",
+    "path": "src/lib.swift",
+    "resolved": "@repo/src/lib.swift"
+  },
+  "group": {
+    "kind": "<group>",
+    "path": "src/main.swift",
+    "resolved": "@repo/src/main.swift"
+  }
+}
