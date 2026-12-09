@@ -400,7 +400,7 @@ code = "HBR-0405"
 name = "parse"
 crate = "hbr-pbxproj"
 message = "OpenStep parse error: {detail}"
-remediation = "check quotes, dictionary separators and array commas around the reported offset"
+remediation = "check quotes, dictionary separators and array commas around the reported span"
 
 [[diag]]
 code = "HBR-0406"
@@ -1123,6 +1123,20 @@ crate = "hbr-xcconfig"
 message = "xcconfig file is unreadable: {detail}"
 remediation = "check that the file is a readable regular file with UTF-8 content"
 
+[[diag]]
+code = "HBR-3001"
+name = "parse_depth_limit"
+crate = "hbr-pbxproj"
+message = "document nesting exceeds the {limit}-level parse limit"
+remediation = "raise ParseLimits::max_depth if the document is meant to nest this deep, or flatten the object graph"
+
+[[diag]]
+code = "HBR-3002"
+name = "parse_size_limit"
+crate = "hbr-pbxproj"
+message = "input of {actual} bytes exceeds the {limit}-byte parse limit"
+remediation = "raise ParseLimits::max_size if the document is meant to be this large, or split the project into referenced sub-documents"
+
 # Data-driven crate-to-range ownership (HM-06 A3): validation reads the
 # crate-to-block table from this registry, never from hard-coded Rust.
 # Blocks are append-only allocations: extending one is a registry edit,
@@ -1245,3 +1259,13 @@ last = "HBR-1199"
 crate = "hbr-xcconfig"
 first = "HBR-1201"
 last = "HBR-1299"
+
+# Note (HM-35): the ROADMAP A.5 table allocates hbr-pbxproj the
+# "HBR-04xx+30xx" blocks. The v1-heritage codes 0405..0408 carry the parse
+# and object-shape diagnostics; the second block 3001..3099 is allocated
+# here by HM-35 for the lossless-parser limits (depth, size). Append-only:
+# nothing renumbered or reused.
+[[block]]
+crate = "hbr-pbxproj"
+first = "HBR-3001"
+last = "HBR-3099"
