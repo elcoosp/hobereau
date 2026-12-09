@@ -493,6 +493,51 @@ crate = "hbr-model"
 message = "config schema version is unsupported: {detail}"
 remediation = "pin schema_version = 1 or upgrade hobereau; the migration framework reports the current version and its steps"
 
+# HM-36 (hbr-pbxproj II) continues the crate's HBR-0420..HBR-0499 block:
+# the object-graph and lowering diagnostics (ADR-0017 decisions 4-9).
+
+[[diag]]
+code = "HBR-0420"
+name = "legacy_target_rejected"
+crate = "hbr-pbxproj"
+message = "legacy target rejected: {detail}"
+remediation = "rebuild the target as a native or aggregate target inside the hermetic model; external build tools need the trust model (HM-52) and stay rejected until then"
+
+[[diag]]
+code = "HBR-0421"
+name = "source_tree_unresolvable"
+crate = "hbr-pbxproj"
+message = "sourceTree is unresolvable: {detail}"
+remediation = "write one of the documented sourceTree kinds (\"\", \"<group>\", SOURCE_ROOT, BUILT_PRODUCTS_DIR, SDKROOT, DEVELOPER_DIR, \"<absolute>\") with a path inside its root; unknown kinds fail closed, never silently skip"
+
+[[diag]]
+code = "HBR-0422"
+name = "package_requirement_invalid"
+crate = "hbr-pbxproj"
+message = "package requirement is invalid: {detail}"
+remediation = "write one of the documented requirement kinds (exactVersion, range, branch, upToNextMajorVersion, upToNextMinorVersion, minimumVersion) with the matching version field; unknown kinds fail closed"
+
+[[diag]]
+code = "HBR-0423"
+name = "container_proxy_unresolvable"
+crate = "hbr-pbxproj"
+message = "container proxy is unresolvable: {detail}"
+remediation = "a cross-project dependency needs a PBXContainerItemProxy whose containerPortal names the other project's file reference in this document and whose remoteGlobalIDString and remoteInfo are set"
+
+[[diag]]
+code = "HBR-0424"
+name = "filesystem_lowering_unavailable"
+crate = "hbr-pbxproj"
+message = "filesystem-backed lowering failed: {detail}"
+remediation = "synchronized folders and xcconfig base configurations are disk-backed: lower with a project root (import_project) and make sure the referenced paths are readable and inside the root"
+
+[[diag]]
+code = "HBR-0425"
+name = "object_version_unmapped"
+crate = "hbr-pbxproj"
+message = "objectVersion is unmapped: {detail}"
+remediation = "the document's objectVersion must sit in the mapped 46-77 matrix (ADR-0017); re-open the project in a supported Xcode or pin the version the toolchain wrote"
+
 [[diag]]
 code = "HBR-0501"
 name = "manifest_unreadable"
