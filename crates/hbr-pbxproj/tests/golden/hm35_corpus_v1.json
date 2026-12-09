@@ -1,0 +1,178 @@
+{
+  "hm35_comments_everywhere": {
+    "Dict": {
+      "key": {
+        "Str": "value"
+      },
+      "nested": {
+        "Array": [
+          {
+            "Str": "one"
+          },
+          {
+            "Str": "two"
+          }
+        ]
+      }
+    }
+  },
+  "hm35_deep_nesting": {
+    "Dict": {
+      "l1": {
+        "Dict": {
+          "l2": {
+            "Dict": {
+              "l3": {
+                "Dict": {
+                  "l4": {
+                    "Array": [
+                      {
+                        "Array": [
+                          {
+                            "Array": [
+                              {
+                                "Array": [
+                                  {
+                                    "Str": "deepest"
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "hm35_duplicate_keys_last_wins": {
+    "Dict": {
+      "key": {
+        "Str": "second"
+      },
+      "other": {
+        "Str": "keep"
+      }
+    }
+  },
+  "hm35_escapes": {
+    "Dict": {
+      "atoms": {
+        "Array": [
+          {
+            "Str": "PBXNativeTarget"
+          },
+          {
+            "Str": "1A2B000000000000000000CD"
+          },
+          {
+            "Str": "com.apple.product-type.application"
+          }
+        ]
+      },
+      "data": {
+        "Data": "00FF10"
+      },
+      "quoted": {
+        "Str": "say \"hi\" \n\t\r\\ é A \u0000"
+      }
+    }
+  },
+  "hm35_minimal": {
+    "Dict": {
+      "a": {
+        "Array": []
+      },
+      "b": {
+        "Dict": {}
+      },
+      "c": {
+        "Data": ""
+      }
+    }
+  },
+  "hm35_multiline_string_continuation": {
+    "Dict": {
+      "text": {
+        "Str": "line one line two é"
+      }
+    }
+  },
+  "hm35_object_version_46": {
+    "Dict": {
+      "archiveVersion": {
+        "Str": "1"
+      },
+      "classes": {
+        "Array": []
+      },
+      "objectVersion": {
+        "Str": "46"
+      },
+      "objects": {
+        "Dict": {
+          "OLD": {
+            "Dict": {
+              "children": {
+                "Array": []
+              },
+              "isa": {
+                "Str": "PBXGroup"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "hm35_object_version_77": {
+    "Dict": {
+      "archiveVersion": {
+        "Str": "1"
+      },
+      "classes": {
+        "Array": []
+      },
+      "objectVersion": {
+        "Str": "77"
+      },
+      "objects": {
+        "Dict": {
+          "SYNC1": {
+            "Dict": {
+              "exceptions": {
+                "Array": [
+                  {
+                    "Str": "{ SYNC2 = { members = ( BA1, ); }; }"
+                  }
+                ]
+              },
+              "isa": {
+                "Str": "PBXFileSystemSynchronizedRootGroup"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "hm35_quoted_keys_and_atoms": {
+    "Dict": {
+      "1A2B000000000000000000FF": {
+        "Data": ""
+      },
+      "quoted key": {
+        "Str": "atom-key"
+      },
+      "with \"escape\"": {
+        "Str": "path/to/file.swift"
+      }
+    }
+  }
+}
