@@ -1,4 +1,48 @@
-# STATUS.md — hobereau handoff (session of 2026-12-09, twenty-third session)
+# STATUS.md — hobereau handoff (session of 2026-12-09, twenty-fourth session)
+
+> Session twenty-four summary: **HM-39 shipped at T2 (status: partial
+> per C.7)** — Differential oracle I: build settings parity with
+> xcodebuild (the plan row `settings_oracle`, `milestones/HM-39.md`,
+> `crates: [xtask, hbr-model]`, `depends_on: [HM-36, HM-19, HM-33]` —
+> all done IN CODE, size M, tiers T1/T2). It is the earliest not-done
+> row whose dependencies are done in code (the session-23 handoff's
+> "HM-39 hardware-gated" note applies only to its capture half; the
+> milestone file itself prescribes the T2 half as FakeDriver/goldens on
+> Linux). The model half landed first: `crates/hbr-model/src/settings/
+> resolved.rs` — `resolved_settings` composes the canonical
+> `target_settings_stack` and fully expands exactly the requested key
+> set; an UNDEFINED key is absent from the map, never empty. The oracle
+> half is `xtask/src/oracle.rs`: tuples manifest
+> (`tools/oracle/tuples.toml`, `settings-oracle-tuples-v1`), capture
+> schema (`settings-oracle-capture-v1`, the three A3 stamps fail
+> closed), the parity engine (`diff` classifies every captured key
+> matched/allowlisted/ratcheted/regression against the REAL seam =
+> `hbr_swiftpm` parse → `lower_package` → `resolved_settings`; the
+> sorted 17-key hermetic allowlist — the T2 run caught an unsorted
+> allowlist bug, the ordering is load-bearing), the shrink-only
+> `Ratchet` (human-edited entries only; `refresh` removes keys that now
+> match and never adds one), the one-command `refresh` (real
+> `xcodebuild -version` stamps + per-tuple `-showBuildSettings -json`
+> capture through the `hbr-exec` Runner seam; honest refusal without
+> `xcodebuild`), the `cargo xtask oracle diff|refresh` command surface
+> (exit 0/1/2 per A.11) and `render_report_table`. `XtaskError::
+> OracleStep` shares `HBR-1004` (no new codes: HM-39's front matter
+> names HBR-04xx but the model range is exhausted and 0420..0499
+> belongs to hbr-pbxproj — the allocation question rides the PR drift
+> section). The nightly macOS job now runs the real capture + parity
+> diff (`.github/workflows/macos.yml`). Pins red-first
+> `xtask/tests/oracle.rs` (A1/A2/A3 verbatim) +
+> `crates/hbr-model/tests/hm39_resolved_settings.rs`; goldens
+> `hm39_capture_v1.json` + `hm39_oracle_report_v1.json` (generated
+> `HBR_UPDATE_GOLDENS=1`, stable in compare mode); example
+> `xtask/examples/settings_oracle.rs` (runnable on Linux). NOT-RUN by
+> design: the real capture execution — macOS-runner-only; the checked-in
+> `tools/oracle/captures/` ships EMPTY and `oracle diff` refuses over
+> zero captures rather than passing vacuously. Gates G0-G7 green
+> (`cargo xtask gates` exit 0, G7 on +1.90.0; 936 tests + 316 bench
+> assertions pass; allow/expect grep empty), docs-check ok (129
+> milestones), tree left dirty, no commits. Next: HM-40 (its T2 half)
+> or HM-41 — both eligible; HM-40 first per ID order.
 
 > Session twenty-three summary: **HM-38 shipped** (hbr-pbxproj IV:
 > workspaces, schemes, destinations — the plan row `workspace_scheme`,
@@ -84,6 +128,118 @@
 > T1/T2 half or skip to the next fully-eligible row (HM-41 hbr-graph V
 > depends HM-15 — done). Read HM-40.md first, then decide honestly and
 > record the choice in the PR body.
+
+## What was completed this session (session twenty-four)
+
+One milestone at T2 scope (all three pins encoded over the real seams),
+full TDD per pin, all gates green, tree dirty:
+
+- **HM-39 — Differential oracle I: build settings parity with
+  xcodebuild** (`milestones/HM-39.md`, status now `partial` per C.7):
+  - Model half: `crates/hbr-model/src/settings/resolved.rs` —
+    `resolved_settings` composes the canonical `target_settings_stack`
+    (platform defaults → hermetic builtins → project → target → CLI)
+    and fully expands exactly the requested key set; an UNDEFINED key is
+    absent from the returned map, never an empty string. Re-exported as
+    `hbr_model::resolved_settings`; T1 tests inside the module.
+  - Oracle half: `xtask/src/oracle.rs` — the tuples manifest schema
+    (`settings-oracle-tuples-v1`, fail-closed validation), the capture
+    schema (`settings-oracle-capture-v1`, the three A3 stamps fail
+    closed in `parse_capture`), the parity engine (`diff`: every
+    captured key classified matched/allowlisted/ratcheted/regression
+    against the REAL seam `resolve_tuple_settings` = `hbr_swiftpm`
+    parse → `lower_package` → `resolved_settings`; the sorted 17-key
+    hermetic allowlist `ALLOWLISTED_SETTINGS`, binary-searched), the
+    shrink-only `Ratchet` (entries enter only by human edit; `refresh`
+    removes keys that now match and never adds one), the one-command
+    `refresh` (`xcodebuild -version` stamps + per-tuple
+    `-showBuildSettings -json` capture through the `hbr-exec` Runner
+    seam + the SDK version from the capture's own resolved
+    `SDK_VERSION`; honest refusal without `xcodebuild`, no writes), the
+    `cargo xtask oracle diff|refresh` command surface (exit 0/1/2 per
+    A.11, `--json` = one final JSON object) and `render_report_table`.
+  - Wiring: `xtask/src/error.rs` (`XtaskError::OracleStep` sharing
+    `HBR-1004` — no new codes, the model 04xx range is exhausted and
+    0420..0499 belongs to hbr-pbxproj; the allocation drift rides the
+    PR body), `xtask/src/main.rs` + `lib.rs` (the `oracle` command),
+    `xtask/Cargo.toml` (hbr-model + hbr-swiftpm workspace deps,
+    justified inline).
+  - Repo material: `tools/oracle/tuples.toml` (the two pinned sample
+    tuples), `tools/oracle/capture-settings.sh` (the macOS entry over
+    the one command), `.github/workflows/macos.yml` (the capture +
+    parity-diff steps and the artifact upload).
+  - Pins/goldens/example: `xtask/tests/oracle.rs` (A1/A2/A3 quoted
+    verbatim; captured RED as unresolved-API compile errors before any
+    implementation), `crates/hbr-model/tests/hm39_resolved_settings.rs`
+    (4 pins), goldens `xtask/tests/goldens/hm39_capture_v1.json` +
+    `hm39_oracle_report_v1.json` (generated `HBR_UPDATE_GOLDENS=1`,
+    verified stable in compare mode), `xtask/examples/settings_oracle.rs`
+    (real resolution vs a scripted capture, runnable on Linux).
+  - NOT-RUN, by design: the real `xcodebuild` capture execution —
+    macOS-runner-only; the checked-in `tools/oracle/captures/` ships
+    EMPTY and `oracle diff` refuses over zero captures rather than
+    passing vacuously (a fake capture checked in as a real one would
+    violate the honesty rules). HM-39 stays `partial` until the macOS
+    job's real captures are committed and the diff runs against them.
+
+## Architectural decisions made
+
+- The T2 fixtures are scripted captures with clearly-fake stamps; the
+  checked-in captures directory ships empty (honesty: never check in a
+  fake as a real recording) and `oracle diff` refuses over zero
+  captures — A1 enforcement over REAL captures activates when the
+  macOS job's artifacts are committed.
+- Allowlist = the 17 deliberately-hermetic path keys (ADR-0016
+  re-rooted builtins + P1 absolute-path keys), sorted + binary-searched
+  (the T2 run caught an unsorted-allowlist bug, which is why the
+  ordering is load-bearing).
+- No new diagnostic codes (the HM-32/HM-33 infra precedent); the
+  front-matter "Diagnostic blocks: HBR-04xx" drift is recorded, not
+  silently reconciled.
+- The oracle resolves the declarative manifest subset only; the
+  dump-package fallback needs a `ToolDriver`-over-`Runner` bridge and
+  hbr-exec's `Send + Sync` bounds make the naive adapter unsound —
+  precise follow-up for HM-40.
+
+## Gate state (verified this session)
+
+- `cargo fmt --all --check` clean; `cargo clippy --workspace
+  --all-targets --all-features -- -D warnings -W clippy::pedantic`
+  zero warnings (bare `-W pedantic` is deprecated on clippy 0.1.99 —
+  CI's spelling is `-W clippy::pedantic`).
+- `cargo test --workspace --all-features`: 118 suites, 936 passed,
+  0 failed. `cargo test --workspace --benches`: 21 suites, 316 passed.
+- `cargo xtask gates` exit 0 (G0-G7; G7 on +1.90.0, installed this
+  session). `cargo xtask docs-check` ok (129 milestones, 129 index
+  rows). allow/expect grep empty.
+
+## Explicitly left undone (next milestones)
+
+- HM-39 stays `partial` until a REAL capture (from the macOS job or a
+  local macOS run of `tools/oracle/capture-settings.sh`) is committed
+  and the diff runs against it; the engine, ratchet, commands, workflow
+  and example are complete.
+- HM-40 (argv oracle II, L) — its T2 half is Linux-runnable (capture
+  method chosen by spike S9; recordings with Xcode stamps); HM-41
+  (graph V: dynamic expansion + resource-aware scheduling, L) — fully
+  eligible (depends HM-15, done). Either is the next session's row;
+  HM-40 first per ID order.
+
+## Where the next session should start
+
+1. Read `status.md` (this file), then `ROADMAP.md` Part C, then
+   `milestones/HM-40.md` (and `milestones/HM-41.md` as the fallback).
+2. Re-verify HM-39 in code, not by this document:
+   `cargo test -p xtask --test oracle` (6 pins) and
+   `cargo test -p hbr-model --test hm39_resolved_settings` (4 pins);
+   the goldens compare in default mode.
+3. The immediate micro-step for HM-40: the argv-conformance capture
+   spike (S9) — decide `-dry-run` vs xcactivitylog vs build-description
+   data, then the normalizer + conformance report in `xtask` +
+   `hbr-exec` over the same `Runner` seam.
+4. Watch out: `tools/oracle/captures/` is intentionally empty; the
+   first macOS capture should be committed with its real stamps (A3)
+   and the ratchet updated only if a mismatch is consciously accepted.
 
 ## What was completed this session (session twenty-three)
 
