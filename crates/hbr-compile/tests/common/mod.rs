@@ -39,6 +39,7 @@ pub fn config(root: &Path, driver: Arc<dyn hbr_exec::ToolDriver>) -> CompileConf
         toolchain_fingerprint: "compile-test-toolchain".to_owned(),
         sdk_fingerprint: Some("compile-test-sdk".to_owned()),
         sdk_root: None,
+        sdk: None,
         settings_stack: None,
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
