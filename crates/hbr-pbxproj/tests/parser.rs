@@ -1,4 +1,6 @@
-//! HM-07 `OpenStep` parser contract tests.
+//! v1-heritage `OpenStep` parser contract tests (v1 subject
+//! docs/ARCHITECTURE.md §12 HM-07, re-audited by HM-35 without a pin
+//! change): the AST-shaped contract the lossless v2 parser preserves.
 //!
 //! Plan pin (docs/ARCHITECTURE.md §12, HM-07 A1): "The `OpenStep` parser
 //! handles comments, nested dicts/arrays, quoted strings and data blobs,
