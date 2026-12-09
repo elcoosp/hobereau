@@ -170,6 +170,15 @@ pub enum Event {
         /// changed.
         dep_action: Option<String>,
     },
+    /// An expansion point settled and expanded into new actions (HM-41):
+    /// the dynamic graph grew. Emitted once per expansion point whose
+    /// batch validated; the `expanded` ids are sorted.
+    ActionExpanded {
+        /// The expansion point that settled.
+        action_id: String,
+        /// The sorted ids of the actions the graph gained.
+        expanded: Vec<String>,
+    },
     /// One tool invocation observed through the driver seam.
     ToolExec {
         /// The action that invoked the tool.
@@ -226,6 +235,7 @@ impl Event {
             Event::Fallback { .. } => "fallback",
             Event::Diagnostic { .. } => "diagnostic",
             Event::ActionReason { .. } => "action_reason",
+            Event::ActionExpanded { .. } => "action_expanded",
             Event::ToolExec { .. } => "tool_exec",
             Event::Phase { .. } => "phase",
             Event::ResourceSample { .. } => "resource_sample",
@@ -282,13 +292,7 @@ impl Event {
                 action_id,
                 code,
                 message,
-            } => {
-                let mut map = Map::new();
-                map.insert("action_id".to_owned(), Value::from(action_id.clone()));
-                map.insert("code".to_owned(), Value::from(code.clone()));
-                map.insert("message".to_owned(), Value::from(message.clone()));
-                map
-            }
+            } => diagnostic_map(action_id, code, message),
             Event::ActionReason {
                 action_id,
                 reason,
@@ -306,6 +310,10 @@ impl Event {
                 new_digest.as_deref(),
                 dep_action.as_deref(),
             ),
+            Event::ActionExpanded {
+                action_id,
+                expanded,
+            } => action_expanded_map(action_id, expanded),
             Event::ToolExec {
                 action_id,
                 argv_digest,
@@ -401,6 +409,12 @@ impl Event {
                 new_digest: opt_str(map, "new_digest")?,
                 dep_action: opt_str(map, "dep_action")?,
             }),
+            "action_expanded" => Ok(Event::ActionExpanded {
+                action_id: get_str(map, "action_id")?,
+                expanded: map
+                    .get("expanded")
+                    .map_or(Ok(Vec::new()), deps_from_value)?,
+            }),
             "tool_exec" => Ok(Event::ToolExec {
                 action_id: get_str(map, "action_id")?,
                 argv_digest: get_str(map, "argv_digest")?,
@@ -481,6 +495,26 @@ fn action_reason_map(
             map.insert(key.to_owned(), Value::from(value));
         }
     }
+    map
+}
+
+/// The wire map of [`Event::ActionExpanded`] (extracted from
+/// `Event::to_map` to keep the match readable): the expansion point and
+/// the sorted ids the graph gained.
+fn action_expanded_map(action_id: &str, expanded: &[String]) -> Map<String, Value> {
+    let mut map = Map::new();
+    map.insert("action_id".to_owned(), Value::from(action_id));
+    map.insert("expanded".to_owned(), Value::from(expanded.to_vec()));
+    map
+}
+
+/// The wire map of [`Event::Diagnostic`] (extracted from `Event::to_map`
+/// to keep the match readable).
+fn diagnostic_map(action_id: &str, code: &str, message: &str) -> Map<String, Value> {
+    let mut map = Map::new();
+    map.insert("action_id".to_owned(), Value::from(action_id));
+    map.insert("code".to_owned(), Value::from(code));
+    map.insert("message".to_owned(), Value::from(message));
     map
 }
 
