@@ -436,6 +436,7 @@ pub(crate) fn compile_graph(
         toolchain_fingerprint: context.fingerprints.toolchain.clone(),
         sdk_fingerprint: context.fingerprints.sdk.clone(),
         sdk_root: None,
+        sdk: None,
         settings_stack: None,
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
