@@ -33,10 +33,18 @@
 //! name, so two targets importing the same module share one action and key
 //! (A3) — schedules it topologically (A2) and lowers swift modules to
 //! [`SwiftModuleAction`] and clang modules to [`ClangPcmAction`] (the
-//! scanner-recorded command line replayed). FENCE (HM-24): the clang TU
-//! factory still maps `CLANG_ENABLE_MODULES` onto the single `-fmodules`
-//! flag only — TU-level PCM consumption is HM-42 slice 3. FENCE (HM-25):
-//! no macros or file-level incrementality (HM-44/46).
+//! scanner-recorded command line replayed). Slice 2 adds the `@sdk` seam
+//! ([`resolve_sdk_externals`]: SDK-external modules resolve through the
+//! probed hbr-toolchain SDK or refuse `HBR-0618`; their argv identity rides
+//! the SDK fingerprint, never the preimage) and the HM-41 dynamic
+//! expansion ([`WorkspaceScanAction`]: the scan settles, the module batch
+//! is absorbed; a no-change rebuild re-derives it with zero executions —
+//! the scan is cached by sources, flags and SDK). Slice 3 adds TU-level
+//! consumption ([`target_module_inputs`]: clang TUs and swiftc TUs load
+//! the built PCM/interface files and carry the module actions' keys — A1's
+//! TU half — and explicit-module swiftc argvs reference no implicit
+//! module cache, A4's T2 policy). FENCE (HM-25): no macros or file-level
+//! incrementality (HM-44/46).
 
 #![deny(missing_docs)]
 
@@ -47,13 +55,16 @@ mod diagnostics;
 mod error;
 mod filemap;
 mod scan;
+mod sdk;
 mod swift;
 mod target;
+mod workspace;
 
 pub use actions::{
     ClangAction, ClangPcmAction, ClangUnit, CompileConfig, ModuleBuildAction, PchAction, PchInput,
-    PchUnit, ScanAction, SwiftModuleAction, SwiftUnit, SwiftcAction, clang_action, module_actions,
-    pch_action, scan_action, swift_module_actions, swiftc_action,
+    PchUnit, ScanAction, SwiftModuleAction, SwiftUnit, SwiftcAction, TuModuleInput, clang_action,
+    module_actions, pch_action, scan_action, swift_module_actions, swiftc_action,
+    target_module_inputs,
 };
 pub use clang::{ClangCompilePlan, CompileCommandFragment, clang_compile_argv, source_language};
 pub use depfile::normalize_depfile;
@@ -61,7 +72,9 @@ pub use diagnostics::parse_tool_diagnostics;
 pub use error::{CompileError, CompileResult};
 pub use filemap::{module_map_file, output_file_map};
 pub use scan::{ModuleScanGraph, ModuleScanNode, ScanModuleKind, parse_scan_dependencies};
+pub use sdk::{SdkExternal, SdkResolved, resolve_sdk_externals};
 pub use swift::{
     ModuleProduct, SwiftCompilePlan, module_cache_path, parse_as_library, swift_compile_argv,
 };
 pub use target::{ObjectArtifact, TargetCompilePlan, target_compile_actions, target_compile_plan};
+pub use workspace::WorkspaceScanAction;
