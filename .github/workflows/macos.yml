@@ -1,0 +1,95 @@
+name: macos-corpus
+
+# HM-33 (A1): "The corpus runs only on macOS CI and never on session gates."
+# (A2): "Every corpus entry pins a commit SHA and a tool-version expectation;
+# unpinned entries fail manifest validation."
+# (A3): "R0 on the real toolchain for the SwiftPM sample passes, or the job
+# reports the differing artifacts' diff."
+#
+# The nightly T3 job (ARCHITECTURE A.12): the per-crate `corpus`-feature
+# `#[ignore]` tests run here and only here; the session-gate CI
+# (`.github/workflows/ci.yml`) carries neither the corpus features nor
+# `-- --ignored`. The R0 corpus run drives the real `hobereau verify`
+# double-build over the pinned SwiftPM sample (`corpus/manifest.toml`)
+# with the recorded retry policy (one automatic retry: two attempts, a
+# claims-ledger row per attempt), records the runner and Xcode versions
+# in every result (the HM-33 risk-table mitigation) and uploads the
+# ledger and the differing-artifacts reports on both outcomes.
+
+on:
+  schedule:
+    # Nightly (02:30 UTC).
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  corpus:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Record the runner and Xcode versions
+        run: |
+          {
+            echo "## macOS corpus (HM-33)"
+            echo "- runner: ${RUNNER_OS} ${ImageOS:-macos-latest} (${RUNNER_ARCH})"
+            echo '- Xcode:'
+            echo '```'
+            xcodebuild -version
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Validate the pinned corpus manifest
+        run: cargo xtask corpus validate
+      - name: Build pgr from the pinned tag (optional)
+        # The sibling linker is optional corpus material: a missing or
+        # moved tag degrades the linker policy to ld64, it does not fail
+        # the corpus job (the run records the fallback honestly).
+        continue-on-error: true
+        env:
+          PGR_TAG: v0.22.0
+        run: |
+          git clone --depth 1 --branch "$PGR_TAG" \
+            https://github.com/elcoosp/peregrine peregrine
+          cargo build --release --locked --manifest-path peregrine/Cargo.toml
+          sudo cp peregrine/target/release/pgr /usr/local/bin/pgr
+          pgr --version
+      - name: T3 tier — run the corpus-feature ignored tests
+        run: cargo test --workspace --features xtask/corpus,hbr-link/corpus,hbr-compile/corpus -- --ignored
+      - name: R0 corpus run over the pinned SwiftPM sample
+        # The recorded retry policy: one automatic retry (two attempts,
+        # a claims-ledger row per attempt); a non-reproducible verdict
+        # fails the job and uploads the differing-artifacts report.
+        run: cargo xtask corpus run --attempts 2
+      - name: Record the ledger in the job summary
+        if: always()
+        run: |
+          {
+            echo '```'
+            cargo xtask corpus ledger || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the claims ledger and the diff reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-ledger
+          path: |
+            corpus/ledger.jsonl
+            corpus/corpus-diff-*.json
+          if-no-files-found: warn
+      - name: Upload the differing artifacts on an R0 regression
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-differing-artifacts
+          path: |
+            examples/hello-macos/build/
+            corpus/ledger.jsonl
+          if-no-files-found: ignore
