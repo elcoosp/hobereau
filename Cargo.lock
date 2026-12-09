@@ -1628,10 +1628,12 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "hbr-compile",
  "hbr-diag",
  "hbr-exec",
  "hbr-fixtures",
  "hbr-model",
+ "hbr-pbxproj",
  "hbr-swiftpm",
  "serde",
  "serde_json",
