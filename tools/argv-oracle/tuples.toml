@@ -1,0 +1,26 @@
+# The HM-40 argv-oracle tuples: the (project, target, configuration, sdk)
+# tuples the one-command refresh captures with the real `xcodebuild` build
+# description manifest on a macOS host (the nightly macOS job, ADR-0018
+# decision 1). A1 pins TWO samples: the SwiftPM sample and one pbxproj
+# sample. Every tuple is pinned: an unpinned tuple fails validation
+# (`cargo xtask argv-oracle refresh` refuses before any capture). The
+# captured invocations of these tuples are the oracle the conformance
+# engine compares against the planned argv synthesized through the real
+# seams (`hbr-swiftpm` / `hbr-pbxproj` lowering → `hbr-model` expansion →
+# `hbr-compile` factories).
+
+schema = "argv-oracle-tuples-v1"
+
+[[tuple]]
+id = "hello-macos-app-debug"
+project = "examples/hello-macos"
+target = "HelloApp"
+configuration = "Debug"
+sdk = "macosx"
+
+[[tuple]]
+id = "hello-pbxproj-app-debug"
+project = "examples/hello-pbxproj"
+target = "HelloPbxproj"
+configuration = "Debug"
+sdk = "macosx"
