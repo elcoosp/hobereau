@@ -17,6 +17,7 @@ use crate::phase::PhasePayload;
 use crate::product::{Platform, Product};
 use crate::project::Project;
 use crate::provenance::ImportProvenance;
+use crate::scheme::Scheme;
 use crate::target::{BuildPhase, Target};
 
 /// The dump's schema version (HM-18 A3: "`schema_version`"). Additive field
@@ -25,12 +26,18 @@ use crate::target::{BuildPhase, Target};
 pub const WORKSPACE_SCHEMA: &str = "hbr-model-workspace/v1";
 
 /// The root of the canonical IR: one or more named projects and their
-/// targets, plus the validation and dump contracts.
+/// targets, plus the validation and dump contracts. HM-38 adds the
+/// workspace's schemes (lowered `.xcscheme` documents or the implicit
+/// autocreation output) as an additive collection that appears in the
+/// dump only when non-empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Workspace {
     /// The projects of the workspace, in lowering order (dumps sort by
     /// name).
     pub projects: Vec<Project>,
+    /// The workspace's schemes, in lowering order (dumps sort by name)
+    /// (HM-38).
+    pub schemes: Vec<Scheme>,
 }
 
 impl Workspace {
@@ -44,6 +51,13 @@ impl Workspace {
     #[must_use]
     pub fn with_project(mut self, project: Project) -> Self {
         self.projects.push(project);
+        self
+    }
+
+    /// Appends one scheme (HM-38).
+    #[must_use]
+    pub fn with_scheme(mut self, scheme: Scheme) -> Self {
+        self.schemes.push(scheme);
         self
     }
 
@@ -128,12 +142,14 @@ impl Workspace {
     }
 
     /// The dump as a `serde_json::Value` (the golden test and future
-    /// `--json` consumers reuse it).
+    /// `--json` consumers reuse it). The `schemes` field appears only when
+    /// the workspace carries schemes — the additive-schema rule a workspace
+    /// without one dumps byte-identically to the pre-HM-38 shape.
     #[must_use]
     pub fn dump_value(&self) -> serde_json::Value {
         let mut projects: Vec<&Project> = self.projects.iter().collect();
         projects.sort_by(|a, b| a.name.cmp(&b.name));
-        serde_json::json!({
+        let mut value = serde_json::json!({
             "schema_version": WORKSPACE_SCHEMA,
             "projects": projects.iter().map(|project| {
                 let mut targets: Vec<&Target> = project.targets.iter().collect();
@@ -145,7 +161,17 @@ impl Workspace {
                     "targets": targets.iter().map(|target| target_json(target)).collect::<Vec<_>>(),
                 })
             }).collect::<Vec<_>>(),
-        })
+        });
+        if !self.schemes.is_empty() {
+            let mut schemes: Vec<&Scheme> = self.schemes.iter().collect();
+            schemes.sort_by(|a, b| a.name.cmp(&b.name));
+            value["schemes"] = schemes
+                .iter()
+                .map(|scheme| scheme_json(scheme))
+                .collect::<Vec<_>>()
+                .into();
+        }
+        value
     }
 }
 
@@ -294,6 +320,115 @@ fn phase_json(phase: &BuildPhase) -> serde_json::Value {
         }
     }
     value
+}
+
+/// Renders one scheme as plain JSON (HM-38): identity and the implicit
+/// flag first, then the typed actions. Optional fields appear only when
+/// present; the empty-string blueprint/container fields of derived
+/// (implicit) references render as `""`.
+fn scheme_json(scheme: &Scheme) -> serde_json::Value {
+    let mut value = serde_json::json!({
+        "name": scheme.name,
+        "version": scheme.version,
+        "last_upgrade_version": scheme.last_upgrade_version,
+        "implicit": scheme.implicit,
+        "build": {
+            "parallelize_buildables": scheme.build.parallelize_buildables,
+            "build_implicit_dependencies": scheme.build.build_implicit_dependencies,
+            "entries": scheme.build.entries.iter().map(|entry| serde_json::json!({
+                "reference": buildable_ref_json(&entry.reference),
+                "build_for": {
+                    "testing": entry.build_for.allows(crate::scheme::SchemeAction::Testing),
+                    "running": entry.build_for.allows(crate::scheme::SchemeAction::Running),
+                    "profiling": entry.build_for.allows(crate::scheme::SchemeAction::Profiling),
+                    "archiving": entry.build_for.allows(crate::scheme::SchemeAction::Archiving),
+                    "analyzing": entry.build_for.allows(crate::scheme::SchemeAction::Analyzing),
+                },
+            })).collect::<Vec<_>>(),
+        },
+    });
+    if let Some(test) = &scheme.test {
+        value["test"] = serde_json::json!({
+            "build_configuration": test.build_configuration,
+            "testables": test.testables.iter().map(|testable| serde_json::json!({
+                "reference": buildable_ref_json(&testable.reference),
+                "skipped": testable.skipped,
+            })).collect::<Vec<_>>(),
+            "arguments": arguments_json(&test.arguments),
+            "environment": environment_json(&test.environment),
+            "coverage": test.coverage,
+            "should_use_launch_scheme_args_env": test.should_use_launch_scheme_args_env,
+            "sanitizers": sanitizers_json(test.sanitizers),
+        });
+    }
+    if let Some(launch) = &scheme.launch {
+        value["launch"] = serde_json::json!({
+            "build_configuration": launch.build_configuration,
+            "runnable": launch.runnable.as_ref().map(buildable_ref_json),
+            "macro_expansion": launch.macro_expansion.as_ref().map(buildable_ref_json),
+            "arguments": arguments_json(&launch.arguments),
+            "environment": environment_json(&launch.environment),
+            "sanitizers": sanitizers_json(launch.sanitizers),
+        });
+    }
+    if let Some(archive) = &scheme.archive {
+        value["archive"] = serde_json::json!({
+            "build_configuration": archive.build_configuration,
+            "reveal_archive_in_organizer": archive.reveal_archive_in_organizer,
+            "custom_archive_name": archive.custom_archive_name,
+        });
+    }
+    value
+}
+
+/// Renders one buildable reference as plain JSON.
+fn buildable_ref_json(reference: &crate::scheme::BuildableRef) -> serde_json::Value {
+    serde_json::json!({
+        "blueprint": reference.blueprint,
+        "buildable_name": reference.buildable_name,
+        "blueprint_name": reference.blueprint_name,
+        "referenced_container": reference.referenced_container,
+    })
+}
+
+/// Renders command-line arguments as plain JSON.
+fn arguments_json(arguments: &[crate::scheme::CommandLineArgument]) -> serde_json::Value {
+    serde_json::json!(
+        arguments
+            .iter()
+            .map(|argument| serde_json::json!({
+                "argument": argument.argument,
+                "enabled": argument.enabled,
+            }))
+            .collect::<Vec<_>>()
+    )
+}
+
+/// Renders environment variables as plain JSON.
+fn environment_json(environment: &[crate::scheme::EnvironmentVariable]) -> serde_json::Value {
+    serde_json::json!(
+        environment
+            .iter()
+            .map(|variable| serde_json::json!({
+                "key": variable.key,
+                "value": variable.value,
+                "enabled": variable.enabled,
+            }))
+            .collect::<Vec<_>>()
+    )
+}
+
+/// Renders sanitizer toggles as plain JSON.
+fn sanitizers_json(sanitizers: crate::scheme::Sanitizers) -> serde_json::Value {
+    use crate::scheme::SanitizerKind;
+    serde_json::json!({
+        "address": sanitizers.enabled(SanitizerKind::Address),
+        "address_stack_use_after_return": sanitizers
+            .enabled(SanitizerKind::AddressStackUseAfterReturn),
+        "thread": sanitizers.enabled(SanitizerKind::Thread),
+        "undefined_behavior": sanitizers.enabled(SanitizerKind::UndefinedBehavior),
+        "zombie_objects": sanitizers.enabled(SanitizerKind::ZombieObjects),
+    })
 }
 
 /// Renders one build rule as plain JSON (the typed record, trusted state
