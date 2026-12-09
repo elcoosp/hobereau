@@ -1,0 +1,367 @@
+{
+  "destinations": [
+    {
+      "arch": null,
+      "device": null,
+      "generic": false,
+      "id": null,
+      "name": "iPhone 15",
+      "os": "latest",
+      "platform": "iOS Simulator",
+      "variant": null
+    }
+  ],
+  "projects": [
+    {
+      "name": "WorkspaceApp",
+      "provenance": null,
+      "settings": {},
+      "targets": [
+        {
+          "deps": [
+            {
+              "kind": "target",
+              "name": "Lib"
+            }
+          ],
+          "headers": [],
+          "min_os": "13.0",
+          "name": "App",
+          "phases": [],
+          "platforms": [
+            "macos"
+          ],
+          "product": "Application",
+          "provenance": null,
+          "resources": [],
+          "settings": {},
+          "sources": [
+            "src/app/main.swift"
+          ]
+        },
+        {
+          "deps": [
+            {
+              "kind": "target",
+              "name": "App"
+            }
+          ],
+          "headers": [],
+          "min_os": "13.0",
+          "name": "AppTests",
+          "phases": [],
+          "platforms": [
+            "macos"
+          ],
+          "product": "TestBundle",
+          "provenance": null,
+          "resources": [],
+          "settings": {
+            "TEST_HOST": "$(BUILT_PRODUCTS_DIR)/App.app/Contents/MacOS/App"
+          },
+          "sources": [
+            "tests/app/AppTests.swift"
+          ]
+        },
+        {
+          "deps": [],
+          "headers": [],
+          "min_os": "13.0",
+          "name": "Lib",
+          "phases": [],
+          "platforms": [
+            "macos"
+          ],
+          "product": "StaticLib",
+          "provenance": null,
+          "resources": [],
+          "settings": {},
+          "sources": [
+            "src/lib/lib.swift"
+          ]
+        }
+      ]
+    }
+  ],
+  "schema_version": "hbr-model-workspace/v1",
+  "schemes": [
+    {
+      "archive": {
+        "build_configuration": "Release",
+        "custom_archive_name": "Nightly",
+        "reveal_archive_in_organizer": true
+      },
+      "build": {
+        "build_implicit_dependencies": true,
+        "entries": [
+          {
+            "build_for": {
+              "analyzing": true,
+              "archiving": true,
+              "profiling": true,
+              "running": true,
+              "testing": true
+            },
+            "reference": {
+              "blueprint": "AF0000000000000000000001",
+              "blueprint_name": "App",
+              "buildable_name": "App.app",
+              "referenced_container": "App.xcodeproj"
+            }
+          },
+          {
+            "build_for": {
+              "analyzing": true,
+              "archiving": false,
+              "profiling": true,
+              "running": true,
+              "testing": true
+            },
+            "reference": {
+              "blueprint": "AA0000000000000000000002",
+              "blueprint_name": "Lib",
+              "buildable_name": "libLib.a",
+              "referenced_container": "App.xcodeproj"
+            }
+          }
+        ],
+        "parallelize_buildables": true
+      },
+      "implicit": false,
+      "last_upgrade_version": "1500",
+      "launch": {
+        "arguments": [
+          {
+            "argument": "--verbose",
+            "enabled": false
+          }
+        ],
+        "build_configuration": "Debug",
+        "environment": [
+          {
+            "enabled": true,
+            "key": "PATH_PREFIX",
+            "value": "/opt/tools/bin"
+          }
+        ],
+        "macro_expansion": null,
+        "runnable": {
+          "blueprint": "AF0000000000000000000001",
+          "blueprint_name": "App",
+          "buildable_name": "App.app",
+          "referenced_container": "App.xcodeproj"
+        },
+        "sanitizers": {
+          "address": true,
+          "address_stack_use_after_return": false,
+          "thread": false,
+          "undefined_behavior": false,
+          "zombie_objects": false
+        }
+      },
+      "name": "App",
+      "test": {
+        "arguments": [
+          {
+            "argument": "--uitest",
+            "enabled": true
+          }
+        ],
+        "build_configuration": "Debug",
+        "coverage": true,
+        "environment": [
+          {
+            "enabled": false,
+            "key": "HBR_MODE",
+            "value": "fast"
+          }
+        ],
+        "sanitizers": {
+          "address": false,
+          "address_stack_use_after_return": false,
+          "thread": false,
+          "undefined_behavior": false,
+          "zombie_objects": false
+        },
+        "should_use_launch_scheme_args_env": true,
+        "testables": [
+          {
+            "reference": {
+              "blueprint": "AA0000000000000000000003",
+              "blueprint_name": "AppTests",
+              "buildable_name": "AppTests.xctest",
+              "referenced_container": "App.xcodeproj"
+            },
+            "skipped": false
+          }
+        ]
+      },
+      "version": "1.7"
+    },
+    {
+      "archive": {
+        "build_configuration": "Release",
+        "custom_archive_name": null,
+        "reveal_archive_in_organizer": true
+      },
+      "build": {
+        "build_implicit_dependencies": true,
+        "entries": [
+          {
+            "build_for": {
+              "analyzing": true,
+              "archiving": true,
+              "profiling": true,
+              "running": true,
+              "testing": true
+            },
+            "reference": {
+              "blueprint": "",
+              "blueprint_name": "App",
+              "buildable_name": "",
+              "referenced_container": ""
+            }
+          }
+        ],
+        "parallelize_buildables": true
+      },
+      "implicit": true,
+      "last_upgrade_version": null,
+      "launch": {
+        "arguments": [],
+        "build_configuration": "Debug",
+        "environment": [],
+        "macro_expansion": null,
+        "runnable": {
+          "blueprint": "",
+          "blueprint_name": "App",
+          "buildable_name": "",
+          "referenced_container": ""
+        },
+        "sanitizers": {
+          "address": false,
+          "address_stack_use_after_return": false,
+          "thread": false,
+          "undefined_behavior": false,
+          "zombie_objects": false
+        }
+      },
+      "name": "App",
+      "test": {
+        "arguments": [],
+        "build_configuration": "Debug",
+        "coverage": false,
+        "environment": [],
+        "sanitizers": {
+          "address": false,
+          "address_stack_use_after_return": false,
+          "thread": false,
+          "undefined_behavior": false,
+          "zombie_objects": false
+        },
+        "should_use_launch_scheme_args_env": false,
+        "testables": [
+          {
+            "reference": {
+              "blueprint": "",
+              "blueprint_name": "AppTests",
+              "buildable_name": "",
+              "referenced_container": ""
+            },
+            "skipped": false
+          }
+        ]
+      },
+      "version": null
+    },
+    {
+      "archive": {
+        "build_configuration": "Release",
+        "custom_archive_name": null,
+        "reveal_archive_in_organizer": true
+      },
+      "build": {
+        "build_implicit_dependencies": true,
+        "entries": [
+          {
+            "build_for": {
+              "analyzing": true,
+              "archiving": true,
+              "profiling": true,
+              "running": true,
+              "testing": true
+            },
+            "reference": {
+              "blueprint": "",
+              "blueprint_name": "AppTests",
+              "buildable_name": "",
+              "referenced_container": ""
+            }
+          }
+        ],
+        "parallelize_buildables": true
+      },
+      "implicit": true,
+      "last_upgrade_version": null,
+      "name": "AppTests",
+      "test": {
+        "arguments": [],
+        "build_configuration": "Debug",
+        "coverage": false,
+        "environment": [],
+        "sanitizers": {
+          "address": false,
+          "address_stack_use_after_return": false,
+          "thread": false,
+          "undefined_behavior": false,
+          "zombie_objects": false
+        },
+        "should_use_launch_scheme_args_env": false,
+        "testables": [
+          {
+            "reference": {
+              "blueprint": "",
+              "blueprint_name": "AppTests",
+              "buildable_name": "",
+              "referenced_container": ""
+            },
+            "skipped": false
+          }
+        ]
+      },
+      "version": null
+    },
+    {
+      "archive": {
+        "build_configuration": "Release",
+        "custom_archive_name": null,
+        "reveal_archive_in_organizer": true
+      },
+      "build": {
+        "build_implicit_dependencies": true,
+        "entries": [
+          {
+            "build_for": {
+              "analyzing": true,
+              "archiving": true,
+              "profiling": true,
+              "running": true,
+              "testing": true
+            },
+            "reference": {
+              "blueprint": "",
+              "blueprint_name": "Lib",
+              "buildable_name": "",
+              "referenced_container": ""
+            }
+          }
+        ],
+        "parallelize_buildables": true
+      },
+      "implicit": true,
+      "last_upgrade_version": null,
+      "name": "Lib",
+      "version": null
+    }
+  ]
+}
