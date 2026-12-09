@@ -4,3 +4,8 @@ ship.toml
 .github/pr-body.md
 .hobereau/
 *.zip
+# HM-33 corpus run outputs (the ledger and the differing-artifacts
+# reports): CI uploads them as artifacts; local macOS runs must not
+# dirty the tree.
+/corpus/ledger.jsonl
+/corpus/corpus-diff-*.json
