@@ -56,10 +56,23 @@ pub fn plan_json(graph: &ActionGraph) -> GraphResult<String> {
     // Nodes sorted by id: `plan --dry-run` output is stable across runs.
     actions.sort_by(|a, b| a.0.cmp(&b.0));
 
+    // HM-41 A2: the plan lists the dynamic expansion points (sorted, the
+    // same stability contract as the nodes — the same graph renders the
+    // same bytes on every run).
+    let expansion_points: Vec<Value> = graph
+        .expansion_points()
+        .into_iter()
+        .map(|id| Value::String(id.to_string()))
+        .collect();
+
     let mut root = Map::new();
     root.insert(
         "actions".to_owned(),
         Value::Array(actions.into_iter().map(|(_, node)| node).collect()),
+    );
+    root.insert(
+        "expansion_points".to_owned(),
+        Value::Array(expansion_points),
     );
     Ok(serde_json::to_string_pretty(&Value::Object(root))
         .expect("a plain-string plan document cannot fail to serialize"))
