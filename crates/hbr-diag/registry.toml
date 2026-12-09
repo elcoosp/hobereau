@@ -277,6 +277,13 @@ message = "action-record state io failed: {detail}"
 remediation = "check the state directory permissions and free space; stale state only costs rebuild reasons, never correctness"
 
 [[diag]]
+code = "HBR-0213"
+name = "resource_overweight"
+crate = "hbr-graph"
+message = "action weight exceeds the resource pool: {detail}"
+remediation = "raise the pool's cpu slots or memory budget, or lower the action's declared weight; the scheduler refuses to start a build it could not finish"
+
+[[diag]]
 code = "HBR-0301"
 name = "no_scripted_response"
 crate = "hbr-fixtures"
