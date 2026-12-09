@@ -361,6 +361,11 @@ pub const MODEL_CONFIG_SCHEMA_VERSION_UNSUPPORTED: u16 = 418;
 pub const MODEL_CONFIG_SCHEMA_VERSION_UNSUPPORTED_MESSAGE: &str =
     "config schema version is unsupported: {detail}";
 
+/// `HBR-0419` message template.
+pub const MODEL_SCRIPT_UNTRUSTED: u16 = 419;
+/// The message template of `HBR-0419` from the registry.
+pub const MODEL_SCRIPT_UNTRUSTED_MESSAGE: &str = "script is not trusted: {detail}";
+
 /// `HBR-0420` message template.
 pub const PBXPROJ_LEGACY_TARGET_REJECTED: u16 = 420;
 /// The message template of `HBR-0420` from the registry.
@@ -393,6 +398,22 @@ pub const PBXPROJ_FILESYSTEM_LOWERING_UNAVAILABLE_MESSAGE: &str =
 pub const PBXPROJ_OBJECT_VERSION_UNMAPPED: u16 = 425;
 /// The message template of `HBR-0425` from the registry.
 pub const PBXPROJ_OBJECT_VERSION_UNMAPPED_MESSAGE: &str = "objectVersion is unmapped: {detail}";
+
+/// `HBR-0426` message template.
+pub const PBXPROJ_COPY_DESTINATION_UNKNOWN: u16 = 426;
+/// The message template of `HBR-0426` from the registry.
+pub const PBXPROJ_COPY_DESTINATION_UNKNOWN_MESSAGE: &str =
+    "copy-files destination is unknown: {detail}";
+
+/// `HBR-0427` message template.
+pub const PBXPROJ_LINK_FLAG_REFUSED: u16 = 427;
+/// The message template of `HBR-0427` from the registry.
+pub const PBXPROJ_LINK_FLAG_REFUSED_MESSAGE: &str = "linker flag is refused: {detail}";
+
+/// `HBR-0428` message template.
+pub const PBXPROJ_PHASE_UNSUPPORTED: u16 = 428;
+/// The message template of `HBR-0428` from the registry.
+pub const PBXPROJ_PHASE_UNSUPPORTED_MESSAGE: &str = "build phase is unsupported: {detail}";
 
 /// `HBR-0501` message template.
 pub const SWIFTPM_MANIFEST_UNREADABLE: u16 = 501;
