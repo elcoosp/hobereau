@@ -1,3 +1,54 @@
+# STATUS.md — hobereau handoff (session of 2026-12-09, twenty-seventh session)
+
+> Session twenty-seven summary: **HM-42 slice a shipped** — hbr-compile
+> III: explicit module builds, SLICE 1 OF 3 (the plan row `compile_explicit`,
+> `milestones/HM-42.md`, `crates: [hbr-compile]`, `depends_on: [HM-41,
+> HM-25]` — both done IN CODE, size XL, tiers T1/T2/T3; status now
+> `partial` per C.4). The v1-heritage HM-09 scan seam existed (a
+> name/sourceFiles/dependsOn parser, waves, swift-only module actions)
+> and is superseded by the v2 nouns: the REAL scan schema — the kind-id
+> pair shape of swift's `DependencyScanJSON.cpp` (SWIFTSCAN 2.4, verified
+> against the swift sources: `{"swift"|"swiftPrebuiltExternal"|"clang":
+> name}` objects alternating with description objects carrying
+> `modulePath`/`sourceFiles`/`directDependencies`/`details`,
+> `directDependencies` entries kind-id objects again; the v1-heritage
+> subset still parses, kind defaulting to swift) — the plan's five module
+> kinds as `ScanModuleKind` (unknown label fail-closed `HBR-0615`), the
+> module table `module_actions(config, &[&graph..])` (merge by module name
+> across targets, differing definitions refuse `HBR-0616`; topological
+> waves over the merged graph; ONE action per module name — A3's sharing),
+> `ClangPcmAction` for clang modules (the scanner-recorded
+> `details.clang.commandLine` replayed, `-o` the deterministic
+> `build/modules/<name>.pcm`; no recording → `HBR-0617`; SDK-external
+> module maps stay toolchain-resolved), repo-internal
+> `swiftPrebuiltExternal` interfaces consumed as `-fmodule-file=` plus the
+> interface DIGEST as a key input (the plan's "keyed by interface
+> digest"), `swiftPlaceholder`/`swiftSource` accepted with no separate
+> action (swiftSource sources ride the importer's key inputs), and the
+> swift-driver explicit-module triple (`-disable-implicit-swift-modules`,
+> `-Xcc -fno-implicit-modules`, `-Xcc -fno-implicit-module-maps`,
+> `ExplicitDependencyBuildPlanner.swift`) on the module and TU argv. The
+> legacy `swift_module_actions` is now a thin surface over the table that
+> refuses mixed graphs `HBR-0614`. Registry `HBR-0614..0617` appended
+> (185 constants after codegen; nothing renumbered; the A.5 "06xx+31xx"
+> second block stays unallocated — drift note in the PR body). Pins
+> red-first `tests/hm42_pins.rs` (12 tests; A1 quoted verbatim over the
+> PCM half — a header edit moves exactly the owning PCM and its
+> dependents, not the unrelated modules; A2 over the REAL schema incl.
+> the cycle path; A3's one-action-one-key across two targets; the flags,
+> the kinds, the payload round-trip, the e2e scheduler run over
+> FakeDriver with a cache short-circuit; captured RED as 13
+> unresolved-API compile errors); example `examples/explicit_modules.rs`
+> (runnable on Linux, exit 0); bench
+> `parse_scan_dependencies_real_schema_25_modules`. NOT-RUN by design:
+> A4's T3 trace (macOS corpus job) and any real swift-frontend scan
+> execution (no swift toolchain on the Linux host — the T2 fixtures
+> transcribe the verified serializer shape). Gates G0-G7 green, tree left
+> dirty, no commits. Next: HM-42 slice b (the `@sdk` seam for
+> SDK-external modules through hbr-toolchain probing + HM-41 dynamic
+> expansion of the workspace scan + scan-cache policy), then slice c
+> (TU-level PCM consumption + A4 T3 trace).
+
 # STATUS.md — hobereau handoff (session of 2026-12-09, twenty-sixth session)
 
 > Session twenty-six summary: **HM-41 shipped** — hbr-graph V: dynamic
