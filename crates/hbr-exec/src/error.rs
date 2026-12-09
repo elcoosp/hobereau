@@ -1,5 +1,5 @@
 //! The `hbr-exec` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-1006`…`HBR-1011`, docs/ARCHITECTURE.md §8). The constants come
+//! (`HBR-1006`…`HBR-1012`, docs/ARCHITECTURE.md §8). The constants come
 //! from the generated `hbr_diag::codes` module (HM-06 codegen): adding a
 //! code requires editing only the append-only registry.
 
@@ -61,6 +61,15 @@ pub enum ExecError {
         /// What makes the request unusable.
         detail: String,
     },
+    /// A recorded build manifest (HM-40, ADR-0018: the llbuild manifest
+    /// inside the build description bundle) does not parse into tool
+    /// invocations — a non-JSON document, a missing `commands` section,
+    /// or a `shell` command without a non-empty string `args` array.
+    #[error("build manifest is invalid: {detail}")]
+    ManifestInvalid {
+        /// What exactly failed and where.
+        detail: String,
+    },
 }
 
 impl ExecError {
@@ -68,7 +77,8 @@ impl ExecError {
     ///
     /// Codes (append-only registry, `crates/hbr-diag/registry.toml`):
     /// `HBR-1006` spawn, `HBR-1007` timeout, `HBR-1008` spill,
-    /// `HBR-1009` stdin, `HBR-1010` group kill, `HBR-1011` invalid request.
+    /// `HBR-1009` stdin, `HBR-1010` group kill, `HBR-1011` invalid
+    /// request, `HBR-1012` manifest invalid.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -111,6 +121,14 @@ impl ExecError {
                 hbr_diag::codes::EXEC_INVALID_REQUEST,
                 format!("tool request is invalid: {detail}"),
                 "build requests through the ToolRequest constructor so argv is never empty",
+                detail.clone(),
+            ),
+            ExecError::ManifestInvalid { detail } => (
+                hbr_diag::codes::EXEC_MANIFEST_INVALID,
+                format!("build manifest is invalid: {detail}"),
+                "regenerate the capture with `cargo xtask argv-oracle refresh` on a macOS host \
+                 with Xcode (ADR-0018); the recorded manifest must carry the llbuild commands \
+                 section with string args arrays",
                 detail.clone(),
             ),
         };
