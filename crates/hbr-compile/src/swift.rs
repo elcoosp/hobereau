@@ -59,6 +59,10 @@ pub struct SwiftCompilePlan<'a> {
     /// Whole-module compile parallelism (`-num-threads`); `None` omits the
     /// flag.
     pub num_threads: Option<usize>,
+    /// The build is explicit-module (HM-42, A4): the argv references NO
+    /// implicit module cache — the flag pair is omitted so the invocation
+    /// cannot read or write the implicit cache.
+    pub explicit_modules: bool,
 }
 
 /// The normalized swift language mode (`4`, `4.2`, `5`, `6`).
@@ -228,8 +232,12 @@ pub fn swift_compile_argv(
         argv.push("-num-threads".to_owned());
         argv.push(threads.to_string());
     }
-    argv.push("-module-cache-path".to_owned());
-    argv.push(module_cache_path(plan.toolchain_fingerprint));
+    // A4 (HM-42): an explicit-module build performs zero reads and writes
+    // in the implicit module cache — the argv never references it.
+    if !plan.explicit_modules {
+        argv.push("-module-cache-path".to_owned());
+        argv.push(module_cache_path(plan.toolchain_fingerprint));
+    }
     // The prefix maps are the only elements allowed to carry the checkout
     // path: they exist to erase it from the tool's path handling (A2/A3).
     argv.push(format!("-file-prefix-map={}=@repo", root.display()));
