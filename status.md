@@ -1,3 +1,171 @@
+# STATUS.md — hobereau handoff (session of 2026-12-09, twenty-second session)
+
+> Session twenty-two summary: **HM-37 shipped** (hbr-pbxproj III: build
+> phases lowering — the plan row `pbx_phases`, milestone
+> `milestones/HM-37.md`, front matter `crates: [hbr-pbxproj]`,
+> `depends_on: [HM-36]`, size L, tier T1/T2, the Diagnostic blocks
+> `HBR-04xx+30xx`). The model record design landed FIRST (it drives the
+> dump schema): `crates/hbr-model/src/phase.rs` — `PhasePayload`
+> (Plain/Files/Copy/Script), `FileSettings` with the typed
+> `header_visibility()`/`linkage()` accessors over verbatim ATTRIBUTES,
+> `CopyDestination`/`CopyToken` (the ten bundle-relative tokens),
+> `ScriptPhase`/`ScriptRule` carrying `trusted: false` and the
+> `ensure_execution_allowed()` gate — and `crates/hbr-model/src/
+> linkflags.rs` — `LinkFlag` (Library/Framework/WeakFramework/
+> WeakLibrary/RPath), `LinkFlags` (ARCHS/VALID_ARCHS/EXCLUDED_ARCHS/
+> LD_RUNPATH_SEARCH_PATHS verbatim token lists + mapped OTHER_LDFLAGS)
+> and `LinkFlagsRefusal` naming the offending token. `PhaseKind::Script`
+> (the sixth kind), `BuildPhase.payload`, `Target.build_rules` and the
+> additive dump fields (`files`/`destination`/`script` per phase,
+> `build_rules` only when non-empty) follow; the HM-18 golden
+> `model_dump_v1.json` passes BYTE-IDENTICAL (Plain phases and rule-less
+> targets render exactly as before). The lowering (`lower.rs`): every
+> build phase becomes an ordered `BuildPhase` in buildPhases document
+> order (A1), sources/headers/frameworks carry per-file settings read
+> from `PBXBuildFile.settings` (COMPILER_FLAGS verbatim, ATTRIBUTES
+> string-or-array normalized; unknown keys fail closed `HBR-0407`),
+> copy phases map `dstSubfolderSpec` 0/1/6/7/10/11/12/13/15/16 to
+> bundle-relative tokens (A4; the mapping web-evidenced against the
+> CocoaPods Xcodeproj constants.rb and the Tuist XcodeProj
+> PBXCopyFilesBuildPhase.swift — 7=resources, 10=frameworks, NOT the
+> folklore inverse; unknown integers fail closed `HBR-0426`), shell
+> script phases and PBXBuildRule objects lower into typed untrusted
+> records that refuse execution with `HBR-0419` (A2; nothing trusts a
+> script before HM-52), linker settings parse into typed `LinkFlags`
+> riding `LoweringReport::link_flags` or refuse the import naming the
+> token (A3, `HBR-0427`; `-l<name>`, `-framework`, `-weak_framework`,
+> `-weak_library`, `-rpath` map, everything else refuses — HM-45 owns
+> the wider catalog), and the silent `_ => {}` phase arm is RETIRED:
+> exotic phase isas fail closed `HBR-0428` (the Risks row's typed
+> diagnostic). Registry: `HBR-0419` script_untrusted (hbr-model block
+> 0409..0419 — 0409 was TAKEN by the dependency cycle), `HBR-0426..0428`
+> (hbr-pbxproj block continues; 171 constants after `cargo xtask
+> codegen`; nothing renumbered). The red-first pins
+> `tests/hm37_pins.rs` (A1-A4 quoted verbatim; captured RED as 11
+> unresolved v2-API errors before any implementation), the golden
+> `tests/golden/hm37_phases_v1.json` (phase-rich dump: per-file files,
+> copy destination, typed script, build rule — generated
+> `HBR_UPDATE_GOLDENS=1`), example `pbx_phases.rs` (the full
+> capability plus all four fail-closed gates demonstrated), bench
+> `import_project_phases_5mb` 154.7 ms (sample_size(10); the HM-36
+> numbers hold: graph 135-147 ms, parse_cst 95.8-98.5 ms, to_ast
+> ~107 ms, compat ~129 ms, print ~14.4 ms, import_targets ~125 ms,
+> enumerate_2000_files ~3.0 ms). The v1/v2 contracts hold: HM-35
+> parser pins, HM-36 import pins and the ast goldens pass unchanged;
+> the six `Target { … }` struct literals outside hbr-model (swiftpm
+> lowering, bundle plan, compile/sign fixtures) gained the additive
+> `build_rules: Vec::new()`. Gates G0-G7 green (`cargo xtask gates`;
+> G7 on +1.90.0), docs-check ok (129 milestones), allow/expect grep
+> empty; tree left dirty, no commits; `ship validate` run on the dirty
+> tree. Next milestone: **HM-38 (hbr-pbxproj IV: workspaces, schemes,
+> destinations; depends HM-36 — done)**, size M.
+
+## What was completed this session (session twenty-two)
+
+One milestone (all three slices), full TDD per pin, all gates green,
+tree dirty:
+
+- **HM-37 — hbr-pbxproj III: build phases lowering**
+  (`milestones/HM-37.md`):
+  - Slice a (model records): `crates/hbr-model/src/phase.rs` (the
+    payload records and the execution gate), `linkflags.rs` (the typed
+    linker surface + the refusal type), `PhaseKind::Script`,
+    `BuildPhase.payload`, `Target.build_rules`, `ModelError::
+    ScriptUntrusted` → `HBR-0419`, the additive dump rendering.
+  - Slice b (lowering): `lower.rs` (`phase_build_files` with per-file
+    settings, `build_file_settings`, `copy_destination`, `shell_script`,
+    `build_rule`, the rewritten phase loop appending ordered phases, the
+    build-rules loop, `lower_link_flags`), error.rs (`CopyDestinationUnknown`,
+    `LinkFlagRefused`, `UnsupportedPhase` + the `lowering_diagnostic`
+    arms), the retired silent phase skip.
+  - Slice c (surface): `tests/hm37_pins.rs`, the golden, example
+    `pbx_phases.rs`, bench `import_project_phases_5mb`, registry
+    entries + codegen, the six additive `Target` literal fixes.
+
+## Architectural decisions made
+
+- The typed phase/linker records live in **hbr-model** (the canonical
+  IR importers lower INTO — the same boundary Product::Aggregate took in
+  HM-36); the dstSubfolderSpec-integer mapping and the ATTRIBUTES/
+  COMPILER_FLAGS reading stay in **hbr-pbxproj** (importer knowledge).
+  The dump schema stays `hbr-model-workspace/v1`: additive fields only,
+  appearing only when non-empty, goldens byte-stable.
+- **A2's rejection is the record's gate, not an import error**:
+  `ScriptPhase`/`ScriptRule::ensure_execution_allowed()` fail closed
+  with `HBR-0419` while `trusted == false` (the state every importer
+  lowers today). The import itself succeeds — real projects carry
+  script phases everywhere; HM-52 is what can ever set `trusted`.
+- **A3 has teeth**: the mapped `OTHER_LDFLAGS` set is exactly
+  {-l<name>, -framework X, -weak_framework X, -weak_library X,
+  -rpath X}; every other token (including bare flags like `-ObjC` and
+  multi-argument forms like `-sectcreate`) refuses the import naming
+  the token. Widening is HM-45 (settings-to-flags catalog parity).
+- **The dstSubfolderSpec map is web-evidenced, not folklore**:
+  CocoaPods Xcodeproj `constants.rb` and Tuist XcodeProj
+  `PBXCopyFilesBuildPhase.swift` agree (0 absolute, 1 wrapper,
+  6 executables, 7 resources, 10 frameworks, 11 shared frameworks,
+  12 shared support, 13 plug-ins, 15 java resources, 16 products
+  directory). Cited in the PR body.
+
+## Gate state (verified this session)
+
+- `cargo xtask gates` — G0 fmt, G1 clippy pedantic (`-D warnings -W
+  clippy::pedantic`), G2 `test --workspace --all-features`, G3
+  `test --workspace --benches`, G4 `cargo deny check licenses bans`,
+  G5 registry r0, G6 `cargo doc --workspace --no-deps` (built clean),
+  G7 `cargo +1.90 check --workspace --all-targets` — all green, exit 0.
+- allow/expect grep (`#\!?\[allow|#\!?\[expect|cfg_attr(...allow`)
+  over src/, crates/, tests/, benches/, examples/, xtask/src/: EMPTY.
+  The only lint relaxation remains the workspace `[lints.clippy]`
+  `result_large_err` allow with its rationale comment.
+- `cargo xtask docs-check`: ok (129 milestones, 129 index rows).
+- Tests: 899 passed / 0 failed (`cargo test --workspace
+  --all-features`; was 883; +16 HM-37: 8 pins, 5 linkflags, 3 phase
+  records).
+- Benches (criterion, sample_size(10)): `pbxproj_parse/parse_cst_5mb`
+  95.8-98.5 ms, `to_ast_5mb` ~107 ms, `print_cst_5mb` ~14.4 ms,
+  `parse_document_ast_5mb` ~107-109 ms, `import_targets_5mb` ~125 ms,
+  `import_project_graph_5mb` 135.2-146.8 ms, `import_project_phases_5mb`
+  154.7 ms (NEW), `enumerate_2000_files` ~3.0 ms.
+
+## Explicitly left undone (next milestones)
+
+- **HM-38** (workspaces, schemes, destinations, size M): untouched —
+  `grep -c "XCWorkspaceData\|XCScheme" crates/hbr-pbxproj/src/` = 0;
+  the workspace/scheme objects are not represented anywhere.
+- HM-39 (differential oracle vs xcodebuild) needs HM-33's macOS corpus
+  job (hardware-gated); HM-40 (argv conformance) depends HM-37 — now
+  eligible after HM-38.
+- HM-52 owns script trust; the `trusted: true` state is unreachable by
+  design until it lands.
+
+## Where the next session should start
+
+1. Set `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `ROADMAP.md` Part C, then
+   `milestones/HM-38.md` fully, then
+   `crates/hbr-pbxproj/src/lower.rs` + `crates/hbr-model/src/
+   workspace.rs` — inventory what exists vs HM-38's pins (quote each
+   pin verbatim and mark done/partial/missing first). The HM-37
+   pattern (`tests/hm37_pins.rs`, RED-first) is the model to follow.
+2. First micro-step (TDD red): create the HM-38 pins test quoting the
+   milestone's pins; the not-yet-implemented ones must fail before any
+   change lands. Decide the Workspace-record shape FIRST (the model
+   already carries `Workspace`/`Project`; HM-38 lowers PBXWorkspace-
+   era containers, XCSchemes and destination triples into them).
+3. Registry: next hbr-pbxproj codes continue the 0429..0499 range
+   (`grep -c MESSAGE crates/hbr-diag/src/codes.rs` = 171 constants).
+4. Gates before handoff: fmt, clippy pedantic (`-D warnings -W
+   clippy::pedantic`), `cargo test --workspace --all-features`,
+   `cargo test --workspace --benches`, the allow/expect grep, the doc
+   build, `cargo +1.90 check --workspace --all-targets`,
+   `cargo deny check licenses bans`, `cargo xtask docs-check`, run
+   every touched example once. Leave the tree dirty; refresh
+   `ship.toml` (one [[commit]] per dirty file, `base_commit` =
+   `git rev-parse HEAD`), `.github/pr-body.md`, and this file. Zip =
+   full tracked tree + explicit untracked enumeration (never
+   `git ls-files --others --exclude-standard` alone).
+
 # STATUS.md — hobereau handoff (session of 2026-12-09, twenty-first session)
 
 > Session twenty-one summary: **HM-36 shipped** (hbr-pbxproj II: object
