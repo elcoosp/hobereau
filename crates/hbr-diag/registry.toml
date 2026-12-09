@@ -866,6 +866,13 @@ message = "clang module scan entry carries no command line: {detail}"
 remediation = "the PCM build replays the scanner-recorded command line (details.clang.commandLine); regenerate the scan with a current swift toolchain (HM-42)"
 
 [[diag]]
+code = "HBR-0618"
+name = "sdk_external_unresolved"
+crate = "hbr-compile"
+message = "sdk external module is unresolved: {detail}"
+remediation = "probe the SDK with hbr-toolchain and pass it in the compile config, or regenerate the scan with a current swift toolchain (HM-42); a path covered by neither the worktree root nor the probed SDK root refuses the run"
+
+[[diag]]
 code = "HBR-0701"
 name = "request_invalid"
 crate = "hbr-link"
