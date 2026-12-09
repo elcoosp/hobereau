@@ -1,6 +1,7 @@
 //! Repository automation for hobereau: the CI-gates runner, the
-//! milestone-docs checker, the release pipeline and the pinned corpus
-//! (HM-03, HM-32, HM-33; ROADMAP section C.1 step 6).
+//! milestone-docs checker, the release pipeline, the pinned corpus
+//! (HM-03, HM-32, HM-33; ROADMAP section C.1 step 6) and the settings
+//! oracle (HM-39).
 //!
 //! The crate is the only non-product crate in the workspace: it gives every
 //! agent session one local command that mirrors CI (`cargo xtask gates`,
@@ -9,9 +10,12 @@
 //! pipeline (`cargo xtask release`, HM-32) — the staged artifacts, the
 //! `SHA256SUMS` manifest, the `CycloneDX` SBOM and the double-build
 //! reproducibility verdict behind the tag-triggered release workflow —
-//! and, since HM-33, the pinned corpus (`cargo xtask corpus`): the
-//! macOS-CI-only R0 run over the `SwiftPM` sample with its claims-ledger
-//! stub.
+//! the pinned corpus (`cargo xtask corpus`, HM-33): the macOS-CI-only R0
+//! run over the `SwiftPM` sample with its claims-ledger stub — and, since
+//! HM-39, the settings oracle (`cargo xtask oracle`): the recorded
+//! `xcodebuild -showBuildSettings -json` captures, the parity engine over
+//! the `hbr-model` resolution, the shrink-only ratchet and the one-command
+//! refresh.
 //!
 //! # Layout
 //!
@@ -22,6 +26,8 @@
 //!   rebuild verdict) over the [`hbr_exec`] spawn seam.
 //! - [`corpus`]: the HM-33 pinned corpus (manifest validation, the
 //!   macOS-only R0 run over the `SwiftPM` sample, the claims-ledger stub).
+//! - [`oracle`]: the HM-39 settings oracle (tuple manifest, capture
+//!   schema, parity engine, shrink-only ratchet, one-command refresh).
 //! - [`error`]: the typed error enum mapped into registry diagnostics
 //!   (`HBR-1001`..`HBR-1005`, allocated to `xtask` in the append-only
 //!   registry).
@@ -30,4 +36,5 @@ pub mod corpus;
 pub mod docs_check;
 pub mod error;
 pub mod gates;
+pub mod oracle;
 pub mod release;
