@@ -213,19 +213,25 @@ fn manifest_error(path: &str, detail: String) -> XtaskError {
 /// [`XtaskError::FrontMatter`] for a non-parsable manifest, a foreign
 /// schema or an unpinned tuple.
 pub fn parse_tuples(text: &str) -> XtaskResult<Vec<Tuple>> {
-    parse_tuples_as(text, DEFAULT_TUPLES)
+    parse_tuples_matching(text, TUPLES_SCHEMA, DEFAULT_TUPLES)
 }
 
-/// [`parse_tuples`] with the manifest path named in the diagnostics (the
-/// caller's `--tuples` override).
-fn parse_tuples_as(text: &str, path: &str) -> XtaskResult<Vec<Tuple>> {
+/// [`parse_tuples`] against a caller-named schema header (the HM-40 argv
+/// oracle shares the tuple shape, not the schema string) and a
+/// caller-named path for the diagnostics.
+///
+/// # Errors
+///
+/// [`XtaskError::FrontMatter`] for a non-parsable manifest, a foreign
+/// schema or an unpinned tuple.
+pub fn parse_tuples_matching(text: &str, schema: &str, path: &str) -> XtaskResult<Vec<Tuple>> {
     let file: TupleFile = toml::from_str(text).map_err(|detail| {
         manifest_error(path, format!("the manifest is not valid TOML: {detail}"))
     })?;
-    if file.schema != TUPLES_SCHEMA {
+    if file.schema != schema {
         return Err(manifest_error(
             path,
-            format!("schema {:?} is not {:?}", file.schema, TUPLES_SCHEMA),
+            format!("schema {:?} is not {:?}", file.schema, schema),
         ));
     }
     let mut tuples: Vec<Tuple> = Vec::with_capacity(file.tuple.len());
@@ -276,7 +282,7 @@ fn parse_tuples_as(text: &str, path: &str) -> XtaskResult<Vec<Tuple>> {
 /// [`XtaskError::FrontMatter`] when it does not validate.
 pub fn load_tuples(root: &Path, path: &Path) -> XtaskResult<Vec<Tuple>> {
     let text = std::fs::read_to_string(path).map_err(|source| io_repo(path, source))?;
-    let tuples = parse_tuples_as(&text, &path.display().to_string())?;
+    let tuples = parse_tuples_matching(&text, TUPLES_SCHEMA, &path.display().to_string())?;
     for tuple in &tuples {
         if !root.join(&tuple.project).is_dir() {
             return Err(manifest_error(
