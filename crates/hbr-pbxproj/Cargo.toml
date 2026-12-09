@@ -12,8 +12,13 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+# The DAG (ROADMAP A.5) allows exactly these edges for hbr-pbxproj:
+# `hbr-pbxproj <- diag, model, xcconfig`. hbr-xcconfig was wired by HM-36
+# for the baseConfigurationReference noun (base configurations load through
+# the real HM-34 loader).
 hbr-diag = { path = "../hbr-diag" }
 hbr-model = { path = "../hbr-model" }
+hbr-xcconfig = { path = "../hbr-xcconfig" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
