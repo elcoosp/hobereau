@@ -1,11 +1,13 @@
 //! The `xtask` binary: `cargo xtask gates`, `cargo xtask docs-check`,
-//! `cargo xtask codegen` and `cargo xtask release` (HM-32).
+//! `cargo xtask codegen`, `cargo xtask release` (HM-32) and
+//! `cargo xtask corpus` (HM-33).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use hbr_diag::render_human;
 use hbr_exec::{RealDriver, ToolDriver};
+use xtask::corpus;
 use xtask::docs_check;
 use xtask::gates;
 use xtask::release::{self, BuildSpec};
@@ -20,7 +22,7 @@ pub fn repo_root() -> PathBuf {
 }
 
 const USAGE: &str = "usage: cargo xtask <gates|docs-check|codegen|release \
-<build|checksums|sbom|rebuild-check>>";
+<build|checksums|sbom|rebuild-check>|corpus <run|validate|ledger>>";
 
 /// Regenerates the checked-in `crates/hbr-diag/src/codes.rs` from the
 /// registry (HM-06 A1): adding a code requires editing only the registry.
@@ -71,6 +73,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }),
         Some("release") => run_release(&root, &args[1..]),
+        Some("corpus") => run_corpus(&root, &args[1..]),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -211,4 +214,118 @@ fn run_release(root: &Path, args: &[String]) -> Result<ExitCode, xtask::error::X
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// The parsed `cargo xtask corpus` flag set (all optional).
+struct CorpusFlags {
+    manifest: Option<PathBuf>,
+    ledger: Option<PathBuf>,
+    attempts: usize,
+}
+
+/// Parses the `--manifest/--ledger/--attempts` flag pairs; `None` on an
+/// unknown or dangling flag (the caller prints the usage line and exits
+/// with the usage code).
+fn parse_corpus_flags(args: &[String]) -> Option<CorpusFlags> {
+    let mut flags = CorpusFlags {
+        manifest: None,
+        ledger: None,
+        attempts: corpus::DEFAULT_ATTEMPTS,
+    };
+    let mut index = 0;
+    while index < args.len() {
+        let value = args.get(index + 1)?;
+        match args[index].as_str() {
+            "--manifest" => flags.manifest = Some(PathBuf::from(value)),
+            "--ledger" => flags.ledger = Some(PathBuf::from(value)),
+            "--attempts" => flags.attempts = value.parse().ok()?,
+            _ => return None,
+        }
+        index += 2;
+    }
+    Some(flags)
+}
+
+/// Runs one `cargo xtask corpus <run|validate|ledger>` command (HM-33):
+/// every spawn rides the `hbr-exec` [`RealDriver`] seam (HM-07 A1). The
+/// `run` verdict maps to the A.11 exit codes — `0` when R0 passes, `1`
+/// when an entry regresses (stop-ship), `2` when the run refuses on a
+/// non-macOS host (HM-33 A1: the corpus runs only on macOS CI).
+///
+/// # Errors
+///
+/// [`xtask::error::XtaskError::CorpusStep`] when a build/probe/verify/diff
+/// step fails, [`xtask::error::XtaskError::RepoFile`] /
+/// [`xtask::error::XtaskError::FrontMatter`] when the manifest or ledger
+/// cannot serve the command.
+fn run_corpus(root: &Path, args: &[String]) -> Result<ExitCode, xtask::error::XtaskError> {
+    let driver = RealDriver::new();
+    let mut runner = |request: &hbr_exec::ToolRequest| driver.run(request);
+    let Some(command) = args.first().map(String::as_str) else {
+        eprintln!("{USAGE}");
+        return Ok(ExitCode::from(2));
+    };
+    // The flags trail the subcommand (`corpus run --attempts 2`).
+    let Some(flags) = parse_corpus_flags(&args[1..]) else {
+        eprintln!("{USAGE}");
+        return Ok(ExitCode::from(2));
+    };
+    match command {
+        "run" => {
+            let verdict = corpus::run(
+                root,
+                flags.manifest.as_deref(),
+                flags.ledger.as_deref(),
+                flags.attempts,
+                &mut runner,
+            )?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&verdict).expect("struct serializes")
+            );
+            if verdict.refused {
+                // A1: the corpus runs only on macOS CI — on this host the
+                // command cannot run (the usage code, with the verdict
+                // printed as the evidence).
+                return Ok(ExitCode::from(2));
+            }
+            if !verdict.reproducible {
+                return Ok(ExitCode::FAILURE);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "validate" => {
+            let entries = corpus::load_manifest(root, flags.manifest.as_deref())?;
+            println!(
+                "corpus validate ok: {} entries ({} manifest schema)",
+                entries.len(),
+                corpus::MANIFEST_SCHEMA
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        "ledger" => {
+            let path = flags
+                .ledger
+                .clone()
+                .unwrap_or_else(|| root.join(corpus::DEFAULT_LEDGER));
+            // A query command: an absent ledger is an empty one (nothing
+            // recorded yet), not an error; a corrupt one still is.
+            let rows = if path.exists() {
+                corpus::read_ledger(&path)?
+            } else {
+                Vec::new()
+            };
+            if rows.is_empty() {
+                println!("corpus ledger empty at {}", path.display());
+            }
+            for row in &rows {
+                println!("{}", corpus::ledger_row_json(row));
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            Ok(ExitCode::from(2))
+        }
+    }
 }
