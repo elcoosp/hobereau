@@ -1,0 +1,36 @@
+{
+  "command": "argv-oracle-diff",
+  "conformance": true,
+  "improvements": [],
+  "oracle_only": [],
+  "ours_only": [],
+  "schema": "argv-oracle-report-v1",
+  "tuples": [
+    {
+      "allowlisted": 0,
+      "flags_compared": 8,
+      "matched": 7,
+      "oracle_only": 0,
+      "ours_only": 0,
+      "planned_present": true,
+      "ratcheted": 1,
+      "tool": "swiftc",
+      "tu": "HelloApp",
+      "tuple": "hello-macos-app-debug"
+    },
+    {
+      "allowlisted": 0,
+      "flags_compared": 7,
+      "matched": 7,
+      "oracle_only": 0,
+      "ours_only": 0,
+      "planned_present": true,
+      "ratcheted": 0,
+      "tool": "swiftc",
+      "tu": "HelloPbxproj",
+      "tuple": "hello-pbxproj-app-debug"
+    }
+  ],
+  "tuples_checked": 2,
+  "tus_checked": 2
+}
