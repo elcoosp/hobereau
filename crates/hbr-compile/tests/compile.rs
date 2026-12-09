@@ -46,6 +46,7 @@ fn clang_script(root: &std::path::Path, tus: &[(&str, &str, &str)]) -> FakeDrive
                 min_os: "13.0",
                 settings: &BTreeMap::new(),
                 pch: None,
+                module_files: &[],
             },
         );
         let end = argv
@@ -85,6 +86,7 @@ fn unit(_root: &std::path::Path, source: &str, headers: &[&str]) -> ClangUnit {
         dep_file: format!("build/app/{stem}.d"),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
+        modules: Vec::new(),
     }
 }
 
