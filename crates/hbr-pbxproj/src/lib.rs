@@ -15,9 +15,16 @@
 //! The importer lowers `PBXNativeTarget` objects into
 //! [`hbr_model::Target`]s; unknown product types fail closed with a
 //! registered diagnostic instead of a silent skip (A3 of the v1 subject).
-//! The DAG (A.5) allows only `hbr-diag` and `hbr-model` dependencies for
-//! this crate; object semantics (`isa` graphs, objectVersion checks) are
-//! HM-36's scope and stay out of the parser.
+//! The DAG (A.5) allows only `hbr-diag`, `hbr-model` and `hbr-xcconfig`
+//! dependencies for this crate; object semantics (`isa` graphs,
+//! objectVersion checks) are HM-36's scope and stay out of the parser.
+//! HM-38 adds the workspace/scheme surface: the `contents.xcworkspacedata`
+//! importer ([`import_workspace`], the four `location` kinds of A1), the
+//! `.xcscheme` importer ([`import_scheme`], BuildAction/TestAction/
+//! LaunchAction/ArchiveAction into the typed `hbr-model::Scheme`), the
+//! dependency-graph build plan ([`scheme_build_order`], A2), the Xcode
+//! autocreation rules ([`implicit_schemes`], A4) and the
+//! `-destination` parser ([`parse_destination`], A3).
 //!
 //! # Examples
 //!
@@ -43,16 +50,21 @@
 #![deny(missing_docs)]
 
 mod cst;
+mod destination;
 mod error;
 mod graph;
 mod import;
 mod lower;
 mod parser;
 mod plist;
+mod scheme_doc;
 mod sourcetree;
 mod sync;
+mod workspace_doc;
+mod xml;
 
 pub use cst::{Cst, CstNode, Header, NodeKind};
+pub use destination::parse_destination;
 pub use error::{ParseLimits, PbxprojError, PbxprojResult};
 pub use graph::{ObjectGraph, PbxObject};
 pub use import::{import_targets, import_targets_from_ast};
@@ -62,5 +74,10 @@ pub use lower::{
 };
 pub use parser::parse;
 pub use plist::{PlistValue, parse_document, parse_value};
+pub use scheme_doc::{
+    SchemeReport, implicit_schemes, import_scheme, import_scheme_file, import_schemes_in,
+    scheme_build_order,
+};
 pub use sourcetree::ResolvedPath;
 pub use sync::{EnumeratedFile, SyncExceptions, SyncFileKind, classify, enumerate};
+pub use workspace_doc::{WorkspaceDocument, WorkspaceFileRef, WorkspaceLocation, import_workspace};
