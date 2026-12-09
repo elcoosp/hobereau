@@ -105,6 +105,27 @@ pub enum XtaskError {
         /// The step's stderr tail (capped) or the parse failure detail.
         detail: String,
     },
+    /// An oracle step failed (HM-39: the `cargo xtask oracle` steps drive
+    /// the real `xcodebuild -showBuildSettings -json` capture and the
+    /// model resolution through the `hbr-exec` seam; a failed probe,
+    /// capture, stamp extraction or resolution rides this variant). Maps
+    /// to the same registered code as [`XtaskError::GateFailed`] — a
+    /// failed command — following the HM-32/HM-33 infra precedent: HM-39's
+    /// front matter names the HBR-04xx block, but the model range
+    /// `HBR-0409..0419` is exhausted and `0420..0499` belongs to
+    /// `hbr-pbxproj`, so no new code is appended; the append-only registry
+    /// stays untouched and the allocation question rides the PR drift
+    /// section. A parity regression is never this variant: it is a
+    /// verdict the caller renders.
+    #[error("oracle step failed: {step} (exit {exit}): {detail}")]
+    OracleStep {
+        /// The step label (`xcode-version`, `capture`, `resolve`).
+        step: String,
+        /// The command's exit status (`-1` when it never produced one).
+        exit: i32,
+        /// The step's stderr tail (capped) or the parse failure detail.
+        detail: String,
+    },
 }
 
 impl XtaskError {
@@ -112,8 +133,9 @@ impl XtaskError {
     ///
     /// Codes (append-only registry): `HBR-1001` front matter,
     /// `HBR-1002` dependency reference, `HBR-1003` index mismatch,
-    /// `HBR-1004` gate failed (also the release-step and corpus-step
-    /// failures — HM-32 and HM-33 allocate no diagnostic block),
+    /// `HBR-1004` gate failed (also the release-step, corpus-step and
+    /// oracle-step failures — HM-32, HM-33 and HM-39 allocate no
+    /// diagnostic block of their own),
     /// `HBR-1005` repository file.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
@@ -190,6 +212,18 @@ impl XtaskError {
                         ("detail", detail.clone()),
                     ],
                 ),
+                XtaskError::OracleStep { step, exit, detail } => (
+                    codes::GATE_FAILED,
+                    format!("oracle step failed: {step} (exit {exit}): {detail}"),
+                    "inspect the step's stderr in the diagnostic context; the capture needs \
+                     the real xcodebuild, so re-run cargo xtask oracle refresh on a macOS \
+                     runner and check the tuple manifest first",
+                    vec![
+                        ("step", step.clone()),
+                        ("exit", exit.to_string()),
+                        ("detail", detail.clone()),
+                    ],
+                ),
             };
         let mut diagnostic =
             Diagnostic::new(Code::new(code), message, remediation).with_context("origin", "xtask");
@@ -216,7 +250,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(XtaskError, &str); 7] = [
+        let cases: [(XtaskError, &str); 8] = [
             (
                 XtaskError::FrontMatter {
                     milestone: "HM-04".to_owned(),
@@ -266,6 +300,14 @@ mod tests {
                     step: "verify".to_owned(),
                     exit: 101,
                     detail: "verify crashed".to_owned(),
+                },
+                "HBR-1004",
+            ),
+            (
+                XtaskError::OracleStep {
+                    step: "capture".to_owned(),
+                    exit: 101,
+                    detail: "the capture output is not the settings JSON".to_owned(),
                 },
                 "HBR-1004",
             ),
