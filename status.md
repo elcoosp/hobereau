@@ -1,3 +1,65 @@
+# STATUS.md — hobereau handoff (session of 2026-12-09, twenty-fifth session)
+
+> Session twenty-five summary: **HM-40 shipped at T2 (status: open per
+> C.7 until the real captures land)** — Differential oracle II: planned
+> tool argv conformance (the plan row `argv_oracle`,
+> `milestones/HM-40.md`, `crates: [xtask, hbr-exec]`, `depends_on:
+> [HM-37, HM-25, HM-26, HM-33, HM-07]` — all done IN CODE: HM-37 by
+> session 22, HM-33 by session 18, HM-25/26/07 by the v2-migration
+> sessions with their pin suites in `crates/*/tests/`, size L, tiers
+> T1/T2). Spike S9's HM-40 half landed FIRST as **ADR-0018**
+> (`docs/adr/0018-s9-argv-oracle-capture-source.md`, evidence pinned to
+> swift-build commit `74f596481b6ee6de2e0c836a8b59d23b5c9a7dfe`): the
+> capture source is the llbuild build manifest inside the build
+> description bundle (`XCBuildData/<signature>.xcbuilddata/manifest.json`
+> — every `tool = "shell"` command's `args` is the recorded argv,
+> documented llbuild grammar), the xcactivitylog SLF0 is the named
+> fallback (kept two per the risk table), `xcodebuild -dry-run` stdout
+> is rejected (SwiftPM: "XCBuild does not provide a build plan" — the
+> plan lives on disk). The exec seam: `crates/hbr-exec/src/manifest.rs`
+> — `parse_llbuild_manifest` ingests the recorded invocations (TU =
+> `-module-name` → description → command id; non-shell commands
+> skipped; missing `commands`/non-string/empty `args` fail closed with
+> `ExecError::ManifestInvalid` → NEW `HBR-1012`, registry appended,
+> codegen 180 constants). The oracle: `xtask/src/argv_oracle.rs` — the
+> tuples manifest (`argv-oracle-tuples-v1`, `tools/argv-oracle/
+> tuples.toml` pinning BOTH samples), the capture schema
+> (`argv-oracle-capture-v1`: three stamps + manifest provenance + the
+> `@repo`/`@derived`/`@sdk` roots, fail-closed), the normalizer
+> (`normalize_argv`: spelling equivalence `-flag value`/`-flag=value`/
+> `-Fpath`, root-anchored path mapping, trailing-zero equivalent
+> values for `-target`/`-swift-version`, the inputs pseudo-flag), the
+> conformance engine (`diff`: per-TU matched/allowlisted/ratcheted/
+> oracle-only/hobereau-only; the sorted 6-flag `HERMETIC_FLAGS`
+> allowlist), the shrink-only `ArgvRatchet` (human-edited entries only;
+> refresh removes flags that now match or vanished; a fresh
+> unexplained oracle-only flag fails the verdict), the one-command
+> `refresh` (real `xcodebuild` build per tuple into a scratch derived
+> path, manifest location + ingestion + stamps through the `hbr-exec`
+> Runner seam, honest refusal without `xcodebuild`), the
+> `cargo xtask argv-oracle diff|refresh` command surface (exit 0/1/2
+> per A.11) and `render_report_table`. The planned side is the REAL
+> seam: `hbr_swiftpm::lower_package_at` (real source discovery) /
+> `hbr_pbxproj::import_project` → `hbr_model::resolved_settings` →
+> `hbr_compile::swift_compile_argv`. The pbxproj sample
+> `examples/hello-pbxproj/` (A1's second sample) is new: a minimal
+> real `.xcodeproj` (objectVersion 56, one Swift application target)
+> lowered on Linux without any Apple tool. Pins red-first
+> `xtask/tests/argv_oracle.rs` (A1/A2/A3 verbatim) +
+> `crates/hbr-exec/tests/manifest.rs`; goldens `hm40_argv_capture_v1.json`
+> + `hm40_argv_report_v1.json` (generated `HBR_UPDATE_GOLDENS=1`,
+> stable in compare mode); example `xtask/examples/argv_oracle.rs`
+> (runnable on Linux); the nightly macOS job now runs the argv-oracle
+> capture + conformance diff (`.github/workflows/macos.yml`).
+> NOT-RUN by design: the real capture execution — macOS-runner-only;
+> the checked-in `tools/argv-oracle/captures/` ships EMPTY and
+> `argv-oracle diff` refuses over zero captures rather than passing
+> vacuously. Gates G0-G7 green, docs-check ok (129 milestones), tree
+> left dirty, no commits. Next: HM-41 (hbr-graph V: dynamic expansion
+> and resource-aware scheduling, depends HM-15 done) — the earliest
+> eligible row after HM-40; HM-39's and HM-40's macOS capture halves
+> ride the nightly job.
+
 # STATUS.md — hobereau handoff (session of 2026-12-09, twenty-fourth session)
 
 > Session twenty-four summary: **HM-39 shipped at T2 (status: partial
