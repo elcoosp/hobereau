@@ -61,6 +61,10 @@ pub struct ClangCompilePlan<'a> {
     pub settings: &'a BTreeMap<String, String>,
     /// The precompiled header to load (`-include-pch`), repo-relative.
     pub pch: Option<&'a str>,
+    /// The built scan-graph modules the TU consumes
+    /// (`-fmodule-file=<name>=<path>`, repo-relative; HM-42 slice 3) —
+    /// empty compiles without explicit module inputs.
+    pub module_files: &'a [(String, String)],
 }
 
 /// One `compile_commands.json` entry for editor integration and the BSP
@@ -200,6 +204,9 @@ pub fn clang_compile_argv(
     argv.push("-MD".to_owned());
     argv.push("-MF".to_owned());
     argv.push(plan.dep_file.to_owned());
+    for (name, file) in plan.module_files {
+        argv.push(format!("-fmodule-file={name}={file}"));
+    }
     argv.push("-c".to_owned());
     argv.push(plan.source.to_owned());
     argv.push("-o".to_owned());
@@ -238,6 +245,7 @@ mod tests {
                 min_os: "13.0",
                 settings: &BTreeMap::new(),
                 pch: None,
+                module_files: &[],
             },
         );
         assert_eq!(argv.first().map(String::as_str), Some("clang"));
