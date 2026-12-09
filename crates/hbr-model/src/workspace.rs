@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::dependency::DependencyKind;
 use crate::error::{ModelError, ModelResult};
-use crate::product::Platform;
+use crate::product::{Platform, Product};
 use crate::project::Project;
 use crate::provenance::ImportProvenance;
 use crate::target::Target;
@@ -78,7 +78,10 @@ impl Workspace {
                         ),
                     });
                 }
-                if target.sources.is_empty() {
+                // HM-36: aggregate targets batch dependency edges and carry
+                // no sources of their own; the invariant applies to targets
+                // that build a product.
+                if target.product != Product::Aggregate && target.sources.is_empty() {
                     return Err(ModelError::SourcesMissing {
                         target: target.name.clone(),
                     });
