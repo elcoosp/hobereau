@@ -64,6 +64,7 @@ fn demo_config(root: &Path, driver: Arc<dyn hbr_exec::ToolDriver>) -> CompileCon
         toolchain_fingerprint: "example-toolchain-fingerprint".to_owned(),
         sdk_fingerprint: Some("example-sdk-fingerprint".to_owned()),
         sdk_root: None,
+        sdk: None,
         settings_stack: None,
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
@@ -100,6 +101,7 @@ fn fake_script(root: &Path, targets: &[Target]) -> FakeDriver {
                 toolchain_fingerprint: "example-toolchain-fingerprint",
                 parse_as_library: hbr_compile::parse_as_library(target.product),
                 num_threads: None,
+                explicit_modules: false,
             },
         )
         .expect("the target's argv synthesizes");
