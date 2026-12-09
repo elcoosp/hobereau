@@ -4,11 +4,16 @@
 //! ready-queue [`Scheduler`] with a [`CacheProvider`] two-level lookup, a
 //! GNU jobserver (fifo style), fail-fast / keep-going policies and
 //! cancellation that kills process groups (HM-13), the deterministic
-//! [`plan_json`] / [`plan_dot`] dumps, and — since HM-14 (ADR-0003) — the
-//! two-key cache: a pre-key over declared inputs resolves through a bounded
-//! LRU [`ManifestStore`] of depfile-discovered inputs whose verification
-//! names the concrete key an output is cached under ([`DepfileParser`],
-//! [`DiscoveryConfig`]).
+//! [`plan_json`] / [`plan_dot`] dumps, the two-key cache: a pre-key over
+//! declared inputs resolving through a bounded LRU [`ManifestStore`] of
+//! depfile-discovered inputs whose verification names the concrete key an
+//! output is cached under (HM-14, ADR-0003), the constructive-trace re-key
+//! with rebuild reasons and persisted per-repo state (HM-15), and — since
+//! HM-41 — dynamic expansion ([`Action::expand`] after a settled run, the
+//! batches re-validated over the union graph), the [`ResourcePool`] CPU
+//! and memory caps, the critical-path priority built from recorded cost
+//! history, the seeded tie policy, and the scan-only
+//! [`Scheduler::resolve_dynamic`] pass.
 //!
 //! The journal is not this crate's: every state change is a typed
 //! [`hbr_events::Event`] emitted into an [`hbr_events::Journal`] (ADR-0007,
@@ -28,6 +33,7 @@ mod graph;
 mod jobserver;
 mod manifest;
 mod plan;
+mod resources;
 mod schedule;
 mod state;
 
@@ -45,5 +51,6 @@ pub use manifest::{
     ManifestStore,
 };
 pub use plan::{plan_dot, plan_json};
-pub use schedule::{FailurePolicy, RunReport, Scheduler};
+pub use resources::ResourcePool;
+pub use schedule::{FailurePolicy, ResolveReport, RunReport, Scheduler};
 pub use state::{ActionRecord, Reason, StateLoad, StateStore};
