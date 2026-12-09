@@ -808,6 +808,7 @@ fn wiring_swift_targets_lower_one_module_action() {
         platforms: vec![Platform::MacOs],
         headers: Vec::new(),
         phases: Vec::new(),
+        build_rules: Vec::new(),
         provenance: None,
         min_os: "13.0".to_owned(),
         sources: vec![
