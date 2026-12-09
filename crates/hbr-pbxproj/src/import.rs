@@ -317,6 +317,7 @@ fn lower_target(
         deps,
         settings,
         phases: Vec::new(),
+        build_rules: Vec::new(),
         provenance: None,
     })
 }
