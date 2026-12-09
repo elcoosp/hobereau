@@ -57,6 +57,22 @@ impl ActionGraph {
         self.actions.len()
     }
 
+    /// The sorted ids of the actions that declare a dynamic expansion
+    /// (HM-41 A2: the "dynamic expansion points" the `plan --dry-run` dump
+    /// lists and `resolve_dynamic` runs). Validation is not re-run here;
+    /// the callers validate through the normal paths.
+    #[must_use]
+    pub fn expansion_points(&self) -> Vec<ActionId> {
+        let mut points: Vec<ActionId> = self
+            .actions
+            .iter()
+            .filter(|action| action.may_expand())
+            .map(|action| action.id())
+            .collect();
+        points.sort();
+        points
+    }
+
     /// `true` when the graph has no actions.
     #[must_use]
     pub fn is_empty(&self) -> bool {
