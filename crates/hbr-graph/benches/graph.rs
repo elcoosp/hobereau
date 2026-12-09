@@ -234,9 +234,122 @@ criterion_group!(
     bench_schedule,
     bench_hm13,
     bench_hm14,
-    bench_hm15
+    bench_hm15,
+    bench_hm41
 );
 criterion_main!(benches);
+
+/// A bench expansion point (HM-41): settles once, then expands into
+/// `count` chained compile actions (each depending on the scan and the
+/// previous expanded action, so the dynamic batch exercises the
+/// incremental planning pass).
+struct BenchScan {
+    id: ActionId,
+    key: ActionKey,
+    count: usize,
+}
+
+impl BenchScan {
+    fn new(id: &str, count: usize) -> Self {
+        BenchScan {
+            id: ActionId::new(id).expect("valid id"),
+            key: key_for(id),
+            count,
+        }
+    }
+
+    fn expanded(&self, index: usize) -> std::sync::Arc<dyn Action> {
+        let id = format!("dyn-{index:02}");
+        let mut deps = vec![self.id.as_str().to_owned()];
+        if index > 0 {
+            deps.push(format!("dyn-{:02}", index - 1));
+        }
+        let deps: Vec<&str> = deps.iter().map(String::as_str).collect();
+        std::sync::Arc::new(BenchAction::new(&id, &deps))
+    }
+}
+
+impl Action for BenchScan {
+    fn id(&self) -> ActionId {
+        self.id.clone()
+    }
+
+    fn kind(&self) -> ActionKind {
+        ActionKind::custom("scan")
+    }
+
+    fn key(&self) -> ActionKey {
+        self.key.clone()
+    }
+
+    fn deps(&self) -> &[ActionId] {
+        &[]
+    }
+
+    fn may_expand(&self) -> bool {
+        true
+    }
+
+    fn expand(&self, _ctx: &ExecCtx) -> Vec<std::sync::Arc<dyn Action>> {
+        (0..self.count).map(|index| self.expanded(index)).collect()
+    }
+
+    fn run(&self, _ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
+        Ok(ActionOutput {
+            payload: self.id.as_str().as_bytes().to_vec(),
+        })
+    }
+}
+
+fn bench_hm41(c: &mut Criterion) {
+    // The dynamic run (HM-41 A1): the scan settles, its batch of 64
+    // chained compiles validates over the union graph, joins the live
+    // planning data and executes — the iteration is the whole
+    // scan + expand + run pipeline under a resource pool, the throughput
+    // counts the 65 settled actions.
+    let mut group = c.benchmark_group("graph_dynamic_hm41");
+    group.sample_size(10);
+    group.throughput(criterion::Throughput::Elements(65));
+    group.bench_function("run_scan_expand_64_pool", |b| {
+        b.iter_batched(
+            || scratch("dynamic"),
+            |cache| {
+                let provider = std::sync::Arc::new(CasCache::new(
+                    std::sync::Arc::new(CasStore::open(&cache).expect("store opens")),
+                    ActionCache::open(&cache).expect("action cache opens"),
+                )) as std::sync::Arc<dyn CacheProvider>;
+                let journal = std::sync::Arc::new(
+                    Journal::open(&cache, &BuildId::parse("bench-dynamic").expect("id"))
+                        .expect("journal"),
+                );
+                let mut graph = ActionGraph::new();
+                graph
+                    .add(std::sync::Arc::new(BenchScan::new("scan", 64)))
+                    .expect("added");
+                let report = tokio::runtime::Runtime::new()
+                    .expect("runtime")
+                    .block_on(async {
+                        Scheduler::new(
+                            std::sync::Arc::new(graph),
+                            provider,
+                            journal,
+                            4,
+                            BuildId::parse("bench-dynamic").expect("id"),
+                            &cache,
+                        )
+                        .with_pool(hbr_graph::ResourcePool::new(4, 8_000))
+                        .run()
+                        .await
+                        .expect("runs")
+                    });
+                assert!(report.is_success(), "bench run succeeds");
+                assert_eq!(report.expanded, 64, "the batch landed");
+            },
+            criterion::BatchSize::LargeInput,
+        );
+    });
+    group.finish();
+}
 
 /// A bench producer: a preimage over one fake input, payload = its id.
 struct BenchProducer {
