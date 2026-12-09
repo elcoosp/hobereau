@@ -755,6 +755,7 @@ dependencies = [
  "hbr-diag",
  "hbr-fixtures",
  "hbr-model",
+ "hbr-xcconfig",
  "proptest",
  "serde",
  "serde_json",
