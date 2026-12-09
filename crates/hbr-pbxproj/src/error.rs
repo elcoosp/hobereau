@@ -1,8 +1,8 @@
 //! The `hbr-pbxproj` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0405`…`HBR-0408` and the `HBR-30xx` block allocated by HM-35 per
-//! the ROADMAP A.5 crate table "HBR-04xx+30xx"; the platform code
-//! `HBR-0404` is owned by `hbr-model` and emitted unchanged by the
-//! importer).
+//! (`HBR-0405`…`HBR-0408`, the HM-36 lowering codes `HBR-0420`…`HBR-0425`
+//! and the `HBR-30xx` block allocated by HM-35 per the ROADMAP A.5 crate
+//! table "HBR-04xx+30xx"; the platform code `HBR-0404` is owned by
+//! `hbr-model` and emitted unchanged by the importer).
 //!
 //! Every parse-level failure carries the [`Span`] of the offending token
 //! (HM-35 A3: "Malformed input yields span-labeled diagnostics, never a
@@ -33,6 +33,22 @@ mod codes {
     pub const DEPTH_LIMIT: u16 = 3001;
     /// `HBR-3002`: the input is larger than [`ParseLimits::max_size`].
     pub const SIZE_LIMIT: u16 = 3002;
+    /// `HBR-0420`: a `PBXLegacyTarget` (external build tool) — rejected
+    /// (HM-36; ADR-0017 decision 4).
+    pub const LEGACY_TARGET: u16 = 420;
+    /// `HBR-0421`: a sourceTree kind is unknown or unresolvable.
+    pub const SOURCE_TREE: u16 = 421;
+    /// `HBR-0422`: a Swift package requirement is invalid or of an unknown
+    /// kind.
+    pub const PACKAGE_REQUIREMENT: u16 = 422;
+    /// `HBR-0423`: a cross-project container proxy does not resolve.
+    pub const CONTAINER_PROXY: u16 = 423;
+    /// `HBR-0424`: filesystem-backed lowering (synchronized enumeration,
+    /// xcconfig base configurations) is unavailable or failed.
+    pub const FILESYSTEM_LOWERING: u16 = 424;
+    /// `HBR-0425`: the `objectVersion` is outside the mapped 46-77 matrix
+    /// (ADR-0017 decision 2).
+    pub const OBJECT_VERSION: u16 = 425;
 }
 
 /// The caller-tunable parse limits (HM-35 scope: "`ParseLimits` (depth, size
@@ -124,6 +140,54 @@ pub enum PbxprojError {
         /// The offending `SDKROOT` value.
         detail: String,
     },
+    /// A `PBXLegacyTarget` (an external build tool) — rejected, never
+    /// lowered (HM-36 scope: "legacy targets rejected"; ADR-0017 decision
+    /// 4: a build tool path in a project file is a non-hermetic input P1
+    /// forbids by default).
+    #[error("legacy target rejected: {detail}")]
+    LegacyTargetRejected {
+        /// The target id, name and build tool path.
+        detail: String,
+    },
+    /// A sourceTree kind is unknown, or its path cannot render as one of
+    /// the hermetic namespaces (absolute text or a `..` escape under a
+    /// relative kind; an absolute kind with a relative path).
+    #[error("sourceTree is unresolvable: {detail}")]
+    SourceTreeUnresolvable {
+        /// What kind and path failed, and why.
+        detail: String,
+    },
+    /// A Swift package `requirement` is missing its kind, its version
+    /// field, or carries an unknown kind (ADR-0017 decision 8).
+    #[error("package requirement is invalid: {detail}")]
+    PackageRequirementInvalid {
+        /// The offending kind or missing field.
+        detail: String,
+    },
+    /// A cross-project container proxy does not resolve: a missing or
+    /// dangling `containerPortal`, a missing `remoteGlobalIDString` or
+    /// `remoteInfo` (HM-36 A4: resolve or yield a typed diagnostic).
+    #[error("container proxy is unresolvable: {detail}")]
+    ContainerProxyUnresolvable {
+        /// The proxy id and the broken field.
+        detail: String,
+    },
+    /// Filesystem-backed lowering (synchronized-folder enumeration, xcconfig
+    /// base configuration loading) is unavailable — no project root — or
+    /// failed on a real read (missing folder, unreadable entry).
+    #[error("filesystem-backed lowering failed: {detail}")]
+    FilesystemLoweringUnavailable {
+        /// What could not be read, and why.
+        detail: String,
+    },
+    /// The document's `objectVersion` is missing or outside the mapped
+    /// 46-77 matrix (ADR-0017 decision 2: the object semantics of an
+    /// unmapped version cannot be promised).
+    #[error("objectVersion is unmapped: {detail}")]
+    ObjectVersionUnmapped {
+        /// The offending (or missing) version.
+        detail: String,
+    },
 }
 
 impl PbxprojError {
@@ -131,10 +195,13 @@ impl PbxprojError {
     ///
     /// Codes (append-only registry, `crates/hbr-diag/registry.toml`):
     /// `HBR-0405` parse, `HBR-0406` document, `HBR-0407` object,
-    /// `HBR-0408` product type, `HBR-0404` platform (`hbr-model` owner),
-    /// `HBR-3001` depth limit, `HBR-3002` size limit (the `HBR-30xx` block
-    /// allocated by HM-35). Parse-level variants carry exactly one primary
-    /// label over the offending span.
+    /// `HBR-0408` product type, `HBR-0420` legacy target, `HBR-0421`
+    /// sourceTree, `HBR-0422` package requirement, `HBR-0423` container
+    /// proxy, `HBR-0424` filesystem-backed lowering, `HBR-0425`
+    /// objectVersion (the HM-36 lowering codes), `HBR-0404` platform
+    /// (`hbr-model` owner), `HBR-3001` depth limit, `HBR-3002` size limit
+    /// (the `HBR-30xx` block allocated by HM-35). Parse-level variants
+    /// carry exactly one primary label over the offending span.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -185,6 +252,12 @@ impl PbxprojError {
                 "phase 1 targets macOS only (docs/ARCHITECTURE.md §1 non-goals)",
                 detail.clone(),
             ),
+            PbxprojError::LegacyTargetRejected { .. }
+            | PbxprojError::SourceTreeUnresolvable { .. }
+            | PbxprojError::PackageRequirementInvalid { .. }
+            | PbxprojError::ContainerProxyUnresolvable { .. }
+            | PbxprojError::FilesystemLoweringUnavailable { .. }
+            | PbxprojError::ObjectVersionUnmapped { .. } => lowering_diagnostic(self),
         };
         let diagnostic = Diagnostic::new(Code::new(code), message, remediation)
             .with_context("origin", "hbr-pbxproj")
@@ -210,13 +283,76 @@ impl PbxprojError {
             PbxprojError::InvalidDocument { .. }
             | PbxprojError::InvalidObject { .. }
             | PbxprojError::UnsupportedProductType { .. }
-            | PbxprojError::UnsupportedPlatform { .. } => diagnostic,
+            | PbxprojError::UnsupportedPlatform { .. }
+            | PbxprojError::LegacyTargetRejected { .. }
+            | PbxprojError::SourceTreeUnresolvable { .. }
+            | PbxprojError::PackageRequirementInvalid { .. }
+            | PbxprojError::ContainerProxyUnresolvable { .. }
+            | PbxprojError::FilesystemLoweringUnavailable { .. }
+            | PbxprojError::ObjectVersionUnmapped { .. } => diagnostic,
         }
     }
 }
 
 /// Convenience alias for `hbr-pbxproj` results.
 pub type PbxprojResult<T> = Result<T, PbxprojError>;
+
+/// The HM-36 lowering diagnostics (`HBR-0420`…`HBR-0425`; ADR-0017
+/// decisions 4-9) — split from [`PbxprojError::diagnostic`] to keep every
+/// function under the workspace's function-length bound.
+fn lowering_diagnostic(error: &PbxprojError) -> (u16, String, &'static str, String) {
+    let (code, message, remediation, detail) = match error {
+        PbxprojError::LegacyTargetRejected { detail } => (
+            codes::LEGACY_TARGET,
+            format!("legacy target rejected: {detail}"),
+            "rebuild the target as a native or aggregate target inside the hermetic model; \
+             external build tools need the trust model (HM-52) and stay rejected until then",
+            detail.clone(),
+        ),
+        PbxprojError::SourceTreeUnresolvable { detail } => (
+            codes::SOURCE_TREE,
+            format!("sourceTree is unresolvable: {detail}"),
+            "write one of the documented sourceTree kinds (\"\", \"<group>\", SOURCE_ROOT, \
+             BUILT_PRODUCTS_DIR, SDKROOT, DEVELOPER_DIR, \"<absolute>\") with a path inside \
+             its root; unknown kinds fail closed, never silently skip",
+            detail.clone(),
+        ),
+        PbxprojError::PackageRequirementInvalid { detail } => (
+            codes::PACKAGE_REQUIREMENT,
+            format!("package requirement is invalid: {detail}"),
+            "write one of the documented requirement kinds (exactVersion, range, branch, \
+             upToNextMajorVersion, upToNextMinorVersion, minimumVersion) with the matching \
+             version field; unknown kinds fail closed",
+            detail.clone(),
+        ),
+        PbxprojError::ContainerProxyUnresolvable { detail } => (
+            codes::CONTAINER_PROXY,
+            format!("container proxy is unresolvable: {detail}"),
+            "a cross-project dependency needs a PBXContainerItemProxy whose containerPortal \
+             names the other project's file reference in this document and whose \
+             remoteGlobalIDString and remoteInfo are set",
+            detail.clone(),
+        ),
+        PbxprojError::FilesystemLoweringUnavailable { detail } => (
+            codes::FILESYSTEM_LOWERING,
+            format!("filesystem-backed lowering failed: {detail}"),
+            "synchronized folders and xcconfig base configurations are disk-backed: lower \
+             with a project root (import_project) and make sure the referenced paths are \
+             readable and inside the root",
+            detail.clone(),
+        ),
+        PbxprojError::ObjectVersionUnmapped { detail } => (
+            codes::OBJECT_VERSION,
+            format!("objectVersion is unmapped: {detail}"),
+            "the document's objectVersion must sit in the mapped 46-77 matrix (ADR-0017); \
+             re-open the project in a supported Xcode or pin the version the toolchain wrote",
+            detail.clone(),
+        ),
+        // Only the lowering variants reach this helper.
+        _ => unreachable!(),
+    };
+    (code, message, remediation, detail)
+}
 
 #[cfg(test)]
 mod tests {
