@@ -47,6 +47,9 @@ pub(crate) mod codes {
     /// `HBR-0617`: a clang module scan entry carries no recorded command
     /// line to replay (HM-42; the PCM argv is the scanner's recording).
     pub const PCM_COMMAND_LINE_MISSING: u16 = 617;
+    /// `HBR-0618`: an SDK-external module the `@sdk` seam cannot cover
+    /// (HM-42 slice 2; fail closed when no identity covers the module).
+    pub const SDK_EXTERNAL_UNRESOLVED: u16 = 618;
 }
 
 /// Errors raised by `hbr-compile` while planning and running compile
@@ -171,6 +174,15 @@ pub enum CompileError {
         /// The offending module name.
         detail: String,
     },
+    /// An SDK-external module the `@sdk` seam cannot cover: a recorded
+    /// path inside neither the worktree root nor the probed SDK root, or
+    /// an unusable probed SDK (HM-42 slice 2; fail closed — no identity
+    /// covers the module, so no key or flag is offered).
+    #[error("sdk external module is unresolved: {detail}")]
+    SdkExternalUnresolved {
+        /// The module name and the uncovered path or probe failure.
+        detail: String,
+    },
 }
 
 impl CompileError {
@@ -185,14 +197,16 @@ impl CompileError {
     /// `HBR-0613` invalid module product bundle, `HBR-0614` the swift-only
     /// builder met a non-swift module, `HBR-0615` unknown scan kind,
     /// `HBR-0616` conflicting module definitions, `HBR-0617` clang module
-    /// without a recorded command line.
+    /// without a recorded command line, `HBR-0618` an uncovered SDK
+    /// external.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
             CompileError::ModuleBuilderKindUnsupported { .. }
             | CompileError::ScanKindUnknown { .. }
             | CompileError::ModuleDefinitionConflict { .. }
-            | CompileError::PcmCommandLineMissing { .. } => hm42_diagnostic(self),
+            | CompileError::PcmCommandLineMissing { .. }
+            | CompileError::SdkExternalUnresolved { .. } => hm42_diagnostic(self),
             CompileError::KeyInvalid { .. }
             | CompileError::SourceUnsupported { .. }
             | CompileError::SettingUnresolved { .. }
@@ -355,6 +369,15 @@ fn hm42_diagnostic(error: &CompileError) -> (u16, String, String, String) {
             format!("clang module scan entry carries no command line: {detail}"),
             "the PCM build replays the scanner-recorded command line (details.clang.\
              commandLine); regenerate the scan with a current swift toolchain (HM-42)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        CompileError::SdkExternalUnresolved { detail } => (
+            codes::SDK_EXTERNAL_UNRESOLVED,
+            format!("sdk external module is unresolved: {detail}"),
+            "probe the SDK with hbr-toolchain and pass it in the compile config, or \
+             regenerate the scan with a current swift toolchain (HM-42); a path covered \
+             by neither the worktree root nor the probed SDK root refuses the run"
                 .to_owned(),
             detail.clone(),
         ),
