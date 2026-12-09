@@ -193,6 +193,7 @@ pub fn lower_package(
             deps,
             settings: lower_settings(decl, tools)?,
             phases: Vec::new(),
+            build_rules: Vec::new(),
             provenance: None,
         });
     }
