@@ -1,3 +1,190 @@
+# STATUS.md — hobereau handoff (session of 2026-12-09, twenty-third session)
+
+> Session twenty-three summary: **HM-38 shipped** (hbr-pbxproj IV:
+> workspaces, schemes, destinations — the plan row `workspace_scheme`,
+> milestone `milestones/HM-38.md`, front matter `crates: [hbr-pbxproj]`,
+> `depends_on: [HM-36]`, size M, tier T1/T2, Diagnostic blocks
+> `HBR-04xx+30xx`). The typed records landed FIRST (the HM-37 pattern):
+> `crates/hbr-model/src/scheme.rs` — `Scheme`
+> (name/version/last_upgrade_version/implicit/build/test/launch/archive),
+> `BuildAction` + `SchemeBuildEntry` + `BuildableRef` (blueprint,
+> buildable_name, blueprint_name, referenced_container — derived schemes
+> carry empty blueprint fields because the model `Target` knows neither
+> the pbxproj id nor the product file name), `BuildFor` as a BIT MASK
+> with `allows(SchemeAction)` (five `bool`s are one state; the same for
+> `Sanitizers`/`SanitizerKind` with `enabled(kind)`), `Testable`,
+> `TestAction` (testables/args/env/coverage/sanitizers),
+> `LaunchAction` (runnable/macro-expansion/args/env/sanitizers),
+> `ArchiveAction`, `CommandLineArgument`, `EnvironmentVariable` and
+> `DestinationSpec` (the parsed record + the canonical `render()`).
+> `Workspace.schemes` is additive (the `build_rules` rule: no `schemes`
+> key in the dump unless a scheme lowers; the HM-18 golden passes
+> byte-identical). The importer: a new in-house depth-limited XML
+> parser (`src/xml.rs` — the milestone names no XML dependency; the
+> `HBR-3001`/`HBR-3002` ParseLimits ride it; entities, CDATA, comments,
+> never-panic), `src/workspace_doc.rs` (A1: `import_workspace` resolves
+> the four `location` schemas — group anchors at the workspace dir,
+> container/self at the container root, absolute verbatim-never-
+> tokenized — nested groups chain their `group:` base; unknown schemas
+> and `..` escapes fail closed `HBR-0432`; unknown elements `HBR-0431`),
+> `src/scheme_doc.rs` (A2/A4: `import_scheme` lowers Build/Test/Launch/
+> Archive into the typed records — unknown action elements are RECORDED
+> in `SchemeReport::unknown_actions` (ADR-0017 decision-3 precedent),
+> unknown attributes tolerated, off-grammar booleans and missing
+> load-bearing attributes fail closed `HBR-0434`; `scheme_build_order`
+> orders one action's entries by the target-kind dependency graph over a
+> sorted-ready Kahn sort — implicit dependencies build even when their
+> own flag is off — refusing unknown entries `HBR-0429` and cycles
+> `HBR-0430`; `implicit_schemes` applies Xcode's autocreation rules —
+> one scheme per target named after it with the single all-flags entry,
+> the TEST_HOST hosted-testables rule grafting a unit-test bundle into
+> its host's TestAction (the host is the `.app` segment of TEST_HOST,
+> matched case-insensitively), a test bundle's own scheme tests itself
+> (Apple's archived UnitTesting-guide statement), launch only for
+> Application products, archive (`Release`) for everything — schemes
+> sorted by name; `import_schemes_in` walks ONLY
+> xcshareddata/xcschemes/*.xcscheme — xcuserdata ignored by default,
+> scope-pinned), and `src/destination.rs` (A3: `parse_destination` —
+> comma-separated key=value pairs, one layer of single quotes stripped,
+> the seven mapped keys platform/variant/arch/device/name/id/OS
+> case-sensitive plus `generic/platform=<p>` which must ride alone;
+> unknown keys fail closed `HBR-0435` naming the key, malformed pairs
+> (no `=`, empty value, duplicate key, mixed generic) fail closed
+> `HBR-0436`; platform VALUES ride verbatim — the typed platform set is
+> HM-66's). Registry: `HBR-0429..0436` appended to the hbr-pbxproj
+> block (179 constants after `cargo xtask codegen`; nothing renumbered;
+> the model 04xx block 0401..0419 was already exhausted, which is why
+> the scheme-order diagnostics live in the pbxproj block). The red-first
+> pins `tests/hm38_pins.rs` (A1-A4 quoted verbatim; captured RED as 10
+> unresolved v2-API errors before any implementation), the golden
+> `tests/golden/hm38_scheme_v1.json` (the imported scheme + the three
+> implicit schemes + a parsed destination in one schema-versioned dump;
+> generated `HBR_UPDATE_GOLDENS=1`, verified stable in compare mode),
+> example `scheme_dump.rs` (the full capability plus the HBR-0432/0433/
+> 0434/0435 refusals live). No bench — the milestone names no
+> performance budget. The v1/v2 contracts hold: HM-35 parser pins,
+> HM-36 import pins and the HM-37 phase pins pass unchanged. Evidence
+> sources: the location prefixes from the `XcodeProj` library
+> (`XCWorkspaceDataElementLocationType.swift`: group, container,
+> absolute, current(self), developer, catch-all), the destination keys
+> from real xcodebuild output renderings (`{ platform:iOS Simulator,
+> OS:latest, name:iPhone 6 }`) and the Openbakery parameter docs
+> (platform/name/id/arch/OS), the autocreation statements from Apple's
+> archived UnitTesting guide ("Xcode creates a scheme configured to run
+> the unit tests in that target") and the per-target-scheme articles.
+> Gates G0-G7 green (`cargo xtask gates` exit 0; G7 on +1.90.0),
+> docs-check ok (129 milestones), allow/expect grep empty; tree left
+> dirty, no commits; `ship validate` run on the dirty tree. Next
+> milestone: **HM-40** is the next eligible non-hardware row in B.2
+> order ONLY after HM-38 (done) — but HM-39 (settings-parity oracle)
+> sits between them and is hardware-gated (HM-33's macOS corpus job);
+> per C.1's skip rule take the next eligible row whose depends_on are
+> done IN CODE: **HM-40** depends HM-37+HM-25+HM-26+HM-33+HM-07 — HM-33
+> is macOS-gated for its A3 pin, so a session should either do HM-40's
+> T1/T2 half or skip to the next fully-eligible row (HM-41 hbr-graph V
+> depends HM-15 — done). Read HM-40.md first, then decide honestly and
+> record the choice in the PR body.
+
+## What was completed this session (session twenty-three)
+
+One milestone (all three slices), full TDD per pin, all gates green,
+tree dirty:
+
+- **HM-38 — hbr-pbxproj IV: workspaces, schemes, destinations**
+  (`milestones/HM-38.md`):
+  - Slice a (model records): `crates/hbr-model/src/scheme.rs` (the
+    typed scheme/destination records, the two bit-masked flag bundles),
+    `Workspace.schemes` + `with_scheme` + the additive dump field and
+    its rendering (`scheme_json`/`buildable_ref_json`/`arguments_json`/
+    `environment_json`/`sanitizers_json`), the crate-doc update.
+  - Slice b (importer): `src/xml.rs` (the XML substrate),
+    `src/workspace_doc.rs` (A1), `src/scheme_doc.rs` (A2/A4),
+    `src/destination.rs` (A3), `src/error.rs` (8 variants +
+    `hm38_diagnostic`), `src/lib.rs` (exports + the DAG doc fix naming
+    `hbr-xcconfig`).
+  - Slice c (surface): registry `HBR-0429..0436` + codegen (179),
+    `tests/hm38_pins.rs` (9 tests: A1-A4 + the storage/xcuserdata scope
+    + the unhosted-testable negative + the additive-dump contract +
+    the golden), `tests/golden/hm38_scheme_v1.json`, example
+    `scheme_dump.rs`.
+
+## Architectural decisions made
+
+- **Records in hbr-model, parsing in hbr-pbxproj** (the HM-37
+  `LinkFlags` pattern): P5 keeps importer types past the model boundary;
+  the scheme records are pure data so hbr-test (HM-91) and hbr-device
+  (HM-88) consume them without seeing XML.
+- **Build-order semantics live in the importer**: the model's 04xx
+  block is exhausted (0401..0419), so `HBR-0429` (entry unknown) and
+  `HBR-0430` (order cycle) live in the pbxproj block the milestone owns.
+- **`BuildFor`/`Sanitizers` are masks, not five `bool` fields**: one
+  state, honest under `clippy::struct_excessive_bools` without any
+  suppression; accessors keep the JSON dump shape identical to what
+  named fields would render.
+- **Fail-closed where the crate is fail-closed**: unknown workspace
+  location schemas and `..` escapes (`HBR-0432`, the sourceTree rule),
+  unknown destination keys (`HBR-0435`); recorded-not-fatal where the
+  crate records (unknown scheme action elements, the unknown-isa
+  precedent); tolerated where the data is Xcode's own UI metadata
+  (unknown attributes).
+- **Platform values ride verbatim** in destinations: future Xcode
+  releases add platform strings; the closed set is HM-66's. Unknown KEYS
+  still fail closed (the pin's letter).
+
+## Gate state (verified this session)
+
+- `cargo xtask gates` — G0 fmt, G1 clippy pedantic (`-D warnings -W
+  clippy::pedantic`, 0 warnings), G2 `test --workspace --all-features`
+  (922 passed / 0 failed / 5 ignored), G3 `test --workspace --benches`,
+  G4 `cargo deny check licenses bans`, G5 registry r0, G6 docs build
+  (`-D warnings`), G7 `cargo +1.90 check --workspace --all-targets` —
+  all green, exit 0.
+- allow/expect grep (`#\!?[(allow|expect|cfg_attr(...allow`) over src/,
+  crates/, tests/, benches/, examples/, build.rs, xtask/src: EMPTY. The
+  only lint relaxation remains the workspace `[lints.clippy]`
+  `result_large_err` allow with its rationale comment.
+- `cargo xtask docs-check`: ok (129 milestones, 129 index rows).
+- Example: `cargo run -p hbr-pbxproj --example scheme_dump` exit 0.
+- Benches: none added (no budget row in the milestone); the existing
+  `pbxproj_parse` benches unchanged and green.
+
+## Explicitly left undone (next milestones)
+
+- **HM-39** (settings-parity oracle) is hardware-gated (needs HM-33's
+  macOS corpus job) — skipped per C.1.
+- **HM-40** (argv conformance) depends HM-33's macOS fixtures for its
+  real-tool half; its T1/T2 pins may be doable — read the milestone
+  first and decide honestly.
+- **HM-41** (hbr-graph V: dynamic expansion, resource-aware scheduling)
+  depends HM-15 (done) — the next fully-eligible row if HM-40's pins
+  need the macOS job.
+- HM-54 will consume `import_workspace`'s resolutions for the import
+  report; the `group:../` escape policy (fail-closed today) is recorded
+  as drift for that milestone to decide.
+
+## Where the next session should start
+
+1. Set `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `ROADMAP.md` Part C, then
+   `milestones/HM-40.md` (or HM-41) fully — inventory what exists vs the
+   pins (quote each pin verbatim and mark done/partial/missing first).
+   The HM-38 pattern (`tests/hm38_pins.rs`, RED first) is the model.
+2. First micro-step (TDD red): create the pins test quoting the
+   milestone's pins; the not-yet-implemented ones must fail before any
+   change lands.
+3. Registry: next hbr-pbxproj codes continue the 0437..0499 range
+   (`grep -c 'code = "HBR-' crates/hbr-diag/registry.toml` = 179).
+4. Gates before handoff: fmt, clippy pedantic (`-D warnings -W
+   clippy::pedantic`), `cargo test --workspace --all-features`,
+   `cargo test --workspace --benches`, the allow/expect grep, the doc
+   build, `cargo +1.90 check --workspace --all-targets`,
+   `cargo deny check licenses bans`, `cargo xtask docs-check`, run every
+   touched example once. Leave the tree dirty; refresh `ship.toml` (one
+   [[commit]] per dirty file, `base_commit` = `git rev-parse HEAD`),
+   `.github/pr-body.md`, and this file. Zip = full tracked tree +
+   explicit untracked enumeration (never
+   `git ls-files --others --exclude-standard` alone).
+
 # STATUS.md — hobereau handoff (session of 2026-12-09, twenty-second session)
 
 > Session twenty-two summary: **HM-37 shipped** (hbr-pbxproj III: build
