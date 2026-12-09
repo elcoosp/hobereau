@@ -208,6 +208,10 @@ pub fn target_compile_plan(
                 dep_file: format!("build/{}/{stem}.d", target.name),
                 platform: platform.clone(),
                 min_os: min_os.clone(),
+                // HM-42 slice 3: target-level TU module wiring rides the
+                // callers that hold the workspace scan graph (HM-43+);
+                // the plan-level factory compiles without module inputs.
+                modules: Vec::new(),
             };
             let action = clang_action(config, &unit)?;
             objects.push(ObjectArtifact {
@@ -233,6 +237,9 @@ pub fn target_compile_plan(
                 settings: settings.clone(),
                 parse_as_library: parse_as_library(target.product),
                 num_threads: None,
+                // HM-42 slice 3: target-level TU module wiring rides the
+                // callers that hold the workspace scan graph (HM-43+).
+                module_inputs: Vec::new(),
             };
             let action = swiftc_action(config, &unit)?;
             objects.extend(action.objects().iter().map(|path| ObjectArtifact {
