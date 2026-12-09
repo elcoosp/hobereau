@@ -644,6 +644,12 @@ pub const COMPILE_PCM_COMMAND_LINE_MISSING: u16 = 617;
 pub const COMPILE_PCM_COMMAND_LINE_MISSING_MESSAGE: &str =
     "clang module scan entry carries no command line: {detail}";
 
+/// `HBR-0618` message template.
+pub const COMPILE_SDK_EXTERNAL_UNRESOLVED: u16 = 618;
+/// The message template of `HBR-0618` from the registry.
+pub const COMPILE_SDK_EXTERNAL_UNRESOLVED_MESSAGE: &str =
+    "sdk external module is unresolved: {detail}";
+
 /// `HBR-0701` message template.
 pub const LINK_REQUEST_INVALID: u16 = 701;
 /// The message template of `HBR-0701` from the registry.
