@@ -808,6 +808,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbr-xcconfig"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "hbr-diag",
+ "hbr-fixtures",
+ "hbr-model",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
