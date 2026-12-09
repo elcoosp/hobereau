@@ -49,6 +49,7 @@ fn tu_pattern(root: &Path, settings: &BTreeMap<String, String>, source: &str) ->
             min_os: "13.0",
             settings,
             pch: None,
+            module_files: &[],
         },
     );
     let end = argv
@@ -254,6 +255,7 @@ fn fragment_and_diagnostics_demo(root: &Path, config: &CompileConfig) {
             dep_file: "build/App/src/main.d".to_owned(),
             platform: "macos".to_owned(),
             min_os: "13.0".to_owned(),
+            modules: Vec::new(),
         },
     )
     .expect("the unit plans");
