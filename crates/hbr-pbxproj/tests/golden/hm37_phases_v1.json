@@ -1,0 +1,86 @@
+{
+  "projects": [
+    {
+      "name": "App",
+      "provenance": {
+        "importer": "pbxproj",
+        "source": null,
+        "spans": {}
+      },
+      "settings": {
+        "SDKROOT": "macosx"
+      },
+      "targets": [
+        {
+          "build_rules": [
+            {
+              "compiler_spec": "com.apple.xcode.tools.shell.compiler",
+              "file_patterns": null,
+              "file_type": null,
+              "input_files": [],
+              "name": "Gen",
+              "output_files": [],
+              "script": "./gen.sh\n",
+              "trusted": false
+            }
+          ],
+          "deps": [],
+          "headers": [],
+          "min_os": "13.0",
+          "name": "App",
+          "phases": [
+            {
+              "files": {
+                "@repo/src/app/main.swift": {
+                  "attributes": [],
+                  "compiler_flags": "-O2"
+                }
+              },
+              "inputs": [
+                "@repo/src/app/main.swift"
+              ],
+              "kind": "sources"
+            },
+            {
+              "destination": {
+                "subpath": "PlugIns/Extra",
+                "token": "plugins"
+              },
+              "inputs": [],
+              "kind": "copy-files"
+            },
+            {
+              "inputs": [],
+              "kind": "script",
+              "script": {
+                "input_file_lists": null,
+                "input_paths": [
+                  "in.stencil"
+                ],
+                "name": "SwiftGen",
+                "output_file_lists": null,
+                "output_paths": [
+                  "out.swift"
+                ],
+                "run_only_for_deployment_postprocessing": false,
+                "shell_script": "swiftgen run\n",
+                "trusted": false
+              }
+            }
+          ],
+          "platforms": [
+            "macos"
+          ],
+          "product": "Application",
+          "provenance": null,
+          "resources": [],
+          "settings": {},
+          "sources": [
+            "@repo/src/app/main.swift"
+          ]
+        }
+      ]
+    }
+  ],
+  "schema_version": "hbr-model-workspace/v1"
+}
