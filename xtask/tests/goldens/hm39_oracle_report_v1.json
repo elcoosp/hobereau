@@ -1,0 +1,22 @@
+{
+  "allowlisted": 1,
+  "command": "oracle-diff",
+  "coverage_percent": 40,
+  "improvements": [],
+  "keys_compared": 5,
+  "matched": 2,
+  "parity": true,
+  "ratcheted": 3,
+  "regressions": [],
+  "schema": "settings-oracle-report-v1",
+  "tuples": [
+    {
+      "allowlisted": 1,
+      "keys_compared": 5,
+      "matched": 2,
+      "ratcheted": 3,
+      "tuple": "hello-macos-app-debug"
+    }
+  ],
+  "tuples_checked": 1
+}
