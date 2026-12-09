@@ -47,6 +47,11 @@ pub struct CompileConfig {
     /// The probed SDK root (`-isysroot`); `None` compiles without a
     /// sysroot flag (T2 fakes, Linux hosts without a probed SDK).
     pub sdk_root: Option<PathBuf>,
+    /// The probed SDK (HM-17 `Sdk::open`): when present, SDK-external
+    /// modules of the scan graph resolve through it (HM-42 slice 2, the
+    /// `@sdk` seam) — a recorded interface inside the SDK root rides the
+    /// importers' argv, keyed by the SDK fingerprint.
+    pub sdk: Option<Arc<hbr_toolchain::Sdk>>,
     /// The composed settings stack for the target wiring: when `Some`,
     /// `target_compile_actions` expands the known C settings through it;
     /// when `None`, the target's own settings layer is the stack (callers
@@ -86,6 +91,10 @@ pub struct ClangUnit {
     pub platform: String,
     /// The minimum deployment OS (`"13.0"`).
     pub min_os: String,
+    /// The built scan-graph modules the TU consumes (HM-42 slice 3): the
+    /// argv loads their PCM/interface files and the key carries their
+    /// action keys (A1's TU half). Empty compiles without them.
+    pub modules: Vec<TuModuleInput>,
 }
 
 /// The precompiled-header input one clang unit loads: the `.pch` path plus
@@ -122,6 +131,23 @@ pub struct PchUnit {
     pub settings: BTreeMap<String, String>,
 }
 
+/// One built scan-graph module a translation unit consumes (HM-42 slice 3,
+/// A1's TU half): the module name, the deterministic output file the TU
+/// loads (`-fmodule-file=`) and the owning module action's key, which
+/// rides the TU's key so a dependency PCM/interface change propagates to
+/// exactly the dependent TUs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TuModuleInput {
+    /// The module name (`"shared_core"`).
+    pub name: String,
+    /// The module build's deterministic output file, repo-relative (the
+    /// clang PCM `build/modules/<name>.pcm` or the swift interface
+    /// `build/<name>/<name>.swiftmodule`).
+    pub file: String,
+    /// The key of the module build action that produces [`file`].
+    pub key: ActionKey,
+}
+
 /// One swift module compile unit (HM-25): the whole module — every source
 /// rides one batch/WMO invocation, keyed by the sorted source digests —
 /// plus the model-derived swift configuration the synthesis consumes.
@@ -149,6 +175,10 @@ pub struct SwiftUnit {
     /// Whole-module compile parallelism (`-num-threads`); `None` omits the
     /// flag.
     pub num_threads: Option<usize>,
+    /// The built scan-graph modules the TU consumes (HM-42 slice 3): the
+    /// argv loads their PCM/interface files through `-Xcc -fmodule-file=`
+    /// and the key carries their action keys. Empty compiles without them.
+    pub module_inputs: Vec<TuModuleInput>,
 }
 
 /// A clang compile action (`HBR` domain `clang`, HM-24): invokes the
@@ -164,6 +194,7 @@ pub struct ClangAction {
     root: PathBuf,
     source: String,
     out_path: PathBuf,
+    deps: Vec<ActionId>,
     driver: Arc<dyn ToolDriver>,
 }
 
@@ -199,6 +230,7 @@ pub struct SwiftcAction {
     map_content: String,
     objects: Vec<String>,
     interface: Option<String>,
+    deps: Vec<ActionId>,
     driver: Arc<dyn ToolDriver>,
 }
 
@@ -223,6 +255,7 @@ pub struct SwiftModuleAction {
     id: ActionId,
     key: ActionKey,
     argv: Vec<String>,
+    normalized: Vec<ArgToken>,
     env_path: String,
     root: PathBuf,
     out_path: PathBuf,
@@ -449,6 +482,28 @@ impl ScanAction {
     pub fn argv(&self) -> &[String] {
         &self.argv
     }
+
+    /// The scan-cache-policy key: source digests, scan flags and SDK
+    /// identity (HM-42 Scope: "scan cached by sources, flags and SDK").
+    #[must_use]
+    pub fn key(&self) -> ActionKey {
+        self.key.clone()
+    }
+
+    /// Runs the scanner through the driver seam and parses the settled
+    /// stdout into the graph (the shared core of [`Action for
+    /// ScanAction::run`] and the HM-41 workspace-scan expansion point).
+    pub(crate) fn scan(&self, ctx: &ExecCtx) -> Result<ModuleScanGraph, Diagnostic> {
+        let response = invoke(&self.argv, &self.env_path, &self.root, &*self.driver, ctx)?;
+        let response = expect_ok(response, "swift-frontend", &self.root)?;
+        let stdout = String::from_utf8(response.stdout).map_err(|e| {
+            CompileError::ScanOutputInvalid {
+                detail: format!("scanner stdout is not UTF-8: {e}"),
+            }
+            .diagnostic()
+        })?;
+        crate::parse_scan_dependencies(&stdout).map_err(|e| e.diagnostic())
+    }
 }
 
 impl SwiftModuleAction {
@@ -456,6 +511,15 @@ impl SwiftModuleAction {
     #[must_use]
     pub fn argv(&self) -> &[String] {
         &self.argv
+    }
+
+    /// The key's normalized argv: the KEY argv (SDK-external
+    /// `-fmodule-file=` tokens dropped — their identity rides the
+    /// `sdk_fingerprint`) with every remaining path rewritten to `@repo`
+    /// tokens (the checkout path appears nowhere in this rendering).
+    #[must_use]
+    pub fn normalized_argv(&self) -> Vec<String> {
+        self.normalized.iter().map(render_token).collect()
     }
 }
 
@@ -609,6 +673,11 @@ pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<C
     let source_digest = digest_input(root, &source_token)?;
     inputs.insert(source_token, source_digest);
 
+    let module_files: Vec<(String, String)> = unit
+        .modules
+        .iter()
+        .map(|input| (input.name.clone(), input.file.clone()))
+        .collect();
     let argv = clang_compile_argv(
         root,
         config.sdk_root.as_deref(),
@@ -620,13 +689,20 @@ pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<C
             min_os: &unit.min_os,
             settings: &unit.settings,
             pch: unit.pch.as_ref().map(|pch| pch.path.as_str()),
+            module_files: &module_files,
         },
     );
     let mut settings = base_settings(&unit.module_name, &unit.platform, &unit.min_os);
     if let Some(pch) = &unit.pch {
         settings.insert("pch".to_owned(), pch.key.to_string());
     }
-    let key_side = key_argv(&argv, &["-isysroot"]);
+    // HM-42 slice 3 (A1's TU half): the TU's key carries every consumed
+    // module action's key, so a dependency PCM/interface change propagates
+    // to exactly the dependent TUs.
+    for module in &unit.modules {
+        settings.insert(format!("dep:{}", module.name), module.key.to_string());
+    }
+    let key_side = key_argv(&argv, &["-isysroot"], root);
     let key = build_key(config, Domain::Clang, &key_side, inputs, settings)?;
     let rewriter = KeyRewriter::new(root);
     let normalized = rewriter
@@ -635,6 +711,13 @@ pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<C
             detail: e.to_string(),
         })?;
     let id = ActionId::new(format!("clang:{}", unit.source)).expect("source ids are non-empty");
+    let deps = unit
+        .modules
+        .iter()
+        .map(|module| {
+            ActionId::new(format!("module:{}", module.name)).expect("module ids are valid")
+        })
+        .collect();
     Ok(ClangAction {
         id,
         key,
@@ -644,6 +727,7 @@ pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<C
         root: config.root.clone(),
         source: unit.source.clone(),
         out_path: PathBuf::from(&unit.out_object),
+        deps,
         driver: Arc::clone(&config.driver),
     })
 }
@@ -693,9 +777,10 @@ pub fn pch_action(config: &CompileConfig, unit: &PchUnit) -> CompileResult<PchAc
             min_os: &unit.min_os,
             settings: &unit.settings,
             pch: None,
+            module_files: &[],
         },
     );
-    let key_side = key_argv(&argv, &["-isysroot"]);
+    let key_side = key_argv(&argv, &["-isysroot"], root);
     let settings = base_settings(&unit.module_name, &unit.platform, &unit.min_os);
     let key = build_key(config, Domain::Clang, &key_side, inputs, settings)?;
     let id = ActionId::new(format!("pch:{}", unit.module_name)).expect("module ids are non-empty");
@@ -711,12 +796,16 @@ pub fn pch_action(config: &CompileConfig, unit: &PchUnit) -> CompileResult<PchAc
 }
 
 /// The key-side view of an executed argv: drops the value pairs of the
-/// named flags. The SDK root sits outside the worktree root and cannot
-/// enter a preimage (§5.2; the [`KeyRewriter`] rejects out-of-root absolute
-/// paths), so `-sdk`/`-isysroot` pairs ride out of the KEY argv and SDK
-/// identity is carried by the key's `sdk_fingerprint` — the same contract
-/// the link stage applies to `-syslibroot`.
-fn key_argv(argv: &[String], value_flags: &[&str]) -> Vec<String> {
+/// named flags, and drops single `-fmodule-file=<dep>=<path>` tokens whose
+/// path is absolute OUTSIDE the worktree root (HM-42 slice 2: the `@sdk`
+/// seam — an SDK-resolved interface is out of preimage reach, its identity
+/// rides the key's `sdk_fingerprint`). Repo-internal `-fmodule-file=`
+/// tokens (relative or root-absolute paths) stay in the preimage. The SDK
+/// root sits outside the worktree root and cannot enter a preimage (§5.2;
+/// the [`KeyRewriter`] rejects out-of-root absolute paths), so
+/// `-sdk`/`-isysroot` pairs ride out of the KEY argv too — the same
+/// contract the link stage applies to `-syslibroot`.
+fn key_argv(argv: &[String], value_flags: &[&str], root: &Path) -> Vec<String> {
     let mut out = Vec::with_capacity(argv.len());
     let mut skip = false;
     for element in argv {
@@ -726,6 +815,14 @@ fn key_argv(argv: &[String], value_flags: &[&str]) -> Vec<String> {
         }
         if value_flags.contains(&element.as_str()) {
             skip = true;
+            continue;
+        }
+        if let Some(("fmodule-file", pair)) =
+            element.strip_prefix('-').and_then(|e| e.split_once('='))
+            && let Some((_, path)) = pair.split_once('=')
+            && Path::new(path).is_absolute()
+            && !Path::new(path).starts_with(root)
+        {
             continue;
         }
         out.push(element.clone());
@@ -780,6 +877,7 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
             toolchain_fingerprint: &config.toolchain_fingerprint,
             parse_as_library: unit.parse_as_library,
             num_threads: unit.num_threads,
+            explicit_modules: unit.module_map.is_some(),
         },
     )?;
     if let Some(map) = &unit.module_map {
@@ -793,18 +891,23 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
             "-fmodule-file={module}=build/{module}/{module}.swiftmodule"
         ));
     }
+    // HM-42 slice 3: the built module inputs ride `-Xcc -fmodule-file=`
+    // (the module table's deterministic outputs) and their keys ride the
+    // TU key (A1's TU half).
+    for module in &unit.module_inputs {
+        argv.push("-Xcc".to_owned());
+        argv.push(format!("-fmodule-file={}={}", module.name, module.file));
+    }
     for source in &unit.sources {
         argv.push(source.clone());
     }
 
-    let key_side = key_argv(&argv, &["-sdk"]);
-    let key = build_key(
-        config,
-        Domain::Swiftc,
-        &key_side,
-        inputs,
-        base_settings(&unit.module_name, &unit.platform, &unit.min_os),
-    )?;
+    let mut settings = base_settings(&unit.module_name, &unit.platform, &unit.min_os);
+    for module in &unit.module_inputs {
+        settings.insert(format!("dep:{}", module.name), module.key.to_string());
+    }
+    let key_side = key_argv(&argv, &["-sdk"], root);
+    let key = build_key(config, Domain::Swiftc, &key_side, inputs, settings)?;
     let rewriter = KeyRewriter::new(root);
     let normalized = rewriter
         .rewrite_argv(&key_side)
@@ -818,6 +921,13 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
         .iter()
         .map(|source| swift_object_path(&unit.module_name, source))
         .collect();
+    let deps = unit
+        .module_inputs
+        .iter()
+        .map(|module| {
+            ActionId::new(format!("module:{}", module.name)).expect("module ids are valid")
+        })
+        .collect();
     Ok(SwiftcAction {
         id,
         key,
@@ -829,6 +939,7 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
         map_content,
         objects,
         interface: Some(interface_rel),
+        deps,
         driver: Arc::clone(&config.driver),
     })
 }
@@ -840,9 +951,12 @@ fn swift_object_path(module_name: &str, source: &str) -> String {
     format!("build/{module_name}/{stem}.o")
 }
 
-/// Builds the scan action for one module (HM-09 A1/A2): the key covers the
-/// scanned sources; `run` parses the scanner JSON and stores its canonical
-/// re-serialization.
+/// Builds the scan action for one module (HM-09 A1/A2; HM-42 slice 2 the
+/// scan-cache policy): the key covers the scanned sources, the scan flags
+/// and the SDK identity ("scan cached by sources, flags and SDK" — the
+/// source digests ride the typed inputs, the flags ride the argv tokens
+/// and the SDK rides the key's fingerprint); `run` parses the scanner JSON
+/// and stores its canonical re-serialization.
 ///
 /// # Errors
 ///
@@ -858,6 +972,7 @@ pub fn scan_action(
     config: &CompileConfig,
     module_name: &str,
     sources: &[&str],
+    flags: &[String],
 ) -> CompileResult<ScanAction> {
     let root = &config.root;
     let mut inputs = BTreeMap::new();
@@ -866,6 +981,9 @@ pub fn scan_action(
         "-frontend".to_owned(),
         "-scan-dependencies".to_owned(),
     ];
+    for flag in flags {
+        argv.push(flag.clone());
+    }
     for source in sources {
         let token = PathToken::new(source).map_err(|_| CompileError::DepPathOutside {
             path: source.to_string(),
@@ -1012,6 +1130,11 @@ pub fn module_actions(
     }
     let merged = ModuleScanGraph::from_nodes(nodes);
     let waves = merged.waves()?;
+    // The @sdk seam (HM-42 slice 2): SDK-external modules resolve through
+    // the config's probed SDK before the table builds; with no probed SDK
+    // the resolution is empty and out-of-root modules stay
+    // toolchain-resolved.
+    let sdk_externals = crate::sdk::resolve_sdk_externals(config, &merged)?;
     let map_content = module_map_file(&merged);
     let map_path_rel = "build/modules/module-map.json";
 
@@ -1028,6 +1151,7 @@ pub fn module_actions(
                         config,
                         &merged,
                         node,
+                        &sdk_externals,
                         &map_content,
                         map_path_rel,
                         &built,
@@ -1038,8 +1162,9 @@ pub fn module_actions(
                 }
                 ScanModuleKind::Clang => {
                     // SDK-external clang modules (module map outside the
-                    // root) are toolchain-resolved: no action, slice 2's
-                    // @sdk seam keys them.
+                    // root) are toolchain-resolved: no action; when a SDK
+                    // is probed the @sdk seam verified their coverage and
+                    // keys them through the SDK fingerprint.
                     let internal = node.module_map_path.as_deref().is_some_and(|p| {
                         PathToken::new(p).is_ok()
                             && node.source_files.iter().all(|s| PathToken::new(s).is_ok())
@@ -1063,16 +1188,76 @@ pub fn module_actions(
     Ok(ordered)
 }
 
+/// Maps one module's scan-graph dependencies to the [`TuModuleInput`] list
+/// its translation units consume (HM-42 slice 3): the module table builds
+/// the graph's actions, and every BUILT dependency of `module_name` (swift
+/// interface or clang PCM) contributes its deterministic output file and
+/// action key. Prebuilt externals have no build action, so they contribute
+/// nothing here (their interface digest rides the module table's importer
+/// keys); placeholders and swift-source modules likewise.
+///
+/// # Errors
+///
+/// As [`module_actions`] (the table is built to read the dependency keys).
+///
+/// # Panics
+///
+/// Only if `ActionId::new` rejects a `module:<name>` id, which cannot
+/// happen: the id prefix guarantees it is non-empty.
+pub fn target_module_inputs(
+    config: &CompileConfig,
+    graph: &ModuleScanGraph,
+    module_name: &str,
+) -> CompileResult<Vec<TuModuleInput>> {
+    let node = graph.get(module_name);
+    let Some(node) = node else {
+        return Ok(Vec::new());
+    };
+    let actions = module_actions(config, &[graph])?;
+    let by_id: BTreeMap<String, &ModuleBuildAction> = actions
+        .iter()
+        .map(|action| (action.id().as_str().to_owned(), action))
+        .collect();
+    let mut inputs = Vec::new();
+    for dep in &node.depends_on {
+        let Some(dep_node) = graph.get(dep) else {
+            continue;
+        };
+        let file = match dep_node.kind {
+            ScanModuleKind::Clang => format!("build/modules/{dep}.pcm"),
+            ScanModuleKind::Swift => format!("build/{dep}/{dep}.swiftmodule"),
+            ScanModuleKind::SwiftPrebuiltExternal
+            | ScanModuleKind::SwiftPlaceholder
+            | ScanModuleKind::SwiftSource => continue,
+        };
+        let Some(action) = by_id.get(&format!("module:{dep}")) else {
+            continue;
+        };
+        inputs.push(TuModuleInput {
+            name: dep.clone(),
+            file,
+            key: action.key(),
+        });
+    }
+    // Sorted by module name: the TU key is order-stable.
+    inputs.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(inputs)
+}
+
 /// Builds one swift module action over the merged graph (HM-42): the
 /// heritage HM-09 per-module build with the kind-aware dependency flags —
 /// built internal deps ride `-Xcc -fmodule-file=` (swift interface or
 /// clang PCM, repo-relative), repo-internal prebuilt externals ride
 /// `-fmodule-file=<name>=<path>` plus the interface digest as a key input,
-/// and the swift-driver explicit-module triple precedes the map file.
+/// SDK-external prebuilt externals ride `-fmodule-file=<name>=<abs path>`
+/// with the token dropped from the key side (SDK identity rides the
+/// fingerprint), and the swift-driver explicit-module triple precedes the
+/// map file.
 fn swift_module_action_for(
     config: &CompileConfig,
     merged: &ModuleScanGraph,
     node: &ModuleScanNode,
+    sdk_externals: &crate::sdk::SdkResolved,
     map_content: &str,
     map_path_rel: &str,
     built: &BTreeMap<String, ModuleBuildAction>,
@@ -1096,11 +1281,19 @@ fn swift_module_action_for(
             Some(ScanModuleKind::SwiftPrebuiltExternal) => {
                 let dep_node = dep_node.expect("a kind match implies a node");
                 let Some(interface) = &dep_node.module_path else {
-                    continue; // SDK-external interface: toolchain-resolved
+                    continue; // no recorded interface: toolchain-resolved
                 };
                 if let Ok(token) = PathToken::new(interface) {
                     inputs.insert(token.clone(), digest_input(root, &token)?);
                     argv.push(format!("-fmodule-file={dep}={interface}"));
+                } else if let Some(external) = sdk_externals.resolved(dep)
+                    && let Some(resolved_interface) = &external.interface
+                {
+                    // The @sdk seam: the interface sits inside the probed
+                    // SDK root. The argv carries it absolute; the KEY side
+                    // drops the token (out of preimage reach) and SDK
+                    // identity rides the key's sdk_fingerprint.
+                    argv.push(format!("-fmodule-file={dep}={resolved_interface}"));
                 }
             }
             Some(ScanModuleKind::SwiftSource) => {
@@ -1152,12 +1345,23 @@ fn swift_module_action_for(
 
     let mut settings = base_settings(name, &config.platform, &config.min_os);
     settings.extend(dep_keys);
-    let key = build_key(config, Domain::Module, &argv, inputs, settings)?;
+    // The key side drops the `-sdk` pair (none today) and the SDK-external
+    // `-fmodule-file=` tokens (out-of-root absolute); their identity rides
+    // the key's sdk_fingerprint (the §5.2 `-isysroot` contract).
+    let key_side = key_argv(&argv, &["-sdk"], root);
+    let key = build_key(config, Domain::Module, &key_side, inputs, settings)?;
+    let rewriter = KeyRewriter::new(root);
+    let normalized = rewriter
+        .rewrite_argv(&key_side)
+        .map_err(|e| CompileError::KeyInvalid {
+            detail: e.to_string(),
+        })?;
     let id = ActionId::new(format!("module:{name}")).expect("module ids are valid");
     Ok(SwiftModuleAction {
         id,
         key,
         argv,
+        normalized,
         env_path: config.env_path.clone(),
         root: config.root.clone(),
         out_path: PathBuf::from(&out_rel),
@@ -1260,7 +1464,7 @@ impl Action for ClangAction {
     }
 
     fn deps(&self) -> &[ActionId] {
-        &[]
+        &self.deps
     }
 
     fn run(&self, ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
@@ -1310,7 +1514,7 @@ impl Action for SwiftcAction {
     }
 
     fn deps(&self) -> &[ActionId] {
-        &[]
+        &self.deps
     }
 
     fn run(&self, ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
@@ -1351,15 +1555,7 @@ impl Action for ScanAction {
     }
 
     fn run(&self, ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
-        let response = invoke(&self.argv, &self.env_path, &self.root, &*self.driver, ctx)?;
-        let response = expect_ok(response, "swift-frontend", &self.root)?;
-        let stdout = String::from_utf8(response.stdout).map_err(|e| {
-            CompileError::ScanOutputInvalid {
-                detail: format!("scanner stdout is not UTF-8: {e}"),
-            }
-            .diagnostic()
-        })?;
-        let graph = crate::parse_scan_dependencies(&stdout).map_err(|e| e.diagnostic())?;
+        let graph = self.scan(ctx)?;
         Ok(ActionOutput {
             payload: graph.to_payload().into_bytes(),
         })
@@ -1501,6 +1697,7 @@ mod tests {
             toolchain_fingerprint: "t".to_owned(),
             sdk_fingerprint: None,
             sdk_root: None,
+            sdk: None,
             settings_stack: None,
             env_path: "/usr/bin:/bin".to_owned(),
             platform: "macos".to_owned(),
@@ -1518,6 +1715,7 @@ mod tests {
                 settings: BTreeMap::new(),
                 parse_as_library: false,
                 num_threads: None,
+                module_inputs: Vec::new(),
             },
         )
         .expect("unit builds");
