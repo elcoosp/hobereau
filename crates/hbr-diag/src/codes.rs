@@ -198,6 +198,12 @@ pub const GRAPH_STATE_IO: u16 = 212;
 /// The message template of `HBR-0212` from the registry.
 pub const GRAPH_STATE_IO_MESSAGE: &str = "action-record state io failed: {detail}";
 
+/// `HBR-0213` message template.
+pub const GRAPH_RESOURCE_OVERWEIGHT: u16 = 213;
+/// The message template of `HBR-0213` from the registry.
+pub const GRAPH_RESOURCE_OVERWEIGHT_MESSAGE: &str =
+    "action weight exceeds the resource pool: {detail}";
+
 /// `HBR-0301` message template.
 pub const FIXTURES_NO_SCRIPTED_RESPONSE: u16 = 301;
 /// The message template of `HBR-0301` from the registry.
