@@ -20,6 +20,12 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
+# HM-35 A3 pins the never-panic property with proptest (the workspace
+# dependency HM-08 introduced for exactly this class of property test).
+proptest = { workspace = true }
+# The T2 golden harness (HBR_UPDATE_GOLDENS=1 refresh) is the shared
+# hbr-fixtures helper; a dev-dependency, per the A.5 DAG rule.
+hbr-fixtures = { path = "../hbr-fixtures" }
 
 [[bench]]
 name = "pbxproj"
