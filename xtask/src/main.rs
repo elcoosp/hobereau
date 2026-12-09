@@ -1,6 +1,6 @@
 //! The `xtask` binary: `cargo xtask gates`, `cargo xtask docs-check`,
-//! `cargo xtask codegen`, `cargo xtask release` (HM-32) and
-//! `cargo xtask corpus` (HM-33).
+//! `cargo xtask codegen`, `cargo xtask release` (HM-32), `cargo xtask
+//! corpus` (HM-33) and `cargo xtask oracle` (HM-39).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -10,6 +10,7 @@ use hbr_exec::{RealDriver, ToolDriver};
 use xtask::corpus;
 use xtask::docs_check;
 use xtask::gates;
+use xtask::oracle;
 use xtask::release::{self, BuildSpec};
 
 /// The repository root: the workspace containing this crate.
@@ -22,7 +23,8 @@ pub fn repo_root() -> PathBuf {
 }
 
 const USAGE: &str = "usage: cargo xtask <gates|docs-check|codegen|release \
-<build|checksums|sbom|rebuild-check>|corpus <run|validate|ledger>>";
+<build|checksums|sbom|rebuild-check>|corpus <run|validate|ledger>|oracle \
+<diff|refresh>>";
 
 /// Regenerates the checked-in `crates/hbr-diag/src/codes.rs` from the
 /// registry (HM-06 A1): adding a code requires editing only the registry.
@@ -74,6 +76,7 @@ fn main() -> ExitCode {
         }),
         Some("release") => run_release(&root, &args[1..]),
         Some("corpus") => run_corpus(&root, &args[1..]),
+        Some("oracle") => run_oracle(&root, &args[1..]),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -322,6 +325,130 @@ fn run_corpus(root: &Path, args: &[String]) -> Result<ExitCode, xtask::error::Xt
                 println!("{}", corpus::ledger_row_json(row));
             }
             Ok(ExitCode::SUCCESS)
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            Ok(ExitCode::from(2))
+        }
+    }
+}
+
+/// The parsed `cargo xtask oracle` flag set (all optional; the defaults
+/// are the checked-in `tools/oracle/` layout).
+struct OracleFlags {
+    tuples: Option<PathBuf>,
+    captures: Option<PathBuf>,
+    ratchet: Option<PathBuf>,
+    json: bool,
+}
+
+/// Parses the `--tuples/--captures/--ratchet/--json` flag pairs; `None`
+/// on an unknown or dangling flag (the caller prints the usage line and
+/// exits with the usage code).
+fn parse_oracle_flags(args: &[String]) -> Option<OracleFlags> {
+    let mut flags = OracleFlags {
+        tuples: None,
+        captures: None,
+        ratchet: None,
+        json: false,
+    };
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--json" => flags.json = true,
+            "--tuples" | "--captures" | "--ratchet" => {
+                let value = args.get(index + 1)?;
+                match args[index].as_str() {
+                    "--tuples" => flags.tuples = Some(PathBuf::from(value)),
+                    "--captures" => flags.captures = Some(PathBuf::from(value)),
+                    _ => flags.ratchet = Some(PathBuf::from(value)),
+                }
+                index += 1;
+            }
+            _ => return None,
+        }
+        index += 1;
+    }
+    Some(flags)
+}
+
+/// Runs one `cargo xtask oracle <diff|refresh>` command (HM-39). `diff`
+/// loads the recorded captures, resolves each captured tuple through the
+/// real model seam, prints the parity table (or the `--json` report) and
+/// exits `1` on a parity regression (A2: CI fails when a previously
+/// matching key regresses). `refresh` is the A3 one-command capture: it
+/// needs the real `xcodebuild`, refuses honestly without one (the usage
+/// code, the corpus A1 verdict pattern) and on macOS writes the stamped
+/// captures and shrinks the ratchet.
+///
+/// # Errors
+///
+/// [`xtask::error::XtaskError::RepoFile`] when a file cannot be read or
+/// written, [`xtask::error::XtaskError::FrontMatter`] when the tuples
+/// manifest, a capture or the ratchet does not validate,
+/// [`xtask::error::XtaskError::OracleStep`] when a capture or resolution
+/// step fails.
+fn run_oracle(root: &Path, args: &[String]) -> Result<ExitCode, xtask::error::XtaskError> {
+    let driver = RealDriver::new();
+    let mut runner = |request: &hbr_exec::ToolRequest| driver.run(request);
+    let Some(command) = args.first().map(String::as_str) else {
+        eprintln!("{USAGE}");
+        return Ok(ExitCode::from(2));
+    };
+    let Some(flags) = parse_oracle_flags(&args[1..]) else {
+        eprintln!("{USAGE}");
+        return Ok(ExitCode::from(2));
+    };
+    match command {
+        "diff" => {
+            let captures_dir = flags
+                .captures
+                .clone()
+                .unwrap_or_else(|| root.join(oracle::DEFAULT_CAPTURES_DIR));
+            let captures = oracle::load_captures(&captures_dir)?;
+            let ratchet_path = flags
+                .ratchet
+                .clone()
+                .unwrap_or_else(|| root.join(oracle::DEFAULT_RATCHET));
+            let ratchet = oracle::load_ratchet(&ratchet_path)?;
+            let report = oracle::diff(&captures, &ratchet, &mut |capture| {
+                oracle::resolve_tuple_settings(root, capture)
+            })?;
+            if flags.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report.to_json_value())
+                        .expect("struct serializes")
+                );
+            } else {
+                print!("{}", oracle::render_report_table(&report));
+            }
+            if report.parity {
+                Ok(ExitCode::SUCCESS)
+            } else {
+                Ok(ExitCode::FAILURE)
+            }
+        }
+        "refresh" => {
+            let verdict = oracle::refresh(
+                root,
+                flags.tuples.as_deref(),
+                flags.captures.as_deref(),
+                flags.ratchet.as_deref(),
+                &mut runner,
+            )?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&verdict).expect("struct serializes")
+            );
+            if verdict.refused {
+                // The capture needs the real xcodebuild: on this host the
+                // command cannot run (the usage code, with the verdict
+                // printed as the evidence).
+                Ok(ExitCode::from(2))
+            } else {
+                Ok(ExitCode::SUCCESS)
+            }
         }
         _ => {
             eprintln!("{USAGE}");
