@@ -44,6 +44,7 @@ fn swift_target(name: &str, sources: &[&str], settings: BTreeMap<String, String>
         platforms: vec![Platform::MacOs],
         headers: Vec::new(),
         phases: Vec::new(),
+        build_rules: Vec::new(),
         provenance: None,
         min_os: "13.0".to_owned(),
         sources: sources.iter().map(|s| (*s).to_owned()).collect(),
