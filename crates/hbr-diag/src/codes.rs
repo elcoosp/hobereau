@@ -813,3 +813,24 @@ pub const EVENTS_TRACE_INVALID: u16 = 1107;
 /// The message template of `HBR-1107` from the registry.
 pub const EVENTS_TRACE_INVALID_MESSAGE: &str =
     "trace document is not a valid Trace Event Format document: {detail}";
+
+/// `HBR-1201` message template.
+pub const XCCONFIG_XCCONFIG_SYNTAX: u16 = 1201;
+/// The message template of `HBR-1201` from the registry.
+pub const XCCONFIG_XCCONFIG_SYNTAX_MESSAGE: &str = "xcconfig syntax error: {detail}";
+
+/// `HBR-1202` message template.
+pub const XCCONFIG_XCCONFIG_INCLUDE_MISSING: u16 = 1202;
+/// The message template of `HBR-1202` from the registry.
+pub const XCCONFIG_XCCONFIG_INCLUDE_MISSING_MESSAGE: &str =
+    "could not find included file: {detail}";
+
+/// `HBR-1203` message template.
+pub const XCCONFIG_XCCONFIG_INCLUDE_CYCLE: u16 = 1203;
+/// The message template of `HBR-1203` from the registry.
+pub const XCCONFIG_XCCONFIG_INCLUDE_CYCLE_MESSAGE: &str = "include cycle skipped: {detail}";
+
+/// `HBR-1204` message template.
+pub const XCCONFIG_XCCONFIG_UNREADABLE: u16 = 1204;
+/// The message template of `HBR-1204` from the registry.
+pub const XCCONFIG_XCCONFIG_UNREADABLE_MESSAGE: &str = "xcconfig file is unreadable: {detail}";
