@@ -361,6 +361,39 @@ pub const MODEL_CONFIG_SCHEMA_VERSION_UNSUPPORTED: u16 = 418;
 pub const MODEL_CONFIG_SCHEMA_VERSION_UNSUPPORTED_MESSAGE: &str =
     "config schema version is unsupported: {detail}";
 
+/// `HBR-0420` message template.
+pub const PBXPROJ_LEGACY_TARGET_REJECTED: u16 = 420;
+/// The message template of `HBR-0420` from the registry.
+pub const PBXPROJ_LEGACY_TARGET_REJECTED_MESSAGE: &str = "legacy target rejected: {detail}";
+
+/// `HBR-0421` message template.
+pub const PBXPROJ_SOURCE_TREE_UNRESOLVABLE: u16 = 421;
+/// The message template of `HBR-0421` from the registry.
+pub const PBXPROJ_SOURCE_TREE_UNRESOLVABLE_MESSAGE: &str = "sourceTree is unresolvable: {detail}";
+
+/// `HBR-0422` message template.
+pub const PBXPROJ_PACKAGE_REQUIREMENT_INVALID: u16 = 422;
+/// The message template of `HBR-0422` from the registry.
+pub const PBXPROJ_PACKAGE_REQUIREMENT_INVALID_MESSAGE: &str =
+    "package requirement is invalid: {detail}";
+
+/// `HBR-0423` message template.
+pub const PBXPROJ_CONTAINER_PROXY_UNRESOLVABLE: u16 = 423;
+/// The message template of `HBR-0423` from the registry.
+pub const PBXPROJ_CONTAINER_PROXY_UNRESOLVABLE_MESSAGE: &str =
+    "container proxy is unresolvable: {detail}";
+
+/// `HBR-0424` message template.
+pub const PBXPROJ_FILESYSTEM_LOWERING_UNAVAILABLE: u16 = 424;
+/// The message template of `HBR-0424` from the registry.
+pub const PBXPROJ_FILESYSTEM_LOWERING_UNAVAILABLE_MESSAGE: &str =
+    "filesystem-backed lowering failed: {detail}";
+
+/// `HBR-0425` message template.
+pub const PBXPROJ_OBJECT_VERSION_UNMAPPED: u16 = 425;
+/// The message template of `HBR-0425` from the registry.
+pub const PBXPROJ_OBJECT_VERSION_UNMAPPED_MESSAGE: &str = "objectVersion is unmapped: {detail}";
+
 /// `HBR-0501` message template.
 pub const SWIFTPM_MANIFEST_UNREADABLE: u16 = 501;
 /// The message template of `HBR-0501` from the registry.
