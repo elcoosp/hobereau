@@ -1,0 +1,41 @@
+# The HM-33 pinned corpus manifest (`cargo xtask corpus run|validate`,
+# `milestones/HM-33.md`).
+#
+# HM-33 A2, quoted verbatim: "Every corpus entry pins a commit SHA and a
+# tool-version expectation; unpinned entries fail manifest validation."
+# HM-33 A1: "The corpus runs only on macOS CI and never on session gates."
+#
+# Schema `corpus-manifest-v1` (append-only fields; HM-120 expands the
+# corpus). Entry fields:
+#
+# - `id`              unique stable label (`hello-macos`).
+# - `kind`            `swiftpm-app` (the only kind HM-33 runs; unknown
+#                     kinds fail validation — P2 fails closed).
+# - `source`          `workspace` (an in-repo fixture at `repo`) or
+#                     `external` (a git URL at `repo`, cloned at `commit`).
+# - `repo`            the workspace-relative fixture path (workspace) or
+#                     the https git URL (external).
+# - `commit`          the pinned 40-hex lowercase commit SHA. For a
+#                     workspace entry it records the workspace commit the
+#                     entry was last validated at (provenance; the run
+#                     re-pins the format); for an external entry it is the
+#                     checkout ref the corpus job clones.
+# - `license`         the entry's license, recorded for the corpus job.
+# - `tool_expectation` the toolchain the entry is expected to build with.
+#
+# Retry policy (recorded; the scope's "retry policy recorded" item): one
+# automatic retry per entry — a non-reproducible attempt runs a second
+# attempt (`--attempts 2`, the default), and every attempt appends one
+# claims-ledger row (`corpus/ledger.jsonl`, the HM-33 stub; HM-65 owns the
+# real ledger).
+
+schema = "corpus-manifest-v1"
+
+[[entry]]
+id = "hello-macos"
+kind = "swiftpm-app"
+source = "workspace"
+repo = "examples/hello-macos"
+commit = "a4a233d2e52f0c05a7b308f88b45f1cb48d137e7"
+license = "MIT OR Apache-2.0"
+tool_expectation = "swift >= 5.9 (swift-tools-version:5.9), Xcode with the macOS 13.0 SDK"
