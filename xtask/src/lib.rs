@@ -1,7 +1,7 @@
 //! Repository automation for hobereau: the CI-gates runner, the
 //! milestone-docs checker, the release pipeline, the pinned corpus
-//! (HM-03, HM-32, HM-33; ROADMAP section C.1 step 6) and the settings
-//! oracle (HM-39).
+//! (HM-03, HM-32, HM-33; ROADMAP section C.1 step 6), the settings
+//! oracle (HM-39) and the argv oracle (HM-40).
 //!
 //! The crate is the only non-product crate in the workspace: it gives every
 //! agent session one local command that mirrors CI (`cargo xtask gates`,
@@ -15,6 +15,10 @@
 //! HM-39, the settings oracle (`cargo xtask oracle`): the recorded
 //! `xcodebuild -showBuildSettings -json` captures, the parity engine over
 //! the `hbr-model` resolution, the shrink-only ratchet and the one-command
+//! refresh. Since HM-40, the argv oracle (`cargo xtask argv-oracle`):
+//! the recorded llbuild build manifests (ADR-0018), the argv normalizer,
+//! the conformance engine over the planned invocations synthesized
+//! through the real seams, the shrink-only ratchet and the one-command
 //! refresh.
 //!
 //! # Layout
@@ -28,10 +32,15 @@
 //!   macOS-only R0 run over the `SwiftPM` sample, the claims-ledger stub).
 //! - [`oracle`]: the HM-39 settings oracle (tuple manifest, capture
 //!   schema, parity engine, shrink-only ratchet, one-command refresh).
+//! - [`argv_oracle`]: the HM-40 argv oracle (recorded llbuild build
+//!   manifests per ADR-0018, the argv normalizer, the planned-side
+//!   synthesis through the real seams, the conformance report and the
+//!   shrink-only ratchet).
 //! - [`error`]: the typed error enum mapped into registry diagnostics
 //!   (`HBR-1001`..`HBR-1005`, allocated to `xtask` in the append-only
 //!   registry).
 
+pub mod argv_oracle;
 pub mod corpus;
 pub mod docs_check;
 pub mod error;
