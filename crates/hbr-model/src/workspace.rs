@@ -13,10 +13,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::dependency::DependencyKind;
 use crate::error::{ModelError, ModelResult};
+use crate::phase::PhasePayload;
 use crate::product::{Platform, Product};
 use crate::project::Project;
 use crate::provenance::ImportProvenance;
-use crate::target::Target;
+use crate::target::{BuildPhase, Target};
 
 /// The dump's schema version (HM-18 A3: "`schema_version`"). Additive field
 /// changes bump the minor segment; any breaking shape change is a new
@@ -141,29 +142,44 @@ impl Workspace {
                     "name": project.name,
                     "settings": project.settings,
                     "provenance": provenance_json(project.provenance.as_ref()),
-                    "targets": targets.iter().map(|target| serde_json::json!({
-                        "name": target.name,
-                        "product": target.product.to_string(),
-                        "platforms": target.platforms.iter().map(Platform::to_string).collect::<Vec<_>>(),
-                        "min_os": target.min_os,
-                        "sources": target.sources,
-                        "resources": target.resources,
-                        "headers": target.headers,
-                        "deps": target.deps.iter().map(|dep| serde_json::json!({
-                            "name": dep.name,
-                            "kind": dep.kind.to_string(),
-                        })).collect::<Vec<_>>(),
-                        "settings": target.settings,
-                        "phases": target.phases.iter().map(|phase| serde_json::json!({
-                            "kind": phase.kind.to_string(),
-                            "inputs": phase.inputs,
-                        })).collect::<Vec<_>>(),
-                        "provenance": provenance_json(target.provenance.as_ref()),
-                    })).collect::<Vec<_>>(),
+                    "targets": targets.iter().map(|target| target_json(target)).collect::<Vec<_>>(),
                 })
             }).collect::<Vec<_>>(),
         })
     }
+}
+
+/// Renders one target as plain JSON: the ordered collections keep importer
+/// order, the phase payloads render through [`phase_json`], and the
+/// `build_rules` field appears only when the target carries rules (the
+/// additive-schema rule: a target without rules dumps exactly as it did
+/// before HM-37).
+fn target_json(target: &Target) -> serde_json::Value {
+    let mut value = serde_json::json!({
+        "name": target.name,
+        "product": target.product.to_string(),
+        "platforms": target.platforms.iter().map(Platform::to_string).collect::<Vec<_>>(),
+        "min_os": target.min_os,
+        "sources": target.sources,
+        "resources": target.resources,
+        "headers": target.headers,
+        "deps": target.deps.iter().map(|dep| serde_json::json!({
+            "name": dep.name,
+            "kind": dep.kind.to_string(),
+        })).collect::<Vec<_>>(),
+        "settings": target.settings,
+        "phases": target.phases.iter().map(phase_json).collect::<Vec<_>>(),
+        "provenance": provenance_json(target.provenance.as_ref()),
+    });
+    if !target.build_rules.is_empty() {
+        value["build_rules"] = target
+            .build_rules
+            .iter()
+            .map(rule_json)
+            .collect::<Vec<_>>()
+            .into();
+    }
+    value
 }
 
 /// The DFS node state for [`visit`].
@@ -227,6 +243,71 @@ fn provenance_json(provenance: Option<&ImportProvenance>) -> serde_json::Value {
                 serde_json::json!({"offset": span.offset, "length": span.length})
             ))
             .collect::<BTreeMap<String, serde_json::Value>>(),
+    })
+}
+
+/// Renders one ordered build phase: the kind and inputs first, then the
+/// HM-37 payload detail — per-file settings, a copy destination or the
+/// typed script record — as additive fields that appear only when the
+/// payload carries them (the `Plain` phases render exactly as before).
+fn phase_json(phase: &BuildPhase) -> serde_json::Value {
+    let mut value = serde_json::json!({
+        "kind": phase.kind.to_string(),
+        "inputs": phase.inputs,
+    });
+    match &phase.payload {
+        PhasePayload::Plain => {}
+        PhasePayload::Files(files) => {
+            value["files"] = serde_json::Value::Object(
+                files
+                    .iter()
+                    .map(|(path, settings)| {
+                        (
+                            path.clone(),
+                            serde_json::json!({
+                                "compiler_flags": settings.compiler_flags,
+                                "attributes": settings.attributes,
+                            }),
+                        )
+                    })
+                    .collect(),
+            );
+        }
+        PhasePayload::Copy(destination) => {
+            value["destination"] = serde_json::json!({
+                "token": destination.token.as_str(),
+                "subpath": destination.subpath,
+            });
+        }
+        PhasePayload::Script(script) => {
+            value["script"] = serde_json::json!({
+                "name": script.name,
+                "shell_script": script.shell_script,
+                "input_paths": script.input_paths,
+                "output_paths": script.output_paths,
+                "input_file_lists": script.input_file_lists,
+                "output_file_lists": script.output_file_lists,
+                "run_only_for_deployment_postprocessing":
+                    script.run_only_for_deployment_postprocessing,
+                "trusted": script.trusted,
+            });
+        }
+    }
+    value
+}
+
+/// Renders one build rule as plain JSON (the typed record, trusted state
+/// included).
+fn rule_json(rule: &crate::phase::ScriptRule) -> serde_json::Value {
+    serde_json::json!({
+        "name": rule.name,
+        "compiler_spec": rule.compiler_spec,
+        "file_type": rule.file_type,
+        "file_patterns": rule.file_patterns,
+        "script": rule.script,
+        "input_files": rule.input_files,
+        "output_files": rule.output_files,
+        "trusted": rule.trusted,
     })
 }
 
