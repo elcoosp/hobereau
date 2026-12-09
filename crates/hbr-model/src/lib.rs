@@ -20,7 +20,10 @@
 //! typed phase payloads ([`PhasePayload`], [`FileSettings`],
 //! [`CopyDestination`], [`ScriptPhase`], [`ScriptRule`]) and the typed
 //! linker flags ([`LinkFlags`]); script records never execute until the
-//! HM-52 trust model clears them.
+//! HM-52 trust model clears them. HM-38 adds the typed scheme records
+//! ([`Scheme`], [`BuildableRef`], [`TestAction`], [`LaunchAction`],
+//! [`ArchiveAction`]) and the [`DestinationSpec`]; the parsers ride the
+//! importers, the records stay data.
 
 #![deny(missing_docs)]
 
@@ -33,6 +36,7 @@ mod phase;
 mod product;
 mod project;
 mod provenance;
+mod scheme;
 mod settings;
 mod target;
 mod workspace;
@@ -57,6 +61,11 @@ pub use phase::{
 pub use product::{Platform, Product};
 pub use project::Project;
 pub use provenance::{ImportProvenance, Importer, Span};
+pub use scheme::{
+    ArchiveAction, BuildAction, BuildFor, BuildableRef, CommandLineArgument, DestinationSpec,
+    EnvironmentVariable, LaunchAction, SanitizerKind, Sanitizers, Scheme, SchemeAction,
+    SchemeBuildEntry, TestAction, Testable,
+};
 pub use settings::{
     CANONICAL_LAYERS, SettingSpec, SettingType, SettingsCatalog, SettingsContext, SettingsLayer,
     SettingsStack, layer_names, target_settings_stack,
