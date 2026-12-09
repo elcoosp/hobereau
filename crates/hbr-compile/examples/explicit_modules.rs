@@ -1,10 +1,13 @@
-//! HM-42 slice 1 — the explicit-module pipeline over the REAL scan schema:
-//! two targets' `swift-frontend -frontend -scan-dependencies` outputs (the
-//! kind-id pair shape of swift's `DependencyScanJSON.cpp`) merge into one
-//! module table — one action per module name, so both targets share the
-//! clang module's PCM action and key (A3) — schedule topologically (A2)
-//! and run end-to-end over the §5.4 `ToolDriver` seam (fake tools, zero
-//! real invocations on Linux).
+//! HM-42 slices 1+2 — the explicit-module pipeline over the REAL scan
+//! schema: two targets' `swift-frontend -frontend -scan-dependencies`
+//! outputs (the kind-id pair shape of swift's `DependencyScanJSON.cpp`)
+//! merge into one module table — one action per module name, so both
+//! targets share the clang module's PCM action and key (A3) — schedule
+//! topologically (A2) and run end-to-end over the §5.4 `ToolDriver` seam
+//! (fake tools, zero real invocations on Linux). Slice 2 adds the `@sdk`
+//! seam (SDK-external modules resolved through the probed hbr-toolchain
+//! SDK) and the HM-41 dynamic expansion: the workspace scan is an
+//! expansion point that absorbs the module batch into the live graph.
 //!
 //! Run: `cargo run -p hbr-compile --example explicit_modules`
 
@@ -12,7 +15,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use hbr_cas::{ActionCache, CasStore};
-use hbr_compile::{CompileConfig, ModuleBuildAction, module_actions, parse_scan_dependencies};
+use hbr_compile::{
+    CompileConfig, ModuleBuildAction, ModuleScanGraph, WorkspaceScanAction, module_actions,
+    parse_scan_dependencies, resolve_sdk_externals,
+};
 use hbr_events::{BuildId, Journal};
 use hbr_exec::ToolResponse;
 use hbr_fixtures::{FakeDriver, ScriptStep};
@@ -143,6 +149,7 @@ fn main() {
         toolchain_fingerprint: "example-toolchain".to_owned(),
         sdk_fingerprint: Some("example-sdk".to_owned()),
         sdk_root: None,
+        sdk: None,
         settings_stack: None,
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
@@ -191,6 +198,9 @@ fn main() {
     let second = schedule(&root, &run_actions);
     println!("second build (no changes): {second}");
 
+    sdk_demo(&root, &config);
+    dynamic_demo(&root, &config);
+
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -230,4 +240,143 @@ fn schedule(root: &Path, actions: &[Arc<dyn Action>]) -> String {
         "ran={} cached={} skipped={} failed={}",
         report.ran, report.cached, report.skipped, report.failed
     )
+}
+
+/// One dynamic pass over a fresh [`WorkspaceScanAction`]: the scheduler
+/// runs the scan expansion point and absorbs the module batch.
+fn schedule_one(root: &Path, scan: Arc<dyn Action>) -> hbr_graph::RunReport {
+    let cache = root.join("cache");
+    let store = Arc::new(CasStore::open(&cache).expect("the CAS opens"));
+    let cache_provider: Arc<dyn CacheProvider> = Arc::new(CasCache::new(
+        Arc::clone(&store),
+        ActionCache::open(&cache).expect("the action cache opens"),
+    ));
+    let build_id = BuildId::parse("explicit-modules-dynamic").expect("valid id");
+    let journal = Arc::new(Journal::open(&cache, &build_id).expect("the journal opens"));
+    let mut graph = ActionGraph::default();
+    graph.add(scan).expect("the scan id is unique");
+    std::fs::create_dir_all(root.join("build/tmp")).expect("scratch dir");
+    let scheduler = Scheduler::new(
+        Arc::new(graph),
+        cache_provider,
+        journal,
+        2,
+        build_id,
+        &root.join("build/tmp"),
+    );
+    tokio::runtime::Runtime::new()
+        .expect("the tokio runtime starts")
+        .block_on(scheduler.run())
+        .expect("the dynamic example graph is valid")
+}
+
+/// Slice 2, the `@sdk` seam demo: an SDK-external prebuilt module (its
+/// interface inside the probed SDK) resolves through hbr-toolchain — the
+/// interface path rides the importers' argv, keyed by the SDK
+/// fingerprint. The fixture SDK lives OUTSIDE the worktree root.
+fn sdk_demo(_root: &Path, config: &CompileConfig) {
+    let sdk_root =
+        std::env::temp_dir().join(format!("hbr-compile-example-sdk-{}", std::process::id()));
+    std::fs::create_dir_all(sdk_root.join("System/Library")).expect("sdk root");
+    std::fs::write(
+        sdk_root.join("SDKSettings.json"),
+        br#"{"CanonicalName": "macosx15.0", "Version": "15.0"}"#,
+    )
+    .expect("sdk settings");
+    let sdk = hbr_toolchain::Sdk::open("MacOSX", &sdk_root);
+    let sdk_json = format!(
+        r#"{{ "mainModuleName": "sdkapp",
+          "modules": [
+            {{ "swift": "sdkapp" }},
+            {{
+              "modulePath": "build/sdkapp/sdkapp.swiftmodule",
+              "sourceFiles": ["Sources/app/main.swift"],
+              "directDependencies": [{{ "swiftPrebuiltExternal": "ExtKit" }}],
+              "details": {{ "swift": {{}} }}
+            }},
+            {{ "swiftPrebuiltExternal": "ExtKit" }},
+            {{
+              "modulePath": "{}/System/Library/ExtKit.swiftmodule",
+              "directDependencies": [],
+              "details": {{ "swiftPrebuiltExternal": {{}} }}
+            }}
+          ] }}"#,
+        sdk_root.display()
+    );
+    let sdk_graph = parse_scan_dependencies(&sdk_json).expect("the sdk scan parses");
+    let sdk_config = CompileConfig {
+        sdk_root: Some(sdk_root.clone()),
+        sdk: Some(Arc::new(sdk)),
+        ..config.clone()
+    };
+    let resolved = resolve_sdk_externals(&sdk_config, &sdk_graph).expect("sdk externals resolve");
+    println!(
+        "@sdk: ExtKit resolves to {}",
+        resolved
+            .resolved("ExtKit")
+            .and_then(|external| external.interface.as_deref())
+            .unwrap_or("<unresolved>")
+    );
+    let sdk_actions = module_actions(&sdk_config, &[&sdk_graph]).expect("sdk module table");
+    if let Some(app) = sdk_actions
+        .iter()
+        .find(|a| a.id().as_str() == "module:sdkapp")
+        .and_then(ModuleBuildAction::as_swift)
+    {
+        let flagged = app
+            .argv()
+            .iter()
+            .any(|a| a.starts_with("-fmodule-file=ExtKit="));
+        println!("@sdk: the importer argv carries the flag: {flagged}");
+    }
+    let _ = std::fs::remove_dir_all(&sdk_root);
+}
+
+/// Slice 2, the HM-41 dynamic expansion demo: the workspace scan is an
+/// expansion point — the scheduler runs the scan, the settled scan
+/// expands into the module batch, and a no-change rebuild re-derives the
+/// batch with zero executions (the scan is cached by sources, flags and
+/// SDK).
+fn dynamic_demo(root: &Path, config: &CompileConfig) {
+    let scan_driver = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["swift-frontend"],
+            ToolResponse::plain(0, APP_JSON.as_bytes().to_vec(), Vec::new()),
+        ),
+        ScriptStep::new(&["clang"], ToolResponse::plain(0, Vec::new(), Vec::new())).creates(
+            "build/modules/shared_core.pcm",
+            b"pcm(shared_core)".to_vec(),
+        ),
+        ScriptStep::new(
+            &["swiftc", "-emit-module", "-module-name", "util"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates("build/util/util.swiftmodule", b"pcm(util)".to_vec()),
+        ScriptStep::new(
+            &["swiftc", "-emit-module", "-module-name", "app"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates("build/app/app.swiftmodule", b"pcm(app)".to_vec()),
+    ]));
+    let scan_config = CompileConfig {
+        driver: Arc::clone(&scan_driver) as Arc<dyn hbr_exec::ToolDriver>,
+        ..config.clone()
+    };
+    let graph: ModuleScanGraph =
+        parse_scan_dependencies(APP_JSON).expect("the construction graph parses");
+    for pass in ["first", "second"] {
+        let scan = WorkspaceScanAction::new(
+            &scan_config,
+            "app",
+            &["Sources/app/main.swift"],
+            &["-swift-version".to_owned(), "5".to_owned()],
+            graph.clone(),
+        )
+        .expect("the workspace scan action builds");
+        let report = schedule_one(root, Arc::new(scan) as Arc<dyn Action>);
+        println!(
+            "dynamic ({pass}): ran={} cached={} expanded={}",
+            report.ran, report.cached, report.expanded
+        );
+    }
 }
