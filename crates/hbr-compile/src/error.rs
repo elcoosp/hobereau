@@ -1,6 +1,6 @@
 //! The `hbr-compile` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0601`…`HBR-0613`, docs/ARCHITECTURE.md A.10; the swiftc factory
-//! is HM-25).
+//! (`HBR-0601`…`HBR-0617`, docs/ARCHITECTURE.md A.10; the swiftc factory
+//! is HM-25, the explicit-module scan HM-42).
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -35,6 +35,18 @@ pub(crate) mod codes {
     /// `HBR-0613`: a module product bundle is not a well-formed encoding
     /// v1 payload (HM-25; a lying or poisoned payload never decodes).
     pub const MODULE_PRODUCT_INVALID: u16 = 613;
+    /// `HBR-0614`: the swift-only module builder met a module kind it
+    /// cannot build (HM-42; build mixed graphs with `module_actions`).
+    pub const MODULE_BUILDER_KIND_UNSUPPORTED: u16 = 614;
+    /// `HBR-0615`: the scan module-kind label is unknown (HM-42; fail
+    /// closed — the accepted labels are the plan's five kinds).
+    pub const SCAN_KIND_UNKNOWN: u16 = 615;
+    /// `HBR-0616`: two targets define the same module name differently
+    /// (HM-42; the module table builds one action per module name).
+    pub const MODULE_DEFINITION_CONFLICT: u16 = 616;
+    /// `HBR-0617`: a clang module scan entry carries no recorded command
+    /// line to replay (HM-42; the PCM argv is the scanner's recording).
+    pub const PCM_COMMAND_LINE_MISSING: u16 = 617;
 }
 
 /// Errors raised by `hbr-compile` while planning and running compile
@@ -127,6 +139,38 @@ pub enum CompileError {
         /// What is wrong with the payload.
         detail: String,
     },
+    /// The swift-only module builder met a module kind it cannot build
+    /// (HM-42; the mixed-kind entry point is [`module_actions`]).
+    ///
+    /// [`module_actions`]: crate::module_actions
+    #[error("the swift-only module builder met a non-swift module: {detail}")]
+    ModuleBuilderKindUnsupported {
+        /// The offending module name and kind.
+        detail: String,
+    },
+    /// The scan module-kind label is unknown (HM-42; fail closed — the
+    /// accepted labels are the plan's five kinds).
+    #[error("scan-dependencies module kind is unknown: {detail}")]
+    ScanKindUnknown {
+        /// The offending label.
+        detail: String,
+    },
+    /// Two targets define the same module name differently (HM-42; the
+    /// module table builds one action per module name, so definitions must
+    /// agree).
+    #[error("two targets define module differently: {detail}")]
+    ModuleDefinitionConflict {
+        /// The conflicting module name and the difference.
+        detail: String,
+    },
+    /// A clang module scan entry carries no recorded command line to
+    /// replay (HM-42; the PCM argv is the scanner's recording, never
+    /// synthesized tool behavior).
+    #[error("clang module scan entry carries no command line: {detail}")]
+    PcmCommandLineMissing {
+        /// The offending module name.
+        detail: String,
+    },
 }
 
 impl CompileError {
@@ -138,103 +182,183 @@ impl CompileError {
     /// scan cycle, `HBR-0606` tool failure, `HBR-0607` missing output,
     /// `HBR-0608` key failure, `HBR-0609` unsupported source type,
     /// `HBR-0610` unresolved setting, `HBR-0612` invalid swift setting,
-    /// `HBR-0613` invalid module product bundle.
+    /// `HBR-0613` invalid module product bundle, `HBR-0614` the swift-only
+    /// builder met a non-swift module, `HBR-0615` unknown scan kind,
+    /// `HBR-0616` conflicting module definitions, `HBR-0617` clang module
+    /// without a recorded command line.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
-            CompileError::SourceUnreadable { path, detail } => (
-                codes::SOURCE_UNREADABLE,
-                format!("compile input could not be read: {path}"),
-                "check that the source or header file exists and is readable; digests come from \
-                 the StatCache at plan time",
-                format!("{path}: {detail}"),
-            ),
-            CompileError::DepfileInvalid { detail } => (
-                codes::DEPFILE_INVALID,
-                format!("dependency file is invalid: {detail}"),
-                "the tool's -MD -MF output must be a GCC-style .d rule; rebuild the action to \
-                 regenerate it",
-                detail.clone(),
-            ),
-            CompileError::DepPathOutside { path } => (
-                codes::DEP_PATH_OUTSIDE,
-                format!("dependency path is outside the worktree root: {path}"),
-                "compile with repo-relative or root-internal absolute paths; dependencies \
-                 outside the worktree root cannot become @repo tokens (§5.1)",
-                path.clone(),
-            ),
-            CompileError::ScanOutputInvalid { detail } => (
-                codes::SCAN_OUTPUT_INVALID,
-                format!("scan-dependencies output is invalid: {detail}"),
-                "the swift-frontend -frontend -scan-dependencies JSON must carry a modules \
-                 array with name, sourceFiles and dependsOn; regenerate it with a current \
-                 swift toolchain",
-                detail.clone(),
-            ),
-            CompileError::ScanCycle { cycle } => (
-                codes::SCAN_CYCLE,
-                format!("module scan graph has a dependency cycle: {cycle}"),
-                "break the module cycle reported in the detail context; the explicit-module \
-                 build requires a DAG (HM-09 A2)",
-                cycle.clone(),
-            ),
-            CompileError::ToolFailed { detail } => (
-                codes::TOOL_FAILED,
-                format!("compile tool invocation failed: {detail}"),
-                "check the captured stderr and the compile argv; the tool must exit 0 for the \
-                 action to produce output",
-                detail.clone(),
-            ),
-            CompileError::OutputInvalid { path, detail } => (
-                codes::OUTPUT_INVALID,
-                format!("compile output is missing or unreadable: {path}"),
-                "the compile argv must -o the declared output path; check the tool script and \
-                 the output-file-map layout",
-                format!("{path}: {detail}"),
-            ),
-            CompileError::KeyInvalid { detail } => (
-                codes::KEY_INVALID,
-                format!("compile action key could not be built: {detail}"),
-                "build keys through hbr_cas::KeyInput; absolute paths outside the worktree \
-                 root cannot be keyed (§5.2)",
-                detail.clone(),
-            ),
-            CompileError::SourceUnsupported { path } => (
-                codes::SOURCE_UNSUPPORTED,
-                format!("source file type is unsupported: {path}"),
-                "phase 1 compiles .swift via swiftc and .c/.cc/.cpp/.m/.mm via clang; other \
-                 file types are rejected with this diagnostic, never silently skipped (§1 \
-                 non-goals)",
-                path.clone(),
-            ),
-            CompileError::SettingUnresolved { setting, detail } => (
-                codes::SETTING_UNRESOLVED,
-                format!("build setting failed to expand: {setting}"),
-                "fix the macro reference in the setting; the settings stack must expand before \
-                 argv synthesis (HM-19)",
-                format!("{setting}: {detail}"),
-            ),
-            CompileError::SwiftSettingInvalid { setting, value } => (
-                codes::SWIFT_SETTING_INVALID,
-                format!("swift build setting carries an unknown value: {setting}={value}"),
-                "set the swift setting to a documented value (swift-version 4/4.2/5/6; \
-                 strict-concurrency minimal/targeted/complete; optimization -Onone/-O/-Osize/\
-                 -Ounchecked; compilation mode wholemodule/incremental/singlefile) — unknown \
-                 values are rejected, never silently skipped (§1 non-goals; HM-25)",
-                format!("{setting}={value}"),
-            ),
-            CompileError::ModuleProductInvalid { detail } => (
-                codes::MODULE_PRODUCT_INVALID,
-                format!("module product bundle is invalid: {detail}"),
-                "the CAS payload of a module compile is the encoding v1 bundle (entry count, \
-                 then sorted path/content pairs); re-run the action to regenerate it and \
-                 investigate the cache for poisoning (HM-25)",
-                detail.clone(),
-            ),
+            CompileError::ModuleBuilderKindUnsupported { .. }
+            | CompileError::ScanKindUnknown { .. }
+            | CompileError::ModuleDefinitionConflict { .. }
+            | CompileError::PcmCommandLineMissing { .. } => hm42_diagnostic(self),
+            CompileError::KeyInvalid { .. }
+            | CompileError::SourceUnsupported { .. }
+            | CompileError::SettingUnresolved { .. }
+            | CompileError::SwiftSettingInvalid { .. }
+            | CompileError::ModuleProductInvalid { .. } => factory_diagnostic(self),
+            _ => base_diagnostic(self),
         };
         Diagnostic::new(Code::new(code), message, remediation)
             .with_context("origin", "hbr-compile")
             .with_context("detail", detail)
+    }
+}
+
+/// The diagnostic tuple of the input/scan/tool variants (registry order,
+/// `HBR-0601`..`HBR-0607`).
+fn base_diagnostic(error: &CompileError) -> (u16, String, String, String) {
+    match error {
+        CompileError::SourceUnreadable { path, detail } => (
+            codes::SOURCE_UNREADABLE,
+            format!("compile input could not be read: {path}"),
+            "check that the source or header file exists and is readable; digests come from \
+             the StatCache at plan time"
+                .to_owned(),
+            format!("{path}: {detail}"),
+        ),
+        CompileError::DepfileInvalid { detail } => (
+            codes::DEPFILE_INVALID,
+            format!("dependency file is invalid: {detail}"),
+            "the tool's -MD -MF output must be a GCC-style .d rule; rebuild the action to \
+             regenerate it"
+                .to_owned(),
+            detail.clone(),
+        ),
+        CompileError::DepPathOutside { path } => (
+            codes::DEP_PATH_OUTSIDE,
+            format!("dependency path is outside the worktree root: {path}"),
+            "compile with repo-relative or root-internal absolute paths; dependencies \
+             outside the worktree root cannot become @repo tokens (§5.1)"
+                .to_owned(),
+            path.clone(),
+        ),
+        CompileError::ScanOutputInvalid { detail } => (
+            codes::SCAN_OUTPUT_INVALID,
+            format!("scan-dependencies output is invalid: {detail}"),
+            "the swift-frontend -frontend -scan-dependencies JSON must carry a modules \
+             array with name, sourceFiles and dependsOn; regenerate it with a current \
+             swift toolchain"
+                .to_owned(),
+            detail.clone(),
+        ),
+        CompileError::ScanCycle { cycle } => (
+            codes::SCAN_CYCLE,
+            format!("module scan graph has a dependency cycle: {cycle}"),
+            "break the module cycle reported in the detail context; the explicit-module \
+             build requires a DAG (HM-09 A2)"
+                .to_owned(),
+            cycle.clone(),
+        ),
+        CompileError::ToolFailed { detail } => (
+            codes::TOOL_FAILED,
+            format!("compile tool invocation failed: {detail}"),
+            "check the captured stderr and the compile argv; the tool must exit 0 for the \
+             action to produce output"
+                .to_owned(),
+            detail.clone(),
+        ),
+        CompileError::OutputInvalid { path, detail } => (
+            codes::OUTPUT_INVALID,
+            format!("compile output is missing or unreadable: {path}"),
+            "the compile argv must -o the declared output path; check the tool script and \
+             the output-file-map layout"
+                .to_owned(),
+            format!("{path}: {detail}"),
+        ),
+        _ => unreachable!("the factory variants map through factory_diagnostic"),
+    }
+}
+
+/// The diagnostic tuple of the key/factory variants (registry order,
+/// `HBR-0608`..`HBR-0613`).
+fn factory_diagnostic(error: &CompileError) -> (u16, String, String, String) {
+    match error {
+        CompileError::KeyInvalid { detail } => (
+            codes::KEY_INVALID,
+            format!("compile action key could not be built: {detail}"),
+            "build keys through hbr_cas::KeyInput; absolute paths outside the worktree \
+             root cannot be keyed (§5.2)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        CompileError::SourceUnsupported { path } => (
+            codes::SOURCE_UNSUPPORTED,
+            format!("source file type is unsupported: {path}"),
+            "phase 1 compiles .swift via swiftc and .c/.cc/.cpp/.m/.mm via clang; other \
+             file types are rejected with this diagnostic, never silently skipped (§1 \
+             non-goals)"
+                .to_owned(),
+            path.clone(),
+        ),
+        CompileError::SettingUnresolved { setting, detail } => (
+            codes::SETTING_UNRESOLVED,
+            format!("build setting failed to expand: {setting}"),
+            "fix the macro reference in the setting; the settings stack must expand before \
+             argv synthesis (HM-19)"
+                .to_owned(),
+            format!("{setting}: {detail}"),
+        ),
+        CompileError::SwiftSettingInvalid { setting, value } => (
+            codes::SWIFT_SETTING_INVALID,
+            format!("swift build setting carries an unknown value: {setting}={value}"),
+            "set the swift setting to a documented value (swift-version 4/4.2/5/6; \
+             strict-concurrency minimal/targeted/complete; optimization -Onone/-O/-Osize/\
+             -Ounchecked; compilation mode wholemodule/incremental/singlefile) — unknown \
+             values are rejected, never silently skipped (§1 non-goals; HM-25)"
+                .to_owned(),
+            format!("{setting}={value}"),
+        ),
+        CompileError::ModuleProductInvalid { detail } => (
+            codes::MODULE_PRODUCT_INVALID,
+            format!("module product bundle is invalid: {detail}"),
+            "the CAS payload of a module compile is the encoding v1 bundle (entry count, \
+             then sorted path/content pairs); re-run the action to regenerate it and \
+             investigate the cache for poisoning (HM-25)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        _ => unreachable!("the HM-42 variants map through hm42_diagnostic"),
+    }
+}
+/// The HM-42 slice-1 diagnostic arms (registry order, HBR-0614..0617).
+fn hm42_diagnostic(error: &CompileError) -> (u16, String, String, String) {
+    match error {
+        CompileError::ModuleBuilderKindUnsupported { detail } => (
+            codes::MODULE_BUILDER_KIND_UNSUPPORTED,
+            format!("the swift-only module builder met a non-swift module: {detail}"),
+            "build mixed swift/clang module graphs with module_actions (HM-42); the \
+             swift-only surface builds swift modules only"
+                .to_owned(),
+            detail.clone(),
+        ),
+        CompileError::ScanKindUnknown { detail } => (
+            codes::SCAN_KIND_UNKNOWN,
+            format!("scan-dependencies module kind is unknown: {detail}"),
+            "the accepted module kinds are swift, swiftPrebuiltExternal, clang, \
+             swiftPlaceholder and swiftSource (HM-42); regenerate the scan with a current \
+             swift toolchain"
+                .to_owned(),
+            detail.clone(),
+        ),
+        CompileError::ModuleDefinitionConflict { detail } => (
+            codes::MODULE_DEFINITION_CONFLICT,
+            format!("two targets define module differently: {detail}"),
+            "rename one target's module or make the scanned sources agree; the module \
+             table builds one action per module name (HM-42)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        CompileError::PcmCommandLineMissing { detail } => (
+            codes::PCM_COMMAND_LINE_MISSING,
+            format!("clang module scan entry carries no command line: {detail}"),
+            "the PCM build replays the scanner-recorded command line (details.clang.\
+             commandLine); regenerate the scan with a current swift toolchain (HM-42)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        _ => unreachable!("the pre-HM-42 variants map through base/factory_diagnostic"),
     }
 }
 
@@ -323,6 +447,39 @@ mod tests {
                     detail: "truncated".to_owned(),
                 },
                 "HBR-0613",
+            ),
+        ];
+        for (error, code) in cases {
+            assert_eq!(error.diagnostic().code().to_string(), code);
+        }
+    }
+
+    #[test]
+    fn hm42_variants_map_to_their_registered_codes() {
+        let cases = [
+            (
+                CompileError::ModuleBuilderKindUnsupported {
+                    detail: "shared_core (clang)".to_owned(),
+                },
+                "HBR-0614",
+            ),
+            (
+                CompileError::ScanKindUnknown {
+                    detail: "swiftMacroHost".to_owned(),
+                },
+                "HBR-0615",
+            ),
+            (
+                CompileError::ModuleDefinitionConflict {
+                    detail: "shared_core".to_owned(),
+                },
+                "HBR-0616",
+            ),
+            (
+                CompileError::PcmCommandLineMissing {
+                    detail: "shared_core".to_owned(),
+                },
+                "HBR-0617",
             ),
         ];
         for (error, code) in cases {
