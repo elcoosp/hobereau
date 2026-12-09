@@ -1,0 +1,108 @@
+// !$*UTF8*$!
+{
+	archiveVersion = "1";
+	objectVersion = "56";
+	classes = ();
+	objects = {
+
+/* Begin PBXBuildFile section */
+		AA00000000000000000000A1 = { isa = PBXBuildFile; fileRef = AA00000000000000000000A2; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		AA00000000000000000000A2 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Hello.swift"; sourceTree = "<group>"; };
+		AA00000000000000000000B1 = { isa = PBXFileReference; explicitFileType = "wrapper.application"; includeInIndex = 0; path = "HelloPbxproj.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		AA00000000000000000000C1 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		AA00000000000000000000D1 = { isa = PBXGroup; children = (AA00000000000000000000D2, AA00000000000000000000D3); sourceTree = "<group>"; };
+		AA00000000000000000000D2 = { isa = PBXGroup; children = (AA00000000000000000000A2); path = "Sources/HelloPbxproj"; sourceTree = "<group>"; };
+		AA00000000000000000000D3 = { isa = PBXGroup; name = Products; children = (AA00000000000000000000B1); sourceTree = "<group>"; };
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		AA00000000000000000000E1 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA00000000000000000000E2;
+			buildPhases = (
+				AA00000000000000000000A3,
+				AA00000000000000000000C1,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = HelloPbxproj;
+			productName = HelloPbxproj;
+			productReference = AA00000000000000000000B1;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		AA00000000000000000000F1 = {
+			isa = PBXProject;
+			name = HelloPbxproj;
+			buildConfigurationList = AA00000000000000000000F2;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = AA00000000000000000000D1;
+			productRefGroup = AA00000000000000000000D3;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (AA00000000000000000000E1);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		AA00000000000000000000A3 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AA00000000000000000000A1); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		AA00000000000000000000E3 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		AA00000000000000000000E4 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		AA00000000000000000000F3 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		AA00000000000000000000F4 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		AA00000000000000000000E2 = { isa = XCConfigurationList; buildConfigurations = (AA00000000000000000000E3, AA00000000000000000000E4); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		AA00000000000000000000F2 = { isa = XCConfigurationList; buildConfigurations = (AA00000000000000000000F3, AA00000000000000000000F4); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+/* End XCConfigurationList section */
+	};
+	rootObject = AA00000000000000000000F1;
+}
