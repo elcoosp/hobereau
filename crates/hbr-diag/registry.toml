@@ -838,6 +838,34 @@ message = "module product bundle is invalid: {detail}"
 remediation = "the CAS payload of a module compile is the encoding v1 bundle (entry count, then sorted path/content pairs); re-run the action to regenerate it and investigate the cache for poisoning (HM-25)"
 
 [[diag]]
+code = "HBR-0614"
+name = "module_builder_kind_unsupported"
+crate = "hbr-compile"
+message = "the swift-only module builder met a non-swift module: {detail}"
+remediation = "build mixed swift/clang module graphs with module_actions (HM-42); the swift-only surface builds swift modules only"
+
+[[diag]]
+code = "HBR-0615"
+name = "scan_kind_unknown"
+crate = "hbr-compile"
+message = "scan-dependencies module kind is unknown: {detail}"
+remediation = "the accepted module kinds are swift, swiftPrebuiltExternal, clang, swiftPlaceholder and swiftSource (HM-42); regenerate the scan with a current swift toolchain"
+
+[[diag]]
+code = "HBR-0616"
+name = "module_definition_conflict"
+crate = "hbr-compile"
+message = "two targets define module differently: {detail}"
+remediation = "rename one target's module or make the scanned sources agree; the module table builds one action per module name (HM-42)"
+
+[[diag]]
+code = "HBR-0617"
+name = "pcm_command_line_missing"
+crate = "hbr-compile"
+message = "clang module scan entry carries no command line: {detail}"
+remediation = "the PCM build replays the scanner-recorded command line (details.clang.commandLine); regenerate the scan with a current swift toolchain (HM-42)"
+
+[[diag]]
 code = "HBR-0701"
 name = "request_invalid"
 crate = "hbr-link"
