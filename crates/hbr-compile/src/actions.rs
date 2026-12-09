@@ -26,7 +26,7 @@ use crate::clang::{ARCH, ClangCompilePlan, clang_compile_argv, source_language};
 use crate::diagnostics::parse_tool_diagnostics;
 use crate::error::{CompileError, CompileResult};
 use crate::filemap::{module_map_file, output_file_map};
-use crate::scan::ModuleScanGraph;
+use crate::scan::{ModuleScanGraph, ModuleScanNode, ScanModuleKind};
 use crate::swift::{ModuleProduct, SwiftCompilePlan, swift_compile_argv};
 
 /// The shared compile-plan context: the worktree root, the §5.4 tool
@@ -232,6 +232,34 @@ pub struct SwiftModuleAction {
     driver: Arc<dyn ToolDriver>,
 }
 
+/// A clang PCM action (`HBR` domain `module`, HM-42): replays the
+/// scanner-recorded clang command line for one clang module (swift-driver's
+/// `ExplicitDependencyBuildPlanner` `generatePCM` job shape — the recording
+/// is the tool's own plan, never synthesized) and emits the module's
+/// `.pcm` after its scan-graph dependencies.
+#[derive(Clone)]
+pub struct ClangPcmAction {
+    id: ActionId,
+    key: ActionKey,
+    argv: Vec<String>,
+    env_path: String,
+    root: PathBuf,
+    out_path: PathBuf,
+    deps: Vec<ActionId>,
+    driver: Arc<dyn ToolDriver>,
+}
+
+/// The kind-dispatched explicit-module action (HM-42): the module table
+/// builds exactly one of these per module name across every target's scan,
+/// so two targets importing the same module share one action and key (A3).
+#[derive(Clone)]
+pub enum ModuleBuildAction {
+    /// A swift module's interface build (`swiftc -emit-module`).
+    Swift(SwiftModuleAction),
+    /// A clang module's PCM build (the recorded clang command line).
+    Pcm(ClangPcmAction),
+}
+
 impl ClangAction {
     /// The invocation argv (`argv[0]` names the tool).
     #[must_use]
@@ -318,6 +346,100 @@ impl SwiftcAction {
     #[must_use]
     pub fn map_content(&self) -> &str {
         &self.map_content
+    }
+}
+
+impl std::fmt::Debug for SwiftModuleAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SwiftModuleAction")
+            .field("id", &self.id)
+            .field("key", &self.key.to_string())
+            .field("deps", &self.deps)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for ClangPcmAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClangPcmAction")
+            .field("id", &self.id)
+            .field("key", &self.key.to_string())
+            .field("deps", &self.deps)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for ModuleBuildAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ModuleBuildAction::Swift(action) => std::fmt::Debug::fmt(action, f),
+            ModuleBuildAction::Pcm(action) => std::fmt::Debug::fmt(action, f),
+        }
+    }
+}
+
+impl ClangPcmAction {
+    /// The replayed invocation argv (`argv[0]` names the tool).
+    #[must_use]
+    pub fn argv(&self) -> &[String] {
+        &self.argv
+    }
+}
+
+impl ModuleBuildAction {
+    /// The action id (`module:<name>` for both kinds).
+    #[must_use]
+    pub fn id(&self) -> ActionId {
+        match self {
+            ModuleBuildAction::Swift(action) => action.id.clone(),
+            ModuleBuildAction::Pcm(action) => action.id.clone(),
+        }
+    }
+
+    /// The action key (constructive-trace: dependency keys ride it as
+    /// settings, so dependency changes propagate, A1/A3).
+    #[must_use]
+    pub fn key(&self) -> ActionKey {
+        match self {
+            ModuleBuildAction::Swift(action) => action.key.clone(),
+            ModuleBuildAction::Pcm(action) => action.key.clone(),
+        }
+    }
+
+    /// The scan-graph dependencies (`module:<dep>` ids), in sorted order.
+    #[must_use]
+    pub fn deps(&self) -> &[ActionId] {
+        match self {
+            ModuleBuildAction::Swift(action) => &action.deps,
+            ModuleBuildAction::Pcm(action) => &action.deps,
+        }
+    }
+
+    /// The invocation argv (`argv[0]` names the tool).
+    #[must_use]
+    pub fn argv(&self) -> &[String] {
+        match self {
+            ModuleBuildAction::Swift(action) => &action.argv,
+            ModuleBuildAction::Pcm(action) => &action.argv,
+        }
+    }
+
+    /// The swift action inside, if this is a swift module build.
+    #[must_use]
+    pub fn as_swift(&self) -> Option<&SwiftModuleAction> {
+        match self {
+            ModuleBuildAction::Swift(action) => Some(action),
+            ModuleBuildAction::Pcm(_) => None,
+        }
+    }
+
+    /// The clang PCM action inside, if this is a PCM build.
+    #[must_use]
+    pub fn as_pcm(&self) -> Option<&ClangPcmAction> {
+        match self {
+            ModuleBuildAction::Pcm(action) => Some(action),
+            ModuleBuildAction::Swift(_) => None,
+        }
     }
 }
 
@@ -661,6 +783,7 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
         },
     )?;
     if let Some(map) = &unit.module_map {
+        push_explicit_module_flags(&mut argv);
         argv.push("-explicit-swift-module-map-file".to_owned());
         argv.push(map.clone());
     }
@@ -775,8 +898,14 @@ pub fn scan_action(
 /// dependency keys in its own key so dependency changes propagate without
 /// re-running anything.
 ///
+/// The swift-only surface of the HM-42 module table: a graph carrying
+/// clang modules refuses with `HBR-0614` — build mixed graphs through
+/// [`module_actions`].
+///
 /// # Errors
 ///
+/// [`CompileError::ModuleBuilderKindUnsupported`] (`HBR-0614`) when the
+/// graph contains a non-swift buildable module;
 /// [`CompileError::ScanCycle`] (`HBR-0605`) when the graph has a cycle;
 /// [`CompileError::SourceUnreadable`] (`HBR-0601`) /
 /// [`CompileError::KeyInvalid`] (`HBR-0608`) as for [`clang_action`].
@@ -789,74 +918,332 @@ pub fn swift_module_actions(
     config: &CompileConfig,
     graph: &ModuleScanGraph,
 ) -> CompileResult<Vec<SwiftModuleAction>> {
-    let waves = graph.waves()?;
-    let root = &config.root;
-    let map_content = module_map_file(graph);
+    let actions = module_actions(config, &[graph])?;
+    actions
+        .into_iter()
+        .map(|action| match action {
+            ModuleBuildAction::Swift(action) => Ok(action),
+            ModuleBuildAction::Pcm(pcm) => Err(CompileError::ModuleBuilderKindUnsupported {
+                detail: format!(
+                    "{} ({}, clang) — use module_actions",
+                    pcm.id(),
+                    ScanModuleKind::Clang,
+                ),
+            }),
+        })
+        .collect()
+}
+
+/// The swift-driver explicit-module triple (swift-driver
+/// `ExplicitDependencyBuildPlanner.swift`: the flags prohibit the frontend
+/// from implicitly building textual modules into binary modules).
+fn push_explicit_module_flags(argv: &mut Vec<String>) {
+    argv.push("-disable-implicit-swift-modules".to_owned());
+    argv.push("-Xcc".to_owned());
+    argv.push("-fno-implicit-modules".to_owned());
+    argv.push("-Xcc".to_owned());
+    argv.push("-fno-implicit-module-maps".to_owned());
+}
+
+/// Builds the explicit-module actions for one or more targets' scan graphs
+/// (HM-42): the module table merges the graphs by module name — two
+/// targets defining the same module differently refuse (`HBR-0616`) —
+/// schedules the merged graph topologically (A2), and builds ONE action
+/// per module name, so two targets importing the same module share one
+/// action and key (A3). Kind dispatch:
+///
+/// - `swift`: [`SwiftModuleAction`] (`swiftc -emit-module`, the
+///   explicit-module triple and the map file on the argv, dependency keys
+///   riding the key — constructive trace).
+/// - `clang`: [`ClangPcmAction`] (the scanner-recorded command line
+///   replayed, `-o` the deterministic `build/modules/<name>.pcm`); a clang
+///   module without a repo-internal module map is SDK-external and
+///   toolchain-resolved (the `@sdk` seam rides slice 2).
+/// - `swiftPrebuiltExternal`: no build action — repo-internal interfaces
+///   ride the importers' argv (`-fmodule-file=<name>=<path>`) and keys
+///   (the interface digest; the plan's "keyed by interface digest").
+/// - `swiftPlaceholder` / `swiftSource`: accepted kinds with no separate
+///   action today; a swift-source module's sources ride the importing
+///   module's key inputs (they compile with the importing TU — the TU
+///   wiring rides slice 3).
+///
+/// Actions come back in wave order over the merged graph, buildable
+/// modules only.
+///
+/// # Errors
+///
+/// [`CompileError::ModuleDefinitionConflict`] (`HBR-0616`) when two
+/// targets define the same module differently;
+/// [`CompileError::PcmCommandLineMissing`] (`HBR-0617`) when an internal
+/// clang module carries no recorded command line;
+/// [`CompileError::ScanCycle`] (`HBR-0605`),
+/// [`CompileError::ScanOutputInvalid`] (`HBR-0604`),
+/// [`CompileError::SourceUnreadable`] (`HBR-0601`),
+/// [`CompileError::KeyInvalid`] (`HBR-0608`) as for [`clang_action`].
+///
+/// # Panics
+///
+/// Only if `ActionId::new` rejects a `module:<name>` id, which cannot
+/// happen: the id prefix guarantees it is non-empty.
+pub fn module_actions(
+    config: &CompileConfig,
+    graphs: &[&ModuleScanGraph],
+) -> CompileResult<Vec<ModuleBuildAction>> {
+    // The merge: one definition per module name across every target (A3's
+    // sharing precondition). Conflicting definitions refuse the whole run.
+    let mut nodes = BTreeMap::new();
+    for graph in graphs {
+        for (name, node) in graph.nodes() {
+            match nodes.get(name) {
+                Some(existing) if existing != node => {
+                    return Err(CompileError::ModuleDefinitionConflict {
+                        detail: format!(
+                            "{name}: the targets' scans disagree (kind, sources, dependencies \
+                             or per-kind details)"
+                        ),
+                    });
+                }
+                Some(_) => {}
+                None => {
+                    nodes.insert(name.clone(), node.clone());
+                }
+            }
+        }
+    }
+    let merged = ModuleScanGraph::from_nodes(nodes);
+    let waves = merged.waves()?;
+    let map_content = module_map_file(&merged);
     let map_path_rel = "build/modules/module-map.json";
 
-    let mut built: BTreeMap<String, SwiftModuleAction> = BTreeMap::new();
-    let mut ordered = Vec::with_capacity(graph.len());
+    let mut built: BTreeMap<String, ModuleBuildAction> = BTreeMap::new();
+    let mut ordered = Vec::new();
     for wave in &waves {
         for name in wave {
-            let node = graph.get(name).expect("waves only reference graph modules");
-            let mut inputs = BTreeMap::new();
-            let mut argv = vec![
-                "swiftc".to_owned(),
-                "-emit-module".to_owned(),
-                "-module-name".to_owned(),
-                name.clone(),
-                "-target".to_owned(),
-                format!("{ARCH}-apple-macos{}", config.min_os),
-            ];
-            let mut deps = Vec::new();
-            let mut dep_keys = BTreeMap::new();
-            for dep in &node.depends_on {
-                let Some(dep_action) = built.get(dep) else {
-                    continue; // external (SDK) module: toolchain-resolved
-                };
-                argv.push("-Xcc".to_owned());
-                argv.push(format!(
-                    "-fmodule-file={dep}={}",
-                    root.join(format!("build/{dep}/{dep}.swiftmodule"))
-                        .display()
-                ));
-                deps.push(ActionId::new(format!("module:{dep}")).expect("module ids are valid"));
-                dep_keys.insert(format!("dep:{dep}"), dep_action.key.to_string());
+            let node = merged
+                .get(name)
+                .expect("waves only reference graph modules");
+            match node.kind {
+                ScanModuleKind::Swift => {
+                    let action = swift_module_action_for(
+                        config,
+                        &merged,
+                        node,
+                        &map_content,
+                        map_path_rel,
+                        &built,
+                    )?;
+                    let action = ModuleBuildAction::Swift(action);
+                    built.insert(name.clone(), action.clone());
+                    ordered.push(action);
+                }
+                ScanModuleKind::Clang => {
+                    // SDK-external clang modules (module map outside the
+                    // root) are toolchain-resolved: no action, slice 2's
+                    // @sdk seam keys them.
+                    let internal = node.module_map_path.as_deref().is_some_and(|p| {
+                        PathToken::new(p).is_ok()
+                            && node.source_files.iter().all(|s| PathToken::new(s).is_ok())
+                    });
+                    if internal {
+                        let action = clang_pcm_action_for(config, node, &built)?;
+                        let action = ModuleBuildAction::Pcm(action);
+                        built.insert(name.clone(), action.clone());
+                        ordered.push(action);
+                    }
+                }
+                // Prebuilt externals are consumed through their interface
+                // digest by the importers (no build action); placeholders
+                // and swift-source modules have no separate action today.
+                ScanModuleKind::SwiftPrebuiltExternal
+                | ScanModuleKind::SwiftPlaceholder
+                | ScanModuleKind::SwiftSource => {}
             }
-            for source in &node.source_files {
-                let token = PathToken::new(source).map_err(|_| CompileError::DepPathOutside {
-                    path: source.clone(),
-                })?;
-                inputs.insert(token.clone(), digest_input(root, &token)?);
-                argv.push(root.join(source).display().to_string());
-            }
-            let out_rel = format!("build/{name}/{name}.swiftmodule");
-            argv.push("-explicit-swift-module-map-file".to_owned());
-            argv.push(root.join(map_path_rel).display().to_string());
-            argv.push("-o".to_owned());
-            argv.push(root.join(&out_rel).display().to_string());
-
-            let mut settings = base_settings(name, &config.platform, &config.min_os);
-            settings.extend(dep_keys);
-            let key = build_key(config, Domain::Module, &argv, inputs, settings)?;
-            let id = ActionId::new(format!("module:{name}")).expect("module ids are valid");
-            let action = SwiftModuleAction {
-                id,
-                key,
-                argv,
-                env_path: config.env_path.clone(),
-                root: config.root.clone(),
-                out_path: PathBuf::from(&out_rel),
-                map_path: root.join(map_path_rel),
-                map_content: map_content.clone(),
-                deps,
-                driver: Arc::clone(&config.driver),
-            };
-            built.insert(name.clone(), action);
-            ordered.push(built.get(name).expect("just inserted").clone());
         }
     }
     Ok(ordered)
+}
+
+/// Builds one swift module action over the merged graph (HM-42): the
+/// heritage HM-09 per-module build with the kind-aware dependency flags —
+/// built internal deps ride `-Xcc -fmodule-file=` (swift interface or
+/// clang PCM, repo-relative), repo-internal prebuilt externals ride
+/// `-fmodule-file=<name>=<path>` plus the interface digest as a key input,
+/// and the swift-driver explicit-module triple precedes the map file.
+fn swift_module_action_for(
+    config: &CompileConfig,
+    merged: &ModuleScanGraph,
+    node: &ModuleScanNode,
+    map_content: &str,
+    map_path_rel: &str,
+    built: &BTreeMap<String, ModuleBuildAction>,
+) -> CompileResult<SwiftModuleAction> {
+    let root = &config.root;
+    let name = &node.name;
+    let mut inputs = BTreeMap::new();
+    let mut argv = vec![
+        "swiftc".to_owned(),
+        "-emit-module".to_owned(),
+        "-module-name".to_owned(),
+        name.clone(),
+        "-target".to_owned(),
+        format!("{ARCH}-apple-macos{}", config.min_os),
+    ];
+    let mut deps = Vec::new();
+    let mut dep_keys = BTreeMap::new();
+    for dep in &node.depends_on {
+        let dep_node = merged.get(dep);
+        match dep_node.map(|n| n.kind) {
+            Some(ScanModuleKind::SwiftPrebuiltExternal) => {
+                let dep_node = dep_node.expect("a kind match implies a node");
+                let Some(interface) = &dep_node.module_path else {
+                    continue; // SDK-external interface: toolchain-resolved
+                };
+                if let Ok(token) = PathToken::new(interface) {
+                    inputs.insert(token.clone(), digest_input(root, &token)?);
+                    argv.push(format!("-fmodule-file={dep}={interface}"));
+                }
+            }
+            Some(ScanModuleKind::SwiftSource) => {
+                // The sources compile with the importing TU, so the
+                // importing module's key covers them (no flag today; the
+                // TU wiring rides slice 3).
+                let dep_node = dep_node.expect("a kind match implies a node");
+                for source in &dep_node.source_files {
+                    if let Ok(token) = PathToken::new(source) {
+                        inputs.insert(token.clone(), digest_input(root, &token)?);
+                    }
+                }
+            }
+            // Placeholders ride the toolchain; no flag, no key input.
+            Some(ScanModuleKind::SwiftPlaceholder) => {}
+            _ => {
+                // A built internal dependency (swift or clang): the
+                // constructive trace — its action key rides this module's
+                // key, its interface/PCM rides the argv. A dependency
+                // without a built action is an external SDK module.
+                let Some(dep_action) = built.get(dep) else {
+                    continue;
+                };
+                let dep_node = merged.get(dep).expect("a built dep implies a node");
+                let module_file = match dep_node.kind {
+                    ScanModuleKind::Clang => format!("build/modules/{dep}.pcm"),
+                    _ => format!("build/{dep}/{dep}.swiftmodule"),
+                };
+                argv.push("-Xcc".to_owned());
+                argv.push(format!("-fmodule-file={dep}={module_file}"));
+                deps.push(ActionId::new(format!("module:{dep}")).expect("module ids are valid"));
+                dep_keys.insert(format!("dep:{dep}"), dep_action.key().to_string());
+            }
+        }
+    }
+    for source in &node.source_files {
+        let token = PathToken::new(source).map_err(|_| CompileError::DepPathOutside {
+            path: source.clone(),
+        })?;
+        inputs.insert(token.clone(), digest_input(root, &token)?);
+        argv.push(root.join(source).display().to_string());
+    }
+    let out_rel = format!("build/{name}/{name}.swiftmodule");
+    push_explicit_module_flags(&mut argv);
+    argv.push("-explicit-swift-module-map-file".to_owned());
+    argv.push(root.join(map_path_rel).display().to_string());
+    argv.push("-o".to_owned());
+    argv.push(root.join(&out_rel).display().to_string());
+
+    let mut settings = base_settings(name, &config.platform, &config.min_os);
+    settings.extend(dep_keys);
+    let key = build_key(config, Domain::Module, &argv, inputs, settings)?;
+    let id = ActionId::new(format!("module:{name}")).expect("module ids are valid");
+    Ok(SwiftModuleAction {
+        id,
+        key,
+        argv,
+        env_path: config.env_path.clone(),
+        root: config.root.clone(),
+        out_path: PathBuf::from(&out_rel),
+        map_path: root.join(map_path_rel),
+        map_content: map_content.to_owned(),
+        deps,
+        driver: Arc::clone(&config.driver),
+    })
+}
+
+/// Builds one clang PCM action (HM-42): the scanner-recorded command line
+/// is the argv (`-o` the deterministic `build/modules/<name>.pcm` when the
+/// recording omits it), the module map and header digests are the key
+/// inputs, and internal dependency keys ride the key (constructive trace —
+/// a dependency PCM change propagates without re-running anything, A1).
+///
+/// # Errors
+///
+/// [`CompileError::PcmCommandLineMissing`] (`HBR-0617`) when the scan
+/// entry carries no recorded command line;
+/// [`CompileError::ScanOutputInvalid`] (`HBR-0604`) when the entry has no
+/// module map; [`CompileError::SourceUnreadable`] (`HBR-0601`) /
+/// [`CompileError::KeyInvalid`] (`HBR-0608`) as for [`clang_action`].
+///
+/// # Panics
+///
+/// Only if `ActionId::new` rejects the `module:<name>` id, which cannot
+/// happen: the id prefix guarantees it is non-empty.
+fn clang_pcm_action_for(
+    config: &CompileConfig,
+    node: &ModuleScanNode,
+    built: &BTreeMap<String, ModuleBuildAction>,
+) -> CompileResult<ClangPcmAction> {
+    let root = &config.root;
+    let name = &node.name;
+    if node.command_line.is_empty() {
+        return Err(CompileError::PcmCommandLineMissing {
+            detail: name.clone(),
+        });
+    }
+    let Some(map_rel) = &node.module_map_path else {
+        return Err(CompileError::ScanOutputInvalid {
+            detail: format!("clang module {name} carries no moduleMapPath"),
+        });
+    };
+    let mut inputs = BTreeMap::new();
+    let map_token = PathToken::new(map_rel).map_err(|_| CompileError::DepPathOutside {
+        path: map_rel.clone(),
+    })?;
+    inputs.insert(map_token.clone(), digest_input(root, &map_token)?);
+    for header in &node.source_files {
+        let token = PathToken::new(header).map_err(|_| CompileError::DepPathOutside {
+            path: header.clone(),
+        })?;
+        inputs.insert(token.clone(), digest_input(root, &token)?);
+    }
+    let mut deps = Vec::new();
+    let mut dep_keys = BTreeMap::new();
+    for dep in &node.depends_on {
+        let Some(dep_action) = built.get(dep) else {
+            continue; // external or not-yet-actionable dependency
+        };
+        deps.push(ActionId::new(format!("module:{dep}")).expect("module ids are valid"));
+        dep_keys.insert(format!("dep:{dep}"), dep_action.key().to_string());
+    }
+
+    let mut argv = node.command_line.clone();
+    let out_rel = format!("build/modules/{name}.pcm");
+    if !argv.windows(2).any(|pair| pair[0] == "-o") {
+        argv.push("-o".to_owned());
+        argv.push(root.join(&out_rel).display().to_string());
+    }
+    let mut settings = base_settings(name, &config.platform, &config.min_os);
+    settings.extend(dep_keys);
+    let key = build_key(config, Domain::Module, &argv, inputs, settings)?;
+    let id = ActionId::new(format!("module:{name}")).expect("module ids are valid");
+    Ok(ClangPcmAction {
+        id,
+        key,
+        argv,
+        env_path: config.env_path.clone(),
+        root: config.root.clone(),
+        out_path: PathBuf::from(&out_rel),
+        deps,
+        driver: Arc::clone(&config.driver),
+    })
 }
 
 impl Action for ClangAction {
@@ -1002,6 +1389,68 @@ impl Action for SwiftModuleAction {
         expect_ok(response, "swiftc", &self.root)?;
         let payload = read_output(&self.root, &self.out_path)?;
         Ok(ActionOutput { payload })
+    }
+}
+
+impl Action for ClangPcmAction {
+    fn kind(&self) -> ActionKind {
+        ActionKind::custom("module")
+    }
+
+    fn id(&self) -> ActionId {
+        self.id.clone()
+    }
+
+    fn key(&self) -> ActionKey {
+        self.key.clone()
+    }
+
+    fn deps(&self) -> &[ActionId] {
+        &self.deps
+    }
+
+    fn run(&self, ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
+        let response = invoke(&self.argv, &self.env_path, &self.root, &*self.driver, ctx)?;
+        expect_ok(response, "clang", &self.root)?;
+        let payload = read_output(&self.root, &self.out_path)?;
+        Ok(ActionOutput { payload })
+    }
+}
+
+impl Action for ModuleBuildAction {
+    fn kind(&self) -> ActionKind {
+        match self {
+            ModuleBuildAction::Swift(action) => action.kind(),
+            ModuleBuildAction::Pcm(action) => action.kind(),
+        }
+    }
+
+    fn id(&self) -> ActionId {
+        match self {
+            ModuleBuildAction::Swift(action) => action.id(),
+            ModuleBuildAction::Pcm(action) => action.id(),
+        }
+    }
+
+    fn key(&self) -> ActionKey {
+        match self {
+            ModuleBuildAction::Swift(action) => action.key(),
+            ModuleBuildAction::Pcm(action) => action.key(),
+        }
+    }
+
+    fn deps(&self) -> &[ActionId] {
+        match self {
+            ModuleBuildAction::Swift(action) => action.deps(),
+            ModuleBuildAction::Pcm(action) => action.deps(),
+        }
+    }
+
+    fn run(&self, ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
+        match self {
+            ModuleBuildAction::Swift(action) => action.run(ctx),
+            ModuleBuildAction::Pcm(action) => action.run(ctx),
+        }
     }
 }
 
