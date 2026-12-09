@@ -161,7 +161,7 @@ fn scan_action_runs_through_the_tool_driver_and_keys_on_sources() {
         ToolResponse::plain(0, CHAIN_JSON.as_bytes().to_vec(), Vec::new()),
     )]));
     let config = common::config(&root, Arc::clone(&driver) as Arc<dyn hbr_exec::ToolDriver>);
-    let action = scan_action(&config, "app", &["Sources/app/main.swift"]).expect("action");
+    let action = scan_action(&config, "app", &["Sources/app/main.swift"], &[]).expect("action");
     let ctx = common::exec_ctx(&root);
 
     let output = action.run(&ctx).expect("fake scan succeeds");
@@ -182,14 +182,14 @@ fn scan_action_runs_through_the_tool_driver_and_keys_on_sources() {
         &root,
         Arc::clone(&bad_driver) as Arc<dyn hbr_exec::ToolDriver>,
     );
-    let bad = scan_action(&bad_config, "app", &["Sources/app/main.swift"]).expect("action");
+    let bad = scan_action(&bad_config, "app", &["Sources/app/main.swift"], &[]).expect("action");
     let diagnostic = bad.run(&ctx).expect_err("garbage scan output fails");
     assert_eq!(diagnostic.code().to_string(), "HBR-0604");
 
     // The scan key covers the scanned sources: an edit changes it.
     let before = action.key().to_string();
     common::put(&root, "Sources/app/main.swift", "let main = 2\n");
-    let edited = scan_action(&config, "app", &["Sources/app/main.swift"]).expect("action");
+    let edited = scan_action(&config, "app", &["Sources/app/main.swift"], &[]).expect("action");
     assert_ne!(before, edited.key().to_string());
 }
 
