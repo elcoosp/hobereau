@@ -16,14 +16,20 @@
 //! attributed [`SettingsCatalog`] — compose [`Project::settings`] /
 //! [`Target::settings`] into a target's effective settings; the
 //! `hobereau.toml` [`Manifest`] loader (A.11) remains part of the crate
-//! and grows into the layered configuration with HM-20.
+//! and grows into the layered configuration with HM-20. HM-37 adds the
+//! typed phase payloads ([`PhasePayload`], [`FileSettings`],
+//! [`CopyDestination`], [`ScriptPhase`], [`ScriptRule`]) and the typed
+//! linker flags ([`LinkFlags`]); script records never execute until the
+//! HM-52 trust model clears them.
 
 #![deny(missing_docs)]
 
 mod config;
 mod dependency;
 mod error;
+mod linkflags;
 mod manifest;
+mod phase;
 mod product;
 mod project;
 mod provenance;
@@ -39,9 +45,14 @@ pub use config::{
 };
 pub use dependency::{Dependency, DependencyKind};
 pub use error::{ModelError, ModelResult};
+pub use linkflags::{LinkFlag, LinkFlags, LinkFlagsRefusal};
 pub use manifest::{
     BuildSection, CacheSection, LinkBackend, LinkSection, Manifest, ProjectSection, ReservedTable,
     ToolchainSection,
+};
+pub use phase::{
+    CopyDestination, CopyToken, FileSettings, HeaderVisibility, Linkage, PhasePayload, ScriptPhase,
+    ScriptRule,
 };
 pub use product::{Platform, Product};
 pub use project::Project;
