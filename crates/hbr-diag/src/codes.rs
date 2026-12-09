@@ -875,6 +875,11 @@ pub const EXEC_INVALID_REQUEST: u16 = 1011;
 /// The message template of `HBR-1011` from the registry.
 pub const EXEC_INVALID_REQUEST_MESSAGE: &str = "tool request is invalid: {detail}";
 
+/// `HBR-1012` message template.
+pub const EXEC_MANIFEST_INVALID: u16 = 1012;
+/// The message template of `HBR-1012` from the registry.
+pub const EXEC_MANIFEST_INVALID_MESSAGE: &str = "build manifest is invalid: {detail}";
+
 /// `HBR-1101` message template.
 pub const EVENTS_JOURNAL_OPEN: u16 = 1101;
 /// The message template of `HBR-1101` from the registry.
