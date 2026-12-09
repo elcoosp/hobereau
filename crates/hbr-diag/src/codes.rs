@@ -620,6 +620,30 @@ pub const COMPILE_MODULE_PRODUCT_INVALID: u16 = 613;
 pub const COMPILE_MODULE_PRODUCT_INVALID_MESSAGE: &str =
     "module product bundle is invalid: {detail}";
 
+/// `HBR-0614` message template.
+pub const COMPILE_MODULE_BUILDER_KIND_UNSUPPORTED: u16 = 614;
+/// The message template of `HBR-0614` from the registry.
+pub const COMPILE_MODULE_BUILDER_KIND_UNSUPPORTED_MESSAGE: &str =
+    "the swift-only module builder met a non-swift module: {detail}";
+
+/// `HBR-0615` message template.
+pub const COMPILE_SCAN_KIND_UNKNOWN: u16 = 615;
+/// The message template of `HBR-0615` from the registry.
+pub const COMPILE_SCAN_KIND_UNKNOWN_MESSAGE: &str =
+    "scan-dependencies module kind is unknown: {detail}";
+
+/// `HBR-0616` message template.
+pub const COMPILE_MODULE_DEFINITION_CONFLICT: u16 = 616;
+/// The message template of `HBR-0616` from the registry.
+pub const COMPILE_MODULE_DEFINITION_CONFLICT_MESSAGE: &str =
+    "two targets define module differently: {detail}";
+
+/// `HBR-0617` message template.
+pub const COMPILE_PCM_COMMAND_LINE_MISSING: u16 = 617;
+/// The message template of `HBR-0617` from the registry.
+pub const COMPILE_PCM_COMMAND_LINE_MISSING_MESSAGE: &str =
+    "clang module scan entry carries no command line: {detail}";
+
 /// `HBR-0701` message template.
 pub const LINK_REQUEST_INVALID: u16 = 701;
 /// The message template of `HBR-0701` from the registry.
