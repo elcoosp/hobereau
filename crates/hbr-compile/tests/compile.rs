@@ -407,6 +407,7 @@ fn target_compile_actions_partition_sources_and_reject_unknown_types() {
         platforms: vec![Platform::MacOs],
         headers: Vec::new(),
         phases: Vec::new(),
+        build_rules: Vec::new(),
         provenance: None,
         min_os: "13.0".to_owned(),
         sources: vec![
