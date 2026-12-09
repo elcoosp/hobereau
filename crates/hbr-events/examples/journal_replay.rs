@@ -151,6 +151,10 @@ fn summarize(event: &Event) -> String {
         Event::ActionReason {
             action_id, detail, ..
         } => format!("action {action_id} runs because: {detail}"),
+        Event::ActionExpanded {
+            action_id,
+            expanded,
+        } => format!("action {action_id} expands into {} actions", expanded.len()),
         Event::ToolExec {
             action_id,
             argv_digest,
