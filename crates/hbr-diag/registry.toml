@@ -1181,6 +1181,13 @@ message = "tool request is invalid: {detail}"
 remediation = "build requests through the ToolRequest constructor so argv is never empty"
 
 [[diag]]
+code = "HBR-1012"
+name = "manifest_invalid"
+crate = "hbr-exec"
+message = "build manifest is invalid: {detail}"
+remediation = "regenerate the capture with `cargo xtask argv-oracle refresh` on a macOS host with Xcode (ADR-0018); the recorded manifest must carry the llbuild commands section with string args arrays"
+
+[[diag]]
 code = "HBR-1101"
 name = "journal_open"
 crate = "hbr-events"
