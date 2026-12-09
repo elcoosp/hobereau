@@ -1631,6 +1631,8 @@ dependencies = [
  "hbr-diag",
  "hbr-exec",
  "hbr-fixtures",
+ "hbr-model",
+ "hbr-swiftpm",
  "serde",
  "serde_json",
  "sha2",
