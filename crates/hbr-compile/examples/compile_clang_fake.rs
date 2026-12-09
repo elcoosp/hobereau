@@ -129,6 +129,7 @@ fn main() {
         platforms: vec![Platform::MacOs],
         headers: Vec::new(),
         phases: Vec::new(),
+        build_rules: Vec::new(),
         provenance: None,
         min_os: "13.0".to_owned(),
         sources: vec!["src/main.c".to_owned(), "src/other.c".to_owned()],
