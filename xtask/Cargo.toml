@@ -14,6 +14,14 @@ workspace = true
 [dependencies]
 hbr-diag = { path = "../crates/hbr-diag" }
 hbr-exec = { path = "../crates/hbr-exec" }
+# HM-39 settings oracle: the resolution side is the real model engine
+# (`hbr_model::resolved_settings`) over the real import path
+# (`hbr_swiftpm` parse → lower). The plan assigns `hbr-model` to the row;
+# `hbr-swiftpm` is the importer of the pinned SwiftPM sample the tuples
+# capture. `xtask` is repo automation outside the product dependency
+# graph (the A.5 edges govern product crates).
+hbr-model = { path = "../crates/hbr-model" }
+hbr-swiftpm = { path = "../crates/hbr-swiftpm" }
 thiserror = { workspace = true }
 # HM-32 release pipeline: `sha2` writes the SHA256SUMS manifest the
 # installer verifies (SHA-256 is the checksum-file convention; approved,
