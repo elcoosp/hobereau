@@ -1,0 +1,233 @@
+//! HM-42 slice 1 — the explicit-module pipeline over the REAL scan schema:
+//! two targets' `swift-frontend -frontend -scan-dependencies` outputs (the
+//! kind-id pair shape of swift's `DependencyScanJSON.cpp`) merge into one
+//! module table — one action per module name, so both targets share the
+//! clang module's PCM action and key (A3) — schedule topologically (A2)
+//! and run end-to-end over the §5.4 `ToolDriver` seam (fake tools, zero
+//! real invocations on Linux).
+//!
+//! Run: `cargo run -p hbr-compile --example explicit_modules`
+
+use std::path::Path;
+use std::sync::Arc;
+
+use hbr_cas::{ActionCache, CasStore};
+use hbr_compile::{CompileConfig, ModuleBuildAction, module_actions, parse_scan_dependencies};
+use hbr_events::{BuildId, Journal};
+use hbr_exec::ToolResponse;
+use hbr_fixtures::{FakeDriver, ScriptStep};
+use hbr_graph::{Action, ActionGraph, CacheProvider, CasCache, Scheduler};
+
+/// Target one's scan output: the swift `app` imports the swift `util`, the
+/// clang `shared_core` and the prebuilt-external `ExtKit`.
+const APP_JSON: &str = r#"{
+  "mainModuleName": "app",
+  "modules": [
+    { "swift": "app" },
+    {
+      "modulePath": "build/app/app.swiftmodule",
+      "sourceFiles": ["Sources/app/main.swift"],
+      "directDependencies": [
+        { "swift": "util" },
+        { "clang": "shared_core" },
+        { "swiftPrebuiltExternal": "ExtKit" }
+      ],
+      "details": { "swift": {} }
+    },
+    { "swift": "util" },
+    {
+      "modulePath": "build/util/util.swiftmodule",
+      "sourceFiles": ["Sources/util/util.swift"],
+      "directDependencies": [],
+      "details": { "swift": {} }
+    },
+    { "clang": "shared_core" },
+    {
+      "modulePath": "",
+      "sourceFiles": ["Include/shared_core/shared.h"],
+      "directDependencies": [],
+      "details": {
+        "clang": {
+          "moduleMapPath": "Include/shared_core/module.modulemap",
+          "commandLine": ["clang", "-cc1", "-emit-pcm", "-fmodule-name=shared_core", "-fmodule-map-file=Include/shared_core/module.modulemap"]
+        }
+      }
+    },
+    { "swiftPrebuiltExternal": "ExtKit" },
+    {
+      "modulePath": "Vendor/ExtKit/ExtKit.swiftmodule",
+      "directDependencies": [],
+      "details": { "swiftPrebuiltExternal": {} }
+    }
+  ]
+}"#;
+
+/// Target two's scan output: it imports the SAME clang `shared_core` — the
+/// module table gives both targets one PCM action and key (A3).
+const APP2_JSON: &str = r#"{
+  "mainModuleName": "app2",
+  "modules": [
+    { "swift": "app2" },
+    {
+      "modulePath": "build/app2/app2.swiftmodule",
+      "sourceFiles": ["Sources/app2/main.swift"],
+      "directDependencies": [{ "clang": "shared_core" }],
+      "details": { "swift": {} }
+    },
+    { "clang": "shared_core" },
+    {
+      "modulePath": "",
+      "sourceFiles": ["Include/shared_core/shared.h"],
+      "directDependencies": [],
+      "details": {
+        "clang": {
+          "moduleMapPath": "Include/shared_core/module.modulemap",
+          "commandLine": ["clang", "-cc1", "-emit-pcm", "-fmodule-name=shared_core", "-fmodule-map-file=Include/shared_core/module.modulemap"]
+        }
+      }
+    }
+  ]
+}"#;
+
+/// A cyclic scan output: the module table refuses it up front (A2).
+const CYCLIC_JSON: &str = r#"{
+  "mainModuleName": "bad",
+  "modules": [
+    { "swift": "a" },
+    { "sourceFiles": ["a.swift"], "directDependencies": [{ "swift": "b" }], "details": { "swift": {} } },
+    { "swift": "b" },
+    { "sourceFiles": ["b.swift"], "directDependencies": [{ "swift": "a" }], "details": { "swift": {} } }
+  ]
+}"#;
+
+fn main() {
+    let root = std::env::temp_dir().join(format!("hbr-compile-explicit-{}", std::process::id()));
+    std::fs::create_dir_all(&root).expect("scratch root");
+    put(&root, "Sources/app/main.swift", "let app = 1\n");
+    put(&root, "Sources/app2/main.swift", "let app2 = 2\n");
+    put(&root, "Sources/util/util.swift", "let util = 3\n");
+    put(&root, "Include/shared_core/shared.h", "int shared;\n");
+    put(
+        &root,
+        "Include/shared_core/module.modulemap",
+        "module shared_core { header \"shared.h\" }\n",
+    );
+    put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit\n");
+
+    // The fake tools: the PCM build replays the recorded clang command
+    // line, the swift modules build their interfaces.
+    let driver = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(&["clang"], ToolResponse::plain(0, Vec::new(), Vec::new())).creates(
+            "build/modules/shared_core.pcm",
+            b"pcm(shared_core)".to_vec(),
+        ),
+        ScriptStep::new(
+            &["swiftc", "-emit-module", "-module-name", "util"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates("build/util/util.swiftmodule", b"pcm(util)".to_vec()),
+        ScriptStep::new(
+            &["swiftc", "-emit-module", "-module-name", "app"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates("build/app/app.swiftmodule", b"pcm(app)".to_vec()),
+        ScriptStep::new(
+            &["swiftc", "-emit-module", "-module-name", "app2"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates("build/app2/app2.swiftmodule", b"pcm(app2)".to_vec()),
+    ]));
+    let config = CompileConfig {
+        root: root.clone(),
+        driver,
+        toolchain_fingerprint: "example-toolchain".to_owned(),
+        sdk_fingerprint: Some("example-sdk".to_owned()),
+        sdk_root: None,
+        settings_stack: None,
+        env_path: "/usr/bin:/bin".to_owned(),
+        platform: "macos".to_owned(),
+        min_os: "13.0".to_owned(),
+    };
+
+    // The module table: merge both targets, schedule the merged graph,
+    // build one action per module name (A3: the shared PCM appears once).
+    let g1 = parse_scan_dependencies(APP_JSON).expect("target 1 parses");
+    let g2 = parse_scan_dependencies(APP2_JSON).expect("target 2 parses");
+    let actions = module_actions(&config, &[&g1, &g2]).expect("module actions build");
+    println!("merged module table (wave order, one action per module):");
+    for action in &actions {
+        let deps: Vec<&str> = action
+            .deps()
+            .iter()
+            .map(hbr_graph::ActionId::as_str)
+            .collect();
+        let kind = match action {
+            ModuleBuildAction::Swift(_) => "swiftc -emit-module".to_owned(),
+            ModuleBuildAction::Pcm(pcm) => format!("clang replay: {}", pcm.argv().join(" ")),
+        };
+        println!("  {} [{}] deps={deps:?}", action.id(), kind);
+    }
+    let shared_count = actions
+        .iter()
+        .filter(|a| a.id().as_str() == "module:shared_core")
+        .count();
+    println!("A3: module:shared_core appears {shared_count} time for two targets");
+
+    // A2: a cycle refuses before anything executes.
+    let cyclic = parse_scan_dependencies(CYCLIC_JSON).expect("the JSON itself parses");
+    match cyclic.waves() {
+        Err(error) => println!("A2: the cycle refuses: {}", error.diagnostic().message()),
+        Ok(_) => unreachable!("the fixture is cyclic"),
+    }
+
+    // End-to-end: the merged actions run through the §5.3 scheduler; a
+    // second identical build short-circuits on the cache.
+    let run_actions: Vec<Arc<dyn Action>> = actions
+        .iter()
+        .map(|action| Arc::new(action.clone()) as Arc<dyn Action>)
+        .collect();
+    let first = schedule(&root, &run_actions);
+    println!("first build: {first}");
+    let second = schedule(&root, &run_actions);
+    println!("second build (no changes): {second}");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn put(root: &Path, rel: &str, text: &str) {
+    let path = root.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap_or(&path)).expect("parent dir");
+    std::fs::write(&path, text).expect("fixture file");
+}
+
+fn schedule(root: &Path, actions: &[Arc<dyn Action>]) -> String {
+    let cache = root.join("cache");
+    let store = Arc::new(CasStore::open(&cache).expect("the CAS opens"));
+    let cache_provider: Arc<dyn CacheProvider> = Arc::new(CasCache::new(
+        Arc::clone(&store),
+        ActionCache::open(&cache).expect("the action cache opens"),
+    ));
+    let build_id = BuildId::parse("explicit-modules-example").expect("valid id");
+    let journal = Arc::new(Journal::open(&cache, &build_id).expect("the journal opens"));
+    let mut graph = ActionGraph::default();
+    for action in actions {
+        graph.add(Arc::clone(action)).expect("ids are unique");
+    }
+    std::fs::create_dir_all(root.join("build/tmp")).expect("scratch dir");
+    let scheduler = Scheduler::new(
+        Arc::new(graph),
+        cache_provider,
+        journal,
+        2,
+        build_id,
+        &root.join("build/tmp"),
+    );
+    let report = tokio::runtime::Runtime::new()
+        .expect("the tokio runtime starts")
+        .block_on(scheduler.run())
+        .expect("the example graph is valid");
+    format!(
+        "ran={} cached={} skipped={} failed={}",
+        report.ran, report.cached, report.skipped, report.failed
+    )
+}
