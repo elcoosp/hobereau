@@ -67,14 +67,17 @@ fn a2_unknown_product_type_produces_a_diagnostic() {
         "the message names the offending type: {:?}",
         diagnostic.message()
     );
-    // The v2 product set: non_exhaustive, nine kinds, the two new ones
-    // parse by their canonical names.
-    assert_eq!(Product::ALL.len(), 9, "the v2 product set has nine kinds");
+    // The v2 product set: non_exhaustive, closed. HM-18 pinned nine
+    // kinds; HM-36 (ADR-0017 decision 4) adds the aggregate target as the
+    // additive tenth, pinned by HM-36's scope line ("Native, aggregate
+    // targets").
+    assert_eq!(Product::ALL.len(), 10, "the v2 product set has ten kinds");
     assert_eq!(
         Product::from_name("CommandLineTool"),
         Ok(Product::CommandLineTool)
     );
     assert_eq!(Product::from_name("XCFramework"), Ok(Product::XCFramework));
+    assert_eq!(Product::from_name("Aggregate"), Ok(Product::Aggregate));
 }
 
 // HM-18 A3: "The model dump is golden-stable across runs and checkout
