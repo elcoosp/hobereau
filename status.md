@@ -1,3 +1,141 @@
+# STATUS.md — hobereau handoff (session of 2026-12-09, twentieth session)
+
+> Session twenty summary: **HM-35 shipped** (hbr-pbxproj I: lossless
+> OpenStep plist parser — the v1-heritage parser (v1 HM-07: AST-only over
+> a `BTreeMap`, comments skipped as trivia, errors as formatted offsets)
+> replaced by the lossless v2 parser: `parse(text, file, limits)` → `Cst`
+> with byte-identical `print()` (A2), trivia (whitespace runs, line and
+> block comments) and document order and duplicate keys preserved as
+> first-class CST nodes, the canonical AST view `to_ast()` (sorted keys,
+> last-wins, uppercase hex, decoded escapes — the seam the importer and
+> the goldens ride, unchanged), the header summary `header()`
+> (archiveVersion / objectVersion across the 46-77 range as strings — the
+> semantic checks stay HM-36's), `ParseLimits` (max_depth 128, max_size
+> 64 MiB) with the typed `HBR-3001`/`HBR-3002` diagnostics (the `HBR-30xx`
+> block allocated per the A.5 "HBR-04xx+30xx" table; 161 constants after
+> `cargo xtask codegen`; nothing renumbered — plus the `HBR-0405`
+> remediation template updated offset→span), span-carrying parse errors
+> (one primary label each, file-named, 1-based half-open), the proptest
+> (biased OpenStep alphabet + shredded valid documents: never panic, Ok →
+> byte-identical print, Err → exactly one primary label with a registered
+> code), the 9-fixture corpus golden `tests/golden/hm35_corpus_v1.json`
+> (comments everywhere, escapes, duplicate keys, deep nesting, both
+> objectVersion extremes), `tests/hm35_pins.rs` (A1/A2/A3 quoted
+> verbatim; RED first: 13 unresolved imports against the not-yet-existing
+> v2 API), example `pbxproj_dump.rs` rewritten (lossless demo + limits +
+> spanned diagnostics + importer), bench rewritten to the 5 MB budget
+> (parse_cst 58.1 ms — the "well under 100 ms" intent; print 14.6 ms;
+> to_ast 100.6 ms; compat AST 108.9 ms; import 128.0 ms; sample_size(10);
+> the 5 MB band asserted in the bench itself). The v1 contract holds:
+> `ast_*.json` goldens, `tests/parser.rs` and the importer pins pass
+> unchanged. Gates G0-G7 green (`cargo xtask gates`, G7 on +1.90.0); tree
+> left dirty, no commits; `ship validate` run on the dirty tree. Next
+> milestone: **HM-36 (hbr-pbxproj II: object graph and lowering; depends
+> HM-35 + HM-18 + HM-34 + HM-23 — HM-35 done, the others landed in
+> earlier sessions)**, size L — the spike S13 (objectVersion 46-77
+> differences) gates its scope; the CST from this session is the input
+> seam (`Cst::to_ast` for the lowering, `CstNode` spans for diagnostics).
+
+## What was completed this session (session twenty)
+
+One milestone (all three slices), full TDD per pin, all gates green,
+tree dirty:
+
+- **HM-35 — hbr-pbxproj I: lossless OpenStep plist parser**
+  (`milestones/HM-35.md`, front matter `crates: [hbr-pbxproj]`,
+  `depends_on: [HM-06, HM-08]`, tiers T1/T2, `Diagnostic blocks:
+  HBR-04xx+30xx`):
+  - Red first: `crates/hbr-pbxproj/tests/hm35_pins.rs` written against
+    the not-yet-existing v2 API — 13 unresolved errors (`parse`, `Cst`,
+    `NodeKind`, `ParseLimits`, `PbxprojError::DepthLimitExceeded` /
+    `SizeLimitExceeded`), captured before any implementation.
+  - Slice a (lexer + CST): `src/parser.rs` (the lossless recursive-
+    descent parser: depth-checked before recursion so adversarial input
+    cannot overflow the stack, byte-exact node ranges over a char→byte
+    map, 1-based half-open spans via a line index), `src/cst.rs`
+    (`CstNode`/`NodeKind` — Document/Dict/DictEntry/Array/ArrayItem plus
+    leaf trivia; entry children start at the key node so `children[0]`
+    is always the key; `print` = the leaf-slice concatenation).
+  - Slice b (AST view + goldens + proptest): `to_ast` (the canonical
+    `PlistValue`: sorted keys last-wins, uppercase hex, decoded escapes),
+    `header` (last-wins archive/objectVersion extraction), the corpus
+    golden over 9 fixtures, the proptest with never-panic + lossless +
+    spanned-diagnostic properties.
+  - Slice c (limits + registry + example + bench): `ParseLimits`
+    (128 depth / 64 MiB size, documented rationale), registry `HBR-3001`
+    /`HBR-3002` + the `[[block]] hbr-pbxproj HBR-3001..HBR-3099`
+    allocation with the A.5 provenance note, `cargo xtask codegen` →
+    161 constants, example `pbxproj_dump.rs`, bench `pbxproj.rs`
+    (5 MB band asserted), HM-35 Progress log updated.
+  - Tests: `tests/hm35_pins.rs` (A1 golden AST over the corpus, A2
+    parse-then-print byte identity + AST round-trip, A3 span-labeled
+    diagnostics incl. the typed limits + the proptest, header
+    extraction, limits as caller policy, CST order/duplicate
+    preservation, linear sizing) + 8 unit tests across `error.rs`,
+    `parser.rs`, `plist.rs`.
+  - Registry: 159 → 161 constants (the 30xx block allocated by HM-35
+    per the A.5 table; append-only, nothing renumbered).
+
+## Architectural decisions made
+
+- **One parser, two views**: the CST is the parse product; the canonical
+  AST (`PlistValue`, unchanged shape) is derived from it. The importer,
+  the v1 goldens and the model lowering keep working untouched, while
+  HM-36 gets spans and byte identity for its writer-side needs (the
+  A.2-audited goal: the HM-110 xcodegen writer needs the lossless tree).
+- **Entry children start at the key**: trivia before an entry belongs to
+  the enclosing `Dict`/`Array` node, so `entry.children[0]` is always
+  the key node and the first value-kind child after it is the value —
+  no trivia-skipping at every consumer (the first draft put trivia
+  first and every lookup had to special-case it; the tree shape fixed
+  it structurally).
+- **Depth checks fire before recursion**: `enter_container` validates
+  the limit before any nested call, so the proptest's adversarial inputs
+  can never overflow the stack — the depth limit is a safety contract,
+  not just a nicety (`HBR-3001`).
+- **The compat entry points keep `<pbxproj>` as the display file**:
+  `parse_document`/`parse_value` have no file identity; spans name
+  `<pbxproj>` and callers that own a file should call `parse` directly
+  (documented in the module rustdoc).
+
+## Gate state (verified this session)
+
+- `cargo fmt --all --check` — clean (G0).
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings
+  -W clippy::pedantic` — 0 errors (G1).
+- `cargo test --workspace --all-features` — 113 suites ok (G2).
+- `cargo test --workspace --benches` — ok, the 5 MB benches run inside
+  the gate (G3).
+- `cargo deny check licenses bans` — bans ok, licenses ok (G4).
+- `cargo test --workspace --all-features r0` — 95 suites ok (G5).
+- `cargo doc --workspace --no-deps` with `RUSTDOCFLAGS=-D warnings` —
+  clean (G6).
+- `cargo +1.90.0 check --workspace --all-targets` — clean (G7, the
+  claimed MSRV).
+- `grep -rnE '#!?[(allow|expect)(|cfg_attr([^)]*_allow(' …` — empty
+  (the no-suppressions gate).
+- `cargo xtask gates` — the canonical G0-G7 runner, same result.
+
+## Explicitly left undone (next milestones)
+
+- **HM-36 (hbr-pbxproj II: object graph and lowering, L)** — the next
+  row; its spike S13 (objectVersion 46-77 differences, synchronized
+  folders, exception sets) must produce the ADR first. HM-35 kept the
+  fence: no object semantics, no isa handling in the parser.
+- HM-37..HM-40 per the B.2 order (build phases lowering, workspaces/
+  schemes, the differential oracles).
+
+## Where the next session should start
+
+1. Read `milestones/HM-36.md` and run spike S13 to an ADR
+   (`docs/adr/`) before production code (C.6).
+2. HM-36 lowers from `Cst::to_ast` today; decide there whether the
+   lowering should ride the CST (spans for `HBR-0407` diagnostics) or
+   the AST view — the ADR should name it.
+3. The v1-era `import.rs` in `hbr-pbxproj` is the lowering HM-36
+   re-audits against the v2 pins (24-hex references, sourceTree,
+   synchronized root groups).
+
 # STATUS.md — hobereau handoff (session of 2026-12-09, nineteenth session)
 
 > Session nineteen summary: **HM-34 shipped** (hbr-xcconfig: xcconfig
