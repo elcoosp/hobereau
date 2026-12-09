@@ -50,6 +50,7 @@ fn unit(source: &str, headers: &[&str], settings: BTreeMap<String, String>) -> C
         dep_file: format!("build/app/{stem}.d"),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
+        modules: Vec::new(),
     }
 }
 
@@ -91,6 +92,7 @@ fn clang_script(root: &Path, tus: &[(&str, &str)]) -> FakeDriver {
                 min_os: "13.0",
                 settings: &BTreeMap::new(),
                 pch: None,
+                module_files: &[],
             },
         );
         let end = argv
@@ -580,6 +582,7 @@ fn scope_argv_synthesis_maps_settings_onto_the_scope_flag_set() {
             min_os: "13.0",
             settings: &settings,
             pch: None,
+            module_files: &[],
         },
     );
     assert_eq!(argv[0], "clang");
@@ -631,6 +634,7 @@ fn scope_cxx_and_pch_synthesis_rides_the_language_families() {
             min_os: "13.0",
             settings: &settings,
             pch: None,
+            module_files: &[],
         },
     );
     assert!(cxx_argv.iter().any(|a| a.contains("-std=gnu++20")));
@@ -652,6 +656,7 @@ fn scope_cxx_and_pch_synthesis_rides_the_language_families() {
             min_os: "13.0",
             settings: &settings,
             pch: Some("build/app/app.pch"),
+            module_files: &[],
         },
     );
     let position = pch_argv
