@@ -3,6 +3,10 @@
 //! [`ToolDriver`] trait, the [`RealDriver`] is the only sanctioned
 //! `std::process::Command` site, [`EnvPolicy`] emits the §6 whitelist, and
 //! the [`RecordingDriver`] produces the deterministic NDJSON tool log.
+//! Since HM-40 the crate also ingests *recorded* tool invocations from
+//! the outside: [`manifest`] parses the llbuild build manifest inside the
+//! build description bundle (ADR-0018) into the argv the Apple build
+//! system ran — the oracle side of the HM-40 conformance report.
 //!
 //! # Invariants (pinned by `crates/hbr-exec/tests`)
 //!
@@ -23,6 +27,7 @@
 pub mod driver;
 pub mod env;
 pub mod error;
+pub mod manifest;
 pub mod real;
 pub mod recording;
 pub mod request;
@@ -32,6 +37,7 @@ pub mod token;
 pub use driver::ToolDriver;
 pub use env::EnvPolicy;
 pub use error::ExecError;
+pub use manifest::ManifestInvocation;
 pub use real::{RealDriver, RunHandle, kill_process_group};
 pub use recording::RecordingDriver;
 pub use request::{Limits, ToolRequest};
