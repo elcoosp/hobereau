@@ -200,10 +200,41 @@ fn bench_swift_key_build(c: &mut Criterion) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The HM-42 bench: the REAL scan schema (kind-id pairs over the plan's
+/// five module kinds) with 25 modules chained in a linear dependency graph
+/// — the parse + waves band the module table rides at plan time.
+fn bench_real_schema_scan_parse_and_waves(c: &mut Criterion) {
+    let mut json = String::from("{\"mainModuleName\": \"bench\", \"modules\": [");
+    for index in 0..25u32 {
+        let dep = if index > 0 {
+            format!(r#"{{ "swift": "mod{}" }}"#, index - 1)
+        } else {
+            String::new()
+        };
+        let _ = write!(
+            json,
+            r#"{{ "swift": "mod{index}" }},
+{{ "modulePath": "build/mod{index}/mod{index}.swiftmodule", "sourceFiles": ["Sources/mod{index}/a.swift", "Sources/mod{index}/b.swift"], "directDependencies": [{dep}], "details": {{ "swift": {{}} }} }}"#
+        );
+        if index < 24 {
+            json.push(',');
+        }
+    }
+    json.push_str("]}");
+    c.bench_function("parse_scan_dependencies_real_schema_25_modules", |b| {
+        b.iter(|| {
+            let graph = parse_scan_dependencies(black_box(&json)).expect("bench scan JSON parses");
+            let waves = graph.waves().expect("bench graph waves");
+            assert_eq!(waves.len(), 25);
+        });
+    });
+}
+
 criterion_group!(
     benches,
     bench_depfile,
     bench_scan_parse_and_waves,
+    bench_real_schema_scan_parse_and_waves,
     bench_clang_key_build,
     bench_clang_argv_synthesis,
     bench_swift_key_build
