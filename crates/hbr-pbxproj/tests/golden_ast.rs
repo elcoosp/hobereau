@@ -1,11 +1,13 @@
-//! HM-07 golden AST tests.
+//! v1-heritage golden AST tests (v1 subject docs/ARCHITECTURE.md §12
+//! HM-07, re-audited by HM-35: the goldens hold unchanged over the
+//! lossless v2 parser's AST view).
 //!
 //! Plan pin (docs/ARCHITECTURE.md §12, HM-07 A1): "The `OpenStep` parser
 //! handles comments, nested dicts/arrays, quoted strings and data blobs,
 //! matching golden AST JSON for the fixture corpus."
 //!
-//! Goldens refresh ONLY with `HBR_UPDATE_GOLDENS=1` (§10 T2); the harness is
-//! local to this crate because the DAG forbids a dependency on `hbr-fixtures`.
+//! Goldens refresh ONLY with `HBR_UPDATE_GOLDENS=1` (§A.12 T2); the local
+//! harness predates the shared `hbr-fixtures` helper the HM-35 pins use.
 
 use std::path::PathBuf;
 
