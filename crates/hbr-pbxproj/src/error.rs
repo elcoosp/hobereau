@@ -1,8 +1,9 @@
 //! The `hbr-pbxproj` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0405`…`HBR-0408`, the HM-36 lowering codes `HBR-0420`…`HBR-0425`
-//! and the `HBR-30xx` block allocated by HM-35 per the ROADMAP A.5 crate
-//! table "HBR-04xx+30xx"; the platform code `HBR-0404` is owned by
-//! `hbr-model` and emitted unchanged by the importer).
+//! (`HBR-0405`…`HBR-0408`, the HM-36 lowering codes `HBR-0420`…`HBR-0425`,
+//! the HM-37 phase codes `HBR-0426`…`HBR-0428` and the `HBR-30xx` block
+//! allocated by HM-35 per the ROADMAP A.5 crate table "HBR-04xx+30xx"; the
+//! platform code `HBR-0404` is owned by `hbr-model` and emitted unchanged
+//! by the importer).
 //!
 //! Every parse-level failure carries the [`Span`] of the offending token
 //! (HM-35 A3: "Malformed input yields span-labeled diagnostics, never a
@@ -49,6 +50,16 @@ mod codes {
     /// `HBR-0425`: the `objectVersion` is outside the mapped 46-77 matrix
     /// (ADR-0017 decision 2).
     pub const OBJECT_VERSION: u16 = 425;
+    /// `HBR-0426`: a copy-files `dstSubfolderSpec` integer is outside the
+    /// mapped destination set (HM-37 A4).
+    pub const COPY_DESTINATION: u16 = 426;
+    /// `HBR-0427`: an `OTHER_LDFLAGS` token outside the mapped set (HM-37
+    /// A3: the refusal names the token).
+    pub const LINK_FLAG: u16 = 427;
+    /// `HBR-0428`: a build phase isa the lowering does not consume (HM-37
+    /// Risks: "Exotic phases -> typed unsupported diagnostics with
+    /// milestone pointers").
+    pub const UNSUPPORTED_PHASE: u16 = 428;
 }
 
 /// The caller-tunable parse limits (HM-35 scope: "`ParseLimits` (depth, size
@@ -188,6 +199,31 @@ pub enum PbxprojError {
         /// The offending (or missing) version.
         detail: String,
     },
+    /// A copy-files `dstSubfolderSpec` integer outside the mapped
+    /// destination set (HM-37 A4: "Copy-files destinations map to
+    /// bundle-relative tokens"; unknown specs fail closed).
+    #[error("copy-files destination is unknown: {detail}")]
+    CopyDestinationUnknown {
+        /// The offending (or missing) dstSubfolderSpec.
+        detail: String,
+    },
+    /// An `OTHER_LDFLAGS` token outside the mapped flag set (HM-37 A3:
+    /// "`OTHER_LDFLAGS` tokens map to typed `LinkFlags` or a refusal
+    /// naming the token").
+    #[error("linker flag is refused: {detail}")]
+    LinkFlagRefused {
+        /// The setting and the offending token, named in the detail.
+        detail: String,
+    },
+    /// A build phase isa the lowering does not consume (HM-37 Risks row:
+    /// "Exotic phases -> typed unsupported diagnostics with milestone
+    /// pointers"). Fail closed, never a silent skip — the phase-1
+    /// lowering's silent `_ => {}` arm is retired.
+    #[error("build phase is unsupported: {detail}")]
+    UnsupportedPhase {
+        /// The offending isa and the milestone pointer.
+        detail: String,
+    },
 }
 
 impl PbxprojError {
@@ -198,10 +234,12 @@ impl PbxprojError {
     /// `HBR-0408` product type, `HBR-0420` legacy target, `HBR-0421`
     /// sourceTree, `HBR-0422` package requirement, `HBR-0423` container
     /// proxy, `HBR-0424` filesystem-backed lowering, `HBR-0425`
-    /// objectVersion (the HM-36 lowering codes), `HBR-0404` platform
-    /// (`hbr-model` owner), `HBR-3001` depth limit, `HBR-3002` size limit
-    /// (the `HBR-30xx` block allocated by HM-35). Parse-level variants
-    /// carry exactly one primary label over the offending span.
+    /// objectVersion, `HBR-0426` copy destination, `HBR-0427` linker flag,
+    /// `HBR-0428` unsupported phase (the HM-36/HM-37 lowering codes),
+    /// `HBR-0404` platform (`hbr-model` owner), `HBR-3001` depth limit,
+    /// `HBR-3002` size limit (the `HBR-30xx` block allocated by HM-35).
+    /// Parse-level variants carry exactly one primary label over the
+    /// offending span.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -257,7 +295,10 @@ impl PbxprojError {
             | PbxprojError::PackageRequirementInvalid { .. }
             | PbxprojError::ContainerProxyUnresolvable { .. }
             | PbxprojError::FilesystemLoweringUnavailable { .. }
-            | PbxprojError::ObjectVersionUnmapped { .. } => lowering_diagnostic(self),
+            | PbxprojError::ObjectVersionUnmapped { .. }
+            | PbxprojError::CopyDestinationUnknown { .. }
+            | PbxprojError::LinkFlagRefused { .. }
+            | PbxprojError::UnsupportedPhase { .. } => lowering_diagnostic(self),
         };
         let diagnostic = Diagnostic::new(Code::new(code), message, remediation)
             .with_context("origin", "hbr-pbxproj")
@@ -289,7 +330,10 @@ impl PbxprojError {
             | PbxprojError::PackageRequirementInvalid { .. }
             | PbxprojError::ContainerProxyUnresolvable { .. }
             | PbxprojError::FilesystemLoweringUnavailable { .. }
-            | PbxprojError::ObjectVersionUnmapped { .. } => diagnostic,
+            | PbxprojError::ObjectVersionUnmapped { .. }
+            | PbxprojError::CopyDestinationUnknown { .. }
+            | PbxprojError::LinkFlagRefused { .. }
+            | PbxprojError::UnsupportedPhase { .. } => diagnostic,
         }
     }
 }
@@ -346,6 +390,29 @@ fn lowering_diagnostic(error: &PbxprojError) -> (u16, String, &'static str, Stri
             format!("objectVersion is unmapped: {detail}"),
             "the document's objectVersion must sit in the mapped 46-77 matrix (ADR-0017); \
              re-open the project in a supported Xcode or pin the version the toolchain wrote",
+            detail.clone(),
+        ),
+        PbxprojError::CopyDestinationUnknown { detail } => (
+            codes::COPY_DESTINATION,
+            format!("copy-files destination is unknown: {detail}"),
+            "write one of the mapped dstSubfolderSpec integers (0, 1, 6, 7, 10, 11, 12, 13, \
+             15, 16); unknown destination specs fail closed, never silently skip",
+            detail.clone(),
+        ),
+        PbxprojError::LinkFlagRefused { detail } => (
+            codes::LINK_FLAG,
+            format!("linker flag is refused: {detail}"),
+            "use one of the mapped OTHER_LDFLAGS tokens (-l<name>, -framework, \
+             -weak_framework, -weak_library, -rpath); the wider settings-to-flags catalog \
+             arrives with HM-45, unmapped tokens fail closed naming the token",
+            detail.clone(),
+        ),
+        PbxprojError::UnsupportedPhase { detail } => (
+            codes::UNSUPPORTED_PHASE,
+            format!("build phase is unsupported: {detail}"),
+            "write one of the lowered phase isas (PBXSourcesBuildPhase, PBXHeadersBuildPhase, \
+             PBXFrameworksBuildPhase, PBXResourcesBuildPhase, PBXCopyFilesBuildPhase, \
+             PBXShellScriptBuildPhase); exotic phases fail closed naming the isa",
             detail.clone(),
         ),
         // Only the lowering variants reach this helper.
