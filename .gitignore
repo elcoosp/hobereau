@@ -9,3 +9,7 @@ ship.toml
 # dirty the tree.
 /corpus/ledger.jsonl
 /corpus/corpus-diff-*.json
+# HM-40 argv-oracle refresh scratch: the per-tuple derived-data paths the
+# macOS capture builds into (the recorded manifests are captured into
+# tools/argv-oracle/captures/; the build output is disposable).
+/build/
