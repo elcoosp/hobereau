@@ -1,3 +1,61 @@
+# STATUS.md — hobereau handoff (session of 2026-12-09, twenty-eighth session)
+
+> Session twenty-eight summary: **HM-42 slices b AND c shipped, plus the
+> Phase-0 status ratchet (26 rows)** — hbr-compile IV/V of the plan row
+> `compile_explicit` (`milestones/HM-42.md`, `crates: [hbr-compile]`,
+> `depends_on: [HM-41, HM-25]` — re-verified IN CODE: HM-41 via
+> `crates/hbr-graph/src/action.rs:333` `Action::expand`,
+> `schedule.rs:448` `Plan::absorb`, `schedule.rs:792` `resolve_dynamic`,
+> `resources.rs:17` `ResourcePool`; HM-25 via
+> `crates/hbr-compile/src/swift.rs:188` `swift_compile_argv`; spot-checks
+> HM-15 (`tests/hm15_pins.rs` + the `HBR-0201/0202/0205` arms) and HM-25
+> (`tests/hm25_pins.rs`) pass). SLICE b: the `@sdk` seam for SDK-external
+> modules through hbr-toolchain probing (`crates/hbr-compile/src/sdk.rs`
+> `resolve_sdk_externals` — the probed `Sdk::open` + `Sdk::settings()` HM-17
+> probe must parse; a recorded interface outside the worktree root must sit
+> inside the SDK root, else fail-closed `HBR-0618 sdk_external_unresolved`,
+> registry appended, codegen 186 constants; `CompileConfig.sdk:
+> Option<Arc<Sdk>>`; the resolved interface rides the importers' argv
+> absolute while the KEY argv drops the `-fmodule-file=` token — the §5.2
+> `-isysroot` contract, SDK identity rides `sdk_fingerprint`; without a
+> probed SDK the out-of-root modules stay honestly unresolved), HM-41
+> dynamic expansion of the workspace scan (`crates/hbr-compile/src/
+> workspace.rs` `WorkspaceScanAction`: `may_expand`/`expand` — the batch is
+> a deterministic function of the settled scan, the freshly parsed scanner
+> stdout on the run path and the construction graph (the same scan key's
+> payload parse) on the cache-hit path; every batch action depends on the
+> scan; union-graph validation + `Plan::absorb`; refusals surface as
+> `Event::Diagnostic`), and the scan-cache policy (`scan_action` gains
+> `flags` — the scan key covers sources, flags and SDK, HM-42 Scope
+> verbatim). SLICE c: TU-level PCM consumption (`target_module_inputs` +
+> `TuModuleInput`: `ClangUnit.modules` loads `build/modules/<n>.pcm`
+> through `-fmodule-file=` — the HM-24 `-fmodules`-only fence lifted —
+> `SwiftUnit.module_inputs` through `-Xcc -fmodule-file=`; both TU actions
+> carry the module actions' keys in their key AND as graph deps — A1's TU
+> half: a header edit moves exactly the owning PCM and its dependent TUs)
+> and A4's T2 policy (explicit-module swiftc argvs omit
+> `-module-cache-path` entirely — `SwiftCompilePlan.explicit_modules`; the
+> real FS trace is wired as the `#[cfg(feature = "corpus")] #[ignore]` T3
+> test `a4_real_explicit_module_builds_touch_no_implicit_cache_path`,
+> rides `.github/workflows/macos.yml`). PHASE 0 ratchet (one-time, C.1.7):
+> 26 rows flipped with one Progress-log line each citing path+symbol+pin
+> suite — HM-07..10 (hbr-exec/fixtures/cas seams grep-verified), HM-19..38
+> (pin suites present per crate), HM-39/40 → `partial` per C.7 (T2 halves
+> landed: `hm39_resolved_settings.rs` / `parse_llbuild_manifest` + ADR-0018;
+> T3 halves ride the nightly macOS job). NEVER touched Goal/Scope/FENCE/
+> Acceptance text (C.8). Pins red-first: `tests/hm42_slice_b.rs` (8 tests,
+> RED as 9 unresolved-API compile errors) and `tests/hm42_slice_c.rs` (4
+> runnable, RED as 10 unresolved-API errors); example
+> `crates/hbr-compile/examples/explicit_modules.rs` extended (module table +
+> A2 cycle + A3 sharing + @sdk resolution + dynamic first/second pass —
+> runnable on Linux, exit 0). NOT-RUN by design: the A4 T3 FS trace (macOS
+> corpus job) and any real swift-frontend scan execution (no swift
+> toolchain on the Linux host). Gates G0-G7 green (`cargo xtask gates`),
+> zero `#[allow]`/`#[expect]` grep, tree left dirty, no commits. Next:
+> HM-43 (hbr-compile IV: mixed ObjC/Swift, module maps, VFS overlays, C++
+> interop) is the lowest-ID eligible row — it owns the target-level TU
+> wiring that consumes `target_module_inputs` at plan level.
+
 # STATUS.md — hobereau handoff (session of 2026-12-09, twenty-seventh session)
 
 > Session twenty-seven summary: **HM-42 slice a shipped** — hbr-compile
