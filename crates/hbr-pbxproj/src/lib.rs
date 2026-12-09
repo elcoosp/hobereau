@@ -44,12 +44,23 @@
 
 mod cst;
 mod error;
+mod graph;
 mod import;
+mod lower;
 mod parser;
 mod plist;
+mod sourcetree;
+mod sync;
 
 pub use cst::{Cst, CstNode, Header, NodeKind};
 pub use error::{ParseLimits, PbxprojError, PbxprojResult};
+pub use graph::{ObjectGraph, PbxObject};
 pub use import::{import_targets, import_targets_from_ast};
+pub use lower::{
+    LoweringReport, PackageRef, PackageRequirement, import_project, import_project_ast,
+    import_project_ast_report, import_project_report, import_project_str,
+};
 pub use parser::parse;
 pub use plist::{PlistValue, parse_document, parse_value};
+pub use sourcetree::ResolvedPath;
+pub use sync::{EnumeratedFile, SyncExceptions, SyncFileKind, classify, enumerate};
