@@ -309,6 +309,32 @@ pub trait Action: Send + Sync {
     fn cost_hint(&self) -> u64 {
         0
     }
+    /// Whether this action may expand into new actions after it settles
+    /// (HM-41): the declared marker the plan dump lists as a dynamic
+    /// expansion point (A2) and `resolve_dynamic` runs. Expansion points
+    /// must derive their batch from their own settled state — the
+    /// scheduler calls [`Action::expand`] after a run *or* a cache hit —
+    /// so a no-change rebuild re-derives the same dynamic graph without
+    /// executing anything. Default: not an expansion point.
+    fn may_expand(&self) -> bool {
+        false
+    }
+
+    /// The actions this one expands into after it settles successfully
+    /// (HM-41 A1: "An action may expand into new actions after it runs;
+    /// expanded actions obey cycle and output-conflict validation").
+    /// Called exactly once per settled build with the same [`ExecCtx`]
+    /// contract as [`Action::run`] (scratch dir, driver, sink,
+    /// cancellation); the returned actions enter the live graph only
+    /// after the HM-12 invariants re-validate over the union graph —
+    /// duplicate ids, unknown deps, cycles and output conflicts reject
+    /// the whole batch with the registered diagnostic. Default: no
+    /// expansion.
+    fn expand(&self, ctx: &ExecCtx) -> Vec<Arc<dyn Action>> {
+        let _ = ctx;
+        Vec::new()
+    }
+
     /// Executes the action. A cached action's `run` is never called (the
     /// scheduler short-circuits before invocation, A.6).
     ///
