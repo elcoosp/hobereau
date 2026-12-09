@@ -26,7 +26,9 @@ const MAGIC: &[u8; 8] = b"HBRSG001";
 
 /// The record-set schema version. A bump invalidates every stored record
 /// set (A4: a schema-mismatched state is discarded, never trusted).
-const FORMAT_VERSION: u32 = 1;
+/// Version 2 (HM-41) added the recorded `cost_ms` per action, the source
+/// of the critical-path priority from recorded costs.
+const FORMAT_VERSION: u32 = 2;
 
 /// Why one executed action ran (HM-15 scope). The variants are the plan's
 /// list; [`Reason::derive`] computes the state-derived ones deterministically
@@ -213,6 +215,11 @@ pub struct ActionRecord {
     /// The dependency output digests the constructive trace folded in,
     /// keyed `(producer id, slot)` to BLAKE3 hex.
     pub dep_outputs: BTreeMap<(String, u32), String>,
+    /// The observed duration of the action's last successful run,
+    /// milliseconds (HM-41: the recorded cost history the scheduler's
+    /// critical-path priority is built from; zero for never-run or
+    /// cache-served actions whose history is unknown).
+    pub cost_ms: u64,
 }
 
 impl ActionRecord {
@@ -241,6 +248,7 @@ impl ActionRecord {
                 .iter()
                 .map(|output| ((output.action.clone(), output.slot), output.digest.to_hex()))
                 .collect(),
+            cost_ms: 0,
         }
     }
 
@@ -256,6 +264,7 @@ impl ActionRecord {
             sdk: String::new(),
             inputs: BTreeMap::new(),
             dep_outputs: BTreeMap::new(),
+            cost_ms: 0,
         }
     }
 
@@ -267,6 +276,7 @@ impl ActionRecord {
         push_str(out, &self.output_digest);
         push_str(out, &self.toolchain);
         push_str(out, &self.sdk);
+        out.extend_from_slice(&self.cost_ms.to_le_bytes());
         out.extend_from_slice(
             &u32::try_from(self.inputs.len())
                 .expect("input count fits u32")
@@ -296,6 +306,7 @@ impl ActionRecord {
         let output_digest = cursor.str_()?;
         let toolchain = cursor.str_()?;
         let sdk = cursor.str_()?;
+        let cost_ms = cursor.u64()?;
         let input_count = cursor.u32()?;
         let mut inputs = BTreeMap::new();
         for _ in 0..input_count {
@@ -319,6 +330,7 @@ impl ActionRecord {
             sdk,
             inputs,
             dep_outputs,
+            cost_ms,
         })
     }
 }
@@ -551,6 +563,7 @@ mod tests {
                 Digest::of_bytes(b"a.c").to_hex(),
             )]),
             dep_outputs: BTreeMap::from([(("lib".to_owned(), 0), Digest::of_bytes(b"o").to_hex())]),
+            cost_ms: 12,
         }
     }
 
@@ -569,6 +582,11 @@ mod tests {
         assert_eq!(
             loaded.records[&ActionId::new("b").expect("id")],
             sample_record("b")
+        );
+        assert_eq!(
+            loaded.records[&ActionId::new("a").expect("id")].cost_ms,
+            12,
+            "HM-41: the recorded cost round-trips"
         );
     }
 
@@ -672,6 +690,7 @@ mod tests {
                 ("lib".to_owned(), 0u32),
                 Digest::of_bytes(b"o1").to_hex(),
             )]),
+            cost_ms: 0,
         };
         assert_eq!(
             Reason::derive(
