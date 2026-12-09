@@ -75,6 +75,7 @@ fn bench_clang_key_build(c: &mut Criterion) {
         toolchain_fingerprint: "bench-toolchain".to_owned(),
         sdk_fingerprint: Some("bench-sdk".to_owned()),
         sdk_root: None,
+        sdk: None,
         settings_stack: None,
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
@@ -90,6 +91,7 @@ fn bench_clang_key_build(c: &mut Criterion) {
         dep_file: "build/app/main.d".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
+        modules: Vec::new(),
     };
     for index in 0..8 {
         std::fs::write(
@@ -145,6 +147,7 @@ fn bench_clang_argv_synthesis(c: &mut Criterion) {
                     min_os: "13.0",
                     settings: black_box(&settings),
                     pch: None,
+                    module_files: &[],
                 },
             );
             assert!(argv.len() > 20);
@@ -171,6 +174,7 @@ fn bench_swift_key_build(c: &mut Criterion) {
         toolchain_fingerprint: "bench-toolchain".to_owned(),
         sdk_fingerprint: Some("bench-sdk".to_owned()),
         sdk_root: None,
+        sdk: None,
         settings_stack: None,
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
@@ -189,6 +193,7 @@ fn bench_swift_key_build(c: &mut Criterion) {
         ]),
         parse_as_library: true,
         num_threads: None,
+        module_inputs: Vec::new(),
     };
     c.bench_function("swiftc_action_key_build", |b| {
         b.iter(|| {
