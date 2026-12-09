@@ -1,9 +1,10 @@
 //! The `hbr-pbxproj` error type and its mapping into [`Diagnostic`]s
 //! (`HBR-0405`…`HBR-0408`, the HM-36 lowering codes `HBR-0420`…`HBR-0425`,
-//! the HM-37 phase codes `HBR-0426`…`HBR-0428` and the `HBR-30xx` block
-//! allocated by HM-35 per the ROADMAP A.5 crate table "HBR-04xx+30xx"; the
-//! platform code `HBR-0404` is owned by `hbr-model` and emitted unchanged
-//! by the importer).
+//! the HM-37 phase codes `HBR-0426`…`HBR-0428`, the HM-38 workspace,
+//! scheme and destination codes `HBR-0429`…`HBR-0436` and the `HBR-30xx`
+//! block allocated by HM-35 per the ROADMAP A.5 crate table
+//! "HBR-04xx+30xx"; the platform code `HBR-0404` is owned by `hbr-model`
+//! and emitted unchanged by the importer).
 //!
 //! Every parse-level failure carries the [`Span`] of the offending token
 //! (HM-35 A3: "Malformed input yields span-labeled diagnostics, never a
@@ -60,6 +61,31 @@ mod codes {
     /// Risks: "Exotic phases -> typed unsupported diagnostics with
     /// milestone pointers").
     pub const UNSUPPORTED_PHASE: u16 = 428;
+    /// `HBR-0429`: a scheme `BuildAction` entry names no target of the
+    /// project (HM-38 A2).
+    pub const SCHEME_ENTRY_UNKNOWN: u16 = 429;
+    /// `HBR-0430`: the dependency closure of a scheme's build plan carries
+    /// a cycle (HM-38 A2).
+    pub const SCHEME_ORDER_CYCLE: u16 = 430;
+    /// `HBR-0431`: a `contents.xcworkspacedata` document is malformed or
+    /// carries unknown elements (HM-38 A1).
+    pub const WORKSPACE_DOCUMENT: u16 = 431;
+    /// `HBR-0432`: a workspace `FileRef` location is outside the mapped
+    /// prefix set, escapes its root, or has no container root (HM-38 A1).
+    pub const WORKSPACE_LOCATION: u16 = 432;
+    /// `HBR-0433`: an `.xcscheme` document is malformed XML or carries no
+    /// `BuildAction` (HM-38 A2).
+    pub const SCHEME_DOCUMENT: u16 = 433;
+    /// `HBR-0434`: a scheme object is broken — a missing required
+    /// element/attribute or a boolean that is not YES/NO (HM-38).
+    pub const SCHEME_OBJECT: u16 = 434;
+    /// `HBR-0435`: a `-destination` key outside the mapped set (HM-38 A3:
+    /// unknown keys produce a diagnostic).
+    pub const DESTINATION_KEY: u16 = 435;
+    /// `HBR-0436`: a `-destination` specifier is malformed (missing `=`,
+    /// empty value, duplicate key, `generic/platform` mixed with other
+    /// pairs) (HM-38 A3).
+    pub const DESTINATION_VALUE: u16 = 436;
 }
 
 /// The caller-tunable parse limits (HM-35 scope: "`ParseLimits` (depth, size
@@ -224,6 +250,67 @@ pub enum PbxprojError {
         /// The offending isa and the milestone pointer.
         detail: String,
     },
+    /// A scheme `BuildAction` entry names no target of the project (HM-38
+    /// A2: the plan resolves entries against the dependency graph; an
+    /// unresolvable entry fails closed).
+    #[error("scheme entry is unknown: {detail}")]
+    SchemeEntryUnknown {
+        /// The scheme, the entry and the missing target.
+        detail: String,
+    },
+    /// The dependency closure of a scheme's build plan carries a target
+    /// cycle (HM-38 A2), named by its remaining targets.
+    #[error("scheme build order cycle: {detail}")]
+    SchemeOrderCycle {
+        /// The targets that never resolved (the cycle members).
+        detail: String,
+    },
+    /// A `contents.xcworkspacedata` document is malformed XML, has a
+    /// non-`Workspace` root, or carries an element the importer does not
+    /// consume (HM-38 A1).
+    #[error("workspace document is invalid: {detail}")]
+    WorkspaceDocumentInvalid {
+        /// What failed and where in the document.
+        detail: String,
+    },
+    /// A workspace `FileRef` location is outside the mapped prefix set
+    /// (group, container, absolute, self), escapes its root, or names a
+    /// container without one (HM-38 A1: fail closed).
+    #[error("workspace location is unresolvable: {detail}")]
+    WorkspaceLocationUnresolvable {
+        /// The offending location text and why it failed.
+        detail: String,
+    },
+    /// An `.xcscheme` document is malformed XML, has a non-`Scheme` root,
+    /// or carries no `BuildAction` (HM-38 A2).
+    #[error("scheme document is invalid: {detail}")]
+    SchemeDocumentInvalid {
+        /// What failed and where in the document.
+        detail: String,
+    },
+    /// A scheme object is broken: a required element or attribute is
+    /// missing (a `BuildableReference`, a buildFor flag), or a boolean
+    /// attribute is not YES/NO (HM-38).
+    #[error("scheme object is invalid: {detail}")]
+    SchemeObjectInvalid {
+        /// The element, the missing or wrong-valued attribute.
+        detail: String,
+    },
+    /// A `-destination` key outside the mapped set (HM-38 A3: "unknown
+    /// keys produce a diagnostic").
+    #[error("destination key is unknown: {detail}")]
+    DestinationKeyUnknown {
+        /// The offending key and the mapped set.
+        detail: String,
+    },
+    /// A `-destination` specifier is malformed: a pair without `=`, an
+    /// empty value, a duplicate key, or `generic/platform` mixed with
+    /// other pairs (HM-38 A3).
+    #[error("destination value is invalid: {detail}")]
+    DestinationValueInvalid {
+        /// The offending pair and why it failed.
+        detail: String,
+    },
 }
 
 impl PbxprojError {
@@ -299,6 +386,14 @@ impl PbxprojError {
             | PbxprojError::CopyDestinationUnknown { .. }
             | PbxprojError::LinkFlagRefused { .. }
             | PbxprojError::UnsupportedPhase { .. } => lowering_diagnostic(self),
+            PbxprojError::SchemeEntryUnknown { .. }
+            | PbxprojError::SchemeOrderCycle { .. }
+            | PbxprojError::WorkspaceDocumentInvalid { .. }
+            | PbxprojError::WorkspaceLocationUnresolvable { .. }
+            | PbxprojError::SchemeDocumentInvalid { .. }
+            | PbxprojError::SchemeObjectInvalid { .. }
+            | PbxprojError::DestinationKeyUnknown { .. }
+            | PbxprojError::DestinationValueInvalid { .. } => hm38_diagnostic(self),
         };
         let diagnostic = Diagnostic::new(Code::new(code), message, remediation)
             .with_context("origin", "hbr-pbxproj")
@@ -321,19 +416,7 @@ impl PbxprojError {
                 format!("{actual} bytes over the {limit}-byte limit"),
                 true,
             ),
-            PbxprojError::InvalidDocument { .. }
-            | PbxprojError::InvalidObject { .. }
-            | PbxprojError::UnsupportedProductType { .. }
-            | PbxprojError::UnsupportedPlatform { .. }
-            | PbxprojError::LegacyTargetRejected { .. }
-            | PbxprojError::SourceTreeUnresolvable { .. }
-            | PbxprojError::PackageRequirementInvalid { .. }
-            | PbxprojError::ContainerProxyUnresolvable { .. }
-            | PbxprojError::FilesystemLoweringUnavailable { .. }
-            | PbxprojError::ObjectVersionUnmapped { .. }
-            | PbxprojError::CopyDestinationUnknown { .. }
-            | PbxprojError::LinkFlagRefused { .. }
-            | PbxprojError::UnsupportedPhase { .. } => diagnostic,
+            _ => diagnostic,
         }
     }
 }
@@ -416,6 +499,77 @@ fn lowering_diagnostic(error: &PbxprojError) -> (u16, String, &'static str, Stri
             detail.clone(),
         ),
         // Only the lowering variants reach this helper.
+        _ => unreachable!(),
+    };
+    (code, message, remediation, detail)
+}
+
+/// The HM-38 workspace/scheme/destination diagnostics (`HBR-0429`…`HBR-
+/// 0436`) — split from [`PbxprojError::diagnostic`] to keep every function
+/// under the workspace's function-length bound.
+fn hm38_diagnostic(error: &PbxprojError) -> (u16, String, &'static str, String) {
+    let (code, message, remediation, detail) = match error {
+        PbxprojError::SchemeEntryUnknown { detail } => (
+            codes::SCHEME_ENTRY_UNKNOWN,
+            format!("scheme entry is unknown: {detail}"),
+            "name an existing target in the scheme's BuildActionEntry (the BlueprintName \
+             resolves against the project's targets); unknown entries fail closed, never \
+             silently skip",
+            detail.clone(),
+        ),
+        PbxprojError::SchemeOrderCycle { detail } => (
+            codes::SCHEME_ORDER_CYCLE,
+            format!("scheme build order cycle: {detail}"),
+            "break the dependency cycle between the named targets; Workspace::validate reports \
+             the same cycle with its full path",
+            detail.clone(),
+        ),
+        PbxprojError::WorkspaceDocumentInvalid { detail } => (
+            codes::WORKSPACE_DOCUMENT,
+            format!("workspace document is invalid: {detail}"),
+            "contents.xcworkspacedata is a Workspace-rooted XML document whose children are \
+             FileRef and Group elements; malformed XML and unknown elements fail closed",
+            detail.clone(),
+        ),
+        PbxprojError::WorkspaceLocationUnresolvable { detail } => (
+            codes::WORKSPACE_LOCATION,
+            format!("workspace location is unresolvable: {detail}"),
+            "write one of the mapped location prefixes (group:, container:, absolute:, self:) \
+             with a path inside its root; unknown prefixes and escapes fail closed, never \
+             silently skip",
+            detail.clone(),
+        ),
+        PbxprojError::SchemeDocumentInvalid { detail } => (
+            codes::SCHEME_DOCUMENT,
+            format!("scheme document is invalid: {detail}"),
+            "an .xcscheme document is Scheme-rooted XML carrying at least a BuildAction; \
+             malformed XML and missing build actions fail closed",
+            detail.clone(),
+        ),
+        PbxprojError::SchemeObjectInvalid { detail } => (
+            codes::SCHEME_OBJECT,
+            format!("scheme object is invalid: {detail}"),
+            "every BuildActionEntry and TestableReference carries a full BuildableReference \
+             (BlueprintIdentifier, BuildableName, BlueprintName, ReferencedContainer) and \
+             every buildFor* attribute is YES or NO",
+            detail.clone(),
+        ),
+        PbxprojError::DestinationKeyUnknown { detail } => (
+            codes::DESTINATION_KEY,
+            format!("destination key is unknown: {detail}"),
+            "use one of the mapped -destination keys (platform, variant, arch, device, name, \
+             id, OS) or the generic/platform=<platform> form; unknown keys fail closed naming \
+             the key",
+            detail.clone(),
+        ),
+        PbxprojError::DestinationValueInvalid { detail } => (
+            codes::DESTINATION_VALUE,
+            format!("destination value is invalid: {detail}"),
+            "write comma-separated key=value pairs with non-empty values and no duplicate \
+             keys; the generic/platform form rides alone",
+            detail.clone(),
+        ),
+        // Only the HM-38 variants reach this helper.
         _ => unreachable!(),
     };
     (code, message, remediation, detail)
