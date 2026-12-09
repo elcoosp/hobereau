@@ -1,3 +1,201 @@
+# STATUS.md — hobereau handoff (session of 2026-12-09, nineteenth session)
+
+> Session nineteen summary: **HM-34 shipped** (hbr-xcconfig: xcconfig
+> parser — the new `hbr-xcconfig` workspace crate: the line parser
+> (`parse_str`: `KEY = value`, `KEY[cond=value]` with verbatim bracket
+> text, `//` comments inside and outside values, one trailing `;` trim,
+> `\` line continuations joined with a single space, empty values, spans
+> on every entry and every diagnostic, lenient recovery), the loader
+> (`load_file`: relative includes against the includer's directory, the
+> `<DEVELOPER_DIR>/...` prefix form, optional `.xcconfig` extension,
+> `#include?` silent-skip for missing files but not unreadable ones, cycle
+> detection over canonicalized identities → `HBR-1203` warning naming the
+> whole cycle path, unreadable root → `Err(HBR-1204)` anchored at 1:1),
+> the lowering (`lower_into`: ONE layer per assignment replaying the
+> Swift Build assignment-push order — the chain semantics that make the
+> same-file and cross-include `$(inherited)` accumulation idioms work and
+> later assignments beat earlier matching conditionals), the `HBR-12xx`
+> registry block (1201 syntax / 1202 missing include / 1203 cycle warning
+> / 1204 unreadable; 159 constants after `cargo xtask codegen`), pins test
+> `tests/hm34_pins.rs` (A1/A2/A3 quoted verbatim; RED first: exit 101
+> unresolved imports against the stub crate), golden AST
+> `tests/golden/hm34_ast_v1.json`, 22 in-crate unit tests, example
+> `xcconfig_dump.rs`, bench `xcconfig.rs` (parse 20.3 µs, load+lower 94.3
+> µs, resolve over 101 layers 0.94 µs). Semantics pinned to the
+> open-source Swift Build sources at commit
+> `74f596481b6ee6de2e0c836a8b59d23b5c9a7dfe`
+> (`MacroConfigFileParser.swift`, `MacroValueAssignmentTable.swift`,
+> `MacroConfigFileLoader.swift`) — the ADR-0016 method. Green
+> end-to-end, tree left dirty, no commits. Next milestone: **HM-35
+> (hbr-pbxproj I: lossless OpenStep plist parser; depends HM-06 + HM-08
+> — both done in code)**, size M — note the v1-era `hbr-pbxproj` crate
+> already exists (OpenStep parser + model lowering from v1 HM-07); HM-35
+> re-audits it against the v2 pins rather than creating a crate.
+> `ship validate` must be run on the dirty tree.
+
+## What was completed this session (session nineteen)
+
+One milestone (all three slices), full TDD per pin, all gates green,
+tree dirty:
+
+- **HM-34 — hbr-xcconfig: xcconfig parser** (`milestones/HM-34.md`,
+  front matter `crates: [hbr-xcconfig]`, `depends_on: [HM-19, HM-06]`,
+  tiers T1/T2, `Diagnostic blocks: HBR-12xx`):
+  - Red first: `crates/hbr-xcconfig/tests/hm34_pins.rs` written against
+    the not-yet-existing crate — exit 101, unresolved imports
+    (`hbr_xcconfig::{Document, Entry, LoadOptions, XcconfigError,
+    load_file, lower_into, parse_str}`), captured before any
+    implementation.
+  - Slice a (parser + AST): `src/ast.rs` (the golden-serializable
+    `ParsedFile`/`Entry`/`Condition`/`Document` with
+    `AssignmentRef` push order), `src/parser.rs` (`parse_str` — the
+    Swift Build grammar; ASCII-space trimming, one-`;` strip, comment
+    termination inside values, `\` continuations, verbatim condition
+    param/pattern, spans 1-based half-open), `src/error.rs`
+    (`XcconfigError` → `HBR-1201..1204`, every variant carries exactly
+    one primary span label; the cycle is `Severity::Warning`).
+  - Slice b (loader + lowering): `src/loader.rs` (`LoadOptions` +
+    `load_file` — resolution order includer-dir then `<DEVELOPER_DIR>`
+    substitution, extension-optional, ancestors chain over
+    canonicalized paths, diagnostics in discovery order), `src/lower.rs`
+    (`lower_into` — one `SettingsLayer` per assignment in push order;
+    conditional assignments land as bracket keys the model's expander
+    resolves; `$(inherited)` reaches below the whole xcconfig chain into
+    the caller's layers).
+  - Slice c (registry + example + bench): registry `HBR-1201..1204` +
+    the `[[block]] hbr-xcconfig HBR-1201..HBR-1299` allocation,
+    `cargo xtask codegen` → 159 constants, example `xcconfig_dump.rs`
+    (include-chain accumulation, conditional specificity, inherited
+    reach — all printed over the real expander), bench `xcconfig.rs`
+    (parse / load+lower / resolve), HM-34 Progress log updated.
+  - Tests: `tests/hm34_pins.rs` (A1 order + cycle-diagnostic naming,
+    A2 inherited/conditional fixtures over the REAL `SettingsStack`
+    expander, A3 every-error-carries-a-span incl. the no-directive
+    1:1 anchor, the golden AST, include forms, assignment shapes,
+    determinism) + 22 unit tests across the modules.
+  - Registry: 155 → 159 constants (the 12xx block allocated by HM-34
+    per the A.5 table; append-only, nothing renumbered).
+
+## Architectural decisions made
+
+- **One layer per assignment (the chain mapping)**: the Swift Build
+  table keeps a per-macro chain — last assignment wins,
+  `$(inherited)` = `value.next`. Folding a file into one map would erase
+  the shadowed assignments and break the accumulation idioms
+  (`KEY = a` then `KEY = $(inherited) b` → `a b`; the CocoaPods
+  cross-include chain). The layer stack's equivalent of a chain node is a
+  layer below the referencing one, so `lower_into` pushes one layer per
+  assignment replaying `Document::order`. Documented in `lower.rs`.
+- **File order governs plain-vs-conditional precedence**: with per-
+  assignment layers, a later unconditional beats an earlier matching
+  conditional — exactly `firstMatchingCondition`'s chain walk in the
+  Swift Build sources (an unconditional stops the walk). The model's
+  within-layer specificity rule never applies across these layers; the
+  pins fixture documents the behavior.
+- **The cycle is a warning, the inclusion is skipped**: Swift Build
+  reports `cyclicIncludeFileDirective` at warning level and continues; the
+  pin "an include cycle yields a diagnostic naming it" is satisfied by
+  `HBR-1203` naming the full cycle path with the closing directive's
+  span. The rest of the chain still lowers (fixture-pinned).
+- **`#include?` optional applies only to FINDING the file**: a missing
+  optional include is silent, an existing-but-unreadable one is
+  `HBR-1204` either way (the Swift Build contract, fixture-pinned).
+- **Search paths stay out of scope**: the loader resolves against the
+  includer's directory and `<DEVELOPER_DIR>` only — the milestone names
+  exactly those two forms; Xcode's workspace search paths are a PR drift
+  note, not silent scope creep.
+- **Root read failure anchors the span at the file start** (A3 says every
+  error carries a span; there is no directive to blame).
+
+## Gate state (verified this session)
+
+`cargo fmt --all --check` clean; `cargo clippy --workspace
+--all-targets --all-features -- -D warnings -W clippy::pedantic` exit 0
+(zero warnings); the allow/expect suppression grep over `crates/` +
+`xtask/` empty; `cargo test --workspace --all-features` green (**857
+passed / 0 failed / 5 ignored** — 823 + 34 new: 22 units, 11 pins,
+1 doc-test; the ignored are the corpus-gated T3 tests);
+`cargo test --workspace --benches` green (283 passed, the new bench
+included); `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`
+clean; `cargo xtask docs-check` green (129/129); **G7 MSRV `cargo +1.90
+check --workspace --all-targets` exit 0**; G4 `cargo deny check licenses
+bans` run (see PR body). Real runs this session: `cargo run -p
+hbr-xcconfig --example xcconfig_dump` (exit 0: chain accumulation
+`-framework PodA -framework PodB -framework App`, conditional
+specificity under arm64/x86_64, inherited reaching the project layer)
+and `cargo bench -p hbr-xcconfig` (numbers above). Build env: rustup +
+rustc 1.99.1 installed fresh this session (sandbox recycled); export
+`PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. **No T3/T4/T5 work exists for HM-34**
+(tiers: T1, T2 only).
+
+Gotchas for the next session: (1) `lower_into` pushes one layer PER
+ASSIGNMENT — a 500-line file lowers to 500 one-entry layers; the bench
+shows that is still microseconds, but do not "optimize" it into one
+layer per file (it breaks the `$(inherited)` chain semantics);
+(2) condition param/pattern text is verbatim (Swift Build does not trim
+inside brackets) — `KEY[ sdk=ios ]` lands as `[ sdk=ios ]` and the
+model's `parse_key` refuses unknown params at evaluation with HBR-0415;
+(3) goldens update only with `HBR_UPDATE_GOLDENS=1` (one new file:
+`hm34_ast_v1.json`); (4) registry at 159 constants — xcconfig's next
+code is 1205, cli's next is still 0910; (5) the spawn-seam hygiene test
+greps `crates/` AND `xtask/` — hbr-xcconfig spawns nothing (plain
+`std::fs` reads, the hbr-bundle/hbr-swiftpm precedent); (6) the
+`ship validate` union check wants exactly one [[commit]] per dirty file
+— status.md and HM-34.md are part of the set; ship.toml and
+.github/pr-body.md stay gitignored; (7) `Document::single` (no fs) is
+the pure-test path; the loader's diagnostics order is root-parse-errors
+first, then include-level events in resolution order.
+
+## Explicitly left undone (next milestones)
+
+- **HM-35 (hbr-pbxproj I: lossless OpenStep plist parser) is next and
+  eligible** (size M; depends HM-06 + HM-08 — both done in code). The
+  v1-era `crates/hbr-pbxproj` already carries an OpenStep parser
+  (`src/plist.rs`), a model importer (`src/import.rs`) and HBR-0405..0408;
+  HM-35 re-audits it against the v2 pins (lossless ordering, goldens,
+  spans) instead of creating a crate.
+- The HM-23 drift items (conditional settings reach the lowering,
+  `.define` label form), the HBR-0503 remediation text and hbr-link's
+  A.5 violation (normal `hbr-fixtures` dependency) remain open
+  follow-ups, not blockers.
+- **Compile actions are still single-level** (no `preimage()` override in
+  hbr-compile) — documented as drift since HM-31.
+- Xcconfig follow-ups (not blockers, PR drift notes): Xcode include
+  *search paths* beyond the includer's directory are out of scope until a
+  milestone names them; no CLI consumer pushes the xcconfig layers yet
+  (`target_settings_stack` callers wire HM-34's output when the pbxproj/
+  swiftpm importers grow xcconfig sources).
+- Milestone front-matter drift untouched per C.8: HM-07..HM-34 say
+  `todo` but are implemented (status.md + the PR scoreboard are the
+  evidence; a docs milestone or the human merge step marks them).
+
+## Where the next session should start
+
+1. Set `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `ROADMAP.md` Part C, then
+   `milestones/HM-35.md` fully — inventory what exists vs the pins
+   (quote each pin verbatim and mark done/partial/missing first) against
+   `crates/hbr-pbxproj/src/plist.rs` (the v1 parser). The HM-24/25 pins
+   and this session's `tests/hm34_pins.rs` are the models.
+2. First micro-step (TDD red): create the HM-35 pins test quoting the
+   milestone's pins; the not-yet-implemented ones must fail before any
+   change lands.
+3. Registry: pbxproj shares the 04xx block (`HBR-0405..0408` used;
+   next code 0409 if the block table allows, else an HM-07-style
+   boundary amendment); `cargo xtask codegen` after the edit. Current
+   count: 159 constants.
+4. Gates before handoff: fmt, clippy pedantic (`-D warnings -W
+   clippy::pedantic`), `cargo test --workspace --all-features`,
+   `cargo test --workspace --benches`, the allow/expect grep, the `-D
+   warnings` doc build, `cargo +1.90 check --workspace --all-targets`,
+   `cargo deny check licenses bans`, `cargo xtask docs-check`, run every
+   touched example once. Leave the tree dirty; refresh `ship.toml` (one
+   [[commit]] per dirty file, `base_commit` = `git rev-parse HEAD`),
+   `.github/pr-body.md`, and this file. Zip = full tracked tree +
+   explicit untracked enumeration (never
+   `git ls-files --others --exclude-standard` alone).
+
 # STATUS.md — hobereau handoff (session of 2026-12-08, eighteenth session)
 
 > Session eighteen summary: **HM-33 shipped** (macOS CI: pinned corpus and
