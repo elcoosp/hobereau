@@ -1,0 +1,144 @@
+{
+  "diagnostics": [
+    {
+      "Syntax": {
+        "message": "unsupported preprocessor directive 'ifdef'",
+        "span": {
+          "end": {
+            "column": 7,
+            "line": 9
+          },
+          "file": "Config.xcconfig",
+          "start": {
+            "column": 1,
+            "line": 9
+          }
+        }
+      }
+    },
+    {
+      "Syntax": {
+        "message": "expected a '=', but found 'v'",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 10
+          },
+          "file": "Config.xcconfig",
+          "start": {
+            "column": 1,
+            "line": 10
+          }
+        }
+      }
+    }
+  ],
+  "entries": [
+    {
+      "conditions": [],
+      "key": "GCC_OPTIMIZATION",
+      "kind": "assignment",
+      "span": {
+        "end": {
+          "column": 25,
+          "line": 2
+        },
+        "file": "Config.xcconfig",
+        "start": {
+          "column": 1,
+          "line": 2
+        }
+      },
+      "value": "-O2"
+    },
+    {
+      "conditions": [
+        {
+          "param": "arch",
+          "pattern": "arm64"
+        }
+      ],
+      "key": "OTHER_CFLAGS",
+      "kind": "assignment",
+      "span": {
+        "end": {
+          "column": 54,
+          "line": 3
+        },
+        "file": "Config.xcconfig",
+        "start": {
+          "column": 1,
+          "line": 3
+        }
+      },
+      "value": "$(inherited) -march=native"
+    },
+    {
+      "conditions": [],
+      "key": "LONG_VALUE",
+      "kind": "assignment",
+      "span": {
+        "end": {
+          "column": 8,
+          "line": 5
+        },
+        "file": "Config.xcconfig",
+        "start": {
+          "column": 1,
+          "line": 4
+        }
+      },
+      "value": "one two"
+    },
+    {
+      "conditions": [],
+      "key": "EMPTY",
+      "kind": "assignment",
+      "span": {
+        "end": {
+          "column": 8,
+          "line": 6
+        },
+        "file": "Config.xcconfig",
+        "start": {
+          "column": 1,
+          "line": 6
+        }
+      },
+      "value": ""
+    },
+    {
+      "kind": "include",
+      "optional": false,
+      "request": "base",
+      "span": {
+        "end": {
+          "column": 16,
+          "line": 7
+        },
+        "file": "Config.xcconfig",
+        "start": {
+          "column": 1,
+          "line": 7
+        }
+      }
+    },
+    {
+      "kind": "include",
+      "optional": true,
+      "request": "optional.xcconfig",
+      "span": {
+        "end": {
+          "column": 30,
+          "line": 8
+        },
+        "file": "Config.xcconfig",
+        "start": {
+          "column": 1,
+          "line": 8
+        }
+      }
+    }
+  ],
+  "path": "Config.xcconfig"
+}
