@@ -493,8 +493,16 @@ crate = "hbr-model"
 message = "config schema version is unsupported: {detail}"
 remediation = "pin schema_version = 1 or upgrade hobereau; the migration framework reports the current version and its steps"
 
+[[diag]]
+code = "HBR-0419"
+name = "script_untrusted"
+crate = "hbr-model"
+message = "script is not trusted: {detail}"
+remediation = "remove the script phase or build rule, or wait for the trust model (HM-52): scripts execute only after a recorded trust decision clears them"
+
 # HM-36 (hbr-pbxproj II) continues the crate's HBR-0420..HBR-0499 block:
 # the object-graph and lowering diagnostics (ADR-0017 decisions 4-9).
+# HM-37 (hbr-pbxproj III) appends the build-phase lowering codes 0426..0428.
 
 [[diag]]
 code = "HBR-0420"
@@ -537,6 +545,27 @@ name = "object_version_unmapped"
 crate = "hbr-pbxproj"
 message = "objectVersion is unmapped: {detail}"
 remediation = "the document's objectVersion must sit in the mapped 46-77 matrix (ADR-0017); re-open the project in a supported Xcode or pin the version the toolchain wrote"
+
+[[diag]]
+code = "HBR-0426"
+name = "copy_destination_unknown"
+crate = "hbr-pbxproj"
+message = "copy-files destination is unknown: {detail}"
+remediation = "write one of the mapped dstSubfolderSpec integers (0, 1, 6, 7, 10, 11, 12, 13, 15, 16); unknown destination specs fail closed, never silently skip"
+
+[[diag]]
+code = "HBR-0427"
+name = "link_flag_refused"
+crate = "hbr-pbxproj"
+message = "linker flag is refused: {detail}"
+remediation = "use one of the mapped OTHER_LDFLAGS tokens (-l<name>, -framework, -weak_framework, -weak_library, -rpath); the wider settings-to-flags catalog arrives with HM-45, unmapped tokens fail closed naming the token"
+
+[[diag]]
+code = "HBR-0428"
+name = "phase_unsupported"
+crate = "hbr-pbxproj"
+message = "build phase is unsupported: {detail}"
+remediation = "write one of the lowered phase isas (PBXSourcesBuildPhase, PBXHeadersBuildPhase, PBXFrameworksBuildPhase, PBXResourcesBuildPhase, PBXCopyFilesBuildPhase, PBXShellScriptBuildPhase); exotic phases fail closed naming the isa"
 
 [[diag]]
 code = "HBR-0501"
