@@ -110,8 +110,8 @@ fn a2_every_effective_value_reports_its_origin() {
     let resolution = config.resolve().expect("resolves");
     assert_eq!(
         resolution.effective.entries().count(),
-        11,
-        "every known key is effective (HM-44 adds macros.trusted)"
+        12,
+        "every known key is effective (HM-52 adds scripts.mode)"
     );
     for (key, entry) in resolution.effective.entries() {
         assert!(
