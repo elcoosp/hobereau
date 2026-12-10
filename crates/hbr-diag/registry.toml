@@ -1090,6 +1090,34 @@ message = "the strip request is invalid: {detail}"
 remediation = "the strip binary must be a repo-relative token and the STRIP_STYLE flag one of the real strip flags (all, -x non-global, -S debugging); check the lowering that produced the strip plan (HM-48 A4)"
 
 [[diag]]
+code = "HBR-0723"
+name = "link_order_cycle"
+crate = "hbr-link"
+message = "the link input dependencies form a cycle: {detail}"
+remediation = "break the static-library dependency cycle (mutually-dependent archives cannot resolve in a single pass — one side must be split or loaded with -force_load); the canonical order is refused, never silently arbitrary"
+
+[[diag]]
+code = "HBR-0724"
+name = "link_order_invalid"
+crate = "hbr-link"
+message = "the link order edges are invalid: {detail}"
+remediation = "fix the graph lowering that produced the order edges: every edge index must name one of the declared link inputs, and a dependency edge means the dependent requires the dependency's symbols (HM-49 A1)"
+
+[[diag]]
+code = "HBR-0727"
+name = "autolink_unsupported"
+crate = "hbr-link"
+message = "the backend cannot honor the objects' autolink entries: {detail}"
+remediation = "the objects carry LC_LINKER_OPTION autolink entries (clang's @import link hints) the selected backend would silently drop; drive the ld64 backend, which honors the entries (verified against ld64's Options.cpp), or recompile the objects with explicit -framework flags instead of autolinking (HM-49 A4; peregrine gap pgr-linker-option)"
+
+[[diag]]
+code = "HBR-0728"
+name = "mergeable_unsupported"
+crate = "hbr-link"
+message = "the backend does not support mergeable libraries: {detail}"
+remediation = "the merged-binary workflow needs a linker capability the pinned backends do not carry (ld64 needs the real-tool probe to pin the mergeable-libraries spelling, peregrine v0.22 does not document one); link without the request or extend the capability table after a real-tool probe (HM-49)"
+
+[[diag]]
 code = "HBR-0801"
 name = "plan_invalid"
 crate = "hbr-bundle"
