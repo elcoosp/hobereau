@@ -69,6 +69,20 @@
 //! [`discover_toolchain_plugins`] (A4: toolchain-provided plugins come
 //! from the probed [`ToolchainLayout`](hbr_toolchain::ToolchainLayout),
 //! their argv paths riding `-external-plugin-path` out of the key side).
+//!
+//! The settings-to-flags catalog is HM-45: [`FLAGS_TABLE`] is the
+//! data-driven mapping from build settings to compiler argv — the REAL
+//! syntheses ([`swift_compile_argv`], [`clang_compile_argv`]) lower their
+//! catalog settings through it and every value outside its documented set
+//! fails closed (`HBR-0620`); settings known to affect compilation but
+//! not yet mapped ([`KNOWN_UNMAPPED`] plus unmapped warning families)
+//! produce the not-supported [`SettingNotice`] (`HBR-0621`) on
+//! [`TargetCompilePlan::notices`] and the doctor's `--settings-coverage`
+//! report — never a silent drop (A2); `LLVM_LTO` decides through
+//! [`lto_decision`], whose peregrine (and ambiguous-`auto`) refusal cites
+//! the upstream gap with `HBR-0622` (A3); sanitizer builds plan
+//! [`SanitizerEmbedAction`] runtime-library embeds resolved through the
+//! probed toolchain's clang resource dir (A4, `HBR-0623` when absent).
 
 #![deny(missing_docs)]
 
@@ -78,6 +92,7 @@ mod depfile;
 mod diagnostics;
 mod error;
 mod filemap;
+mod flags;
 mod macros;
 mod mixed;
 mod scan;
@@ -88,15 +103,21 @@ mod workspace;
 
 pub use actions::{
     ClangAction, ClangPcmAction, ClangUnit, CompileConfig, ModuleBuildAction, OverlayFile,
-    PchAction, PchInput, PchUnit, ScanAction, SwiftHeaderInput, SwiftModuleAction, SwiftUnit,
-    SwiftcAction, TuModuleInput, clang_action, module_actions, pch_action, scan_action,
-    swift_module_actions, swiftc_action, target_module_inputs,
+    PchAction, PchInput, PchUnit, SanitizerEmbedAction, ScanAction, SwiftHeaderInput,
+    SwiftModuleAction, SwiftUnit, SwiftcAction, TuModuleInput, clang_action, module_actions,
+    pch_action, sanitizer_embed_action, scan_action, swift_module_actions, swiftc_action,
+    target_module_inputs,
 };
 pub use clang::{ClangCompilePlan, CompileCommandFragment, clang_compile_argv, source_language};
 pub use depfile::normalize_depfile;
 pub use diagnostics::parse_tool_diagnostics;
 pub use error::{CompileError, CompileResult};
 pub use filemap::{module_map_file, output_file_map};
+pub use flags::{
+    CompilerFamily, FLAGS_TABLE, FlagEntry, FlagRule, KNOWN_UNMAPPED, LinkBackend, LtoDecision,
+    PLUMBING_SETTINGS, Sanitizer, SettingNotice, clang_resource_dir, classify_setting,
+    lto_decision, sanitizer_runtime_path, sanitizers_requested, settings_notices,
+};
 pub use macros::{
     MacroAction, MacroPluginInput, MacroTrust, MacroUnit, ToolchainPlugin,
     discover_toolchain_plugins, macro_executable_action,
