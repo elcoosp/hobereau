@@ -2,7 +2,7 @@
 //! deterministic artifacts a linker `probe` links and parses.
 
 use crate::error::FixturesResult;
-use crate::macho::{macho_object, thin_archive};
+use crate::macho::{macho_object, macho_object_with_symbols, thin_archive};
 
 /// The artifacts a [`crate::Linker`](crate) probe needs: a tiny Mach-O
 /// object to link, a thin archive for archive inputs and a tbd stub text
@@ -29,11 +29,27 @@ impl FixtureSet {
     pub fn build() -> FixturesResult<Self> {
         let member = macho_object(b"hobereau probe archive member")?;
         Ok(FixtureSet {
-            object: macho_object(b"hobereau probe object")?,
+            // The probe object carries a real LC_SYMTAB (one global
+            // defined `_main`): the real linkers in the drift repair
+            // (pgr at the recorded pin) refuse relocatable objects
+            // without one, so the §5.5 probe fixture must be a real
+            // compiler-shaped object.
+            object: macho_object_with_symbols(b"hobereau probe object")?,
             archive: thin_archive(&[("probe.o".to_owned(), member)])?,
             tbd: tbd_stub().to_owned(),
         })
     }
+}
+
+/// The probe's libSystem stub: the recorded REAL v4 tbd shape (the
+/// recorded-truth capture, peregrine
+/// `60f1138bced2a1e8a5e8719f1513ced013d85cc5`) the §5.5 probe writes
+/// beside the fixture object so the `-l System` reference resolves on a
+/// bare host — a repo-relative search path over a deterministic stub,
+/// never a host SDK dependency.
+#[must_use]
+pub fn probe_libsystem_tbd() -> &'static str {
+    "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: /usr/lib/libSystem.B.dylib\ncurrent-version: 1.2.3\ncompatibility-version: 1.0.0\nexports:\n  - targets: [ arm64-macos ]\n    symbols: [ _printf, _strlen ]\n...\n"
 }
 
 /// The fixed tbd stub: one re-exported system symbol, no paths.
