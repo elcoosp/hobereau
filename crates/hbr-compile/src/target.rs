@@ -14,9 +14,12 @@ use hbr_graph::Action;
 use hbr_model::Target;
 
 use crate::actions::{ClangUnit, CompileConfig, PchInput, PchUnit};
-use crate::actions::{PchAction, SwiftUnit, clang_action, pch_action, swiftc_action};
+use crate::actions::{
+    PchAction, SwiftUnit, clang_action, pch_action, sanitizer_embed_action, swiftc_action,
+};
 use crate::clang::source_language;
 use crate::error::{CompileError, CompileResult};
+use crate::flags::SettingNotice;
 use crate::swift::parse_as_library;
 
 /// The C-family and swift settings the factories synthesize argv from
@@ -47,6 +50,19 @@ const KNOWN_SETTINGS: [&str; 21] = [
     "OTHER_SWIFT_FLAGS",
 ];
 
+/// The settings the expansion resolves for the argv syntheses (HM-45): the
+/// plumbing set plus every flags-catalog row (data-driven — a new table
+/// row expands automatically).
+pub(crate) fn compile_settings_catalog() -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = KNOWN_SETTINGS.to_vec();
+    for entry in crate::flags::FLAGS_TABLE {
+        if !out.contains(&entry.setting) {
+            out.push(entry.setting);
+        }
+    }
+    out
+}
+
 /// The effective settings stack for one target: the caller-composed stack
 /// when [`CompileConfig`] carries one, otherwise the target's own settings
 /// layer (the callers without a project; conditional assignments resolve
@@ -70,7 +86,7 @@ pub(crate) fn expanded_settings(
 ) -> CompileResult<BTreeMap<String, String>> {
     let stack = effective_stack(config, target);
     let mut out = BTreeMap::new();
-    for name in KNOWN_SETTINGS {
+    for name in compile_settings_catalog() {
         match stack.resolve(name) {
             Ok(Some(value)) => {
                 out.insert(name.to_owned(), value);
@@ -85,6 +101,37 @@ pub(crate) fn expanded_settings(
         }
     }
     Ok(out)
+}
+
+/// The not-supported notices for one target's settings (HM-45 A2): the
+/// union of the stack layers' defined keys, classified by the flags
+/// catalog — a key counts when its top-most defining layer carries a
+/// non-empty value (raw, unexpanded: the notice names the setting, it
+/// never evaluates it). Conditional keys (`KEY[sdk=…]`) classify under
+/// their stripped name.
+pub(crate) fn target_setting_notices(
+    config: &CompileConfig,
+    target: &Target,
+) -> Vec<SettingNotice> {
+    let stack = effective_stack(config, target);
+    let mut defined: BTreeMap<&str, &str> = BTreeMap::new();
+    for layer in stack.layers() {
+        for (key, value) in layer.values() {
+            let name = key.split('[').next().unwrap_or(key);
+            defined.insert(name, value.as_str());
+        }
+    }
+    defined
+        .into_iter()
+        .filter(|(_, value)| !value.is_empty())
+        .filter_map(|(name, _)| classify_setting_name(name))
+        .collect()
+}
+
+/// The catalog classification of one raw setting name (the conditional
+/// suffix already stripped).
+fn classify_setting_name(name: &str) -> Option<SettingNotice> {
+    crate::flags::classify_setting(name)
 }
 
 /// Lowers the target's prefix header into one PCH action (HM-24 A4): the
@@ -170,6 +217,19 @@ pub fn target_compile_plan(
     target: &Target,
 ) -> CompileResult<TargetCompilePlan> {
     let settings = expanded_settings(config, target)?;
+    // HM-45 A2: the not-supported notices ride the plan — a known
+    // compile-affecting setting with no mapping is named, never silent.
+    let notices = target_setting_notices(config, target);
+    // HM-45 A3: the LTO decision refuses at plan time when the selected
+    // backend lacks support (peregrine, or the ambiguous `auto` policy).
+    if let crate::flags::LtoDecision::Refuse { backend, detail } =
+        crate::flags::lto_decision(&settings, config.link_backend)?
+    {
+        return Err(CompileError::LtoBackendUnsupported {
+            backend: backend.as_str().to_owned(),
+            detail,
+        });
+    }
     let min_os = settings
         .get("MACOSX_DEPLOYMENT_TARGET")
         .cloned()
@@ -268,8 +328,13 @@ pub fn target_compile_plan(
     if let Some(pch_action) = pch {
         actions.push(Arc::new(pch_action));
     }
+    plan_sanitizer_embeds(config, target, &settings, &mut actions)?;
     actions.sort_by_key(|action| action.id());
-    Ok(TargetCompilePlan { actions, objects })
+    Ok(TargetCompilePlan {
+        actions,
+        objects,
+        notices,
+    })
 }
 
 /// The declared object artifact of one compile action (HM-25): the
@@ -290,14 +355,46 @@ pub struct ObjectArtifact {
     pub module_bundle: bool,
 }
 
+/// Plans one runtime-library embed action per requested sanitizer (HM-45
+/// A4): the runtime resolves through the probed toolchain's clang
+/// resource dir, failing closed (`HBR-0623`) when the toolchain or the
+/// runtime is absent.
+fn plan_sanitizer_embeds(
+    config: &CompileConfig,
+    target: &Target,
+    settings: &BTreeMap<String, String>,
+    actions: &mut Vec<Arc<dyn Action>>,
+) -> CompileResult<()> {
+    for sanitizer in crate::flags::sanitizers_requested(settings)? {
+        let toolchain = config.toolchain_dir.as_ref().ok_or_else(|| {
+            CompileError::SanitizerRuntimeUnresolved {
+                detail: "no toolchain was probed; the sanitizer runtime cannot resolve".to_owned(),
+            }
+        })?;
+        let runtime = crate::flags::sanitizer_runtime_path(toolchain, sanitizer)?;
+        actions.push(Arc::new(sanitizer_embed_action(
+            &config.root,
+            &target.name,
+            sanitizer,
+            &runtime,
+        )?));
+    }
+    Ok(())
+}
+
 /// The typed result of the target lowering (HM-25): the graph actions plus
-/// the declared object artifacts the link stage consumes.
+/// the declared object artifacts the link stage consumes, and the HM-45
+/// not-supported setting notices the plan surfaces (A2).
 #[derive(Clone)]
 pub struct TargetCompilePlan {
     /// The compile actions, sorted by id.
     pub actions: Vec<Arc<dyn Action>>,
     /// The declared object artifacts, in action order (the link inputs).
     pub objects: Vec<ObjectArtifact>,
+    /// The not-supported setting notices (HM-45 A2): known
+    /// compile-affecting settings with no flags-table mapping, named —
+    /// never silently dropped.
+    pub notices: Vec<SettingNotice>,
 }
 
 /// Builds the per-source compile actions for a canonical [`Target`] (the
