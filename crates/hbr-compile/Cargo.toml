@@ -26,6 +26,7 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 hbr-fixtures = { path = "../hbr-fixtures" }
+hbr-swiftpm = { path = "../hbr-swiftpm" }
 criterion = { workspace = true }
 tokio = { workspace = true }
 
