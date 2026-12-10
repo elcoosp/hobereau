@@ -822,6 +822,29 @@ pub const LINK_STRIP_REQUEST_INVALID: u16 = 722;
 /// The message template of `HBR-0722` from the registry.
 pub const LINK_STRIP_REQUEST_INVALID_MESSAGE: &str = "the strip request is invalid: {detail}";
 
+/// `HBR-0723` message template.
+pub const LINK_LINK_ORDER_CYCLE: u16 = 723;
+/// The message template of `HBR-0723` from the registry.
+pub const LINK_LINK_ORDER_CYCLE_MESSAGE: &str =
+    "the link input dependencies form a cycle: {detail}";
+
+/// `HBR-0724` message template.
+pub const LINK_LINK_ORDER_INVALID: u16 = 724;
+/// The message template of `HBR-0724` from the registry.
+pub const LINK_LINK_ORDER_INVALID_MESSAGE: &str = "the link order edges are invalid: {detail}";
+
+/// `HBR-0727` message template.
+pub const LINK_AUTOLINK_UNSUPPORTED: u16 = 727;
+/// The message template of `HBR-0727` from the registry.
+pub const LINK_AUTOLINK_UNSUPPORTED_MESSAGE: &str =
+    "the backend cannot honor the objects' autolink entries: {detail}";
+
+/// `HBR-0728` message template.
+pub const LINK_MERGEABLE_UNSUPPORTED: u16 = 728;
+/// The message template of `HBR-0728` from the registry.
+pub const LINK_MERGEABLE_UNSUPPORTED_MESSAGE: &str =
+    "the backend does not support mergeable libraries: {detail}";
+
 /// `HBR-0801` message template.
 pub const BUNDLE_PLAN_INVALID: u16 = 801;
 /// The message template of `HBR-0801` from the registry.
