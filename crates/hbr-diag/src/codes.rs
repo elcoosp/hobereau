@@ -679,6 +679,30 @@ pub const COMPILE_SANITIZER_RUNTIME_UNRESOLVED: u16 = 623;
 pub const COMPILE_SANITIZER_RUNTIME_UNRESOLVED_MESSAGE: &str =
     "sanitizer runtime library is unresolved: {detail}";
 
+/// `HBR-0624` message template.
+pub const COMPILE_SWIFT_INCREMENTAL_PRIMARY_FILES_UNSUPPORTED: u16 = 624;
+/// The message template of `HBR-0624` from the registry.
+pub const COMPILE_SWIFT_INCREMENTAL_PRIMARY_FILES_UNSUPPORTED_MESSAGE: &str =
+    "compile.swift.incremental = primary-files is unsupported: {detail}";
+
+/// `HBR-0625` message template.
+pub const COMPILE_SWIFT_INCREMENTAL_STATE_UNREADABLE: u16 = 625;
+/// The message template of `HBR-0625` from the registry.
+pub const COMPILE_SWIFT_INCREMENTAL_STATE_UNREADABLE_MESSAGE: &str =
+    "prior swiftdeps state is unreadable: {detail}";
+
+/// `HBR-0626` message template.
+pub const COMPILE_SWIFT_INCREMENTAL_WMO_CONFLICT: u16 = 626;
+/// The message template of `HBR-0626` from the registry.
+pub const COMPILE_SWIFT_INCREMENTAL_WMO_CONFLICT_MESSAGE: &str =
+    "incremental builds do not mix with whole-module builds: {detail}";
+
+/// `HBR-0627` message template.
+pub const COMPILE_SWIFT_INCREMENTAL_MODE_UNKNOWN: u16 = 627;
+/// The message template of `HBR-0627` from the registry.
+pub const COMPILE_SWIFT_INCREMENTAL_MODE_UNKNOWN_MESSAGE: &str =
+    "compile.swift.incremental carries an unknown value: {detail}";
+
 /// `HBR-0701` message template.
 pub const LINK_REQUEST_INVALID: u16 = 701;
 /// The message template of `HBR-0701` from the registry.
