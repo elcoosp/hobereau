@@ -41,10 +41,14 @@ pub struct PgrLinkOptions {
     /// `-verify`: run the strict verifier on the produced bytes before
     /// writing them (the output is never created when the gate fails).
     pub verify_gate: bool,
-    /// `--time-json <path>`: the per-pass wall report, parsed into
-    /// [`crate::time_json::LinkPhase`] rows and journalled as `link_phase`
-    /// events (A4).
-    pub time_json: Option<PathBuf>,
+    /// `--time-json`: the per-pass wall report. The REAL flag is bare
+    /// and the report rides STDOUT as one compact JSON line (the
+    /// recorded-truth stamp: peregrine
+    /// `60f1138bced2a1e8a5e8719f1513ced013d85cc5`, pgr-driver
+    /// `opts.rs` `time_json: bool` + `lib.rs` `println!` of
+    /// `render_json()`), parsed into [`crate::time_json::LinkPhase`]
+    /// rows and journalled as `link_phase` events (A4).
+    pub time_json: bool,
     /// `--trace <path>`: the Chrome-trace timeline, parsed into
     /// [`crate::time_json::TraceSpan`]s and journalled as
     /// `link_trace_span` events.
@@ -148,7 +152,7 @@ impl PeregrineLinker {
 
     /// Reads the version off `pgr --version` and checks it against the
     /// `peregrine.lock` pin and the contract minimum. Returns the probed
-    /// version string (`pgr 1.2.3 (peregrine)` → `1.2.3`).
+    /// version string (`pgr (Peregrine) 1.2.3` → `1.2.3`).
     fn version_gate(&self) -> Result<String, Diagnostic> {
         let argv = [self.pgr_path.display().to_string(), "--version".to_owned()];
         let response = crate::linker::run_tool(&argv, &self.root, &*self.driver)?;
@@ -217,24 +221,27 @@ impl PeregrineLinker {
         Ok(())
     }
 
-    /// Parses the machine-readable outputs a successful link left
-    /// behind: the `--time-json` report, the `--trace` timeline and the
-    /// `-dependency_info` record (A4/A5). Any unreadable output fails
-    /// the link closed — machine-readable output that cannot be decoded
-    /// is never silently skipped.
+    /// Parses the machine-readable outputs a successful link produced:
+    /// the `--time-json` report off the tool's STDOUT (the recorded
+    /// shape: the bare flag prints the JSON line before the human
+    /// summary), the `--trace` timeline and the `-dependency_info`
+    /// record (A4/A5). Any unreadable output fails the link closed —
+    /// machine-readable output that cannot be decoded is never silently
+    /// skipped.
     fn collect_artifacts(
         &self,
         req: &LinkRequest,
+        stdout: &[u8],
         output: &mut LinkOutput,
     ) -> Result<(), Diagnostic> {
-        if let Some(time_json) = &self.options.time_json {
-            let bytes = std::fs::read(self.root.join(time_json)).map_err(|error| {
+        if self.options.time_json {
+            let line = crate::time_json::time_json_line(stdout).ok_or_else(|| {
                 LinkError::TimeJsonInvalid {
-                    detail: format!("{}: {error}", time_json.display()),
+                    detail: "the pgr stdout carries no time-report line".to_owned(),
                 }
                 .diagnostic()
             })?;
-            output.time_report = Some(parse_time_json(&bytes).map_err(|e| e.diagnostic())?);
+            output.time_report = Some(parse_time_json(&line).map_err(|e| e.diagnostic())?);
         }
         if let Some(trace) = &self.options.trace {
             let bytes = std::fs::read(self.root.join(trace)).map_err(|error| {
@@ -259,7 +266,12 @@ impl PeregrineLinker {
     }
 }
 
-/// Parses `pgr <version> …` off the `--version` stdout.
+/// Parses the release token off the `--version` stdout, conformed to the
+/// RECORDED banner (the recorded-truth stamp: peregrine
+/// `60f1138bced2a1e8a5e8719f1513ced013d85cc5`): `version_line()` renders
+/// `pgr (Peregrine) <release>` (pgr-driver `lib.rs::version_line`), so
+/// the token after the parenthesized tool name is the release
+/// (`pgr (Peregrine) 0.22.0` → `0.22.0`). Anything else refuses typed.
 fn parse_pgr_version(stdout: &str) -> Result<String, Diagnostic> {
     let rest = stdout
         .trim()
@@ -268,7 +280,17 @@ fn parse_pgr_version(stdout: &str) -> Result<String, Diagnostic> {
             detail: format!("unparseable pgr --version output: {stdout:?}"),
         })
         .map_err(|error| error.diagnostic())?;
-    let token = rest.split_whitespace().next().unwrap_or_default();
+    let mut tokens = rest.split_whitespace();
+    let name = tokens.next().unwrap_or_default();
+    if name != "(Peregrine)" {
+        return Err(LinkError::ProbeFailed {
+            detail: format!(
+                "pgr --version output does not carry the recorded banner shape: {stdout:?}"
+            ),
+        }
+        .diagnostic());
+    }
+    let token = tokens.next().unwrap_or_default();
     if token.is_empty() {
         return Err(LinkError::ProbeFailed {
             detail: format!("pgr --version output carries no version: {stdout:?}"),
@@ -336,8 +358,9 @@ impl Linker for PeregrineLinker {
         req.validate().map_err(|error| error.diagnostic())?;
         let argv = crate::request::build_pgr_argv(&self.pgr_path, req, &self.options)
             .map_err(|error| error.diagnostic())?;
-        let mut output = run_with_argv(&self.pgr_path, &argv, req, &self.root, &*self.driver)?;
-        self.collect_artifacts(req, &mut output)?;
+        let (mut output, response) =
+            run_with_argv(&self.pgr_path, &argv, req, &self.root, &*self.driver)?;
+        self.collect_artifacts(req, &response.stdout, &mut output)?;
         Ok(output)
     }
 }
@@ -346,10 +369,19 @@ impl Linker for PeregrineLinker {
 mod tests {
     use super::*;
 
+    /// HM-27 A1: "Explicit backend=peregrine never falls back to ld64;
+    /// probe failure fails closed with remediation." The version read
+    /// that gates the probe must parse the RECORDED banner (the
+    /// recorded-truth stamp: peregrine
+    /// 60f1138bced2a1e8a5e8719f1513ced013d85cc5, `pgr --version` = `pgr
+    /// (Peregrine) 0.22.0`, binary sha256
+    /// 9a0c3e66d947a99a0b5357c946be65c014dd94f0812821b40fb0f3f5e61baf06):
+    /// the banner's second token is the parenthesized tool name, not the
+    /// release.
     #[test]
-    fn version_parsing_reads_the_token() {
-        let version = parse_pgr_version("pgr 1.2.3 (peregrine)\n").expect("parses");
-        assert_eq!(version, "1.2.3");
+    fn version_parsing_reads_the_recorded_banner() {
+        let version = parse_pgr_version("pgr (Peregrine) 0.22.0\n").expect("parses");
+        assert_eq!(version, "0.22.0");
         let error = parse_pgr_version("ld64-64.2").expect_err("refused");
         assert_eq!(error.code().to_string(), "HBR-0703");
     }
