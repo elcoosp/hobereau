@@ -67,6 +67,18 @@ pub(crate) mod codes {
     /// `HBR-0623`: a sanitizer runtime library could not be resolved
     /// through the toolchain's clang resource dir (HM-45 A4; fail closed).
     pub const SANITIZER_RUNTIME_UNRESOLVED: u16 = 623;
+    /// `HBR-0624`: `compile.swift.incremental = primary-files` is closed
+    /// by ADR-0020 (HM-46; refused, never silently downgraded).
+    pub const SWIFT_INCREMENTAL_PRIMARY_FILES_UNSUPPORTED: u16 = 624;
+    /// `HBR-0625`: a prior `.swiftdeps` state file fails the container
+    /// stamp (HM-46 A3; the graph-read failure fallback).
+    pub const SWIFT_INCREMENTAL_STATE_UNREADABLE: u16 = 625;
+    /// `HBR-0626`: `-incremental` does not mix with whole-module builds
+    /// (HM-46/ADR-0020; the job rebuilds whole and journals the reason).
+    pub const SWIFT_INCREMENTAL_WMO_CONFLICT: u16 = 626;
+    /// `HBR-0627`: the `compile.swift.incremental` value is outside the
+    /// documented set (HM-46; fail closed).
+    pub const SWIFT_INCREMENTAL_MODE_UNKNOWN: u16 = 627;
     /// `HBR-3101`: a macro target's package is not listed in the `[macros]`
     /// `trusted` manifest setting (HM-44 A3; A.13/D11 deny-by-default —
     /// the plan refuses before any action exists).
@@ -248,6 +260,38 @@ pub enum CompileError {
         /// What is missing and where.
         detail: String,
     },
+    /// `HBR-0624`: `compile.swift.incremental = primary-files` is closed
+    /// by ADR-0020 (spike S11): the `.swiftdeps` container is fragile and
+    /// opaque, no upstream task-report API exists, and swift-driver owns
+    /// the cascade. P2: refused, never silently accepted or downgraded.
+    #[error("compile.swift.incremental = primary-files is unsupported: {detail}")]
+    IncrementalPrimaryFilesUnsupported {
+        /// Why the mode is closed.
+        detail: String,
+    },
+    /// `HBR-0625`: a prior `.swiftdeps` state file exists but fails the
+    /// container stamp — HM-46 A3's graph-read failure; the plan falls
+    /// back to a full module rebuild and journals the reason.
+    #[error("prior swiftdeps state is unreadable: {detail}")]
+    IncrementalStateUnreadable {
+        /// The unreadable file and why.
+        detail: String,
+    },
+    /// `HBR-0626`: `-incremental` does not mix with whole-module builds
+    /// (swift `docs/Driver.md`; ADR-0020) — the job rebuilds whole and
+    /// journals the reason instead of emitting a pair the driver ignores.
+    #[error("incremental builds do not mix with whole-module builds: {detail}")]
+    IncrementalWmoConflict {
+        /// The incompatibility detail.
+        detail: String,
+    },
+    /// `HBR-0627`: the `compile.swift.incremental` value is outside the
+    /// documented set (`driver | primary-files`).
+    #[error("compile.swift.incremental carries an unknown value: {detail}")]
+    IncrementalModeUnknown {
+        /// The rejected value.
+        detail: String,
+    },
 }
 
 impl CompileError {
@@ -263,7 +307,10 @@ impl CompileError {
     /// builder met a non-swift module, `HBR-0615` unknown scan kind,
     /// `HBR-0616` conflicting module definitions, `HBR-0617` clang module
     /// without a recorded command line, `HBR-0618` an uncovered SDK
-    /// external, `HBR-0619` an unplannable mixed target, `HBR-3101` a
+    /// external, `HBR-0619` an unplannable mixed target, `HBR-0624` the
+    /// primary-files refusal, `HBR-0625` unreadable prior swiftdeps state,
+    /// `HBR-0626` the whole-module conflict, `HBR-0627` an unknown
+    /// incremental mode, `HBR-3101` a
     /// macro package outside the `[macros]` `trusted` list.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
@@ -278,6 +325,10 @@ impl CompileError {
             CompileError::SettingValueInvalid { .. }
             | CompileError::LtoBackendUnsupported { .. }
             | CompileError::SanitizerRuntimeUnresolved { .. } => hm45_diagnostic(self),
+            CompileError::IncrementalPrimaryFilesUnsupported { .. }
+            | CompileError::IncrementalStateUnreadable { .. }
+            | CompileError::IncrementalWmoConflict { .. }
+            | CompileError::IncrementalModeUnknown { .. } => hm46_diagnostic(self),
             CompileError::KeyInvalid { .. }
             | CompileError::SourceUnsupported { .. }
             | CompileError::SettingUnresolved { .. }
@@ -521,6 +572,50 @@ fn hm45_diagnostic(error: &CompileError) -> (u16, String, String, String) {
             detail.clone(),
         ),
         _ => unreachable!("the pre-HM-45 variants map through their own diagnostic arms"),
+    }
+}
+
+/// The HM-46 incremental-mode diagnostic arms (`HBR-0624`..`HBR-0627`).
+fn hm46_diagnostic(error: &CompileError) -> (u16, String, String, String) {
+    match error {
+        CompileError::IncrementalPrimaryFilesUnsupported { detail } => (
+            codes::SWIFT_INCREMENTAL_PRIMARY_FILES_UNSUPPORTED,
+            "compile.swift.incremental = primary-files is unsupported: the .swiftdeps \
+             container is fragile and opaque and swift-driver owns the cascade (ADR-0020)"
+                .to_owned(),
+            "set compile.swift.incremental = \"driver\" — the delegate mode plans \
+             -incremental with a hermetic state dir and captures the per-file state to \
+             the cas; adr-0020 (spike s11) closed primary-file orchestration (HM-46)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        CompileError::IncrementalStateUnreadable { detail } => (
+            codes::SWIFT_INCREMENTAL_STATE_UNREADABLE,
+            format!("prior swiftdeps state is unreadable: {detail}"),
+            "clear the module's build directory to start a clean incremental state; the \
+             plan falls back to a full module rebuild and journals the reason (HM-46, \
+             adr-0020)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        CompileError::IncrementalWmoConflict { detail } => (
+            codes::SWIFT_INCREMENTAL_WMO_CONFLICT,
+            format!("incremental builds do not mix with whole-module builds: {detail}"),
+            "keep compile.swift.incremental = \"driver\" for non-whole-module compilation \
+             modes, or drop the setting for the whole-module job; the plan rebuilds the \
+             module whole and journals the reason (HM-46, adr-0020)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        CompileError::IncrementalModeUnknown { detail } => (
+            codes::SWIFT_INCREMENTAL_MODE_UNKNOWN,
+            format!("compile.swift.incremental carries an unknown value: {detail}"),
+            "set compile.swift.incremental to one of driver | primary-files; primary-files \
+             is refused per adr-0020, driver is the shipped delegate mode (HM-46)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        _ => unreachable!("the pre-HM-46 variants map through their own diagnostic arms"),
     }
 }
 
