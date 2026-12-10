@@ -36,6 +36,12 @@ serde_json = { workspace = true }
 # pins A2/A3; never a session gate).
 corpus = []
 
+# The REAL peregrine ratchet (the drift-repair unlock): the integration
+# test that locates `pgr` via `HBR_PGR` and runs the probe + a REAL
+# fixture link + the S1-S4 machine-output parses against the real
+# binary — the cross-host tool evidence lane (no Xcode, Linux CI).
+real-pgr = []
+
 [[bench]]
 name = "link"
 harness = false
