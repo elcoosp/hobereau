@@ -85,7 +85,7 @@ fn doctor_reports_per_check_and_exits_zero_when_healthy() {
     let fake = driver(&ld_path(&developer_dir));
     let pipeline = pipeline_for(&root, &developer_dir, &fake);
 
-    let report = pipeline::doctor(&pipeline).expect("doctor");
+    let report = pipeline::doctor(&pipeline, false).expect("doctor");
     assert_eq!(report["command"], "doctor");
     let checks = report["checks"].as_array().expect("checks");
     assert_eq!(checks.len(), 9, "the HM-17 nine-check list");
@@ -112,6 +112,36 @@ fn doctor_reports_per_check_and_exits_zero_when_healthy() {
         "warn does not fail the report: {checks:?}"
     );
     assert_eq!(report["healthy"], true, "the fake layout is healthy");
+}
+
+/// `doctor --settings-coverage` (HM-45 A2 at the CLI level): the flags
+/// catalog's per-target coverage rides the doctor JSON; without the flag
+/// the section is null (additive surface, C.8).
+#[test]
+fn doctor_settings_coverage_reports_per_target_classification() {
+    let root = scratch("doctor-coverage");
+    let developer_dir = fake_developer_dir("doctor-coverage-dev");
+    install_demo_app(&root);
+    let fake = driver(&ld_path(&developer_dir));
+    let pipeline = pipeline_for(&root, &developer_dir, &fake);
+
+    let plain = pipeline::doctor(&pipeline, false).expect("doctor");
+    assert!(plain["settings_coverage"].is_null(), "no flag, no section");
+
+    let covered = pipeline::doctor(&pipeline, true).expect("doctor with coverage");
+    let section = &covered["settings_coverage"];
+    let targets = section["targets"].as_array().expect("targets");
+    let hello = targets
+        .iter()
+        .find(|target| target["target"] == "HelloApp")
+        .expect("the demo target is covered");
+    let mapped = hello["mapped"].as_array().expect("mapped");
+    assert!(
+        mapped
+            .iter()
+            .any(|name| name.as_str() == Some("SWIFT_VERSION")),
+        "the catalog maps the target's swift version: {hello:?}"
+    );
 }
 
 /// `plan` emits deterministic sorted JSON, stable across runs, over all
