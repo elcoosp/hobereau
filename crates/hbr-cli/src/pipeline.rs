@@ -1088,11 +1088,24 @@ fn bundle_key_input(
         .info_plist
         .digest_hex()
         .map_err(|error| CliError::Failure(error.diagnostic()))?;
+    // The SwiftPM resource bundles (HM-47) ride the key by their whole
+    // tree digests (symlink targets included) over the real bundle
+    // digest function.
+    let mut resource_bundles = BTreeMap::new();
+    for bundle in &plan.resource_bundles {
+        let token = PathToken::new(bundle).map_err(|_| CliError::Orchestration {
+            detail: format!("resource bundle {bundle:?} is not a repo-relative token"),
+        })?;
+        let digest = hbr_bundle::bundle_digest(&root.join(bundle))
+            .map_err(|error| CliError::Failure(error.diagnostic()))?;
+        resource_bundles.insert(token, digest);
+    }
     Ok(BundleKeyInput {
         toolchain_fingerprint: context.fingerprints.toolchain.clone(),
         sdk_fingerprint: context.fingerprints.sdk.clone().unwrap_or_default(),
         executable: (executable_token, binary_digest.to_owned()),
         resources,
+        resource_bundles,
         info_plist_digest,
         product: target.product.to_string(),
         platform: plan.platform.clone(),
