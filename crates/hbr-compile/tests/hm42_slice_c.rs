@@ -105,6 +105,9 @@ fn a1_a_header_edit_invalidates_exactly_the_dependent_tus() {
                 platform: "macos".to_owned(),
                 min_os: "13.0".to_owned(),
                 modules: target_module_inputs(config, &graph, "app").expect("module inputs"),
+
+                swift_header: None,
+                overlay: None,
             },
         )
         .expect("the TU action builds")
@@ -144,6 +147,9 @@ fn a1_a_header_edit_invalidates_exactly_the_dependent_tus() {
             platform: "macos".to_owned(),
             min_os: "13.0".to_owned(),
             modules: Vec::new(),
+
+            swift_header: None,
+            overlay: None,
         },
     )
     .expect("the plain TU builds")
@@ -187,6 +193,9 @@ fn the_tu_argv_loads_the_built_module_files() {
             platform: "macos".to_owned(),
             min_os: "13.0".to_owned(),
             modules: inputs,
+
+            swift_header: None,
+            overlay: None,
         },
     )
     .expect("the TU action builds");
@@ -225,6 +234,9 @@ fn the_tu_argv_loads_the_built_module_files() {
             parse_as_library: false,
             num_threads: None,
             module_inputs: target_module_inputs(&config, &graph, "app").expect("module inputs"),
+
+            bridging_header: None,
+            overlay: None,
         },
     )
     .expect("the swift TU builds");
@@ -237,6 +249,42 @@ fn the_tu_argv_loads_the_built_module_files() {
                 && w[1] == "-fmodule-file=shared_core=build/modules/shared_core.pcm"),
         "the swift TU loads the PCM through -Xcc: {text}"
     );
+}
+
+/// The module-input TU run over the scripted seam: the TU action executes
+/// end-to-end with its module inputs (the §5.4 seam), proving the wiring
+/// is a real run shape, not argv decoration.
+#[test]
+fn the_tu_with_module_inputs_runs_over_the_seam() {
+    let root = common::scratch("c-tu-seam");
+    fixture(&root);
+    let graph: ModuleScanGraph = parse_scan_dependencies(SCAN_JSON).expect("the scan parses");
+    let scripted = Arc::new(FakeDriver::new(vec![
+        hbr_fixtures::ScriptStep::new(&["clang"], hbr_exec::ToolResponse::default())
+            .creates("build/app/bridging.o", "pretend object\n"),
+    ]));
+    let run_config = common::config(&root, scripted);
+    let run_tu = clang_action(
+        &run_config,
+        &ClangUnit {
+            module_name: "app".to_owned(),
+            source: "bridging.m".to_owned(),
+            headers: Vec::new(),
+            settings: BTreeMap::new(),
+            pch: None,
+            out_object: "build/app/bridging.o".to_owned(),
+            dep_file: "build/app/bridging.d".to_owned(),
+            platform: "macos".to_owned(),
+            min_os: "13.0".to_owned(),
+            modules: target_module_inputs(&run_config, &graph, "app").expect("module inputs"),
+            swift_header: None,
+            overlay: None,
+        },
+    )
+    .expect("the TU action builds");
+    run_tu
+        .run(&common::exec_ctx(&root))
+        .expect("the TU runs over the seam");
 }
 
 /// A4 (T2 policy): "Explicit-module builds perform zero reads and writes
@@ -265,6 +313,9 @@ fn a4_explicit_module_argvs_never_reference_the_implicit_cache() {
         } else {
             Vec::new()
         },
+
+        bridging_header: None,
+        overlay: None,
     };
     let explicit = swiftc_action(&config, &unit(true)).expect("explicit TU builds");
     assert!(
@@ -313,6 +364,9 @@ fn a4_real_explicit_module_builds_touch_no_implicit_cache_path() {
             parse_as_library: false,
             num_threads: None,
             module_inputs: target_module_inputs(&config, &graph, "app").expect("module inputs"),
+
+            bridging_header: None,
+            overlay: None,
         },
     )
     .expect("the explicit TU builds");
