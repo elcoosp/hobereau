@@ -48,6 +48,15 @@
 //! - HM-28 A3: "A fat container round-trips through lipo -info output
 //!   (golden) and pgr can read it."
 //! - HM-28 A4: "Slice alignment follows the cputype."
+//! - HM-49 A1: "Link inputs are ordered deterministically; permuting
+//!   declaration order of independent deps does not change the key or
+//!   argv."
+//! - HM-49 A2: "Frameworks declared by static libraries propagate to
+//!   dependents' link line (golden)."
+//! - HM-49 A3: "`-ObjC`, `-force_load` and `-all_load` appear only when
+//!   the model requests them."
+//! - HM-49 A4: "Autolink entries the selected linker cannot honor yield
+//!   a typed diagnostic."
 //!
 //! Unknown-flag and unsupported-library-kind refusals, the Mach-O probe
 //! parse and the strict `pgr-verify` face are the verifier-first culture
@@ -56,7 +65,13 @@
 //! `hbr-fs`, `hbr-cas`, `hbr-graph` and `hbr-toolchain` dependencies; the
 //! `ToolDriver`/`FixtureSet` seams reach this crate through the
 //! `hbr-toolchain` re-export (fixtures is the test-support crate the
-//! harness allows).
+//! harness allows). HM-49 adds the link-input canonical order
+//! ([`canonical_input_order`], the stable (token, digest) tie-break and
+//! the cycle refusal), the static-library framework propagation
+//! ([`propagate_static_lib_declarations`], golden-stable) and the
+//! `LC_LINKER_OPTION` autolink surface ([`scan_autolink_entries`],
+//! [`autolink_decision`], the `pgr-linker-option` gap and the
+//! mergeable-libraries refusal), gated per backend in the session.
 //!
 //! Debug info phase 1: DWARF stays in .o + linker debug map; dSYM
 //! generation and peregrine's stabs gap are FENCE (§5.5). Ad-hoc
@@ -66,6 +81,7 @@
 #![deny(missing_docs)]
 
 mod archive;
+mod autolink;
 mod dep_info;
 mod dsym;
 mod error;
@@ -75,8 +91,10 @@ mod key;
 mod ld64;
 mod libtool;
 mod linker;
+mod order;
 mod peregrine;
 mod pin;
+mod propagate;
 mod request;
 mod session;
 mod strip;
@@ -85,6 +103,10 @@ mod time_json;
 pub use archive::{
     ArchiveMember, ArchiveOutput, ArchiveRead, ArchiverId, DeterministicArchiver, StaticArchiver,
     read_archive, write_archive,
+};
+pub use autolink::{
+    AutolinkEntry, autolink_decision, honors_autolink, linker_option_strings, mergeable_decision,
+    scan_autolink_entries,
 };
 pub use dep_info::{DependencyInfo, decode_dependency_info};
 pub use dsym::{
@@ -100,8 +122,10 @@ pub use key::{LinkKeyConfig, link_key};
 pub use ld64::Ld64Linker;
 pub use libtool::{LibtoolArchiver, libtool_argv};
 pub use linker::{LinkOutput, Linker, LinkerCaps, LinkerId};
+pub use order::{LinkOrderEdge, canonical_input_order};
 pub use peregrine::{MIN_CONTRACT_VERSION, PeregrineLinker, PgrLinkOptions};
 pub use pin::PeregrinePin;
+pub use propagate::{StaticLibDeclarations, propagate_static_lib_declarations};
 pub use request::{
     LinkFlags, LinkInput, LinkLibrary, LinkRequest, OutputKind, SearchPath, SearchPathKind,
     build_ld64_argv, build_pgr_argv, key_argv,
