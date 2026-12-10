@@ -63,6 +63,11 @@ pub struct SwiftCompilePlan<'a> {
     /// implicit module cache — the flag pair is omitted so the invocation
     /// cannot read or write the implicit cache.
     pub explicit_modules: bool,
+    /// The `ObjC` bridging header the module loads (`-import-objc-header`,
+    /// repo-relative; HM-43) — its digest rides the action's key inputs so
+    /// a bridging-header edit moves the swift module's key. `None` compiles
+    /// without a bridging header.
+    pub bridging_header: Option<&'a str>,
 }
 
 /// The normalized swift language mode (`4`, `4.2`, `5`, `6`).
@@ -148,6 +153,47 @@ fn objc_header_path(module_name: &str, header_name: &str) -> String {
     format!("build/{module_name}/{header_name}")
 }
 
+/// The `ObjC` interface header one swift module emits, from the settings:
+/// the `SWIFT_OBJC_INTERFACE_HEADER_NAME` path under the module's build
+/// directory, `None` when the setting is absent or empty (HM-43: the
+/// generated `-Swift.h` is a declared [`SwiftcAction`](crate::SwiftcAction)
+/// output — the declared path and the argv's `-emit-objc-header-path` are
+/// the same function of the settings).
+pub(crate) fn objc_interface_header_path(
+    module_name: &str,
+    settings: &BTreeMap<String, String>,
+) -> Option<String> {
+    settings
+        .get("SWIFT_OBJC_INTERFACE_HEADER_NAME")
+        .filter(|name| !name.is_empty())
+        .map(|name| objc_header_path(module_name, name))
+}
+
+/// The C++ interop flags (HM-43 A4: "C++ interop flags propagate across
+/// module boundaries per Swift's rules"): `SWIFT_OBJC_INTEROP_MODE=objcxx`
+/// rides `-cxx-interoperability-mode=default`, and the target's
+/// `CLANG_CXX_LANGUAGE_STANDARD` propagates through `-Xcc -std=` so the
+/// swift importer parses C++ with the same standard the clang TUs of the
+/// target compile with. `objc` (or absence) adds no flag; an unknown mode
+/// fails closed.
+fn cxx_interop_flags(settings: &BTreeMap<String, String>) -> CompileResult<Vec<String>> {
+    match settings.get("SWIFT_OBJC_INTEROP_MODE").map(String::as_str) {
+        None | Some("objc") => Ok(Vec::new()),
+        Some("objcxx") => {
+            let mut flags = vec!["-cxx-interoperability-mode=default".to_owned()];
+            if let Some(standard) = settings.get("CLANG_CXX_LANGUAGE_STANDARD") {
+                flags.push("-Xcc".to_owned());
+                flags.push(format!("-std={standard}"));
+            }
+            Ok(flags)
+        }
+        Some(mode) => Err(CompileError::SwiftSettingInvalid {
+            setting: "SWIFT_OBJC_INTEROP_MODE".to_owned(),
+            value: mode.to_owned(),
+        }),
+    }
+}
+
 /// The deterministic implicit module-cache directory for one toolchain
 /// fingerprint (HM-25 scope: "Implicit module cache redirected to
 /// `<cache>/modcache/<toolchain-fp>/`"), repo-relative under the build
@@ -171,11 +217,12 @@ pub const fn parse_as_library(product: Product) -> bool {
 /// Synthesizes the full swiftc invocation argv for one compile plan (HM-25
 /// scope). The argv is repo-relative (the driver runs with `cwd =` the
 /// worktree root), in the documented order: module identity, parse mode,
-/// language mode, strict concurrency, target, SDK, framework and include
-/// search paths, verbatim flag group, driver mode, compile parallelism,
-/// module-cache redirect, prefix maps, dependency emission, the
-/// output-file-map, the index store, the objc interface header, the
-/// explicit-module flags, and the sources.
+/// language mode, strict concurrency, target, SDK, C++ interop (HM-43),
+/// framework and include search paths, verbatim flag group, the bridging
+/// header (HM-43), driver mode, compile parallelism, module-cache
+/// redirect, prefix maps, dependency emission, the output-file-map, the
+/// index store, the objc interface header, the explicit-module flags, and
+/// the sources.
 ///
 /// The probed SDK root rides `-sdk` with its absolute path — it sits
 /// outside the worktree root, so [`crate::swiftc_action`] strips the pair
@@ -218,6 +265,9 @@ pub fn swift_compile_argv(
         argv.push("-sdk".to_owned());
         argv.push(sdk.display().to_string());
     }
+    // C++ interop (HM-43 A4): the mode flag and the `-Xcc -std=` standard
+    // propagation, per Swift's rules — fail closed on an unknown mode.
+    argv.extend(cxx_interop_flags(settings)?);
     for path in words(settings.get("FRAMEWORK_SEARCH_PATHS")) {
         argv.push(format!("-F{path}"));
     }
@@ -225,6 +275,10 @@ pub fn swift_compile_argv(
         argv.push(format!("-I{path}"));
     }
     argv.extend(words(settings.get("OTHER_SWIFT_FLAGS")));
+    if let Some(header) = plan.bridging_header {
+        argv.push("-import-objc-header".to_owned());
+        argv.push(header.to_owned());
+    }
     if let Some(flag) = mode_flag {
         argv.push(flag.to_owned());
     }
@@ -253,13 +307,10 @@ pub fn swift_compile_argv(
         argv.push("-index-store-path".to_owned());
         argv.push(format!("build/{}/index/store", plan.module_name));
     }
-    if let Some(header) = settings
-        .get("SWIFT_OBJC_INTERFACE_HEADER_NAME")
-        .filter(|name| !name.is_empty())
-    {
+    if let Some(header) = objc_interface_header_path(plan.module_name, settings) {
         argv.push("-emit-objc-header".to_owned());
         argv.push("-emit-objc-header-path".to_owned());
-        argv.push(objc_header_path(plan.module_name, header));
+        argv.push(header);
     }
     Ok(argv)
 }
