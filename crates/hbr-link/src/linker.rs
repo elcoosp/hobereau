@@ -234,6 +234,7 @@ pub(crate) fn probe_fixture_link(
         dependency_info: None,
         output: PathBuf::from(format!("{probe_rel}/linked.out")),
         flags: crate::request::LinkFlags::empty(),
+        mergeable_libraries: false,
     };
     link_request(tool, &request, root, driver)?;
 
