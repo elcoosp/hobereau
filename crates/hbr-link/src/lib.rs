@@ -67,6 +67,7 @@
 
 mod archive;
 mod dep_info;
+mod dsym;
 mod error;
 mod fat;
 mod gaps;
@@ -78,6 +79,7 @@ mod peregrine;
 mod pin;
 mod request;
 mod session;
+mod strip;
 mod time_json;
 
 pub use archive::{
@@ -85,6 +87,10 @@ pub use archive::{
     read_archive, write_archive,
 };
 pub use dep_info::{DependencyInfo, decode_dependency_info};
+pub use dsym::{
+    CachedDsym, DsymKeyConfig, DsymOutput, DsymRequest, DsymutilTool, build_dsymutil_argv,
+    debug_map_backend, dsym_cached, dsym_key, macho_uuids, run_dsym,
+};
 pub use error::{LinkError, LinkResult};
 pub use fat::{
     CpuType, FatEntry, FatSlice, lipo_create, lipo_info, lipo_thin, read_fat, render_lipo_info_line,
@@ -101,4 +107,8 @@ pub use request::{
     build_ld64_argv, build_pgr_argv, key_argv,
 };
 pub use session::{BackendConfig, LinkSession, verify_identity};
+pub use strip::{
+    StripDecision, StripPlan, StripRequest, StripStyle, StripTool, build_strip_argv,
+    default_strip_installed_product, run_strip, strip_decision,
+};
 pub use time_json::{LinkPhase, TimeReport, TraceSpan, parse_time_json, parse_trace_json};
