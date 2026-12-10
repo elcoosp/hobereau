@@ -9,8 +9,8 @@ use criterion::{Criterion, criterion_group, criterion_main};
 
 use hbr_exec::{ToolDriver, ToolRequest, ToolResponse};
 use hbr_swiftpm::{
-    CheckoutLedger, DumpCache, PackageResolved, load_manifest, lower_package, origin_hash,
-    parse_manifest, resolve_checkouts,
+    CheckoutLedger, DumpCache, PackageResolved, SliceDestination, XcFramework, XcVariant,
+    load_manifest, lower_package, origin_hash, parse_manifest, resolve_checkouts,
 };
 
 /// A declarative manifest with several targets — the realistic parse
@@ -207,5 +207,61 @@ fn bench_resolve(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_parse, bench_lower, bench_load, bench_resolve);
+// HM-50 in the hot path: the XCFramework `Info.plist` parse and the
+// slice selection run once per binary target per build — the plist read
+// and the matrix walk are the measured surface (A2).
+fn bench_xcframework(c: &mut Criterion) {
+    let plist = r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+	<key>AvailableLibraries</key>
+	<array>
+		<dict>
+			<key>LibraryIdentifier</key><string>ios-arm64</string>
+			<key>LibraryPath</key><string>CartHost.framework</string>
+			<key>SupportedArchitectures</key><array><string>arm64</string></array>
+			<key>SupportedPlatform</key><string>ios</string>
+		</dict>
+		<dict>
+			<key>LibraryIdentifier</key><string>ios-arm64_x86_64-simulator</string>
+			<key>LibraryPath</key><string>CartHost.framework</string>
+			<key>SupportedArchitectures</key><array><string>arm64</string><string>x86_64</string></array>
+			<key>SupportedPlatform</key><string>ios</string>
+			<key>SupportedPlatformVariant</key><string>simulator</string>
+		</dict>
+		<dict>
+			<key>LibraryIdentifier</key><string>macos-arm64</string>
+			<key>LibraryPath</key><string>CartHost.framework</string>
+			<key>SupportedArchitectures</key><array><string>arm64</string></array>
+			<key>SupportedPlatform</key><string>macos</string>
+		</dict>
+	</array>
+	<key>CFBundlePackageType</key><string>XFWK</string>
+	<key>XCFrameworkFormatVersion</key><string>1.0</string>
+</dict></plist>
+"#;
+    let framework = XcFramework::from_plist(plist.as_bytes()).expect("the bench plist parses");
+    let destination = SliceDestination::new("ios", "x86_64", Some(XcVariant::Simulator));
+    let mut group = c.benchmark_group("swiftpm_xcframework");
+    group.sample_size(10);
+    group.bench_function("plist_parse_three_slices", |b| {
+        b.iter(|| XcFramework::from_plist(black_box(plist.as_bytes())).expect("parses"));
+    });
+    group.bench_function("select_slice_matrix", |b| {
+        b.iter(|| {
+            framework
+                .select_slice(black_box(&destination))
+                .expect("selects");
+        });
+    });
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    bench_parse,
+    bench_lower,
+    bench_load,
+    bench_resolve,
+    bench_xcframework
+);
 criterion_main!(benches);
