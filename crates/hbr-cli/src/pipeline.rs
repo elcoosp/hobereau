@@ -56,6 +56,10 @@ pub struct Pipeline {
     /// The §5.2 verify flag (`cache.verify` / `--verify-cas`): re-execute
     /// cache-hit compile actions and compare output digests.
     pub verify_cas: bool,
+    /// The file-granular incremental Swift policy
+    /// (`compile.swift.incremental`, HM-46): the compile stage passes it
+    /// into the [`hbr_compile::CompileConfig`].
+    pub swift_incremental: hbr_compile::SwiftIncremental,
     /// The progress buffer (A.11 progress lines): the CLI drains it to
     /// stderr after the command; `None` silences progress (direct library
     /// calls in tests).
@@ -526,6 +530,7 @@ pub(crate) fn compile_graph(
             hbr_link::BackendConfig::Auto => hbr_compile::LinkBackend::Auto,
         },
         toolchain_dir: Some(context.layout.toolchain_dir.clone()),
+        swift_incremental: pipeline.swift_incremental,
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: context.loaded.manifest.project.min_os.clone(),
