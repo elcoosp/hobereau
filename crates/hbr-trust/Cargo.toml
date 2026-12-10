@@ -1,0 +1,25 @@
+[package]
+name = "hbr-trust"
+description = "Sandbox and trust model for hobereau scripts and plugins: deny-by-default decisions, declared-IO sandbox profiles, CAS-cached script actions and digest-keyed trust entries (HM-52)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hbr-diag = { path = "../hbr-diag" }
+hbr-fs = { path = "../hbr-fs" }
+hbr-exec = { path = "../hbr-exec" }
+hbr-cas = { path = "../hbr-cas" }
+hbr-model = { path = "../hbr-model" }
+serde = { workspace = true }
+toml = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+hbr-fixtures = { path = "../hbr-fixtures" }
