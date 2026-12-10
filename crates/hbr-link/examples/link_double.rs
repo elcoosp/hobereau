@@ -1,35 +1,33 @@
-//! HM-27 demo (milestones/HM-27.md): the peregrine `pgr` subprocess
-//! end-to-end over the §5.5 backend policy — the full
-//! [`PgrLinkOptions`] surface (the `-cache` lane under
-//! `<cache>/pgr-cache`, the `-verify` gate, `--time-json`/`--trace`
-//! parsed into `link_phase`/`link_trace_span` events, the
-//! `-dependency_info` record decoded against the declared inputs), the
-//! `peregrine.lock` pin, the double-link verify (`byte_identity =
-//! Some(true)`), the `auto` fallback with its explicit reason event, and
-//! the fail-closed refusals (forced peregrine on a red probe, pin drift,
-//! an upstream gap). Zero real tools: the §5.4 driver is scripted.
+//! HM-49 demo (milestones/HM-49.md): the deterministic link inputs and
+//! the correct propagation of linker semantics, end-to-end over the
+//! §5.5 seam — the canonical input order with the stable tie-break (A1:
+//! permuting the declaration order of independent deps moves neither the
+//! argv nor the A.6 key), the static-library framework propagation onto
+//! the dependent's link line (A2), the typed `-ObjC`/`-force_load`/
+//! `-all_load` flag surface appearing only when modeled (A3), and the
+//! `LC_LINKER_OPTION` autolink capability probe with its typed refusals
+//! (A4: peregrine gap `pgr-linker-option`, mergeable libraries) — every
+//! refusal backed by the HBR registry. Zero real tools: the objects are
+//! real Mach-O bytes from the fixtures crate and the driver is scripted.
 //!
-//! Run with: `cargo run -p hbr-link --example link_double`
+//! Run with: `cargo run -p hbr-link --example link_order`
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hbr_exec::ToolDriver;
-use hbr_exec::ToolResponse;
-use hbr_fixtures::FixtureSet;
-use hbr_fixtures::{FakeDriver, ScriptStep, macho_object};
+use hbr_fixtures::{
+    FakeDriver, FixtureSet, ScriptStep, macho_object_with_linker_options, macho_object_with_symbols,
+};
 use hbr_fs::PathToken;
 use hbr_link::{
-    BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkKeyConfig, LinkLibrary, LinkRequest,
-    LinkSession, OutputKind, PeregrineLinker, PeregrinePin, PgrLinkOptions, verify_identity,
+    BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkKeyConfig, LinkLibrary, LinkOrderEdge,
+    LinkRequest, LinkSession, LinkerId, OutputKind, PeregrineLinker, StaticLibDeclarations,
+    autolink_decision, build_ld64_argv, link_key, mergeable_decision,
+    propagate_static_lib_declarations, scan_autolink_entries,
 };
 
-/// A minimal successful tool response.
-fn ok_response() -> ToolResponse {
-    ToolResponse::plain(0, Vec::new(), Vec::new())
-}
-
-/// The HM-26 link key identity inputs for the demo root.
+/// The demo key identity inputs (§5.2: root, fingerprints, backend).
 fn key_config(root: &Path) -> LinkKeyConfig {
     LinkKeyConfig {
         root: root.to_path_buf(),
@@ -39,123 +37,21 @@ fn key_config(root: &Path) -> LinkKeyConfig {
     }
 }
 
-fn ld_path(root: &Path) -> PathBuf {
-    root.join("Toolchains/XcodeDefault.xctoolchain/usr/bin/ld")
-}
-
-fn pgr_path(root: &Path) -> PathBuf {
-    root.join("tools/pgr")
-}
-
-/// Writes the ld64-family `-dependency_info` record the decoder consumes
-/// (the opcode rows sorted by `(opcode, path)`, peregrine README M60).
-fn dependency_info_record(linker_version: &str, inputs: &[&str], outputs: &[&str]) -> Vec<u8> {
-    let mut record = Vec::new();
-    record.extend_from_slice(&0u32.to_le_bytes());
-    record.extend_from_slice(&1u16.to_le_bytes());
-    record.extend_from_slice(&0u16.to_le_bytes());
-    record.extend_from_slice(&3u16.to_le_bytes());
-    record.extend_from_slice(b"pgr");
-    record.extend_from_slice(&0u32.to_le_bytes());
-    let mut rows: Vec<(u8, &str)> = vec![(0x00, linker_version)];
-    rows.extend(inputs.iter().map(|path| (0x10, *path)));
-    rows.extend(outputs.iter().map(|path| (0x40, *path)));
-    rows.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
-    for (kind, path) in rows {
-        record.push(kind);
-        record.push(0);
-        record.extend_from_slice(
-            &u16::try_from(path.len())
-                .expect("path length")
-                .to_le_bytes(),
-        );
-        record.extend_from_slice(path.as_bytes());
-    }
-    record
-}
-
-/// The scripted §5.4 tools: pgr answers its version probe with `version`
-/// and links (writing the machine-readable outputs beside the image);
-/// ld answers `-V` and links. Outputs land at the paths the demo
-/// requests.
-fn fake_script(root: &Path, version: &str, green: bool, fx: &FixtureSet) -> FakeDriver {
-    let ld = ld_path(root);
-    let pgr = pgr_path(root);
-    let linked = macho_object(b"hobereau demo link output").expect("fixture fits");
-    let probe_object = fx.object.clone();
-    let version_stdout = format!("pgr {version} (peregrine)\n");
-    let time_json = br#"{"rows":[{"phase":"parse","detail":"objects","wall_us":1200,"permille":250},{"phase":"resolve","detail":"symbols","wall_us":2400,"permille":500},{"phase":"layout","detail":"segments","wall_us":1200,"permille":250}],"notes":["resolve-reuse fallback"]}"#;
-    let trace = br#"{"traceEvents":[{"ph":"X","name":"Resolve","cat":"link","ts":100,"dur":900,"tid":1},{"ph":"X","name":"Layout","cat":"link","ts":1000,"dur":400,"tid":1}]}"#;
-    let dep_info = dependency_info_record(
-        &version_stdout,
-        &["build/obj/main.o"],
-        &["build/verify/a/app", "build/verify/b/app", "build/bin/app"],
-    );
-    // The HM-26 argv is root-independent: `-o` values are repo-relative.
-    FakeDriver::new(vec![
-        ScriptStep::new(
-            &[pgr.display().to_string().as_str(), "--version"],
-            ToolResponse::plain(
-                i32::from(!green),
-                version_stdout.as_bytes().to_vec(),
-                b"probe failed".to_vec(),
-            ),
-        ),
-        ScriptStep::new(
-            &[ld.display().to_string().as_str(), "-V"],
-            ToolResponse::plain(0, b"PROJECT:ld64-64.2 (fake)\n".to_vec(), Vec::new()),
-        ),
-        ScriptStep::new(&[pgr.display().to_string().as_str(), "-o"], ok_response())
-            .creates(root.join("build/verify/a/app"), linked.clone())
-            .creates(root.join("build/verify/b/app"), linked.clone())
-            .creates(root.join("build/bin/app"), linked.clone())
-            .creates(
-                root.join("build/probe/peregrine/fixture.o"),
-                probe_object.clone(),
-            )
-            .creates(
-                root.join("build/probe/peregrine/linked.out"),
-                linked.clone(),
-            )
-            .creates(root.join("build/pgr/time.json"), time_json.to_vec())
-            .creates(root.join("build/pgr/trace.json"), trace.to_vec())
-            .creates(root.join("build/bin/app.depend-info"), dep_info),
-        ScriptStep::new(&[ld.display().to_string().as_str(), "-o"], ok_response())
-            .creates(root.join("build/verify/a/app"), linked.clone())
-            .creates(root.join("build/verify/b/app"), linked.clone())
-            .creates(root.join("build/bin/app"), linked.clone())
-            .creates(root.join("build/probe/ld64/fixture.o"), probe_object)
-            .creates(root.join("build/probe/ld64/linked.out"), linked),
-    ])
-}
-
-/// The full-option HM-27 surface for the demo root: the cache lane under
-/// `<cache>/pgr-cache`, the verify gate, the machine outputs and the
-/// `peregrine.lock` pin.
-fn pgr_options(root: &Path) -> PgrLinkOptions {
-    let pin = PeregrinePin::load(root).expect("the pin loads");
-    PgrLinkOptions {
-        cache_dir: Some(PathBuf::from("cache/pgr-cache")),
-        verify_gate: true,
-        time_json: Some(PathBuf::from("build/pgr/time.json")),
-        trace: Some(PathBuf::from("build/pgr/trace.json")),
-        strict_probe: false,
-        pin,
+/// One input with a distinct per-index digest.
+fn input(rel: &str, index: usize) -> LinkInput {
+    LinkInput {
+        token: PathToken::new(rel).expect("valid token"),
+        digest: format!("{index:064}"),
     }
 }
 
-/// One link request for the demo app, addressed at `output_rel`.
-fn request(output_rel: &str, with_dep_info: bool) -> LinkRequest {
+/// The demo dependent request: an executable over declared inputs.
+fn request_with(inputs: Vec<LinkInput>) -> LinkRequest {
     LinkRequest {
         output_kind: OutputKind::Execute,
         arch: "arm64".to_owned(),
-        inputs: vec![LinkInput {
-            token: PathToken::new("build/obj/main.o").expect("valid token"),
-            digest: "0".repeat(64),
-        }],
-        libraries: vec![LinkLibrary::Dylib {
-            name: "System".to_owned(),
-        }],
+        inputs,
+        libraries: Vec::new(),
         search_paths: Vec::new(),
         sdk_root: None,
         platform: "macos".to_owned(),
@@ -165,184 +61,232 @@ fn request(output_rel: &str, with_dep_info: bool) -> LinkRequest {
         exports: None,
         order_file: None,
         map: None,
-        dependency_info: with_dep_info.then(|| PathBuf::from("build/bin/app.depend-info")),
-        output: PathBuf::from(output_rel),
-        flags: LinkFlags::parse(&["-dead_strip".to_owned()]).expect("known flag"),
+        dependency_info: None,
+        output: PathBuf::from("build/bin/app"),
+        flags: LinkFlags::empty(),
         mergeable_libraries: false,
     }
 }
 
-/// The journal's event kinds, parsed as JSON (the A2/A4 evidence).
-fn journal_events(cache: &Path, build_id: &str) -> Vec<String> {
-    let path = cache.join("journals").join(format!("{build_id}.ndjson"));
-    std::fs::read_to_string(path)
-        .unwrap_or_default()
-        .lines()
-        .filter(|line| !line.is_empty())
-        .map(|line| {
-            let value: serde_json::Value = serde_json::from_str(line).expect("journal is JSON");
-            match value["kind"].as_str().unwrap_or_default() {
-                "fallback" => format!(
-                    "{} backend={} reason={}",
-                    value["kind"], value["backend"], value["reason"]
-                ),
-                "link_phase" => format!(
-                    "{} phase={} wall_us={} permille={}",
-                    value["kind"], value["phase"], value["wall_us"], value["permille"]
-                ),
-                "link_phase_note" => format!("{} note={}", value["kind"], value["note"]),
-                "link_trace_span" => format!(
-                    "{} name={} dur_us={}",
-                    value["kind"], value["name"], value["dur_us"]
-                ),
-                "link_dependency_info" => format!(
-                    "{} inputs={}",
-                    value["kind"],
-                    serde_json::to_string(&value["inputs"]).expect("array renders")
-                ),
-                "link_backend" => format!(
-                    "{} backend={} phase={}",
-                    value["kind"], value["backend"], value["phase"]
-                ),
-                other => other.to_owned(),
-            }
-        })
-        .collect()
+/// A1: the canonical input order — two declaration permutations of
+/// independent deps canonicalize into the same request, so the argv and
+/// the A.6 key agree on both; declared edges then place dependencies
+/// after their dependents (the single-pass static-archive order).
+fn demo_canonical_order(root: &Path) {
+    println!("== A1: deterministic link inputs ==");
+    let declared = request_with(vec![
+        input("build/obj/main.o", 0),
+        input("vendor/libB.a", 1),
+        input("vendor/libA.a", 2),
+    ]);
+    let permuted = request_with(vec![
+        input("vendor/libA.a", 2),
+        input("vendor/libB.a", 1),
+        input("build/obj/main.o", 0),
+    ]);
+    let first = declared.with_canonical_input_order(&[]).expect("orders");
+    let second = permuted.with_canonical_input_order(&[]).expect("orders");
+    let argv_first = build_ld64_argv(Path::new("ld"), &first).expect("synthesizes");
+    let argv_second = build_ld64_argv(Path::new("ld"), &second).expect("synthesizes");
+    let key_first = link_key(&first, &key_config(root)).expect("keys");
+    let key_second = link_key(&second, &key_config(root)).expect("keys");
+    assert_eq!(
+        argv_first, argv_second,
+        "A1: the argv is permutation-stable"
+    );
+    assert_eq!(
+        key_first.digest_hex(),
+        key_second.digest_hex(),
+        "A1: the key is permutation-stable"
+    );
+    println!("canonical inputs: {argv_first:?}");
+    println!(
+        "key: {} (identical for both permutations)",
+        key_first.digest_hex()
+    );
+
+    let topo = request_with(vec![
+        input("build/obj/main.o", 0),
+        input("vendor/libB.a", 1),
+        input("vendor/libA.a", 2),
+    ])
+    .with_canonical_input_order(&[
+        LinkOrderEdge {
+            dependent: 0,
+            dependency: 1,
+        },
+        LinkOrderEdge {
+            dependent: 1,
+            dependency: 2,
+        },
+    ])
+    .expect("the graph orders");
+    println!(
+        "topological argv tail: {:?}",
+        topo.inputs
+            .iter()
+            .map(|i| i.token.as_path().display().to_string())
+            .collect::<Vec<_>>()
+    );
 }
 
-fn main() {
-    let root = std::env::temp_dir().join(format!("hbr-link-example-{}", std::process::id()));
-    let cache = root.join("cache");
-    std::fs::create_dir_all(root.join("build/obj")).expect("worktree is creatable");
-    std::fs::write(root.join("build/obj/main.o"), b"the object input").expect("object writable");
-    std::fs::write(root.join("peregrine.lock"), b"1.2.3\n").expect("pin writable");
-
-    let fx = FixtureSet::build().expect("probe fixtures build");
-    let driver = Arc::new(fake_script(&root, "1.2.3", true, &fx)) as Arc<dyn ToolDriver>;
-    let session = LinkSession {
-        ld64: Ld64Linker::new(ld_path(&root), root.clone(), Arc::clone(&driver)),
-        peregrine: Some(PeregrineLinker::with_options(
-            pgr_path(&root),
-            root.clone(),
-            Arc::clone(&driver),
-            pgr_options(&root),
-        )),
-        journal: &hbr_events::Journal::open(
-            &cache,
-            &hbr_events::BuildId::parse("pgr-green").expect("id"),
-        )
-        .expect("journal opens"),
-        key_config: key_config(&root),
+/// A2 + A3: the static library declares a framework and `-ObjC`/`-force_load`;
+/// the dependent's link line gains them (A2 golden in the test suite).
+fn demo_propagation() {
+    println!("\n== A2/A3: propagation and typed flags ==");
+    let dependent = request_with(vec![input("build/obj/main.o", 0)]);
+    let dependent = LinkRequest {
+        libraries: vec![
+            LinkLibrary::Static {
+                token: PathToken::new("vendor/libUI.a").expect("token"),
+            },
+            LinkLibrary::Framework {
+                name: "AppKit".to_owned(),
+            },
+        ],
+        ..dependent
     };
+    let lib_ui = StaticLibDeclarations {
+        archive: PathToken::new("vendor/libUI.a").expect("token"),
+        libs: vec![LinkLibrary::Framework {
+            name: "Foo".to_owned(),
+        }],
+        flags: LinkFlags::parse(&[
+            "-ObjC".to_owned(),
+            "-force_load".to_owned(),
+            "vendor/libUI.a".to_owned(),
+        ])
+        .expect("the modeled flags parse"),
+    };
+    let propagated = propagate_static_lib_declarations(&dependent, &[lib_ui]).expect("propagates");
+    let argv = build_ld64_argv(Path::new("ld"), &propagated).expect("synthesizes");
+    println!("propagated argv: {argv:?}");
+}
 
-    // A3: verify double-links the same request into two outputs and
-    // compares digests; equality sets byte_identity = Some(true). The
-    // machine outputs ride the run: the time-json report parses into
-    // link_phase events (A4) and the dependency-info record decodes
-    // against the declared inputs (A5).
-    let output = verify_identity(
-        &session,
-        BackendConfig::Auto,
-        &request("build/verify/a/app", true),
-        &request("build/verify/b/app", true),
-        &fx,
+/// A4: the autolink scan over the real object bytes, the per-backend
+/// capability probe and the typed refusals (gap `pgr-linker-option`,
+/// mergeable libraries).
+fn demo_autolink(root: &Path) {
+    println!("\n== A4: `LC_LINKER_OPTION` autolink ==");
+    let autolink_req = request_with(vec![input("build/obj/autolink.o", 3)]);
+    let entries = scan_autolink_entries(root, &autolink_req).expect("the objects scan");
+    for entry in &entries {
+        println!("entry: {}: {:?}", entry.object, entry.option);
+    }
+    assert!(
+        autolink_decision(&entries, LinkerId::Ld64).is_ok(),
+        "ld64 honors the entries"
+    );
+    let refusal = autolink_decision(&entries, LinkerId::Peregrine)
+        .expect_err("peregrine's v0.22 contract does not document the entries");
+    println!("refusal: {}", refusal.diagnostic().message());
+    println!("remediation: {}", refusal.diagnostic().remediation());
+
+    let mergeable_req = LinkRequest {
+        mergeable_libraries: true,
+        ..request_with(vec![input("build/obj/plain.o", 4)])
+    };
+    let refusal = mergeable_decision(&mergeable_req, LinkerId::Ld64)
+        .expect_err("phase 1 carries no mergeable capability");
+    println!(
+        "refusal: {} ({})",
+        refusal.diagnostic().message(),
+        refusal.diagnostic().code()
+    );
+}
+
+/// The session seam: the same gate runs inside every journaled link —
+/// auto falls back to the honoring backend with an explicit reason
+/// event; forced peregrine fails closed with `HBR-0727`.
+fn demo_session_gate(root: &Path, fx: &FixtureSet) {
+    println!("\n== the session gate ==");
+    let ld = root.join("Toolchains/XcodeDefault.xctoolchain/usr/bin/ld");
+    let pgr = root.join("tools/pgr");
+    let response_ok = || hbr_exec::ToolResponse::plain(0, Vec::new(), Vec::new());
+    let driver: Arc<dyn ToolDriver> = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &[ld.display().to_string().as_str(), "-V"],
+            hbr_exec::ToolResponse::plain(0, b"PROJECT:ld64-64.2 (fake)\n".to_vec(), Vec::new()),
+        ),
+        ScriptStep::new(
+            &[pgr.display().to_string().as_str(), "--version"],
+            hbr_exec::ToolResponse::plain(0, b"pgr (Peregrine) 0.22.0\n".to_vec(), Vec::new()),
+        ),
+        ScriptStep::new(
+            &[
+                pgr.display().to_string().as_str(),
+                "-o",
+                "build/probe/peregrine/linked.out",
+            ],
+            response_ok(),
+        )
+        .creates(
+            root.join("build/probe/peregrine/linked.out"),
+            macho_object_with_symbols(b"probe link bytes").expect("fixture fits"),
+        ),
+        ScriptStep::new(
+            &[ld.display().to_string().as_str(), "-o", "build/bin/app"],
+            response_ok(),
+        )
+        .creates(
+            root.join("build/bin/app"),
+            macho_object_with_symbols(b"fallback link bytes").expect("fixture fits"),
+        ),
+    ]));
+    let journal = hbr_events::Journal::open(
+        &root.join("cache"),
+        &hbr_events::BuildId::parse("example").expect("id"),
     )
-    .expect("the double link verifies");
-    println!(
-        "verify: digest {} byte_identity {:?}",
-        output.digest[..16].to_owned(),
-        output.byte_identity
-    );
-    let report = output.time_report.as_ref().expect("the report parses");
-    println!(
-        "time-json: {} rows ({} us total), notes {:?}",
-        report.rows.len(),
-        report.rows.iter().map(|row| row.wall_us).sum::<u64>(),
-        report.notes
-    );
-    let dep_info = output.dependency_info.as_ref().expect("the record decodes");
-    println!(
-        "dependency_info: version {}, inputs {:?}",
-        dep_info.linker_version, dep_info.inputs
-    );
-    for event in journal_events(&cache, "pgr-green") {
-        println!("journal: {event}");
-    }
-
-    // The pin drift (a repo pinning another release) and the upstream
-    // gap (a pgr below the contract minimum) both fall back under `auto`
-    // with their explicit reason event. The gap pass pins the probed
-    // (old) version so the drift gate passes and the gap gate fires.
-    for (build_id, version, pinned) in [
-        ("pin-drift", "1.2.3", "9.9.9"),
-        ("upstream-gap", "0.21.0", "0.21.0"),
-    ] {
-        fallback_pass(&root, &cache, &fx, build_id, version, pinned);
-    }
-
-    // A1: forced peregrine on a red probe fails closed — never a
-    // fallback.
-    std::fs::write(root.join("peregrine.lock"), b"1.2.3\n").expect("pin writable");
-    let red_driver = Arc::new(fake_script(&root, "1.2.3", false, &fx)) as Arc<dyn ToolDriver>;
-    let red_journal =
-        hbr_events::Journal::open(&cache, &hbr_events::BuildId::parse("pgr-red").expect("id"))
-            .expect("journal opens");
-    let red_session = LinkSession {
-        ld64: Ld64Linker::new(ld_path(&root), root.clone(), Arc::clone(&red_driver)),
-        peregrine: Some(PeregrineLinker::with_options(
-            pgr_path(&root),
-            root.clone(),
-            Arc::clone(&red_driver),
-            pgr_options(&root),
-        )),
-        journal: &red_journal,
-        key_config: key_config(&root),
-    };
-    let error = red_session
-        .link(
-            BackendConfig::Peregrine,
-            &request("build/bin/app", false),
-            &fx,
-        )
-        .expect_err("forced peregrine fails closed on a red probe");
-    println!("forced peregrine: {} {}", error.code(), error.message());
-    println!("remediation: {}", error.remediation());
-
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-/// One fallback pass: a session whose `peregrine.lock` pins `pinned`
-/// against a probed `version` — `auto` falls back to ld64 with the typed
-/// reason event (the pin drift or the upstream gap) and the journal is
-/// printed.
-fn fallback_pass(
-    root: &Path,
-    cache: &Path,
-    fx: &FixtureSet,
-    build_id: &str,
-    version: &str,
-    pinned: &str,
-) {
-    std::fs::write(root.join("peregrine.lock"), format!("{pinned}\n")).expect("pin writable");
-    let driver = Arc::new(fake_script(root, version, true, fx)) as Arc<dyn ToolDriver>;
-    let journal =
-        hbr_events::Journal::open(cache, &hbr_events::BuildId::parse(build_id).expect("id"))
-            .expect("journal opens");
-    let drifted = LinkSession {
-        ld64: Ld64Linker::new(ld_path(root), root.to_path_buf(), Arc::clone(&driver)),
-        peregrine: Some(PeregrineLinker::with_options(
-            pgr_path(root),
+    .expect("journal opens");
+    let session = LinkSession {
+        ld64: Ld64Linker::new(ld, root.to_path_buf(), Arc::clone(&driver)),
+        peregrine: Some(PeregrineLinker::new(
+            pgr,
             root.to_path_buf(),
             Arc::clone(&driver),
-            pgr_options(root),
         )),
         journal: &journal,
         key_config: key_config(root),
     };
-    drifted
-        .link(BackendConfig::Auto, &request("build/bin/app", false), fx)
-        .expect("auto falls back with the typed reason");
-    for event in journal_events(cache, build_id) {
-        println!("journal: {event}");
-    }
+    let autolink_req = request_with(vec![input("build/obj/autolink.o", 3)]);
+    let output = session
+        .link(BackendConfig::Auto, &autolink_req, fx)
+        .expect("auto falls back to the honoring backend");
+    println!(
+        "auto + autolink entries: linked {} through the ld64 fallback (see the journal's \
+         fallback event)",
+        output.path.display()
+    );
+    let forced = session.link(BackendConfig::Peregrine, &autolink_req, fx);
+    let refusal = forced.expect_err("forced peregrine fails closed on the capability gap");
+    println!(
+        "forced peregrine: {} ({})",
+        refusal.message(),
+        refusal.code()
+    );
+}
+
+fn main() {
+    let root = std::env::temp_dir().join(format!(
+        "hbr-link-example-link-order-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("scratch root is creatable");
+    std::fs::create_dir_all(root.join("build/obj")).expect("object dir is creatable");
+
+    // The demo object bytes: a plain object and an autolink-carrying one
+    // (a real LC_LINKER_OPTION command, parsed for real by the scan).
+    let plain = macho_object_with_symbols(b"example plain object").expect("fixture fits");
+    let autolink =
+        macho_object_with_linker_options(&["-framework", "ExampleKit"]).expect("fixture fits");
+    std::fs::write(root.join("build/obj/plain.o"), &plain).expect("object written");
+    std::fs::write(root.join("build/obj/autolink.o"), autolink).expect("object written");
+
+    let fx = FixtureSet::build().expect("fixtures");
+    demo_canonical_order(&root);
+    demo_propagation();
+    demo_autolink(&root);
+    demo_session_gate(&root, &fx);
+    let _ = std::fs::remove_dir_all(&root);
 }
