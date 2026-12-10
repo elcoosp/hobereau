@@ -51,8 +51,10 @@ fn clang_script(root: &std::path::Path, tus: &[(&str, &str, &str)]) -> FakeDrive
                 framework_dirs: &[],
                 overlay: None,
                 swift_header: None,
+                link_backend: hbr_compile::LinkBackend::Ld64,
             },
-        );
+        )
+        .expect("argv synthesizes");
         let end = argv
             .iter()
             .position(|element| element == "-MF")
