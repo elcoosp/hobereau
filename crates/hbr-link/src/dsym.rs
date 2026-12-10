@@ -598,7 +598,13 @@ pub fn macho_uuids(bytes: &[u8]) -> LinkResult<Vec<String>> {
 /// map (peregrine D3 history), typed diagnostic and ld64 fallback"): a
 /// dSYM build downgrades peregrine to ld64 with the typed `HBR-0721`
 /// diagnostic naming the recorded upstream gap; ld64 and auto (which
-/// pins ld64 for dSYM builds in phase 1) carry no fallback.
+/// pins ld64 for dSYM builds in phase 1) carry no fallback. The
+/// recorded-truth state (the drift repair): the pinned pgr DOES emit
+/// the M129 stab set into the linked image's symtab
+/// (`tests/goldens/pgr_debug_map_stabs_v1.txt`), but no recorded
+/// dsymutil consumption pins the map end-to-end, so the downgrade
+/// stands until that evidence exists (dsymutil is macOS-only — not-run
+/// on the repair host).
 #[must_use]
 pub fn debug_map_backend(
     requested: crate::BackendConfig,
@@ -607,9 +613,10 @@ pub fn debug_map_backend(
         crate::BackendConfig::Peregrine => (
             crate::BackendConfig::Ld64,
             Some(LinkError::DsymDebugMapMissing {
-                detail: "the requested backend is peregrine, which does not emit the debug \
-                         map dsymutil consumes (upstream gap pgr-debug-map, the D3 history); \
-                         downgrading to ld64"
+                detail: "the requested backend is peregrine, whose dsymutil consumption is \
+                         unproven (upstream gap pgr-debug-map: the M129 stabs ride the linked \
+                         image per the recorded evidence, but no recorded dsymutil run pins the \
+                         map end-to-end); downgrading to ld64"
                     .to_owned(),
             }),
         ),
