@@ -989,3 +989,8 @@ pub const PBXPROJ_PARSE_SIZE_LIMIT: u16 = 3002;
 /// The message template of `HBR-3002` from the registry.
 pub const PBXPROJ_PARSE_SIZE_LIMIT_MESSAGE: &str =
     "input of {actual} bytes exceeds the {limit}-byte parse limit";
+
+/// `HBR-3101` message template.
+pub const COMPILE_MACRO_PACKAGE_UNTRUSTED: u16 = 3101;
+/// The message template of `HBR-3101` from the registry.
+pub const COMPILE_MACRO_PACKAGE_UNTRUSTED_MESSAGE: &str = "macro package {package} is not trusted";
