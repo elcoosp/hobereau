@@ -1,3 +1,106 @@
+# STATUS.md — hobereau handoff (session of 2026-12-10, thirty-seventh session)
+
+> Session thirty-seven summary: **HM-51 shipped whole in one session —
+> all four slices (a/b/c/d): the PubGrub-model version resolver over the
+> REAL git seams (`git ls-remote --tags`, `git show <rev>:Package.swift`),
+> the `Package.resolved` v3 writer in the SwiftPM JSONEncoder byte shape,
+> the A4 source lane (mirrors.json, netrc, SE-0292 registry listings over
+> the real curl argv, `--offline`), and the `hobereau resolve [--update
+> pkg] [--offline]` CLI command that owns the solve.**
+
+**HM-51 `spm_resolver`** (`milestones/HM-51.md`, `crates: [hbr-swiftpm]`,
+`depends_on: [HM-50]` — re-verified IN CODE: HM-50 via
+`crates/hbr-swiftpm/src/binary.rs:363` `pub fn resolve_binary_artifacts`;
+spot-checks HM-21 (`crates/hbr-swiftpm/src/manifest.rs:911` `pub fn
+parse_manifest`) and HM-23 (`crates/hbr-swiftpm/src/lower.rs:142` `pub fn
+lower_package`) pass. PHASE 0 was a no-op: the scoreboard is already
+ratcheted through HM-50 (1–38 done, 39/40/42 partial hardware-gated,
+41/43–50 done); HM-39/40/42 stay `partial` with ONLY hardware-gated T3
+halves — blocked-external).
+
+**Slices shipped** (RED-first, each green before the next): S1
+`crates/hbr-swiftpm/src/version.rs` (SemVer: 1–3 components, semver 2.0
+prerelease ordering) + `src/resolve.rs` — the requirement vocabulary
+(from/upToNextMinor/range/exact/branch/revision/any), `PackageIndex`, the
+solver (`Solver`: per-package interval domains, deterministic
+fewest-candidates-first decisions with highest-first candidates — the
+SwiftPM maximal choice —, chronological backtracking, recorded derivation
+chains), `resolve_versions` (pure) and `resolve_package_graph` (driving,
+real seams); A1 golden `tests/golden/spm_version_resolution_v1.txt` pins
+the hand-derived SwiftPM choice (`swift-collections` 1.5.0 inside
+`1.2.0..<1.6.0`, `swift-atomics` 1.2.0, tag revisions). S2 the A2
+conflict: `HBR-0523` carries the derivation chain naming every
+conflicting requirement and its requirer
+(`resolve.rs::ConflictDerivation::render`). S3 the A3 writer:
+`resolved.rs::PackageResolved::to_json_v3` (the `JSONEncoder`
+`prettyPrinted + sortedKeys` byte shape — `" : "` separators, sorted keys
+at every level, pins sorted by identity), `from_resolution` (plan → pins
++ origin hash via the `computeResolvedFileOriginHash` recipe), round-trip
+golden `tests/golden/spm_package_resolved_v3.json`; the parser records
+the observed requirement kind (additive `DependencyDecl.requirement_kind`
+— the rendered text alone cannot distinguish `from:` from `exact:`;
+`dump.rs::dump_requirement_kind` maps the dump keys). S4 the A4 lane:
+`src/config.rs` (mirrors.json v1 longest-prefix rules, `HBR-0525` on
+unknown schema; netrc machine/login/password + `default` catch-all;
+SE-0292 `registry_identity`), `resolve.rs::registry_release_listing` (the
+real `curl --fail --silent --show-error --location -- {base}/{identity}.json`
+argv, the SE-0292 releases map, `--netrc-file` so credentials never ride
+argv), mirrors remap ONLY fetch URLs (the A4 test scripts ONLY mirror
+URLs; recorded pins keep source URLs), `--offline` consumes recorded pins
+with ZERO network (unpinned → `HBR-0508`). S5 the CLI:
+`crates/hbr-cli/src/cli.rs::Command::Resolve` +
+`crates/hbr-cli/src/project.rs::resolve` — writes `Package.resolved`
+atomically (`hbr_fs::write_atomic`), pin-reuse keeps a valid pin unless
+`--update` names its identity (`resolve.rs::GraphBuilder::reuse_pin`,
+SwiftPM resolve semantics); CLI pins `crates/hbr-cli/tests/hm51_pins.rs`.
+
+**Gates**: `cargo xtask gates` all green (G0-G7, exactly CI; zero
+warnings; `CARGO_INCREMENTAL=0`); registry codegen re-run (`cargo xtask
+codegen`, 217 constants: `HBR-0523`/`0524`/`0525` appended to the
+hbr-swiftpm block); the no-allow grep is clean; workspace tests green
+(the hbr-swiftpm suite: 11 result lines ok, `hm51_pins` 9 tests + 2
+ignored T3 oracles; `hbr-cli` `hm51_pins` 2 tests); example
+`crates/hbr-swiftpm/examples/spm_resolve.rs` runs all four parts
+end-to-end with zero real tool spawns.
+
+**NOT-RUN**: the real `swift package resolve` oracle and SwiftPM
+accepting the hobereau-written `Package.resolved` (both `#[ignore]`d T3,
+macOS CI only); real `git ls-remote`/`git show`/`curl` against live
+endpoints (T2 scripts all three argvs through the §5.4 FakeDriver with
+zero spawns on Linux); macOS ld64/dsymutil/swiftc faces (corpus job —
+macOS CI only). NOTHING is faked-as-real.
+
+Drift: the solver implements the PubGrub model without nogood-learning
+(correct + deterministic; worst-case exponential, irrelevant at model
+scale); transitive requirements of branch/revision pins fold at the root
+constraint level (attribution simplification, named in the module docs);
+`--allow-resolve` on build stays unwired — the phase-1 build lane
+consumes pins only and fails closed on unpinned remotes
+(`HBR-0502`/`HBR-0508`), so "builds never resolve implicitly" holds by
+construction; the flag becomes meaningful when a lane first gains
+resolution.
+
+Gotchas for the next session: (1) `DependencyDecl.requirement_kind` is
+additive with `skip_serializing_if` — the HM-21 golden shape stays
+byte-stable; (2) pin-reuse checks `update` BEFORE `listed`, so
+`--update` re-solves even when the identity was listed earlier in the
+same walk; (3) `resolve_package_graph` takes `&ResolveOptions<'_>` —
+`ResolveOptions::none()` for the no-config path; (4) the v3 writer
+refuses stateless pins (`HBR-0503`) — every selection the driving lane
+produces carries a revision; (5) the registry listing trusts the
+documented SE-0292 releases shape — a real registry capture should
+become a golden (follow-up).
+
+## Explicitly left undone (next milestones)
+
+- HM-52 is next and eligible (`depends_on` per its front matter — check
+  it in the recon step).
+- The dsymutil consumption face of the pgr debug map (macOS; HM-39/40/42
+  T3 halves stay open — blocked-external).
+- A recorded real registry capture (the SE-0292 listing golden) and a
+  recorded real autolink fixture link through pgr (both shrink
+  candidates).
+
 # STATUS.md — hobereau handoff (session of 2026-12-10, thirty-sixth session)
 
 > Session thirty-six summary: **the peregrine contract unlock shipped
