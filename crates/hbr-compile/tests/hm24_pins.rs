@@ -51,6 +51,8 @@ fn unit(source: &str, headers: &[&str], settings: BTreeMap<String, String>) -> C
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
         modules: Vec::new(),
+        swift_header: None,
+        overlay: None,
     }
 }
 
@@ -93,6 +95,10 @@ fn clang_script(root: &Path, tus: &[(&str, &str)]) -> FakeDriver {
                 settings: &BTreeMap::new(),
                 pch: None,
                 module_files: &[],
+
+                framework_dirs: &[],
+                overlay: None,
+                swift_header: None,
             },
         );
         let end = argv
@@ -299,6 +305,8 @@ fn a2_argv_has_no_absolute_checkout_path_and_prefix_maps_are_present() {
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
         settings: BTreeMap::new(),
+
+        overlay: None,
     };
     let pch = pch_action(&config, &pch_unit).expect("pch unit builds");
     for element in pch.argv().iter().filter(|a| !prefix_map_element(a)) {
@@ -435,6 +443,8 @@ fn a4_pch_invalidates_dependents_exactly_when_prefix_header_or_includes_change()
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
         settings: BTreeMap::new(),
+
+        overlay: None,
     };
     let pch_key_of = |headers: &[&str]| -> String {
         pch_action(&config, &pch_unit(headers))
@@ -516,6 +526,8 @@ fn pch_action_runs_through_the_driver_seam_and_emits_its_bytes() {
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
         settings: BTreeMap::new(),
+
+        overlay: None,
     };
     let action = pch_action(&config, &pch_unit).expect("pch unit builds");
     let ctx = common::exec_ctx(&root);
@@ -583,6 +595,10 @@ fn scope_argv_synthesis_maps_settings_onto_the_scope_flag_set() {
             settings: &settings,
             pch: None,
             module_files: &[],
+
+            framework_dirs: &[],
+            overlay: None,
+            swift_header: None,
         },
     );
     assert_eq!(argv[0], "clang");
@@ -635,6 +651,10 @@ fn scope_cxx_and_pch_synthesis_rides_the_language_families() {
             settings: &settings,
             pch: None,
             module_files: &[],
+
+            framework_dirs: &[],
+            overlay: None,
+            swift_header: None,
         },
     );
     assert!(cxx_argv.iter().any(|a| a.contains("-std=gnu++20")));
@@ -657,6 +677,10 @@ fn scope_cxx_and_pch_synthesis_rides_the_language_families() {
             settings: &settings,
             pch: Some("build/app/app.pch"),
             module_files: &[],
+
+            framework_dirs: &[],
+            overlay: None,
+            swift_header: None,
         },
     );
     let position = pch_argv
