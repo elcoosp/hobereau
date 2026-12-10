@@ -23,6 +23,8 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::error::CompileResult;
+
 /// The phase-1 architecture (§1: macOS arm64 only).
 pub(crate) const ARCH: &str = "arm64";
 
@@ -77,6 +79,10 @@ pub struct ClangCompilePlan<'a> {
     /// (repo-relative; HM-43 A1/A3) — its directory rides `-I` so the
     /// `#import "…-Swift.h"` resolves at the phase-ordered compile.
     pub swift_header: Option<&'a str>,
+    /// The link backend the plan selected (`[link].backend`, HM-45): the
+    /// catalog's LTO row consumes it — peregrine (and the ambiguous
+    /// `auto` policy) refuse `LLVM_LTO` with `HBR-0622` at synthesis time.
+    pub link_backend: crate::flags::LinkBackend,
 }
 
 /// One `compile_commands.json` entry for editor integration and the BSP
@@ -144,17 +150,26 @@ pub(crate) fn words(value: Option<&String>) -> Vec<String> {
 }
 
 /// Synthesizes the full clang invocation argv for one compile plan (HM-24
-/// scope). The argv is repo-relative (the driver runs with `cwd =` the
-/// worktree root), in the documented order: language, target, arch, SDK,
-/// defines, include paths, verbatim flag groups, standards, modules,
-/// optimization, debug symbols, prefix maps, R0 date-time strictness, dep
-/// file, input/output, and the PCH load.
-#[must_use]
+/// scope, catalog-driven since HM-45). The argv is repo-relative (the
+/// driver runs with `cwd =` the worktree root), in the documented order:
+/// language, target, arch, SDK, defines, include paths, framework dirs,
+/// overlay, the settings-catalog block (standards, modules, optimization,
+/// debug symbols and format, warning families, warnings-as-errors, ARC,
+/// C++ library, coverage, sanitizers, LTO — the [`crate::FLAGS_TABLE`]
+/// clang rows, values failing closed), verbatim flag groups, prefix maps,
+/// R0 date-time strictness, dep file, input/output, and the PCH load.
+///
+/// # Errors
+///
+/// `CompileError::SettingValueInvalid` (`HBR-0620`) when a catalog
+/// setting carries a value outside its documented set;
+/// `CompileError::LtoBackendUnsupported` (`HBR-0622`) when the plan's
+/// link backend refuses the requested `LLVM_LTO` level.
 pub fn clang_compile_argv(
     root: &Path,
     sdk_root: Option<&Path>,
     plan: ClangCompilePlan<'_>,
-) -> Vec<String> {
+) -> CompileResult<Vec<String>> {
     let mut argv = vec![
         "clang".to_owned(),
         "-x".to_owned(),
@@ -189,36 +204,20 @@ pub fn clang_compile_argv(
         argv.push("-I".to_owned());
         argv.push(dir.to_owned());
     }
+    // The settings-catalog block (HM-45): the FLAGS_TABLE clang rows, in
+    // table order — standards, modules, optimization, debug symbols and
+    // format, warning families, warnings-as-errors, ARC, C++ library,
+    // coverage, sanitizers, LTO — before the user flag groups so settings
+    // flags precede (and user flags override) them.
+    argv.extend(crate::flags::clang_catalog_flags(
+        plan.settings,
+        plan.language,
+        plan.link_backend,
+    )?);
     argv.extend(words(plan.settings.get("OTHER_CFLAGS")));
     let cxx_family = matches!(plan.language, "c++" | "objective-c++");
     if cxx_family {
         argv.extend(words(plan.settings.get("OTHER_CPLUSPLUSFLAGS")));
-    }
-    if cxx_family {
-        if let Some(standard) = plan.settings.get("CLANG_CXX_LANGUAGE_STANDARD") {
-            argv.push(format!("-std={standard}"));
-        }
-    } else if let Some(standard) = plan.settings.get("C_LANGUAGE_STANDARD") {
-        argv.push(format!("-std={standard}"));
-    }
-    if plan
-        .settings
-        .get("CLANG_ENABLE_MODULES")
-        .map(String::as_str)
-        == Some("YES")
-    {
-        argv.push("-fmodules".to_owned());
-    }
-    if let Some(level) = plan.settings.get("GCC_OPTIMIZATION_LEVEL") {
-        argv.push(format!("-O{level}"));
-    }
-    if plan
-        .settings
-        .get("GCC_GENERATE_DEBUGGING_SYMBOLS")
-        .map(String::as_str)
-        == Some("YES")
-    {
-        argv.push("-g".to_owned());
     }
     // The prefix maps are the only elements allowed to carry the checkout
     // path: they exist to erase it from the tool's path handling (A2).
@@ -242,7 +241,7 @@ pub fn clang_compile_argv(
         argv.push("-include-pch".to_owned());
         argv.push(pch.to_owned());
     }
-    argv
+    Ok(argv)
 }
 
 #[cfg(test)]
@@ -276,8 +275,10 @@ mod tests {
                 framework_dirs: &[],
                 overlay: None,
                 swift_header: None,
+                link_backend: crate::flags::LinkBackend::Ld64,
             },
-        );
+        )
+        .expect("argv synthesizes");
         assert_eq!(argv.first().map(String::as_str), Some("clang"));
         assert!(argv.iter().any(|a| a == "-Werror=date-time"));
         assert!(
@@ -303,8 +304,10 @@ mod tests {
                 framework_dirs: &["build/MyKit".to_owned()],
                 overlay: Some("build/MyKit/vfs.overlay.yaml"),
                 swift_header: Some("build/MyKit/MyKit-Swift.h"),
+                link_backend: crate::flags::LinkBackend::Ld64,
             },
-        );
+        )
+        .expect("argv synthesizes");
         let pairs: Vec<(&String, &String)> = argv.windows(2).map(|w| (&w[0], &w[1])).collect();
         assert!(
             argv.iter().any(|a| a == "-Fbuild/MyKit"),
