@@ -29,7 +29,10 @@ pub use driver::{FakeDriver, ScriptStep};
 pub use error::{FixturesError, FixturesResult};
 pub use fixtureset::FixtureSet;
 pub use golden::{GoldenMode, golden_check_pretty_json, golden_check_str, golden_check_str_with};
-pub use macho::{macho_dylib_with_rpaths, macho_dylib_with_uuid, macho_object, thin_archive};
+pub use macho::{
+    macho_dylib_with_rpaths, macho_dylib_with_uuid, macho_object, macho_object_with_linker_options,
+    thin_archive,
+};
 pub use pbxproj::{OsValue, PbxprojDoc};
 pub use plist::PlistValue;
 pub use strategies::{strategy_argv, strategy_settings, strategy_token};
