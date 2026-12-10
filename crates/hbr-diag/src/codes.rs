@@ -1149,6 +1149,51 @@ pub const XCCONFIG_XCCONFIG_UNREADABLE: u16 = 1204;
 /// The message template of `HBR-1204` from the registry.
 pub const XCCONFIG_XCCONFIG_UNREADABLE_MESSAGE: &str = "xcconfig file is unreadable: {detail}";
 
+/// `HBR-2801` message template.
+pub const TRUST_SCRIPT_DENIED: u16 = 2801;
+/// The message template of `HBR-2801` from the registry.
+pub const TRUST_SCRIPT_DENIED_MESSAGE: &str =
+    "script {phase} is denied by default; set {setting} to a permissive mode to enable it";
+
+/// `HBR-2802` message template.
+pub const TRUST_SCRIPT_VIOLATION: u16 = 2802;
+/// The message template of `HBR-2802` from the registry.
+pub const TRUST_SCRIPT_VIOLATION_MESSAGE: &str =
+    "sandboxed script {phase} violated the sandbox: {detail}";
+
+/// `HBR-2803` message template.
+pub const TRUST_SCRIPT_FAILED: u16 = 2803;
+/// The message template of `HBR-2803` from the registry.
+pub const TRUST_SCRIPT_FAILED_MESSAGE: &str = "script {phase} failed (exit {exit}): {detail}";
+
+/// `HBR-2804` message template.
+pub const TRUST_SCRIPT_REPLAY_FAILED: u16 = 2804;
+/// The message template of `HBR-2804` from the registry.
+pub const TRUST_SCRIPT_REPLAY_FAILED_MESSAGE: &str =
+    "cached script outputs could not be replayed: {detail}";
+
+/// `HBR-2805` message template.
+pub const TRUST_TRUST_STORE_CORRUPT: u16 = 2805;
+/// The message template of `HBR-2805` from the registry.
+pub const TRUST_TRUST_STORE_CORRUPT_MESSAGE: &str = "trust store is corrupt: {detail}";
+
+/// `HBR-2806` message template.
+pub const TRUST_PROFILE_REFUSED: u16 = 2806;
+/// The message template of `HBR-2806` from the registry.
+pub const TRUST_PROFILE_REFUSED_MESSAGE: &str = "sandbox profile refused: {detail}";
+
+/// `HBR-2807` message template.
+pub const TRUST_TRUST_MODE_INVALID: u16 = 2807;
+/// The message template of `HBR-2807` from the registry.
+pub const TRUST_TRUST_MODE_INVALID_MESSAGE: &str =
+    "scripts.mode value {value} is not one of deny|declared|trusted";
+
+/// `HBR-2808` message template.
+pub const TRUST_SCRIPT_INPUT_UNREADABLE: u16 = 2808;
+/// The message template of `HBR-2808` from the registry.
+pub const TRUST_SCRIPT_INPUT_UNREADABLE_MESSAGE: &str =
+    "declared input {path} of script {phase} is unreadable: {detail}";
+
 /// `HBR-3001` message template.
 pub const PBXPROJ_PARSE_DEPTH_LIMIT: u16 = 3001;
 /// The message template of `HBR-3001` from the registry.
