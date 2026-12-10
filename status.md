@@ -1,3 +1,77 @@
+# STATUS.md — hobereau handoff (session of 2026-12-09, twenty-ninth session)
+
+> Session twenty-nine summary: **HM-43 shipped (slices a, b AND c, the row
+> is done)** — hbr-compile IV of the plan row `compile_mixed`
+> (`milestones/HM-43.md`, `crates: [hbr-compile]`, `depends_on: [HM-42,
+> HM-24]` — re-verified IN CODE: HM-42 via
+> `crates/hbr-compile/src/actions.rs:1106` `module_actions`,
+> `actions.rs:1207` `target_module_inputs`, `actions.rs:140`
+> `TuModuleInput`, `workspace.rs:61` `WorkspaceScanAction`,
+> `swift.rs:65` `SwiftCompilePlan.explicit_modules`; HM-24 via
+> `crates/hbr-compile/src/clang.rs:141` `clang_compile_argv` +
+> `actions.rs:74` `ClangUnit`; spot-checks HM-15 (`crates/hbr-graph/tests/
+> hm15_pins.rs`, 43 tests, `Scheduler` at `hbr-graph/src/schedule.rs:560`)
+> and HM-24 (`crates/hbr-compile/tests/hm24_pins.rs`, 18 tests over the
+> real clang factory) pass). SLICE a: the phase-ordered mixed lowering
+> (`crates/hbr-compile/src/mixed.rs` `mixed_target_plan` — the
+> `MixedPhaseKind::{Modules,Swift,ObjC}` phases; the scan-graph module
+> closure the swift half consumes; the ONE swift module action whose
+> generated `-Swift.h` is a DECLARED action output —
+> `SwiftcAction::objc_header_path`, the header bytes ride the
+> `ModuleProduct` payload; every `ObjC` TU whose source text includes the
+> header carries `SwiftHeaderInput{path,key,module}` — the swift action's
+> key rides the TU key as the `dep:swift-header` setting and the
+> `swiftc:<module>` id is a graph dep, while non-including TUs carry
+> neither — A1+A3); the bridging header (`SWIFT_OBJC_BRIDGING_HEADER`
+> joined `KNOWN_SETTINGS`) rides `-import-objc-header` plus the swift
+> module's key inputs and refuses fail-closed (`HBR-0619
+> mixed_target_invalid` without swift sources; `HBR-0609` for a non-`.h`
+> header). SLICE b: the framework VFS overlay (`mixed.rs::
+> framework_vfs_overlay` — the virtual `MyKit.framework` tree:
+> `Headers/` public, `PrivateHeaders/` by path classification, the module
+> map under `Modules/`, every entry mapped onto its repo location through
+> RELATIVE `external-contents` resolved against the overlay file's own
+> repo-relative directory with `use-external-name: false` — the bytes are
+> identical at every checkout root and the plan contains no copy action;
+> the consuming compiles ride `-ivfsoverlay` (clang) / `-vfsoverlay`
+> (swiftc) plus `-F build/<module>`, and the actions WRITE the exact
+> overlay bytes before the tool invokes — A2). SLICE c: C++ interop
+> (`SWIFT_OBJC_INTEROP_MODE` joined `KNOWN_SETTINGS`: `objcxx` →
+> `-cxx-interoperability-mode=default` plus `-Xcc -std=
+> <CLANG_CXX_LANGUAGE_STANDARD>` so the swift importer parses C++ with the
+> same standard the ObjC++ TUs compile with — both sides pinned in the
+> golden argv `tests/golden/hm43_cxx_interop_argv.json` over the
+> root-erased normalized argvs, `HBR_UPDATE_GOLDENS=1` refresh; `objc` or
+> absence → no flag; unknown → fail-closed `HBR-0612`) and the identifier
+> modifier (`sanitize_module_name`: non-`[A-Za-z0-9_]` → `_`, digit-led →
+> `_`-prefixed, idempotent) driving the mixed plan's `-module-name` and
+> its `build/<module>/` output layout (A4 + Scope). Registry `HBR-0619`
+> appended (`crates/hbr-diag/registry.toml`, 187 constants after
+> `cargo xtask codegen`; nothing renumbered; the A.5 "06xx+31xx" second
+> block stays unallocated). Pins red-first `tests/hm43_pins.rs` (7 tests,
+> RED as 10 unresolved-API compile errors: A1 phase order + declared
+> header output, A3 exact invalidation incl. the unit-level key
+> mechanism, A2 determinism + root-independence + tree shape + no-copy +
+> real flags + the write-before-invoke run, A4 golden + the fail-closed
+> modes, the bridging key-input + refusals, the T1 sanitizer); example
+> `crates/hbr-compile/examples/mixed_framework.rs` (runnable on Linux
+> over scripted fakes, exit 0). MICRO-DEBT CLEANED (drift, see PR body):
+> the three stale examples `compile_clang_fake.rs` /
+> `compile_fake_app.rs` / `compile_swift_fake.rs` were broken at
+> 3281c08 — `CompileConfig` missing the HM-42-slice-b `sdk` field and
+> the pre-HM-43 factory fields; `cargo test -p hbr-compile` fails at
+> 3281c08 with E0063 (verified in a clean worktree) — repaired here;
+> the HM-42 `tests/hm42_slice_c.rs` binary carried a corpus-gated-only
+> `common::exec_ctx` use that left dead-code warnings under G7
+> `--all-targets` once the examples compiled again — the TU now runs
+> end-to-end over the seam in an always-on T2 test. NOT-RUN by design:
+> real swiftc/clang consumption of the overlay and the interop argv (no
+> swift toolchain and no Apple SDK on the Linux host — the pins ride the
+> `FakeDriver` seam per the crate's T2 contract). Gates G0-G7 green
+> (`cargo xtask gates`), zero `#[allow]`/`#[expect]` grep, tree left
+> dirty, no commits. Next: HM-44 (hbr-macro crate: macro expansion) is
+> the lowest-ID eligible row.
+
 # STATUS.md — hobereau handoff (session of 2026-12-09, twenty-eighth session)
 
 > Session twenty-eight summary: **HM-42 slices b AND c shipped, plus the
