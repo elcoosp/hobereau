@@ -67,6 +67,7 @@ fn hello_key_input(
         sdk_fingerprint: String::new(),
         executable: (executable, blake3::hash(&exe_bytes).to_hex().to_string()),
         resources,
+        resource_bundles: BTreeMap::new(),
         info_plist_digest: info_plist_digest.to_owned(),
         product: target.product.to_string(),
         platform: target
