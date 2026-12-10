@@ -65,7 +65,12 @@ pub struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Probe the toolchain and report per-check diagnostics.
-    Doctor,
+    Doctor {
+        /// HM-45: add the flags catalog's per-target settings-coverage
+        /// report (mapped vs not-supported settings) to the doctor JSON.
+        #[arg(long)]
+        settings_coverage: bool,
+    },
     /// Emit the deterministic plan dump (compile, link, bundle).
     Plan,
     /// Compile, link and assemble the project.
@@ -198,7 +203,7 @@ pub fn run_argv_with_output(
         }
     };
     let result = match &cli.command {
-        Command::Doctor => pipeline::doctor(&pipeline),
+        Command::Doctor { settings_coverage } => pipeline::doctor(&pipeline, *settings_coverage),
         Command::Plan => pipeline::plan(&pipeline),
         Command::Build if cli.dry_run => pipeline::plan(&pipeline),
         Command::Build => pipeline::build(&pipeline),
