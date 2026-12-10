@@ -359,7 +359,7 @@ fn escape_path(path: &str) -> String {
 
 /// Resolves the target path: the declared `path:` override or the
 /// predefined-root convention (`PackageBuilder.findPath`).
-fn resolve_target_path(
+pub(crate) fn resolve_target_path(
     package_root: &Path,
     target: &TargetDecl,
     tools: ToolsVersion,
@@ -737,7 +737,7 @@ pub(crate) fn c99name(name: &str) -> String {
 
 /// Renders a path relative to `package_root` with `/` separators. Paths
 /// outside the root cannot render — a walk invariant violation.
-fn rel_string(package_root: &Path, path: &Path) -> SwiftpmResult<String> {
+pub(crate) fn rel_string(package_root: &Path, path: &Path) -> SwiftpmResult<String> {
     path.strip_prefix(package_root)
         .map(|relative| relative.to_string_lossy().replace('\\', "/"))
         .map_err(|_| SwiftpmError::SourceDiscovery {
