@@ -1,3 +1,97 @@
+# STATUS.md — hobereau handoff (session of 2026-12-10, thirty-sixth session)
+
+> Session thirty-six summary: **the peregrine contract unlock shipped
+> whole — drift-repair on landed HM-27/HM-48/HM-49, NOT a new milestone
+> row: the four drifted seams (version banner, bare --time-json argv,
+> the real time-report vocabulary, the real dependency-info layout) now
+> conform to RECORDED TRUTH captured from the real pinned `pgr` binary,
+> the §5.5 probe fixture became a real compiler-shaped object, the dead
+> CI pin was replaced with the recorded commit SHA, and a feature-gated
+> REAL-pgr integration lane (Linux CI) links a real object end-to-end
+> and parses its machine outputs.**
+
+**Recorded-truth stamp** (cited by every conformed seam): peregrine
+`60f1138bced2a1e8a5e8719f1513ced013d85cc5` (main), `pgr --version` =
+`pgr (Peregrine) 0.22.0`, `pgr` sha256
+`9a0c3e66d947a99a0b5357c946be65c014dd94f0812821b40fb0f3f5e61baf06`
+(`pgr-verify` `8244079c…`), captured on Linux via a real fixture link
+(`main.o` + `libSystem.tbd` stub; `--time-json --trace
+-dependency_info -map`; `pgr-verify --strict` green over the output).
+
+**Seams shipped** (RED-first, each green against REAL pgr): S1
+`crates/hbr-link/src/peregrine.rs::parse_pgr_version` reads the recorded
+banner `pgr (Peregrine) <ver>` (was `pgr <ver>`; `pgr-driver
+lib.rs::version_line`), pin + `MIN_CONTRACT_VERSION` gates kept (HM-27
+A1); S2 `request.rs::build_pgr_argv` emits the bare `--time-json` flag
+(`pgr-driver opts.rs` `time_json: bool`) and the report parses off the
+tool's STDOUT (`time_json::time_json_line`); S3
+`time_json.rs::parse_time_json` conforms to the recorded vocabulary —
+`phases[]` rows `phase/detail{kind}/elapsed_us` + `emit_us`/`total_us` +
+`notes[]` (`pgr-core time_report.rs::render_json`), `LinkPhase` and the
+session's `link_phase` events re-keyed, golden
+`tests/goldens/pgr_time_json_v1.json` = recorded real bytes (HM-27 A4);
+S4 `dep_info.rs::decode_dependency_info` conforms to the recorded
+layout — `0x00 + version + NUL` then `(opcode, path, NUL)` rows
+(`pgr-core dep_info.rs::render`; the version row is the banner),
+`DependencyInfo` drops the phantom `format_version`, golden
+`tests/goldens/pgr_dependency_info_v1.bin` = recorded real bytes (HM-27
+A5). S5 `.github/workflows/macos.yml` pins `PGR_SHA` (the recorded
+commit; `v0.22.0` never existed as a tag — the step silently skipped
+and T3 was ld64-only) and builds `-p pgr-driver -p pgr-verify`; S6 the
+`real-pgr` feature + `crates/hbr-link/tests/real_pgr.rs` (probe +
+REAL end-to-end link + machine-output parses against the real binary
+via `HBR_PGR`; 4 tests green in this sandbox) +
+`.github/workflows/linux-real-pgr.yml` (builds pgr from the pinned SHA
+on Linux — the tier-model extension is proposed in the PR drift notes,
+A.12 NOT redefined); S7 recorded real stabs evidence
+(`tests/goldens/pgr_debug_map_stabs_v1.txt` — the M129 N_SO/N_OSO/N_FUN
+set rides the real output symtab) shrinks the `pgr-debug-map` note
+while the `HBR-0721` downgrade stands (no dsymutil evidence — macOS);
+`pgr-linker-option`/`mergeable`/`LTO` gaps KEPT OPEN (the pinned source
+carries an undocumented LC_LINKER_OPTION consumption path — drift-noted,
+never a peregrine patch).
+
+**Probe fixture reality** (the unlock's prerequisite): real pgr refuses
+symtab-less relocatable objects and the probe's `-l System` needed host
+SDK defaults absent off-macOS; `hbr-fixtures` gains
+`macho_object_with_symbols` (one global defined `_main`, real
+`LC_SYMTAB`) and `probe_libsystem_tbd()` (the recorded v4 stub), and
+`linker.rs::probe_fixture_link` writes the stub + carries the
+repo-relative search path. `fixture_set_object` goldens refreshed
+(`HBR_UPDATE_GOLDENS=1`, additive).
+
+**Gates**: `cargo xtask gates` all green (G0-G7, exactly CI; zero
+warnings; `CARGO_PROFILE_*_DEBUG=0`, `CARGO_INCREMENTAL=0`). `cargo
+test --workspace` 132 green suites; the REAL lane `HBR_PGR=… cargo test
+-p hbr-link --features real-pgr --test real_pgr` 4 passed; both
+hbr-link examples run end-to-end.
+
+**NOT-RUN**: macOS ld64/dsymutil/swiftc/Xcode faces (corpus job +
+oracles — macOS CI only); the dsymutil consumption of the pgr debug
+map; real curl/unzip lanes (HM-50's not-run list stands). NOTHING is
+faked-as-real: the FakeDriver goldens remain gate evidence; the real
+contract proof is the `real-pgr` lane.
+
+Gotchas for the next session: (1) the recorded goldens pin 0.22.0 at
+the pinned SHA — a peregrine release that changes the interchange is
+re-recorded through the same capture path (the goldens ARE the
+ratchet); (2) `PgrLinkOptions.time_json` is `bool` now and the report
+rides stdout — never reintroduce a `--time-json <path>` argv; (3)
+`macho_object` (no symtab) is still the fixture for INPUT-shape tests,
+but probe/link outputs use `macho_object_with_symbols`; (4) the pgr
+side's undocumented `extract_linker_options` consumption is a shrink
+candidate ONLY with a recorded real autolink fixture link; (5) keep the
+`CARGO_PROFILE_TEST_DEBUG=0` + `CARGO_INCREMENTAL=0` sandbox discipline.
+
+## Explicitly left undone (next milestones)
+
+- A recorded real autolink fixture link through pgr (S7's next shrink
+  candidate; the HM-49 A4 gate stays until then).
+- The dsymutil consumption face of the pgr debug map (macOS).
+- HM-51 stays next and eligible (hbr-swiftpm V; `depends_on: [HM-50]`,
+  done last session) — this session was drift repair, not a row.
+- HM-39/40/42 T3 halves stay open (macOS CI; blocked-external).
+
 # STATUS.md — hobereau handoff (session of 2026-12-10, thirty-fifth session)
 
 > Session thirty-five summary: **HM-50 shipped whole in one session —
