@@ -100,7 +100,11 @@ pub struct ResourceBundle {
     pub resources: Vec<DiscoveredResource>,
 }
 
-/// The synthesized module map of one C target (HM-23 A3).
+/// The module map record of one target (HM-23 A3, HM-50 scope): a
+/// synthesized map for a C target with a public headers directory, or —
+/// for a `.systemLibrary` target (HM-50: "systemLibrary with module map
+/// and pkg-config") — the author's ON-DISK `module.modulemap` carried
+/// verbatim with the declared `pkgConfig:` name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModuleMap {
     /// The owning target's name.
@@ -109,9 +113,15 @@ pub struct ModuleMap {
     pub c99name: String,
     /// The public headers directory, target-relative (`include`).
     pub include_dir: String,
-    /// The synthesized module map content (byte-shaped after `SwiftPM`'s
-    /// generator; paths are target-relative — the hermeticity delta).
+    /// The module map content (synthesized for C targets, target-relative
+    /// — the hermeticity delta — or the on-disk file's bytes for a
+    /// system library).
     pub content: String,
+    /// Whether the content was synthesized (`false` = the author's
+    /// on-disk `module.modulemap`, the `.systemLibrary` form, HM-50).
+    pub synthesized: bool,
+    /// The declared `pkgConfig:` name of a `.systemLibrary` target.
+    pub pkg_config: Option<String>,
 }
 
 /// Lowers a parsed package manifest into the canonical model — the
@@ -256,8 +266,22 @@ pub fn lower_package_at(
             TargetKind::Plugin { .. } => plugin,
             _ => regular,
         };
-        let discovery: TargetDiscovery =
-            discover::discover_target(package_root, decl, tools, targets_of_kind)?;
+        let discovery: TargetDiscovery = if decl.kind == TargetKind::SystemLibrary {
+            // A system library carries no compile sources: its inputs are
+            // the author's `module.modulemap` (+ headers), so the
+            // discovery walk's "no sources" refusal does not apply (HM-50
+            // scope: systemLibrary with module map and pkg-config).
+            let target_root =
+                discover::resolve_target_path(package_root, decl, tools, targets_of_kind)?;
+            TargetDiscovery {
+                target_path: discover::rel_string(package_root, &target_root)?,
+                sources: Vec::new(),
+                headers: Vec::new(),
+                resources: Vec::new(),
+            }
+        } else {
+            discover::discover_target(package_root, decl, tools, targets_of_kind)?
+        };
         target.sources.clone_from(&discovery.sources);
         target.headers.clone_from(&discovery.headers);
         target.resources = discovery
@@ -289,14 +313,41 @@ pub fn lower_package_at(
 
 /// The synthesized module map for a C target (A3): any target with
 /// C-family sources — or, at tools ≥ 6.5, header-only C modules — and a
-/// public headers directory gets `module <c99name> { … }` shaped after
-/// `SwiftPM`'s generator.
+/// public headers directory get `module <c99name> { … }` shaped after
+/// `SwiftPM`'s generator. A `.systemLibrary` target (HM-50 scope:
+/// "systemLibrary with module map and pkg-config") carries its author's
+/// ON-DISK `module.modulemap` verbatim plus the declared `pkgConfig:`
+/// name — no synthesis, no include-dir probing; a system library without
+/// an on-disk map fails closed.
 fn module_map_for(
     package_root: &Path,
     decl: &TargetDecl,
     discovery: &TargetDiscovery,
     tools: ToolsVersion,
 ) -> SwiftpmResult<Option<ModuleMap>> {
+    let c99 = discover::c99name(&decl.name);
+    if decl.kind == TargetKind::SystemLibrary {
+        let map_path = package_root
+            .join(&discovery.target_path)
+            .join("module.modulemap");
+        let content = std::fs::read_to_string(&map_path).map_err(|error| {
+            SwiftpmError::TargetGraphInvalid {
+                detail: format!(
+                    "the system library {} needs its on-disk module.modulemap and it could \
+                     not be read: {error}",
+                    decl.name
+                ),
+            }
+        })?;
+        return Ok(Some(ModuleMap {
+            target: decl.name.clone(),
+            c99name: c99,
+            include_dir: String::new(),
+            content,
+            synthesized: false,
+            pkg_config: decl.pkg_config.clone(),
+        }));
+    }
     let has_clang_sources = discovery.sources.iter().any(|source| {
         Path::new(source)
             .extension()
@@ -315,7 +366,6 @@ fn module_map_for(
     if !(has_clang_sources || (header_only_c && has_public_headers)) {
         return Ok(None);
     }
-    let c99 = discover::c99name(&decl.name);
     let Some(kind) = discover::determine_module_map_type(
         &package_root.join(&discovery.target_path),
         &public_headers,
@@ -324,11 +374,14 @@ fn module_map_for(
     else {
         return Ok(None);
     };
+    let content = discover::generate_module_map(&c99, &kind);
     Ok(Some(ModuleMap {
         target: decl.name.clone(),
-        c99name: c99.clone(),
+        c99name: c99,
         include_dir: public_headers,
-        content: discover::generate_module_map(&c99, &kind),
+        content,
+        synthesized: true,
+        pkg_config: decl.pkg_config.clone(),
     }))
 }
 
