@@ -591,10 +591,12 @@ fn the_macos_workflow_runs_the_t3_tier_and_the_corpus_r0_with_the_recorded_retry
         workflow.contains("GITHUB_STEP_SUMMARY"),
         "the job summary carries the result"
     );
-    // The optional pgr build is pinned to a tag and allowed to fail.
+    // The optional pgr build is pinned to the recorded peregrine COMMIT
+    // SHA (the drift repair: the old `v0.22.0` tag never existed, so the
+    // step silently skipped and T3 was ld64-only) and allowed to fail.
     assert!(
-        workflow.contains("PGR_TAG"),
-        "the pgr build is pinned by tag"
+        workflow.contains("PGR_SHA: 60f1138bced2a1e8a5e8719f1513ced013d85cc5"),
+        "the pgr build is pinned by commit SHA"
     );
     assert!(
         workflow.contains("continue-on-error"),
