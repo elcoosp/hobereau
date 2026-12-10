@@ -168,6 +168,7 @@ fn request(output_rel: &str, with_dep_info: bool) -> LinkRequest {
         dependency_info: with_dep_info.then(|| PathBuf::from("build/bin/app.depend-info")),
         output: PathBuf::from(output_rel),
         flags: LinkFlags::parse(&["-dead_strip".to_owned()]).expect("known flag"),
+        mergeable_libraries: false,
     }
 }
 
