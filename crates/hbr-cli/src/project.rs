@@ -163,6 +163,7 @@ fn default_manifest() -> Manifest {
         },
         build: hbr_model::BuildSection { jobs: 0 },
         macros: hbr_model::MacrosSection::default(),
+        compile: hbr_model::CompileSection::default(),
         targets: None,
         destinations: None,
         signing: None,
