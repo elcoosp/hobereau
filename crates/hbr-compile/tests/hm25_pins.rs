@@ -49,6 +49,8 @@ fn unit(module_name: &str, sources: &[&str], settings: BTreeMap<String, String>)
         parse_as_library: false,
         num_threads: None,
         module_inputs: Vec::new(),
+        bridging_header: None,
+        overlay: None,
     }
 }
 
@@ -83,6 +85,8 @@ fn swift_script(root: &Path, units: &[SwiftUnit]) -> FakeDriver {
                 parse_as_library: swift_unit.parse_as_library,
                 num_threads: swift_unit.num_threads,
                 explicit_modules: false,
+
+                bridging_header: None,
             },
         )
         .expect("the unit's argv synthesizes");
@@ -342,6 +346,8 @@ fn a4_swift_6_language_mode_and_strict_concurrency_flags_derive_from_the_model()
                 parse_as_library: false,
                 num_threads: None,
                 explicit_modules: false,
+
+                bridging_header: None,
             },
         )
         .expect("the settings synthesize")
@@ -409,6 +415,8 @@ fn a4_swift_6_language_mode_and_strict_concurrency_flags_derive_from_the_model()
                 parse_as_library: false,
                 num_threads: None,
                 explicit_modules: false,
+
+                bridging_header: None,
             },
         )
         .expect_err("unknown setting values fail closed");
@@ -443,6 +451,9 @@ fn scope_driver_mode_policy_and_num_threads() {
                 toolchain_fingerprint: "fp",
                 parse_as_library: false,
                 num_threads,
+
+                explicit_modules: false,
+                bridging_header: None,
             },
         )
         .expect("the settings synthesize")
