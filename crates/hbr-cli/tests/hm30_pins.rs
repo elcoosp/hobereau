@@ -36,6 +36,7 @@ fn pipeline_for(root: &Path, developer_dir: &Path, driver: &Arc<FakeDriver>) -> 
         cache_dir: root.join("cache"),
         backend: BackendConfig::Auto,
         verify_cas: false,
+        swift_incremental: hbr_compile::SwiftIncremental::Off,
         progress: None,
     }
 }
