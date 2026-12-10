@@ -1,3 +1,91 @@
+# STATUS.md — hobereau handoff (session of 2026-12-10, thirty-second session)
+
+> Session thirty-two summary: **HM-46 shipped whole (S11 spike + all three
+> pins; the XL row's file-granular seam is open and proven)** — the row
+> `compile_incr` (`milestones/HM-46.md`, `crates: [hbr-compile]`,
+> `depends_on: [HM-42, HM-15]` — re-verified IN CODE: HM-42 via
+> `crates/hbr-compile/src/workspace.rs:61` `WorkspaceScanAction` and
+> `crates/hbr-compile/src/actions.rs:1299` `module_actions` /
+> `actions.rs:1400` `target_module_inputs` / `actions.rs:168`
+> `TuModuleInput`; HM-15 via `crates/hbr-graph/src/cache.rs:55`
+> `ResolvedKey` / `cache.rs:98` `resolve` (the HM-14 two-level
+> prekey→manifest lookup) and `cache.rs:212` `CasCache::with_discovery`
+> (the constructive-trace early-cutoff seam); spot-checks HM-24
+> (`crates/hbr-compile/src/clang.rs:168` `pub fn clang_compile_argv`) and
+> HM-30 (`crates/hbr-cli/src/main.rs:5` `fn main` — the real binary)
+> pass). PHASE 0 was a no-op: every status flip through HM-44 was already
+> committed (session 30's ratchet); HM-39/40/42 stay `partial` with ONLY
+> hardware-gated T3 halves open — blocked-external per the eligibility
+> rule. **S11 spike FIRST** (one session, time-boxed per C.6): ADR-0020
+> (`docs/adr/0020-s11-swiftdeps-incremental.md`) — **delegate to
+> swift-driver: GO; orchestrate `swift-frontend -primary-file` from
+> parsed `.swiftdeps`: NO-GO**. Evidence: swift `docs/Driver.md` declares
+> the swiftdeps container "fragile and opaque; it is not guaranteed to
+> remain stable across compiler versions" and states "Currently Swift does
+> not provide any way to report tasks to be compiled out to some other
+> build system"; the RECORDED real container `fixtures/swiftdeps/
+> main.swiftdeps` (fetched from swift-driver's
+> `TestInputs/SampleSwiftDeps/main.swiftdeps`; PROVENANCE.md carries
+> sha256 `4de36622…6084` and the tool stamp "Apple Swift version 5.5
+> (swiftlang-1300.0.24.7 clang-1300.0.23.1)") is a binary `DEPS`-magic
+> record stream with major/minor version records, and swift-driver's own
+> reader (`Sources/SwiftDriver/IncrementalCompilation/
+> SourceFileDependencyGraph.swift`) warns its fixtures must be regenerated
+> every format change. **The row**: the policy
+> `crates/hbr-compile/src/incremental.rs::SwiftIncremental`
+> (`compile.swift.incremental = driver | primary-files`, off when the key
+> is absent; parsed by the model schema `[compile.swift] incremental` in
+> `crates/hbr-model/src/manifest.rs::SwiftIncrementalMode` and mapped by
+> the CLI in `crates/hbr-cli/src/config.rs` with origins) rides
+> `CompileConfig.swift_incremental` into the REAL `swiftc_action`
+> (`crates/hbr-compile/src/actions.rs::incremental_module_pieces`).
+> **A1**: delegate mode appends `-incremental` to the module's single
+> driver job (NO `-primary-file` tokens — the cascade belongs to
+> swift-driver per ADR-0020) and declares the output-file-map's per-source
+> `.swiftdeps` files as outputs captured into the `ModuleProduct` CAS
+> payload (`SwiftcAction::swiftdeps_outputs`), so the per-file digest
+> delta between builds is MEASURED over captured bytes — the body-only
+> edit's changed-set is exactly {edited object, its graph file, the
+> graph-named dependent's graph file}, `Third` byte-identical.
+> **A2**: the incremental path's final capture is byte-identical per entry
+> to a clean build of the same post-edit sources in a fresh checkout root.
+> **A3**: a prior state file failing the `check_swiftdeps_stamp` `DEPS`
+> precheck (the ONLY thing hobereau reads — the graph stays
+> swift-driver's) or the whole-module incompatibility (swift docs/
+> Driver.md: "Incremental builds don't mix with whole-module builds")
+> falls back to the full module rebuild and journals
+> `Event::Fallback{backend: "swift-incremental"}` through the real
+> `ExecCtx.sink` (HBR-0625/HBR-0626); `primary-files` refuses `HBR-0624`
+> citing ADR-0020 (P2: never silently accepted or downgraded), unknown
+> values refuse `HBR-0627`. Registry: 0624..0627 appended inside the
+> hbr-compile 06xx block (`cargo xtask codegen` = 196 constants). Example
+> `crates/hbr-compile/examples/incremental_swift.rs` runs (exit 0).
+>
+> Gates: fmt clean; clippy pedantic `-D warnings` 0 errors;
+> `cargo test --workspace --all-features` green (**1033 passed / 0
+> failed, 6 ignored, across 128 suites** — the 1024 baseline + 8 hm46
+> pins + 1 cli config key test + the new hm46 suite); benches exit 0;
+> allow/expect grep over src/ crates/ tests/ benches/ examples/ build.rs
+> = 0; `cargo xtask docs-check` green; G4 `cargo deny check licenses
+> bans` ok; `cargo xtask gates` (G0-G7) green. Sandbox honesty: this is a
+> Linux container without macOS/nightly — the T2 contract (FakeDriver +
+> recorded .swiftdeps through the real factory/scheduler seams) is what
+> the pins demand and everything in it RAN here; NOT-RUN: real swiftc on
+> macOS (the delegate cascade bound inside swift-driver stays a T3
+> observation, recorded in ADR-0020 Consequences — HM-46 carries no T3
+> tier). Environment fixes this session (recon, not drift): the sandbox
+> needed the pinned toolchain installed (1.99.1 via rustup), a deeper
+> clone (`git fetch --unshallow` — the depth-50 clone broke xtask's
+> `the_checked_in_manifest_pins_the_real_swiftpm_sample`, which compares
+> the corpus manifest's pin against `git log -1 -- examples/hello-macos`;
+> at full history both are `a4a233d2…`), and `cargo-deny` installed for
+> G4. Drift items: ADR-0020 closes the `primary-files` half of the HM-46
+> scope line ("Setting compile.swift.incremental = driver |
+> primary-files") per C.6 — the value parses and is REFUSED with a typed
+> diagnostic naming the ADR; the milestone's Goal/Scope/FENCE/Acceptance
+> text is untouched (C.8). Next: **HM-47 is the lowest-ID open row**
+> (HM-39/40/42 stay blocked-external on their T3 halves; HM-46 done).
+
 # STATUS.md — hobereau handoff (session of 2026-12-10, thirty-first session)
 
 > Session thirty-one summary: **HM-45 shipped whole (all four pins, the L
