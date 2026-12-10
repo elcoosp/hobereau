@@ -1,10 +1,15 @@
 //! HM-27 test fixtures (used only by the `hm27_pins` test binary): the
-//! pgr machine-output artifacts (the recorded `--time-json`/`--trace`
-//! samples and the `-dependency_info` record writer), the deterministic
-//! payload renderer for the A4/A5 event goldens and the setup variants —
-//! the artifact, version, pin and strict environments. Built on the
-//! shared [`crate::common`] core (scratch root, fake tool paths, the
-//! scripted [`FakeDriver`]).
+//! pgr machine-output artifacts conformed to the RECORDED REAL shapes
+//! (the recorded-truth stamp: peregrine
+//! `60f1138bced2a1e8a5e8719f1513ced013d85cc5`, `pgr (Peregrine) 0.22.0`,
+//! binary sha256
+//! `9a0c3e66d947a99a0b5357c946be65c014dd94f0812821b40fb0f3f5e61baf06`):
+//! the bare `--time-json` flag prints the report line on STDOUT, the
+//! `-dependency_info` record is `0x00 + version + NUL` followed by
+//! `(opcode, path, NUL)` rows, and the payload renderer for the A4/A5
+//! event goldens and the setup variants — the artifact, version, pin and
+//! strict environments. Built on the shared [`crate::common`] core
+//! (scratch root, fake tool paths, the scripted [`FakeDriver`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,9 +22,11 @@ use hbr_link::{Ld64Linker, LinkKeyConfig, LinkSession, PeregrineLinker, PgrLinkO
 
 use crate::common::{Common, ld_path, linked_bytes, pgr_path, scratch};
 
-/// The recorded `--time-json` interchange sample (the A4 recorded real
-/// output: single-line rows with a phase token, detail kind, wall time
-/// in whole microseconds and permille share, plus the notes).
+/// The recorded REAL `--time-json` interchange line (the A4 recorded
+/// real output: the stdout JSON line — `phases[]` rows with a phase
+/// token, a `detail` object whose `kind` names the detail, the wall time
+/// in whole microseconds as `elapsed_us`, then `emit_us`/`total_us` and
+/// `notes[]`).
 #[must_use]
 pub fn recorded_time_json() -> Vec<u8> {
     std::fs::read(
@@ -36,11 +43,11 @@ pub fn recorded_trace() -> Vec<u8> {
         .expect("the recorded trace sample exists")
 }
 
-/// Writes the ld64-family `-dependency_info` binary record peregrine
-/// documents (peregrine README M60): a header, the length-prefixed tool
-/// and info blocks, then opcode rows sorted by `(opcode, path)` —
-/// `0x00` the linker-version row, `0x10` every file the link read,
-/// `0x11` the probed-but-missing candidates, `0x40` the outputs.
+/// Writes the `-dependency_info` binary record pgr writes (the RECORDED
+/// REAL layout, pgr-core `dep_info.rs::render`): the `0x00` opcode byte,
+/// the linker-version string, NUL — then one `(opcode, path, NUL)` row
+/// per entry, sorted by `(opcode, path)` — `0x10` every file the link
+/// read, `0x11` the probed-but-missing candidates, `0x40` the outputs.
 #[must_use]
 pub fn dependency_info_record(
     linker_version: &str,
@@ -49,46 +56,31 @@ pub fn dependency_info_record(
     outputs: &[&str],
 ) -> Vec<u8> {
     let mut record = Vec::new();
-    // Header: u32 zero, u16 format version, u16 variable (little-endian).
-    record.extend_from_slice(&0u32.to_le_bytes());
-    record.extend_from_slice(&1u16.to_le_bytes());
-    record.extend_from_slice(&0u16.to_le_bytes());
-    // Tool block: u16 length + bytes.
-    let tool = b"pgr";
-    record.extend_from_slice(
-        &u16::try_from(tool.len())
-            .expect("tool length")
-            .to_le_bytes(),
-    );
-    record.extend_from_slice(tool);
-    // Info block: u32 length + bytes (the command line; empty here).
-    record.extend_from_slice(&0u32.to_le_bytes());
-    // Entries, sorted by (opcode, path) per the peregrine contract.
+    // The version row: opcode byte, version string, terminating NUL.
+    record.push(0x00);
+    record.extend_from_slice(linker_version.as_bytes());
+    record.push(b'\0');
+    // The entry rows, sorted by (opcode, path) per the pgr contract.
     let mut rows: Vec<(u8, &str)> = Vec::new();
-    rows.push((0x00, linker_version));
     rows.extend(inputs.iter().map(|path| (0x10, *path)));
     rows.extend(missing.iter().map(|path| (0x11, *path)));
     rows.extend(outputs.iter().map(|path| (0x40, *path)));
     rows.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
     for (kind, path) in rows {
         record.push(kind);
-        record.push(0); // pad byte
-        record.extend_from_slice(
-            &u16::try_from(path.len())
-                .expect("path length")
-                .to_le_bytes(),
-        );
         record.extend_from_slice(path.as_bytes());
+        record.push(b'\0');
     }
     record
 }
 
 /// The scripted pgr artifacts: the machine-readable outputs a link run
-/// with full [`PgrLinkOptions`] leaves behind — the `--time-json`
-/// report, the `--trace` timeline and the `-dependency_info` record for
-/// the pin request's declared inputs.
+/// with full [`PgrLinkOptions`] leaves behind — the `--time-json` report
+/// line on STDOUT, the `--trace` timeline and the `-dependency_info`
+/// record for the pin request's declared inputs.
 pub struct PgrArtifacts {
-    /// The `--time-json` bytes written at the options' time-json path.
+    /// The `--time-json` bytes riding the tool's stdout (the recorded
+    /// report line).
     pub time_json: Vec<u8>,
     /// The `--trace` bytes written at the options' trace path.
     pub trace: Vec<u8>,
@@ -106,8 +98,8 @@ impl PgrArtifacts {
             time_json: recorded_time_json(),
             trace: recorded_trace(),
             dependency_info: dependency_info_record(
-                "pgr 1.2.3 (peregrine)",
-                &["build/obj/main.o", "build/obj/libfootbar.a"],
+                "pgr (Peregrine) 0.22.0",
+                &["build/obj/libfootbar.a", "build/obj/main.o"],
                 &[],
                 &["build/bin/app"],
             ),
@@ -120,7 +112,12 @@ impl PgrArtifacts {
         PgrArtifacts {
             time_json: b"this is not a time-json payload".to_vec(),
             trace: b"this is not a trace payload".to_vec(),
-            dependency_info: dependency_info_record("pgr 1.2.3", &["x.o"], &[], &["out"]),
+            dependency_info: dependency_info_record(
+                "pgr (Peregrine) 1.2.3",
+                &["x.o"],
+                &[],
+                &["out"],
+            ),
         }
     }
 }
@@ -181,7 +178,9 @@ pub fn session_with_options(
 enum SetupExtra {
     /// Nothing beyond the standard script.
     None,
-    /// The HM-27 pgr artifacts, created by every pgr link step.
+    /// The HM-27 pgr artifacts, created by every pgr link step (the
+    /// time-report line rides the tool's stdout; the trace and the
+    /// dependency record are written beside the image).
     Artifacts(PgrArtifacts),
     /// A scripted `pgr-verify --strict` step with the given exit.
     Strict(i32),
@@ -260,29 +259,43 @@ fn setup_full(
             )
             .creates(path.clone(), bytes.clone()),
         );
-        let pgr_step = ScriptStep::new(
-            &[
-                pgr.display().to_string().as_str(),
-                "-o",
-                output_rel.as_str(),
-            ],
-            ToolResponse::plain(0, Vec::new(), Vec::new()),
-        )
-        .creates(path.clone(), bytes);
-        // The HM-27 artifacts ride every pgr link step: the fake pgr
-        // "writes" the machine outputs beside the linked image.
+        // The scripted pgr step: the stdout carries the time-report
+        // line + the human summary (the recorded stdout shape) under
+        // the artifacts variant; the trace and the dependency record
+        // are written beside the linked image.
         let pgr_step = match &extra {
-            SetupExtra::Artifacts(artifacts) => pgr_step
-                .creates(
-                    root.join("build/pgr/time.json"),
-                    artifacts.time_json.clone(),
+            SetupExtra::Artifacts(artifacts) => {
+                // The recorded stdout shape: the report line first, the
+                // human summary second (the shape `time_json_line`
+                // parses).
+                let mut stdout = artifacts.time_json.clone();
+                stdout.extend_from_slice(
+                    b"pgr: wrote out (49792 bytes, entryoff 0x318, 0 fixup slot(s))\n",
+                );
+                ScriptStep::new(
+                    &[
+                        pgr.display().to_string().as_str(),
+                        "-o",
+                        output_rel.as_str(),
+                    ],
+                    ToolResponse::plain(0, stdout, Vec::new()),
                 )
-                .creates(root.join("build/pgr/trace.json"), artifacts.trace.clone())
-                .creates(
-                    root.join("build/bin/app.depend-info"),
-                    artifacts.dependency_info.clone(),
-                ),
-            SetupExtra::None | SetupExtra::Strict(_) => pgr_step,
+            }
+            .creates(path.clone(), bytes)
+            .creates(root.join("build/pgr/trace.json"), artifacts.trace.clone())
+            .creates(
+                root.join("build/bin/app.depend-info"),
+                artifacts.dependency_info.clone(),
+            ),
+            SetupExtra::None | SetupExtra::Strict(_) => ScriptStep::new(
+                &[
+                    pgr.display().to_string().as_str(),
+                    "-o",
+                    output_rel.as_str(),
+                ],
+                ToolResponse::plain(0, Vec::new(), Vec::new()),
+            )
+            .creates(path.clone(), bytes),
         };
         steps.push(pgr_step);
     }
@@ -334,7 +347,7 @@ pub fn setup_with_pin(label: &str, pgr_green: bool, pinned_version: &str) -> Com
     let common = setup_full(
         label,
         pgr_green,
-        "pgr 1.2.3 (peregrine)\n",
+        "pgr (Peregrine) 0.22.0\n",
         standard_outputs,
         &SetupExtra::None,
     );
@@ -357,7 +370,7 @@ pub fn setup_artifacts(label: &str, pgr_green: bool, artifacts: &PgrArtifacts) -
     setup_full(
         label,
         pgr_green,
-        "pgr 1.2.3 (peregrine)\n",
+        "pgr (Peregrine) 0.22.0\n",
         standard_outputs,
         &SetupExtra::Artifacts(owned),
     )
@@ -371,7 +384,7 @@ pub fn setup_strict(label: &str, pgr_green: bool, verify_exit: i32) -> Common {
     let common = setup_full(
         label,
         pgr_green,
-        "pgr 1.2.3 (peregrine)\n",
+        "pgr (Peregrine) 0.22.0\n",
         standard_outputs,
         &SetupExtra::Strict(verify_exit),
     );
