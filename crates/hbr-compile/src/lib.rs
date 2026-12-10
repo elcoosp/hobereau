@@ -54,6 +54,21 @@
 //! the swiftc synthesis (`-cxx-interoperability-mode` + `-Xcc -std=`,
 //! A4), and [`sanitize_module_name`] is the identifier modifier. FENCE
 //! (HM-25): no macros or file-level incrementality (HM-44/46).
+//!
+//! The macro seam is HM-44: [`macro_executable_action`] plans a macro
+//! target as a host-platform `swiftc -emit-executable` action (no
+//! `-target`, no `-sdk`, no module cache — the host identity rides the
+//! toolchain fingerprint) keyed in the A.6 `plugin` domain over the R0
+//! host-tool contract (ADR-0019: repo-relative argv, both prefix maps,
+//! deterministic output; dependents carry the macro action's KEY, never
+//! the binary bytes), the fail-closed [`MacroTrust`] policy parsed from
+//! the real `[macros]` `trusted` manifest setting (untrusted packages
+//! refuse `HBR-3101` before any action exists), the dependent edge
+//! ([`MacroPluginInput`]: `-load-plugin-executable <path>#<module>` with
+//! the macro key in the dependent's key), and
+//! [`discover_toolchain_plugins`] (A4: toolchain-provided plugins come
+//! from the probed [`ToolchainLayout`](hbr_toolchain::ToolchainLayout),
+//! their argv paths riding `-external-plugin-path` out of the key side).
 
 #![deny(missing_docs)]
 
@@ -63,6 +78,7 @@ mod depfile;
 mod diagnostics;
 mod error;
 mod filemap;
+mod macros;
 mod mixed;
 mod scan;
 mod sdk;
@@ -81,6 +97,10 @@ pub use depfile::normalize_depfile;
 pub use diagnostics::parse_tool_diagnostics;
 pub use error::{CompileError, CompileResult};
 pub use filemap::{module_map_file, output_file_map};
+pub use macros::{
+    MacroAction, MacroPluginInput, MacroTrust, MacroUnit, ToolchainPlugin,
+    discover_toolchain_plugins, macro_executable_action,
+};
 pub use mixed::{
     HeaderArtifact, MixedPhase, MixedPhaseKind, MixedTargetPlan, framework_vfs_overlay,
     mixed_target_plan, sanitize_module_name,
