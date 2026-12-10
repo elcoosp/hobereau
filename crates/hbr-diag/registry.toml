@@ -1062,6 +1062,34 @@ message = "the Mach-O cputype is unsupported: {detail}"
 remediation = "build for one of the supported cputypes (arm64, x86_64, i386, armv7 — the table in hbr_link::CpuType carries their raw values and page-size alignments); unknown cputypes are refused with this diagnostic, never silently skipped"
 
 [[diag]]
+code = "HBR-0719"
+name = "dsym_uuid_mismatch"
+crate = "hbr-link"
+message = "the dSYM dwarf UUID does not match the binary's: {detail}"
+remediation = "the dSYM bundle must be produced from the same link output it ships with (HM-48 A1); re-run the dsymutil action against the current binary — a stale or foreign dSYM crashes symbolication"
+
+[[diag]]
+code = "HBR-0720"
+name = "dsym_prefix_leak"
+crate = "hbr-link"
+message = "the checkout root appears inside the dSYM: {detail}"
+remediation = "run the dsymutil action with one --object-prefix-map pair per checkout-root path so the dwarf carries only root-independent paths (HM-48 A2); the leak scan refuses the bundle before it can ship"
+
+[[diag]]
+code = "HBR-0721"
+name = "dsym_debug_map_missing"
+crate = "hbr-link"
+message = "the linker backend emits no debug map: {detail}"
+remediation = "peregrine does not emit the debug map dsymutil consumes (upstream gap pgr-debug-map, the D3 history); a dSYM build downgrades to the ld64 backend with this typed diagnostic — never a silent fallback"
+
+[[diag]]
+code = "HBR-0722"
+name = "strip_request_invalid"
+crate = "hbr-link"
+message = "the strip request is invalid: {detail}"
+remediation = "the strip binary must be a repo-relative token and the STRIP_STYLE flag one of the real strip flags (all, -x non-global, -S debugging); check the lowering that produced the strip plan (HM-48 A4)"
+
+[[diag]]
 code = "HBR-0801"
 name = "plan_invalid"
 crate = "hbr-bundle"
@@ -1144,6 +1172,34 @@ name = "bundle_cache_unusable"
 crate = "hbr-bundle"
 message = "the cached bundle is unusable: {detail}"
 remediation = "the stored action manifest or its content blobs failed to read back (HBR-0110/0111/0109/0103); re-run the build — the bundle consult misses and re-assembles, and the unusable entry is replaced on the next store"
+
+[[diag]]
+code = "HBR-0813"
+name = "embed_install_name_unresolved"
+crate = "hbr-bundle"
+message = "embed install name is unresolved: {detail}"
+remediation = "the recorded install name must be @rpath-prefixed and its subpath must match the installed layout (the framework directory name plus the binary's top-level path) so the synthesized @executable_path rpath resolves it; record the -install_name the link stage ran with (HM-27)"
+
+[[diag]]
+code = "HBR-0814"
+name = "embed_source_unreadable"
+crate = "hbr-bundle"
+message = "the embed source framework is unreadable: {detail}"
+remediation = "assemble the framework first (assemble_framework) so it exists at its repo-relative token under the workspace root; the embed copies the assembled tree, never the raw product"
+
+[[diag]]
+code = "HBR-0815"
+name = "stdlib_policy_invalid"
+crate = "hbr-bundle"
+message = "the swift-stdlib policy is invalid: {detail}"
+remediation = "the platform must be a canonical Apple platform name (macos, ios, tvos, watchos, visionos) and the deployment target a dotted numeric version; extend the policy table through a docs milestone when a new platform arrives"
+
+[[diag]]
+code = "HBR-0816"
+name = "resource_bundle_invalid"
+crate = "hbr-bundle"
+message = "the SwiftPM resource bundle is invalid: {detail}"
+remediation = "a resource bundle must be a repo-relative directory ending in .bundle (the <Pkg>_<Target>.bundle SwiftPM record); assemble it before bundling so the whole directory installs into Contents/Resources"
 
 [[diag]]
 code = "HBR-0901"
@@ -1481,11 +1537,11 @@ last = "HBR-0810"
 [[block]]
 crate = "hbr-bundle"
 first = "HBR-0811"
-last = "HBR-0812"
+last = "HBR-0816"
 
 [[block]]
 crate = "hbr-sign"
-first = "HBR-0813"
+first = "HBR-0817"
 last = "HBR-0899"
 
 [[block]]
