@@ -1029,6 +1029,12 @@ pub const CLI_EXPLAIN_UNKNOWN_CODE: u16 = 909;
 /// The message template of `HBR-0909` from the registry.
 pub const CLI_EXPLAIN_UNKNOWN_CODE_MESSAGE: &str = "no diagnostic is registered under {code}";
 
+/// `HBR-0910` message template.
+pub const CLI_INIT_REFUSES_OVERWRITE: u16 = 910;
+/// The message template of `HBR-0910` from the registry.
+pub const CLI_INIT_REFUSES_OVERWRITE_MESSAGE: &str =
+    "hobereau.toml exists at {root}; pass --force to overwrite it";
+
 /// `HBR-1001` message template.
 pub const XTASK_FRONT_MATTER_INVALID: u16 = 1001;
 /// The message template of `HBR-1001` from the registry.
@@ -1193,6 +1199,46 @@ pub const TRUST_SCRIPT_INPUT_UNREADABLE: u16 = 2808;
 /// The message template of `HBR-2808` from the registry.
 pub const TRUST_SCRIPT_INPUT_UNREADABLE_MESSAGE: &str =
     "declared input {path} of script {phase} is unreadable: {detail}";
+
+/// `HBR-2901` message template.
+pub const IMPORT_SWIFT_PLUGIN_TARGET: u16 = 2901;
+/// The message template of `HBR-2901` from the registry.
+pub const IMPORT_SWIFT_PLUGIN_TARGET_MESSAGE: &str =
+    "package target {target} declares a plugin ({capability})";
+
+/// `HBR-2902` message template.
+pub const IMPORT_NON_MACOS_PLATFORM: u16 = 2902;
+/// The message template of `HBR-2902` from the registry.
+pub const IMPORT_NON_MACOS_PLATFORM_MESSAGE: &str =
+    "platform {platform} is outside the phase-1 macOS platform model";
+
+/// `HBR-2903` message template.
+pub const IMPORT_ASSET_CATALOG: u16 = 2903;
+/// The message template of `HBR-2903` from the registry.
+pub const IMPORT_ASSET_CATALOG_MESSAGE: &str = "asset catalog {path} requires actool";
+
+/// `HBR-2904` message template.
+pub const IMPORT_SIGNING_SETTINGS: u16 = 2904;
+/// The message template of `HBR-2904` from the registry.
+pub const IMPORT_SIGNING_SETTINGS_MESSAGE: &str =
+    "signing setting {key} is set but identity signing is unimplemented";
+
+/// `HBR-2905` message template.
+pub const IMPORT_NO_PROJECT: u16 = 2905;
+/// The message template of `HBR-2905` from the registry.
+pub const IMPORT_NO_PROJECT_MESSAGE: &str =
+    "no SwiftPM package, Xcode project or workspace found at {root}";
+
+/// `HBR-2906` message template.
+pub const IMPORT_INPUT_UNREADABLE: u16 = 2906;
+/// The message template of `HBR-2906` from the registry.
+pub const IMPORT_INPUT_UNREADABLE_MESSAGE: &str =
+    "project input unreadable during import analysis: {detail}";
+
+/// `HBR-2907` message template.
+pub const IMPORT_STORYBOARD_XIB: u16 = 2907;
+/// The message template of `HBR-2907` from the registry.
+pub const IMPORT_STORYBOARD_XIB_MESSAGE: &str = "storyboard or xib {path} requires ibtool";
 
 /// `HBR-3001` message template.
 pub const PBXPROJ_PARSE_DEPTH_LIMIT: u16 = 3001;
