@@ -99,8 +99,10 @@ fn clang_script(root: &Path, tus: &[(&str, &str)]) -> FakeDriver {
                 framework_dirs: &[],
                 overlay: None,
                 swift_header: None,
+                link_backend: hbr_compile::LinkBackend::Ld64,
             },
-        );
+        )
+        .expect("argv synthesizes");
         let end = argv
             .iter()
             .position(|element| element == "-MF")
@@ -599,8 +601,10 @@ fn scope_argv_synthesis_maps_settings_onto_the_scope_flag_set() {
             framework_dirs: &[],
             overlay: None,
             swift_header: None,
+            link_backend: hbr_compile::LinkBackend::Ld64,
         },
-    );
+    )
+    .expect("argv synthesizes");
     assert_eq!(argv[0], "clang");
     let flag = |name: &str| argv.iter().any(|a| a == name);
     let has = |needle: &str| argv.iter().any(|a| a.contains(needle));
@@ -655,8 +659,10 @@ fn scope_cxx_and_pch_synthesis_rides_the_language_families() {
             framework_dirs: &[],
             overlay: None,
             swift_header: None,
+            link_backend: hbr_compile::LinkBackend::Ld64,
         },
-    );
+    )
+    .expect("argv synthesizes");
     assert!(cxx_argv.iter().any(|a| a.contains("-std=gnu++20")));
     assert!(cxx_argv.iter().any(|a| a == "-fcxx-exceptions"));
     assert!(
@@ -681,8 +687,10 @@ fn scope_cxx_and_pch_synthesis_rides_the_language_families() {
             framework_dirs: &[],
             overlay: None,
             swift_header: None,
+            link_backend: hbr_compile::LinkBackend::Ld64,
         },
-    );
+    )
+    .expect("argv synthesizes");
     let position = pch_argv
         .iter()
         .position(|a| a == "-include-pch")
