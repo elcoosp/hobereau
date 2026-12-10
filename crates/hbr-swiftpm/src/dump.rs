@@ -381,6 +381,11 @@ impl PackageDescription {
                 url: dependency.url,
                 path: dependency.path,
                 requirement: dependency.requirement.as_ref().map(render_requirement),
+                // The dumped-JSON trait gates and selections ride a later
+                // schema model (drift note): the declarative parser owns
+                // HM-50's trait semantics.
+                condition: None,
+                trait_selection: Vec::new(),
             })
             .collect();
         let mut targets = Vec::with_capacity(self.targets.len());
@@ -395,6 +400,8 @@ impl PackageDescription {
             products,
             dependencies,
             targets,
+            // Same drift note: the dump fallback reports no traits yet.
+            traits: Vec::new(),
         })
     }
 }
