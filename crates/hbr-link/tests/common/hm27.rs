@@ -199,6 +199,20 @@ fn setup_full(
     let root = scratch(label);
     let ld = ld_path(&root);
     let pgr = pgr_path(&root);
+    // The HM-49 capability gate scans the request's real input bytes on
+    // every peregrine-driven link: the request inputs are written as
+    // real Mach-O objects (no LC_LINKER_OPTION entries).
+    std::fs::create_dir_all(root.join("build/obj")).expect("object dir creatable");
+    std::fs::write(
+        root.join("build/obj/main.o"),
+        hbr_fixtures::macho_object(b"hm27 main.o bytes").expect("fixture fits"),
+    )
+    .expect("input object writable");
+    std::fs::write(
+        root.join("build/obj/libfootbar.a"),
+        hbr_fixtures::macho_object(b"hm27 libfootbar.a bytes").expect("fixture fits"),
+    )
+    .expect("input object writable");
     let mut steps = Vec::new();
     // Version reads (§5.5 probe): ld -V, pgr --version; the pgr version
     // probe is green or red per the test's needs.
