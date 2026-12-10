@@ -621,6 +621,7 @@ fn a3_lto_with_backend_peregrine_yields_a_typed_refusal_citing_the_upstream_gap(
     let config = CompileConfig {
         link_backend: LinkBackend::Peregrine,
         toolchain_dir: None,
+        swift_incremental: hbr_compile::SwiftIncremental::Off,
         ..common::config(&root, driver)
     };
     let error = target_compile_plan(&config, &target)
@@ -706,6 +707,7 @@ fn a4_sanitizer_builds_plan_runtime_library_embed_actions() {
     let config = CompileConfig {
         link_backend: LinkBackend::Ld64,
         toolchain_dir: Some(toolchain.clone()),
+        swift_incremental: hbr_compile::SwiftIncremental::Off,
         ..common::config(&root, driver.clone())
     };
     let plan = target_compile_plan(&config, &target).expect("sanitizer target plans");
@@ -718,6 +720,7 @@ fn a4_sanitizer_builds_plan_runtime_library_embed_actions() {
     let config = CompileConfig {
         link_backend: LinkBackend::Ld64,
         toolchain_dir: None,
+        swift_incremental: hbr_compile::SwiftIncremental::Off,
         ..common::config(&root, driver)
     };
     let error = target_compile_plan(&config, &target)
