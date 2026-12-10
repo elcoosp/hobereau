@@ -1,3 +1,159 @@
+# STATUS.md — hobereau handoff (session of 2026-12-10, thirty-ninth session)
+
+> Session thirty-nine summary: **HM-54 shipped whole in one session (slices
+> a/b/c) — the new `hbr-import` workspace crate (deterministic detection of
+> Package.swift / *.xcodeproj / *.xcworkspace, the doc-shared
+> unsupported-feature registry, the static-analysis import report with its
+> readiness score rendered human + JSON through the REAL importer seams),
+> the checked-in `fixtures/import-report/` known-unsupported fixture set,
+> and the two onboarding commands `hobereau init [--force]` + `hobereau
+> import-report` wired into the A.11 surface with the pre-pipeline
+> dispatch.**
+
+**HM-54 `init_import`** (`milestones/HM-54.md`, `crates: [hbr-cli,
+hbr-import]`, `depends_on: [HM-37, HM-38, HM-20, HM-23]` — re-verified IN
+CODE: HM-37 via `crates/hbr-pbxproj/src/lower.rs:646` `fn shell_script`
+(the ScriptPhase lowering) and `crates/hbr-pbxproj/src/import.rs:199`
+`pub fn import_project_str`; HM-38 via `crates/hbr-model/src/workspace.rs:34`
+`pub struct Workspace` (with_scheme/validate) and
+`crates/hbr-pbxproj/src/scheme_doc.rs:78` `pub fn import_scheme`; HM-20
+via `crates/hbr-model/src/config.rs:81` `KNOWN_KEYS` and
+`crates/hbr-model/src/manifest.rs:198` `pub struct Manifest`
+(`from_toml_str` is the schema check init relies on); HM-23 via
+`crates/hbr-swiftpm/src/manifest.rs:946` `pub fn parse_manifest` and
+`crates/hbr-swiftpm/src/lower.rs:142` `pub fn lower_package`). Spot-checks
+(random done rows): HM-26 via `crates/hbr-link/src/ld64.rs:17` `pub struct
+Ld64Linker`; HM-47 via `crates/hbr-bundle/src/embed.rs:116` `pub fn embed`
+— both pass. PHASE 0 was a no-op: the scoreboard of record is already
+ratcheted through HM-51 (all 129 `status:` lines grepped; 39/40/42 stay
+`partial` hardware-gated with ONLY T3 halves — blocked-external, nightly
+CI wired).
+
+**Slices shipped** (TDD red-first, each green before the next): (a) the
+new `hbr-import` crate (workspace member, `crates/hbr-import/`):
+`src/detect.rs::detect` — the fixed-order root scan (Package.swift, then
+sorted `*.xcodeproj`, then sorted `*.xcworkspace`; `NoProject` → `HBR-2905`
+when nothing matches); `src/error.rs::ImportError` — the typed enum over
+`HBR-2905`/`HBR-2906` with `diagnostic()`; `Parser` rides the owning
+importer's diagnostic unchanged; `src/registry.rs::REGISTRY` — the
+doc-shared unsupported-feature table (7 entries: gated `script-phase`
+reuses `HBR-2801`/HM-52 and `macro-target` reuses `HBR-3101`/HM-44 — codes
+are never minted twice; blocked `plugin-target`→`HBR-2901`/HM-53,
+`non-macos-platform`→`HBR-2902`/HM-66, `asset-catalog`→`HBR-2903`/HM-73,
+`code-signing-identity`→`HBR-2904`/HM-85, `storyboard-xib`→`HBR-2907`/HM-75;
+`registry_json()` is the HM-117 data contract); the `hbr-import`
+`[[block]]` HBR-2901..2999 + the 0910 diag entry landed in
+`crates/hbr-diag/registry.toml` (ascending-position ratchet caught the
+first 0910 placement — re-inserted after HBR-0909) + `cargo xtask
+codegen` (233 constants). (b) `src/report.rs::analyze` — the static
+analysis through the REAL seams: `hbr_swiftpm::parse_manifest` lowers
+Package.swift (plugin/macro targets, non-macos platforms, .xcassets
+resources), `hbr_pbxproj::import_project_str` lowers project.pbxproj
+(signing settings CODE_SIGN_IDENTITY/DEVELOPMENT_TEAM/
+PROVISIONING_PROFILE_SPECIFIER/CODE_SIGN_ENTITLEMENTS with inert `""`/`-`
+filtering, script phases via `PhasePayload::Script`, .xcassets/.storyboard
+/.xib resources); findings deduped and sorted by (code, evidence);
+readiness = 100 − 20·blocked − 5·gated floored (verdict ready/gated/
+blocked); `render_human` + `report_json` (`import-report-v1`) byte-deterministic
+(A3 golden-pinned by double-run + sort assertions); the checked-in
+`fixtures/import-report/` set (5 Package.swift fixtures + 2 hand-written
+objectVersion-56 pbxproj projects that `import_project_str` really parses;
+A2 pins every fixture's exact finding set — 11 expected findings). (c) the
+CLI: `crates/hbr-cli/src/cli.rs::run_onboarding` — `init` and
+`import-report` dispatch BEFORE `pipeline_from` (they serve directories
+with no manifest yet by definition); `crates/hbr-cli/src/init.rs::run_init`
+— writes the minimal manifest (name from the parsed package via the HM-23
+seam, platforms `["macos"]`, min_os `13.0`), validates it by parsing back
+through `hbr_model::Manifest::from_toml_str` BEFORE writing (A1's
+schema-valid), refuses an existing manifest without `--force` (`HBR-0910`,
+`CliError::InitRefusesOverwrite`), appends `/build` + `/.hobereau` to
+`.gitignore` append-only (an existing file is never rewritten);
+`crates/hbr-cli/tests/hm54_pins.rs` pins A1 over the real argv (exit
+codes, human on stderr, exactly one JSON object on stdout with `--json`);
+example `crates/hbr-import/examples/import_report.rs` runs detect →
+analyze → human + JSON + registry dump (exit 0, zero real tools).
+
+**Gates**: `cargo xtask gates` all green (G0-G7, exactly CI; zero
+warnings; `CARGO_INCREMENTAL=0`); the no-allow/expect grep is clean;
+`cargo test -p hbr-import` 8/8 (4 pins incl. A2's exact fixture set + 4
+registry-freshness ratchets) and `cargo test -p hbr-cli --test hm54_pins`
+4/4 (A1 halves + the empty-dir no-project diagnostic + the end-to-end
+import-report run over the checked-in fixtures); the G6 `-D warnings` doc
+build is clean; `hbr-import` has no bench (no performance budget exists
+for HM-54 — G3 covers the existing benches untouched).
+
+**NOT-RUN**: nothing in HM-54's T1/T2 scope was skipped; the macOS corpus
+T3 lanes stay non-blocking (`cargo xtask corpus run` is macOS CI only).
+NOTHING is faked-as-real: the report rides the real importer seams (the
+fixtures parse through `import_project_str`, not a mirror), and `init`
+validates through the real schema loader.
+
+**Drift** (reported, plan text untouched per C.8): (1) the readiness
+formula is milestone-unspecified — the report implements 100 − 20·blocked
+− 5·gated floored, verdict ready/gated/blocked; documented in rustdoc and
+pinned by test, a docs milestone can canonize it; (2) `detect` scans the
+analysis root only (no recursion): a package in a subdirectory is reported
+by running the command at that root; workspace documents are detected but
+carry no analyzable settings in phase 1 — their findings come from the
+sibling `.xcodeproj` inputs (documented in `analyze`); (3) the registry
+table's render order is ascending-code (gated entries interleave with
+blocked ones) — the A2 "unsupported" enumeration is the blocked set, the
+gated set rides along labeled; (4) `fixtures/import-report/` is new
+checked-in fixture data under the existing `fixtures/` root (the corpus
+manifest owns only `corpus/`).
+
+Gotchas for the next session: (1) the registry's ascending validation
+applies to `[[diag]]` entries across the whole file — new codes insert at
+their numeric position (HBR-0910 sits after HBR-0909), while `[[block]]`
+tables stay append-at-end; (2) `ResolvedPath` renders repo-relative paths
+with the `@repo/` prefix — the report's evidence strings carry it verbatim
+(`target ProApp resource @repo/Assets.xcassets`); (3) the swiftpm
+detection name is refined from the parsed manifest (`analyze_swiftpm`
+returns it) — do not trust the directory stem for packages; (4)
+`hobereau init` generates `platforms = ["macos"]` only (the phase-1
+schema; HM-66 expands it) even for iOS packages — the import report is
+what names the gap; (5) the onboarding commands write human lines
+directly to stderr in `run_onboarding` and then reuse the standard
+`finish_value` contract — they never build a `Pipeline`.
+
+## Explicitly left undone (next milestones)
+
+- HM-53 is next but stays blocked-external: its `depends_on` carries the
+  hardware-gated HM-42 T3 halves (HM-53's own tiers are T1/T2 only — its
+  plugin work does not need macOS, but the dependency gate holds).
+- HM-55 follows HM-53 in ID order and depends on HM-54 (now done) plus
+  the other v0.2 rows.
+- The A.5 table text amendment for `hbr-import <- diag, model, pbxproj,
+  swiftpm` is carried by the next docs milestone (the crate table row
+  already names HBR-29xx + HM-54; no edge disagreement found).
+- Milestone front-matter drift untouched per C.8: HM-54 was flipped in
+  this session; HM-39/40/42 stay `partial` (hardware-gated T3 only).
+
+## Where the next session should start
+
+1. Set `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `ROADMAP.md` Part C, then
+   `milestones/HM-53.md` fully (blocked-external — verify HM-42's open T3
+   halves in `milestones/HM-42.md` first), then fall through to HM-55.
+   Inventory what exists vs the pins (quote each pin verbatim and mark
+   done/partial/missing first).
+2. First micro-step (TDD red): create the pins test quoting the
+   milestone's pins; the not-yet-implemented ones must fail before any
+   change lands.
+3. Registry: hbr-import's next codes continue the 29xx block at
+   HBR-2908; `grep -c MESSAGE crates/hbr-diag/src/codes.rs` counts the
+   template constants (233 code constants total after this session).
+4. Gates before handoff: fmt, clippy pedantic (`-D warnings -W
+   clippy::pedantic`), `cargo test --workspace --all-features`,
+   `cargo test --workspace --benches`, the allow/expect grep, the `-D
+   warnings` doc build, `cargo +1.90 check --workspace --all-targets`,
+   `cargo deny check licenses bans`, `cargo xtask docs-check`, run every
+   touched example once. Leave the tree dirty; refresh `ship.toml` (one
+   [[commit]] per dirty file, `base_commit` = `git rev-parse HEAD`),
+   `.github/pr-body.md`, and this file. Zip = full tracked tree +
+   explicit untracked enumeration (never
+   `git ls-files --others --exclude-standard` alone).
+
 # STATUS.md — hobereau handoff (session of 2026-12-10, thirty-eighth session)
 
 > Session thirty-eight summary: **HM-52 shipped whole in one session —
