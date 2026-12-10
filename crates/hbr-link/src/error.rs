@@ -54,6 +54,24 @@ mod codes {
     pub const DSYM_DEBUG_MAP_MISSING: u16 = 721;
     /// `HBR-0722`: the strip request is invalid (HM-48).
     pub const STRIP_REQUEST_INVALID: u16 = 722;
+    /// `HBR-0723`: the declared link-input dependencies form a cycle
+    /// (HM-49).
+    pub const LINK_ORDER_CYCLE: u16 = 723;
+    /// `HBR-0724`: a link-order edge names an index outside the
+    /// declaration list (HM-49).
+    pub const LINK_ORDER_INVALID: u16 = 724;
+    /// `HBR-0725`: a value-taking flag (e.g. `-force_load`) lacks the
+    /// value element that follows it (HM-49).
+    pub const FLAG_VALUE_MISSING: u16 = 725;
+    /// `HBR-0726`: a static-library declaration names an archive the
+    /// request does not link (HM-49).
+    pub const PROPAGATION_TARGET_MISSING: u16 = 726;
+    /// `HBR-0727`: the selected backend cannot honor the objects'
+    /// `LC_LINKER_OPTION` autolink entries (HM-49).
+    pub const AUTOLINK_UNSUPPORTED: u16 = 727;
+    /// `HBR-0728`: mergeable libraries were requested of a backend that
+    /// does not support them (HM-49).
+    pub const MERGEABLE_UNSUPPORTED: u16 = 728;
 }
 
 /// Errors raised by `hbr-link` while locating, probing and driving
@@ -226,6 +244,61 @@ pub enum LinkError {
         /// The unsupported raw cputype and where it was read.
         detail: String,
     },
+    /// The declared link-input dependencies form a cycle (HM-49 A1): a
+    /// single-pass link cannot resolve mutually-dependent archives, so
+    /// the canonical order is refused instead of picking an arbitrary
+    /// order silently.
+    #[error("the link input dependencies form a cycle: {detail}")]
+    LinkOrderCycle {
+        /// The inputs the cycle traps.
+        detail: String,
+    },
+    /// A link-order edge names an index outside the declaration list
+    /// (HM-49 A1): the graph lowering that produced the edges disagreed
+    /// with the inputs it declared.
+    #[error("the link order edges are invalid: {detail}")]
+    LinkOrderInvalid {
+        /// The offending edge.
+        detail: String,
+    },
+    /// A value-taking flag arrives without the value element that follows
+    /// it (HM-49 A3): `-force_load` needs the archive path as the next
+    /// flag-list element — refused, never defaulted.
+    #[error("the flag {flag} needs the value element that follows it: {detail}")]
+    FlagValueMissing {
+        /// The value-taking flag (`-force_load`).
+        flag: String,
+        /// What the missing value must be.
+        detail: String,
+    },
+    /// A static-library declaration names an archive the request does
+    /// not link (HM-49 A2): propagation would inject frameworks for a
+    /// library that is not on the link line — refused, never silently
+    /// applied or silently dropped.
+    #[error("the static library declaration names an unlinked archive: {detail}")]
+    PropagationTargetMissing {
+        /// The archive that is not on the link line.
+        detail: String,
+    },
+    /// The objects carry `LC_LINKER_OPTION` autolink entries the selected
+    /// backend cannot honor (HM-49 A4): the entries are clang's
+    /// `@import`-style link hints; a backend that would silently drop
+    /// them must be refused, not driven — the link would miss frameworks
+    /// the code requires.
+    #[error("the backend cannot honor the objects' autolink entries: {detail}")]
+    AutolinkUnsupported {
+        /// The entries and the backend that refused them.
+        detail: String,
+    },
+    /// Mergeable libraries were requested of a backend that does not
+    /// support them (HM-49 scope): the merged-binary workflow needs a
+    /// capability the pinned backends do not carry — refused with the
+    /// typed reason, never silently linked unmerged.
+    #[error("the backend does not support mergeable libraries: {detail}")]
+    MergeableUnsupported {
+        /// The backend and the capability it lacks.
+        detail: String,
+    },
 }
 
 impl LinkError {
@@ -242,7 +315,20 @@ impl LinkError {
     /// `HBR-0715` archive write failure, `HBR-0716` invalid archive,
     /// `HBR-0717` invalid fat container, `HBR-0718` unsupported cputype,
     /// `HBR-0719` dSYM UUID mismatch, `HBR-0720` dSYM root leak,
-    /// `HBR-0721` missing debug map, `HBR-0722` invalid strip request.
+    /// `HBR-0721` missing debug map, `HBR-0722` invalid strip request,
+    /// `HBR-0723` link-order cycle, `HBR-0724` invalid link-order edges,
+    /// `HBR-0725` missing flag value, `HBR-0726` unlinked propagation
+    /// target, `HBR-0727` unsupported autolink entries, `HBR-0728`
+    /// unsupported mergeable libraries.
+    ///
+    /// # Panics
+    ///
+    /// Never on a compiled match: the panic documents the exhaustiveness
+    /// invariant — the default arm serves only the grouped per-milestone
+    /// refusals, and `milestone_parts` covers exactly those variants. A
+    /// new enum variant added to the short-arm group or a `hmNN_parts`
+    /// group compiles; one added to neither panics here (the next
+    /// diagnostic test catches it).
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -309,45 +395,54 @@ impl LinkError {
                  key's sdk fingerprint, never its argv",
                 detail.clone(),
             ),
-            hm27 @ (LinkError::TimeJsonInvalid { .. }
-            | LinkError::DependencyInfoInvalid { .. }
-            | LinkError::PeregrinePinDrift { .. }
-            | LinkError::TraceInvalid { .. }
-            | LinkError::UpstreamGap { .. }) => {
-                // The HM-27 refusals carry their own (long) remediation
-                // texts — the arms live in [`Self::hm27_parts`].
-                let (code, message, remediation, detail) = hm27_parts(hm27);
-                return Diagnostic::new(Code::new(code), message, remediation)
-                    .with_context("origin", "hbr-link")
-                    .with_context("detail", detail);
-            }
-            hm28 @ (LinkError::ArchiveWriteFailed { .. }
-            | LinkError::ArchiveInvalid { .. }
-            | LinkError::FatContainerInvalid { .. }
-            | LinkError::CpuTypeUnsupported { .. }) => {
-                // The HM-28 refusals carry their own (long) remediation
-                // texts — the arms live in [`Self::hm28_parts`].
-                let (code, message, remediation, detail) = hm28_parts(hm28);
-                return Diagnostic::new(Code::new(code), message, remediation)
-                    .with_context("origin", "hbr-link")
-                    .with_context("detail", detail);
-            }
-            hm48 @ (LinkError::DsymUuidMismatch { .. }
-            | LinkError::DsymPrefixLeak { .. }
-            | LinkError::DsymDebugMapMissing { .. }
-            | LinkError::StripRequestInvalid { .. }) => {
-                // The HM-48 refusals carry their own (long) remediation
-                // texts — the arms live in [`Self::hm48_parts`].
-                let (code, message, remediation, detail) = hm48_parts(hm48);
-                return Diagnostic::new(Code::new(code), message, remediation)
-                    .with_context("origin", "hbr-link")
-                    .with_context("detail", detail);
+            _ => {
+                // The per-milestone refusal groups (HM-27/28/48/49) carry
+                // their own (long) remediation texts — the arms live in
+                // the `hmNN_parts` tables behind `milestone_parts`.
+                return milestone_parts(self).expect(
+                    "the diagnostic() match is exhaustive over every variant: the default \
+                     arm only serves the grouped refusals",
+                );
             }
         };
         Diagnostic::new(Code::new(code), message, remediation)
             .with_context("origin", "hbr-link")
             .with_context("detail", detail)
     }
+}
+
+/// The grouped per-milestone refusals (HM-27/28/48/49): the variants
+/// whose (long) remediation texts live in the `hmNN_parts` tables, built
+/// into a [`Diagnostic`] — `None` for the short arms the
+/// [`LinkError::diagnostic`] match keeps inline.
+fn milestone_parts(error: &LinkError) -> Option<Diagnostic> {
+    let (code, message, remediation, detail) = match error {
+        LinkError::TimeJsonInvalid { .. }
+        | LinkError::DependencyInfoInvalid { .. }
+        | LinkError::PeregrinePinDrift { .. }
+        | LinkError::TraceInvalid { .. }
+        | LinkError::UpstreamGap { .. } => hm27_parts(error),
+        LinkError::ArchiveWriteFailed { .. }
+        | LinkError::ArchiveInvalid { .. }
+        | LinkError::FatContainerInvalid { .. }
+        | LinkError::CpuTypeUnsupported { .. } => hm28_parts(error),
+        LinkError::DsymUuidMismatch { .. }
+        | LinkError::DsymPrefixLeak { .. }
+        | LinkError::DsymDebugMapMissing { .. }
+        | LinkError::StripRequestInvalid { .. } => hm48_parts(error),
+        LinkError::LinkOrderCycle { .. }
+        | LinkError::LinkOrderInvalid { .. }
+        | LinkError::FlagValueMissing { .. }
+        | LinkError::PropagationTargetMissing { .. }
+        | LinkError::AutolinkUnsupported { .. }
+        | LinkError::MergeableUnsupported { .. } => hm49_parts(error),
+        _ => return None,
+    };
+    Some(
+        Diagnostic::new(Code::new(code), message, remediation)
+            .with_context("origin", "hbr-link")
+            .with_context("detail", detail),
+    )
 }
 
 /// The (code, message, remediation, detail) parts of the HM-27
@@ -493,6 +588,70 @@ fn hm48_parts(error: &LinkError) -> (u16, String, &'static str, String) {
         // `hm48_parts` is only called on the HM-48 variants (see the
         // diagnostic() match guard); every other variant is unreachable.
         other => unreachable!("hm48_parts is called only on the HM-48 variants: {other:?}"),
+    }
+}
+
+/// The (code, message, remediation, detail) parts of the HM-49 refusals
+/// (the canonical-order diagnostics; `HBR-0723`.., extended with the
+/// autolink and mergeable-library capability refusals), split out so
+/// every [`LinkError::diagnostic`] stays under the function-size budget.
+fn hm49_parts(error: &LinkError) -> (u16, String, &'static str, String) {
+    match error {
+        LinkError::LinkOrderCycle { detail } => (
+            codes::LINK_ORDER_CYCLE,
+            format!("the link input dependencies form a cycle: {detail}"),
+            "break the static-library dependency cycle (mutually-dependent archives cannot \
+             resolve in a single pass — one side must be split or loaded with -force_load); \
+             the canonical order is refused, never silently arbitrary",
+            detail.clone(),
+        ),
+        LinkError::LinkOrderInvalid { detail } => (
+            codes::LINK_ORDER_INVALID,
+            format!("the link order edges are invalid: {detail}"),
+            "fix the graph lowering that produced the order edges: every edge index must name \
+             one of the declared link inputs, and a dependency edge means the dependent \
+             requires the dependency's symbols (HM-49 A1)",
+            detail.clone(),
+        ),
+        LinkError::FlagValueMissing { flag, detail } => (
+            codes::FLAG_VALUE_MISSING,
+            format!("the flag {flag} needs the value element that follows it: {detail}"),
+            "append the archive path as the next flag-list element after -force_load (the \
+             real OTHER_LDFLAGS shape: the flag and its path are two entries); the flag is \
+             refused without its value, never defaulted",
+            detail.clone(),
+        ),
+        LinkError::PropagationTargetMissing { detail } => (
+            codes::PROPAGATION_TARGET_MISSING,
+            format!("the static library declaration names an unlinked archive: {detail}"),
+            "propagate only declarations for archives the request actually links (a static \
+             library reference or an input token); a stale declaration set is a graph \
+             lowering bug — the refusal names the archive, never silently applied or \
+             silently dropped",
+            detail.clone(),
+        ),
+        LinkError::AutolinkUnsupported { detail } => (
+            codes::AUTOLINK_UNSUPPORTED,
+            format!("the backend cannot honor the objects' autolink entries: {detail}"),
+            "the objects carry LC_LINKER_OPTION autolink entries (clang's @import link \
+             hints) the selected backend would silently drop; drive the ld64 backend, \
+             which honors the entries (verified against ld64's Options.cpp), or recompile \
+             the objects with explicit -framework flags instead of autolinking (HM-49 A4; \
+             peregrine gap pgr-linker-option)",
+            detail.clone(),
+        ),
+        LinkError::MergeableUnsupported { detail } => (
+            codes::MERGEABLE_UNSUPPORTED,
+            format!("the backend does not support mergeable libraries: {detail}"),
+            "the merged-binary workflow needs a linker capability the pinned backends do \
+             not carry (ld64 needs the real-tool probe to pin the mergeable-libraries \
+             spelling, peregrine v0.22 does not document one); link without the request \
+             or extend the capability table after a real-tool probe (HM-49)",
+            detail.clone(),
+        ),
+        // `hm49_parts` is only called on the HM-49 variants (see the
+        // diagnostic() match guard); every other variant is unreachable.
+        other => unreachable!("hm49_parts is called only on the HM-49 variants: {other:?}"),
     }
 }
 
