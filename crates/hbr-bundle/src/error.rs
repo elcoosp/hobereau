@@ -1,5 +1,5 @@
 //! The `hbr-bundle` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0801`…`HBR-0812`, docs/ARCHITECTURE.md §A.10, HM-29).
+//! (`HBR-0801`…`HBR-0816`, docs/ARCHITECTURE.md §A.10, HM-29 + HM-47).
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -24,6 +24,19 @@ mod codes {
     /// `HBR-0812`: the cached bundle (action manifest or its blobs) is
     /// unusable and the consult cannot proceed.
     pub const CACHE_UNUSABLE: u16 = 812;
+    /// `HBR-0813`: an embed's recorded install name is not
+    /// `@rpath`-prefixed or does not resolve against the installed
+    /// layout (HM-47).
+    pub const EMBED_INSTALL_NAME_UNRESOLVED: u16 = 813;
+    /// `HBR-0814`: the embed source framework tree is missing or
+    /// unreadable (HM-47).
+    pub const EMBED_SOURCE_UNREADABLE: u16 = 814;
+    /// `HBR-0815`: the swift-stdlib policy consult is invalid — an
+    /// unknown platform or an unparsable deployment target (HM-47).
+    pub const STDLIB_POLICY_INVALID: u16 = 815;
+    /// `HBR-0816`: a `SwiftPM` resource-bundle directory is not a
+    /// repo-relative `.bundle` token (HM-47).
+    pub const RESOURCE_BUNDLE_INVALID: u16 = 816;
 }
 
 /// Errors raised by `hbr-bundle` while planning and assembling bundles.
@@ -89,6 +102,36 @@ pub enum BundleError {
         /// The underlying cache/read failure text.
         detail: String,
     },
+    /// An embed's recorded install name is not `@rpath`-prefixed or does
+    /// not resolve against the installed layout (HM-47, fail-closed: the
+    /// synthesized rpath would leave the dylib unresolved at load time).
+    #[error("embed install name is unresolved: {detail}")]
+    EmbedInstallNameUnresolved {
+        /// What is wrong with the install name.
+        detail: String,
+    },
+    /// The embed source framework tree is missing or unreadable (HM-47).
+    #[error("the embed source framework is unreadable: {detail}")]
+    EmbedSourceUnreadable {
+        /// The repo-relative source token that could not be read.
+        path: String,
+        /// What is wrong with the source tree.
+        detail: String,
+    },
+    /// The swift-stdlib policy consult is invalid: an unknown platform
+    /// or an unparsable deployment target (HM-47, fail-closed).
+    #[error("the swift-stdlib policy is invalid: {detail}")]
+    StdlibPolicyInvalid {
+        /// What the policy consult rejected.
+        detail: String,
+    },
+    /// A `SwiftPM` resource-bundle directory is not a repo-relative
+    /// `.bundle` token (HM-47).
+    #[error("the SwiftPM resource bundle is invalid: {detail}")]
+    ResourceBundleInvalid {
+        /// What is wrong with the bundle directory.
+        detail: String,
+    },
 }
 
 impl BundleError {
@@ -98,7 +141,10 @@ impl BundleError {
     /// `HBR-0801` invalid plan, `HBR-0802` missing required Info.plist
     /// keys, `HBR-0803` assembly failure, `HBR-0804` product not
     /// bundle-shaped, `HBR-0805` unreadable tree, `HBR-0806` invalid key,
-    /// `HBR-0811` invalid Info.plist input, `HBR-0812` unusable cache.
+    /// `HBR-0811` invalid Info.plist input, `HBR-0812` unusable cache,
+    /// `HBR-0813` unresolved embed install name, `HBR-0814` unreadable
+    /// embed source, `HBR-0815` invalid stdlib policy, `HBR-0816`
+    /// invalid resource bundle.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -167,10 +213,64 @@ impl BundleError {
                  re-assembles, and the unusable entry is replaced on the next store",
                 detail.clone(),
             ),
+            other => {
+                return Self::hm47_diagnostic(other).map_or_else(
+                    || unreachable!("every variant maps to a registered code"),
+                    |(code, message, remediation, detail)| {
+                        Diagnostic::new(Code::new(code), message, remediation)
+                            .with_context("origin", "hbr-bundle")
+                            .with_context("detail", detail)
+                    },
+                );
+            }
         };
         Diagnostic::new(Code::new(code), message, remediation)
             .with_context("origin", "hbr-bundle")
             .with_context("detail", detail)
+    }
+
+    /// The HM-47 embed/stdlib/resource-bundle arms of the diagnostic
+    /// mapping (split out of [`BundleError::diagnostic`] to keep every
+    /// mapping function readable).
+    fn hm47_diagnostic(error: &BundleError) -> Option<(u16, String, &'static str, String)> {
+        let (code, message, remediation, detail) = match error {
+            BundleError::EmbedInstallNameUnresolved { detail } => (
+                codes::EMBED_INSTALL_NAME_UNRESOLVED,
+                format!("embed install name is unresolved: {detail}"),
+                "the recorded install name must be @rpath-prefixed and its subpath must \
+                 match the installed layout (the framework directory name plus the binary's \
+                 top-level path) so the synthesized @executable_path rpath resolves it; \
+                 record the -install_name the link stage ran with (HM-27)",
+                detail.clone(),
+            ),
+            BundleError::EmbedSourceUnreadable { path, detail } => (
+                codes::EMBED_SOURCE_UNREADABLE,
+                format!("the embed source framework is unreadable: {detail}"),
+                "assemble the framework first (assemble_framework) so it exists at its \
+                 repo-relative token under the workspace root; the embed copies the \
+                 assembled tree, never the raw product",
+                format!("{path}: {detail}"),
+            ),
+            BundleError::StdlibPolicyInvalid { detail } => (
+                codes::STDLIB_POLICY_INVALID,
+                format!("the swift-stdlib policy is invalid: {detail}"),
+                "the platform must be a canonical Apple platform name (macos, ios, tvos, \
+                 watchos, visionos) and the deployment target a dotted numeric version; \
+                 extend the policy table through a docs milestone when a new platform \
+                 arrives",
+                detail.clone(),
+            ),
+            BundleError::ResourceBundleInvalid { detail } => (
+                codes::RESOURCE_BUNDLE_INVALID,
+                format!("the SwiftPM resource bundle is invalid: {detail}"),
+                "a resource bundle must be a repo-relative directory ending in .bundle (the \
+                 <Pkg>_<Target>.bundle SwiftPM record); assemble it before bundling so the \
+                 whole directory installs into Contents/Resources",
+                detail.clone(),
+            ),
+            _ => return None,
+        };
+        Some((code, message, remediation, detail))
     }
 }
 
@@ -234,6 +334,31 @@ mod tests {
                     detail: "blob missing".to_owned(),
                 },
                 "HBR-0812",
+            ),
+            (
+                BundleError::EmbedInstallNameUnresolved {
+                    detail: "absolute".to_owned(),
+                },
+                "HBR-0813",
+            ),
+            (
+                BundleError::EmbedSourceUnreadable {
+                    path: "build/FruitKit.framework".to_owned(),
+                    detail: "missing".to_owned(),
+                },
+                "HBR-0814",
+            ),
+            (
+                BundleError::StdlibPolicyInvalid {
+                    detail: "unknown platform".to_owned(),
+                },
+                "HBR-0815",
+            ),
+            (
+                BundleError::ResourceBundleInvalid {
+                    detail: "not a .bundle dir".to_owned(),
+                },
+                "HBR-0816",
             ),
         ];
         for (error, code) in cases {
