@@ -173,6 +173,92 @@ pub fn macho_dylib_with_rpaths(install_name: &str, rpaths: &[&str]) -> FixturesR
 
 /// `cmd` for `LC_UUID`.
 const LC_UUID: u32 = 0x1b;
+/// `cmd` for `LC_LINKER_OPTION` (the object crate's
+/// `object::macho::LC_LINKER_OPTION`; not `LC_REQ_DYLD`-tagged — the
+/// command is plain `0x2D`, LLVM MachO.h).
+const LC_LINKER_OPTION: u32 = 0x2D;
+
+/// Builds a deterministic 64-bit arm64 `MH_OBJECT` Mach-O carrying the
+/// real autolink load command: one `LC_LINKER_OPTION` whose payload is
+/// the `options` strings, each NUL-terminated and concatenated (the
+/// LLVM/object-crate `LinkerOptionCommand` layout clang emits for
+/// `@import`-style autolinking; HM-49 A4 parses these back with the
+/// `object` crate). The object keeps a real `LC_SEGMENT_64` `__TEXT`
+/// segment (zero sections — the autolink walk reads load commands, not
+/// sections) so the bytes parse as an ordinary Mach-O. The output embeds
+/// no wall-clock, hostname or path data, so two runs are byte-identical
+/// (A1).
+///
+/// # Errors
+///
+/// [`FixturesError::InvalidInput`] when an option is empty, carries a
+/// NUL byte, or the command block exceeds the 32-bit size space.
+pub fn macho_object_with_linker_options(options: &[&str]) -> FixturesResult<Vec<u8>> {
+    // LC_SEGMENT_64 with zero sections (72 bytes): the fixture is
+    // header-shape only — the autolink walk reads load commands, not
+    // sections.
+    const SEGMENT_SIZE: u32 = 72;
+    for option in options {
+        if option.is_empty() {
+            return Err(FixturesError::InvalidInput {
+                detail: "a linker option must not be empty".to_owned(),
+            });
+        }
+        if option.contains('\0') {
+            return Err(FixturesError::InvalidInput {
+                detail: "a linker option must not carry a NUL byte".to_owned(),
+            });
+        }
+    }
+    let fit_u32 = |value: usize, what: &str| {
+        u32::try_from(value).map_err(|_| FixturesError::InvalidInput {
+            detail: format!("{what} of {value} exceeds the 32-bit space"),
+        })
+    };
+    // The command: cmd(4) + cmdsize(4) + count(4) + the concatenated
+    // NUL-terminated strings, padded to the 8-byte command alignment.
+    let strings_len: usize = options.iter().map(|o| o.len() + 1).sum();
+    let command_size = align_up(12 + strings_len, 8);
+    let command_size = fit_u32(command_size, "the linker-option command size")?;
+    let padded = usize::try_from(command_size).map_err(|_| FixturesError::InvalidInput {
+        detail: format!("the linker-option command size of {command_size} exceeds usize"),
+    })?;
+
+    let mut out = Vec::new();
+    // mach_header_64: two commands — the segment and the linker options.
+    push_u32(&mut out, MAGIC64);
+    push_u32(&mut out, CPU_TYPE_ARM64);
+    push_u32(&mut out, 0); // cpusubtype
+    push_u32(&mut out, FILETYPE_OBJECT);
+    push_u32(&mut out, 2); // ncmds
+    push_u32(&mut out, SEGMENT_SIZE + command_size); // sizeofcmds
+    push_u32(&mut out, 0); // flags
+    push_u32(&mut out, 0); // reserved
+    // LC_SEGMENT_64 __TEXT, empty (no sections, no payload).
+    push_u32(&mut out, LC_SEGMENT_64);
+    push_u32(&mut out, SEGMENT_SIZE);
+    push_fixed_name(&mut out, "__TEXT");
+    push_u64(&mut out, 0); // vmaddr
+    push_u64(&mut out, 0); // vmsize
+    push_u64(&mut out, 0); // fileoff
+    push_u64(&mut out, 0); // filesize
+    push_u32(&mut out, PROT_R_X);
+    push_u32(&mut out, PROT_R_X);
+    push_u32(&mut out, 0); // nsects
+    push_u32(&mut out, 0); // flags
+    // LC_LINKER_OPTION: cmd, cmdsize, count, the concatenated
+    // NUL-terminated strings, then zero fill to the command alignment.
+    push_u32(&mut out, LC_LINKER_OPTION);
+    push_u32(&mut out, command_size);
+    push_u32(&mut out, fit_u32(options.len(), "the option count")?);
+    for option in options {
+        out.extend_from_slice(option.as_bytes());
+        out.push(0);
+    }
+    let written = 12 + strings_len;
+    out.resize(out.len() + (padded - written), 0);
+    Ok(out)
+}
 
 /// Builds a deterministic 64-bit arm64 `MH_DYLIB` Mach-O carrying a real
 /// `LC_UUID` load command with `uuid` (HM-48: the dSYM UUID parity check
