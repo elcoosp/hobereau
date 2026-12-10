@@ -1,0 +1,32 @@
+{
+  "originHash" : "cf44a2e356a2b26e3f2b1a0b60c1bee8a9b1d24c5a04a2e8d8d3e2b1a0b60c1b",
+  "pins" : [
+    {
+      "identity" : "local-helper",
+      "kind" : "localSourceControl",
+      "location" : "../local-helper",
+      "state" : {
+        "revision" : "abcd"
+      }
+    },
+    {
+      "identity" : "swift-log",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-log.git",
+      "state" : {
+        "revision" : "532d8b529501fb73a2455b179e0bbb6d62b649fd",
+        "version" : "1.5.4"
+      }
+    },
+    {
+      "identity" : "swift-tip",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-tip.git",
+      "state" : {
+        "branch" : "main",
+        "revision" : "c0ffee0000000000000000000000000000000001"
+      }
+    }
+  ],
+  "version" : 3
+}
