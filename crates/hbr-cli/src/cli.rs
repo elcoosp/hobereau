@@ -20,6 +20,7 @@ use crate::diff;
 use crate::error::{CliError, CliResult};
 use crate::explain;
 use crate::graph::{self, GraphFormat};
+use crate::init;
 use crate::pipeline::{self, Pipeline};
 use crate::project;
 use crate::verify;
@@ -126,6 +127,28 @@ enum Command {
         #[arg(long)]
         offline: bool,
     },
+    /// Detect the project inputs at PATH and write the minimal
+    /// schema-valid `hobereau.toml` plus the `.gitignore` entries (HM-54
+    /// A1); an existing manifest is never overwritten without `--force`.
+    /// Runs before the pipeline stage: the directory carries no manifest
+    /// yet by definition.
+    Init {
+        /// The directory to initialize (default: the current directory).
+        #[arg(value_name = "PATH")]
+        path: Option<String>,
+        /// Overwrite an existing `hobereau.toml` (HM-54 A1).
+        #[arg(long)]
+        force: bool,
+    },
+    /// Analyze the project inputs at PATH and report every unsupported
+    /// feature with its HBR code, planned milestone and workaround, plus
+    /// the readiness score (HM-54 A2/A3). Runs before the pipeline stage:
+    /// a foreign project carries no manifest yet.
+    ImportReport {
+        /// The directory to analyze (default: the current directory).
+        #[arg(value_name = "PATH")]
+        path: Option<String>,
+    },
 }
 
 /// The `cache` subcommands (HM-10's stats/gc/verify APIs at the CLI level).
@@ -208,6 +231,14 @@ pub fn run_argv_with_output(
         let _ = writeln!(err, "{}", error.diagnostic().message());
         return Ok(error.exit_code());
     }
+    // HM-54: the onboarding commands dispatch BEFORE the pipeline stage —
+    // they serve directories that carry no manifest yet (init creates one;
+    // import-report analyzes a foreign project). Their human output goes
+    // straight to stderr here, and the machine value rides the same
+    // one-final-JSON contract as every other command.
+    if let Some(code) = run_onboarding(&cli, out, err) {
+        return Ok(code);
+    }
     let (pipeline, recording) = match pipeline_from(&cli, driver, env) {
         Ok(pair) => pair,
         Err(error) => {
@@ -236,6 +267,12 @@ pub fn run_argv_with_output(
         Command::Diff { a, b } => diff::diff(&pipeline, a, b),
         Command::Explain { code } => explain::explain(code),
         Command::Resolve { update, offline } => project::resolve(&pipeline, update, *offline),
+        // Unreachable in practice: the pre-pipeline dispatch above returned
+        // for both onboarding commands; the match stays exhaustive without
+        // inventing a panic path.
+        Command::Init { .. } | Command::ImportReport { .. } => Err(CliError::Orchestration {
+            detail: "the onboarding commands dispatch before the pipeline stage".to_owned(),
+        }),
     };
     // The progress buffer drains to stderr first, then --verbose echoes
     // the RecordingDriver's deterministic log (one NDJSON line per
@@ -269,6 +306,73 @@ pub fn run_argv_with_output(
             let _ = writeln!(err, "{}", error.diagnostic().message());
             Ok(error.exit_code())
         }
+    }
+}
+
+/// The onboarding dispatch (HM-54): `init` and `import-report` run
+/// before the pipeline stage and return their exit code directly;
+/// every other command yields `None` and falls through to the pipeline.
+fn run_onboarding(cli: &Cli, out: &mut dyn IoWrite, err: &mut dyn IoWrite) -> Option<i32> {
+    match &cli.command {
+        Command::Init { path, force } => {
+            let (root, label) = command_root(path.as_deref());
+            match init::init_run(&root, &label, *force) {
+                Ok((outcome, value)) => {
+                    let _ = writeln!(err, "{}", init::render_human(&label, &outcome));
+                    Some(finish_value(cli, out, err, &value))
+                }
+                Err(error) => {
+                    let _ = writeln!(err, "{}", error.diagnostic().message());
+                    Some(error.exit_code())
+                }
+            }
+        }
+        Command::ImportReport { path } => {
+            let (root, label) = command_root(path.as_deref());
+            let result = hbr_import::report::analyze(&root, &label)
+                .map_err(|error| CliError::Failure(error.diagnostic()));
+            match result {
+                Ok(report) => {
+                    let _ = writeln!(err, "{}", report.render_human());
+                    Some(finish_value(cli, out, err, &report.report_json()))
+                }
+                Err(error) => {
+                    let _ = writeln!(err, "{}", error.diagnostic().message());
+                    Some(error.exit_code())
+                }
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The final-output contract for a command that already produced its
+/// machine value (HM-54's pre-pipeline commands): the exit code mirrors
+/// the verdict, `--json` prints the one final JSON object to stdout and
+/// human mode prints the same object to stderr (A.11).
+fn finish_value(
+    cli: &Cli,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+    value: &serde_json::Value,
+) -> i32 {
+    let exit = verdict_exit(&cli.command, value);
+    if cli.json {
+        let _ = writeln!(out, "{value}");
+    } else {
+        let _ = writeln!(err, "{value}");
+    }
+    exit
+}
+
+/// The root and its output label for HM-54's positional PATH argument:
+/// the label is the argument exactly as typed (deterministic output never
+/// carries a canonicalized absolute path), defaulting to the current
+/// directory.
+fn command_root(path: Option<&str>) -> (PathBuf, String) {
+    match path {
+        Some(path) => (PathBuf::from(path), path.to_owned()),
+        None => (PathBuf::from("."), ".".to_owned()),
     }
 }
 
