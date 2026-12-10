@@ -44,6 +44,19 @@
       "required": [],
       "type": "object"
     },
+    "macros": {
+      "additionalProperties": false,
+      "properties": {
+        "trusted": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
     "project": {
       "additionalProperties": false,
       "properties": {
