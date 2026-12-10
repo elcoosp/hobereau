@@ -344,6 +344,159 @@ pub fn identity_for_url(url: &str) -> String {
         .map_or(lowered.clone(), ToOwned::to_owned)
 }
 
+/// Serializes one JSON string body with the escaping `JSONEncoder`
+/// applies (quotes, backslashes and the C0 controls; non-ASCII
+/// characters stay literal).
+fn json_string(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    for character in value.chars() {
+        match character {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{08}' => out.push_str("\\b"),
+            '\u{0c}' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                let _ = std::fmt::Write::write_fmt(&mut out, format_args!("\\u{:04x}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+impl PackageResolved {
+    /// Writes the v3 `Package.resolved` bytes (HM-51 A3): the
+    /// `JSONEncoder` `.prettyPrinted + .sortedKeys` shape `SwiftPM`
+    /// saves — two-space indent, `" : "` separators, keys sorted at
+    /// every level (`identity`, `kind`, `location`, `state`; state keys
+    /// sorted `branch`, `revision`, `version`), pins sorted by identity
+    /// (`SwiftPM`'s save sorts the resolved list). The model round-trips:
+    /// [`PackageResolved::from_json`] of these bytes is the identical
+    /// model.
+    ///
+    /// # Errors
+    ///
+    /// [`SwiftpmError::ResolvedInvalid`] (`HBR-0503`) when a pin carries
+    /// no state at all — a pin with neither revision, version nor branch
+    /// pins nothing and is refused instead of written hollow.
+    pub fn to_json_v3(&self) -> SwiftpmResult<String> {
+        let mut pins = self.pins.clone();
+        pins.sort_by(|a, b| a.identity.cmp(&b.identity));
+        let mut rendered = String::new();
+        rendered.push_str("{\n");
+        if let Some(hash) = &self.origin_hash {
+            rendered.push_str("  \"originHash\" : ");
+            rendered.push_str(&json_string(hash));
+            rendered.push_str(",\n");
+        }
+        rendered.push_str("  \"pins\" : [");
+        for pin in &pins {
+            if pin.revision.is_none() && pin.version.is_none() && pin.branch.is_none() {
+                return Err(SwiftpmError::ResolvedInvalid {
+                    detail: format!(
+                        "the pin for {} carries no revision, version or branch",
+                        pin.identity
+                    ),
+                });
+            }
+            rendered.push_str("\n    {\n");
+            rendered.push_str("      \"identity\" : ");
+            rendered.push_str(&json_string(&pin.identity));
+            rendered.push_str(",\n      \"kind\" : ");
+            rendered.push_str(&json_string(pin.kind.as_str()));
+            rendered.push_str(",\n      \"location\" : ");
+            rendered.push_str(&json_string(&pin.location));
+            rendered.push_str(",\n      \"state\" : {");
+            let mut state = String::new();
+            if let Some(branch) = &pin.branch {
+                state.push_str("\n        \"branch\" : ");
+                state.push_str(&json_string(branch));
+            }
+            if let Some(revision) = &pin.revision {
+                if !state.is_empty() {
+                    state.push(',');
+                }
+                state.push_str("\n        \"revision\" : ");
+                state.push_str(&json_string(revision));
+            }
+            if let Some(version) = &pin.version {
+                if !state.is_empty() {
+                    state.push(',');
+                }
+                state.push_str("\n        \"version\" : ");
+                state.push_str(&json_string(version));
+            }
+            if !state.is_empty() {
+                rendered.push_str(&state);
+                rendered.push_str("\n      ");
+            }
+            rendered.push_str("}\n    },");
+        }
+        if pins.is_empty() {
+            rendered.push(' ');
+        } else {
+            rendered.pop();
+        }
+        rendered.push_str("\n  ],\n  \"version\" : 3\n}");
+        Ok(rendered)
+    }
+
+    /// Bridges a resolution plan into the v3 resolved model (HM-51
+    /// scope: "Package.resolved v3 writer"): one pin per selection —
+    /// version pins carry version + revision, branch pins branch +
+    /// revision, revision pins revision only — and the v3 origin hash
+    /// computed over the root manifest texts and root dependency
+    /// locations (the same recipe
+    /// [`PackageResolved::check_origin_hash`] verifies). Path
+    /// dependencies never become pins.
+    ///
+    /// # Errors
+    ///
+    /// [`SwiftpmError::ResolvedInvalid`] (`HBR-0503`) when a version or
+    /// branch selection carries no revision (the driving lane always
+    /// records one from the tag listing; the pure T1 lane does not).
+    pub fn from_resolution(
+        plan: &crate::resolve::ResolutionPlan,
+        manifests: &[&str],
+        dependency_locations: &[&str],
+    ) -> SwiftpmResult<Self> {
+        let mut pins = Vec::new();
+        for selection in plan.selections.values() {
+            let (version, branch) = match (&selection.version, &selection.branch) {
+                (Some(version), _) => (Some(version.to_string()), None),
+                (None, Some(branch)) => (None, Some(branch.clone())),
+                (None, None) => (None, None),
+            };
+            if selection.revision.is_empty() && version.is_none() {
+                return Err(SwiftpmError::ResolvedInvalid {
+                    detail: format!(
+                        "the selection for {} carries no revision to pin",
+                        selection.identity
+                    ),
+                });
+            }
+            pins.push(Pin {
+                identity: selection.identity.clone(),
+                location: selection.location.clone(),
+                kind: PinKind::RemoteSourceControl,
+                revision: Some(selection.revision.clone()).filter(|r| !r.is_empty()),
+                version,
+                branch,
+            });
+        }
+        Ok(PackageResolved {
+            version: Some(ResolvedVersion::V3),
+            origin_hash: Some(origin_hash(manifests, dependency_locations)),
+            pins,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
