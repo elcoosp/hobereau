@@ -32,7 +32,9 @@
       "name": null,
       "url": null,
       "path": "Vendor/LocalKit",
-      "requirement": null
+      "requirement": null,
+      "condition": null,
+      "trait_selection": []
     }
   ],
   "targets": [
@@ -208,5 +210,6 @@
       "cxx_settings": [],
       "linker_settings": []
     }
-  ]
+  ],
+  "traits": []
 }
