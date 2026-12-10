@@ -223,6 +223,7 @@ mod tests {
             sdk_fingerprint: Some("compile-test-sdk".to_owned()),
             sdk_root: None,
             settings_stack: None,
+            toolchain_plugins: Vec::new(),
             sdk,
             env_path: "/usr/bin:/bin".to_owned(),
             platform: "macos".to_owned(),
