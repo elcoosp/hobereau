@@ -1,2 +1,11 @@
-{"action_id":"link:app","dur_us":900,"kind":"link_trace_span","name":"Resolve","tid":1,"ts_us":100}
-{"action_id":"link:app","dur_us":400,"kind":"link_trace_span","name":"Layout","tid":1,"ts_us":1000}
+{"action_id":"link:app","dur_us":26,"kind":"link_trace_span","name":"parse","tid":1,"ts_us":2}
+{"action_id":"link:app","dur_us":19,"kind":"link_trace_span","name":"parse","tid":1,"ts_us":4}
+{"action_id":"link:app","dur_us":0,"kind":"link_trace_span","name":"archive_pull","tid":1,"ts_us":29}
+{"action_id":"link:app","dur_us":1,"kind":"link_trace_span","name":"intern","tid":1,"ts_us":31}
+{"action_id":"link:app","dur_us":5,"kind":"link_trace_span","name":"resolve","tid":1,"ts_us":36}
+{"action_id":"link:app","dur_us":0,"kind":"link_trace_span","name":"liveness","tid":1,"ts_us":43}
+{"action_id":"link:app","dur_us":0,"kind":"link_trace_span","name":"fold","tid":1,"ts_us":44}
+{"action_id":"link:app","dur_us":263,"kind":"link_trace_span","name":"layout","tid":1,"ts_us":45}
+{"action_id":"link:app","dur_us":319,"kind":"link_trace_span","name":"emit","tid":1,"ts_us":312}
+{"action_id":"link:app","dur_us":124,"kind":"link_trace_span","name":"flush","tid":1,"ts_us":964}
+{"action_id":"link:app","dur_us":36,"kind":"link_trace_span","name":"flush","tid":1,"ts_us":998}
