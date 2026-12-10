@@ -17,8 +17,9 @@ use serde::Deserialize;
 
 use crate::error::{SwiftpmError, SwiftpmResult};
 use crate::manifest::{
-    BinaryLocation, DependencyDecl, PackageManifest, PlatformDecl, PluginCapability, ProductDecl,
-    ProductKind, ResourceDecl, ResourceRule, TargetDecl, TargetDependency, TargetKind,
+    BinaryLocation, DependencyDecl, DependencyRequirementKind, PackageManifest, PlatformDecl,
+    PluginCapability, ProductDecl, ProductKind, ResourceDecl, ResourceRule, TargetDecl,
+    TargetDependency, TargetKind,
 };
 
 /// The BLAKE3 hex digest of the manifest text — half of the
@@ -381,6 +382,13 @@ impl PackageDescription {
                 url: dependency.url,
                 path: dependency.path,
                 requirement: dependency.requirement.as_ref().map(render_requirement),
+                // HM-51: the dump map keys carry the requirement kind the
+                // declarative lane renders ambiguously; unknown keys leave
+                // `None` and the resolver fails closed on them (P2).
+                requirement_kind: dependency
+                    .requirement
+                    .as_ref()
+                    .and_then(dump_requirement_kind),
                 // The dumped-JSON trait gates and selections ride a later
                 // schema model (drift note): the declarative parser owns
                 // HM-50's trait semantics.
@@ -419,6 +427,34 @@ fn render_requirement(requirement: &BTreeMap<String, Vec<String>>) -> String {
         rendered.push_str(&values.join(", "));
     }
     rendered
+}
+
+/// Maps the dump requirement keys onto the HM-51 requirement kind: the
+/// first known key wins; unknown keys leave `None` and the resolver
+/// fails closed on them (P2) at resolve time.
+fn dump_requirement_kind(
+    requirement: &BTreeMap<String, Vec<String>>,
+) -> Option<DependencyRequirementKind> {
+    let nonempty = |key: &str| {
+        requirement
+            .get(key)
+            .is_some_and(|values| !values.is_empty())
+    };
+    if nonempty("upToNextMajorVersions") || nonempty("upToNextMajorVersion") {
+        Some(DependencyRequirementKind::UpToNextMajor)
+    } else if nonempty("upToNextMinorVersions") || nonempty("upToNextMinorVersion") {
+        Some(DependencyRequirementKind::UpToNextMinor)
+    } else if nonempty("ranges") || nonempty("range") {
+        Some(DependencyRequirementKind::Range)
+    } else if nonempty("exact") || nonempty("exactVersions") {
+        Some(DependencyRequirementKind::Exact)
+    } else if nonempty("branch") {
+        Some(DependencyRequirementKind::Branch)
+    } else if nonempty("revision") {
+        Some(DependencyRequirementKind::Revision)
+    } else {
+        None
+    }
 }
 
 fn invalid_output(detail: impl Into<String>) -> SwiftpmError {
