@@ -82,6 +82,7 @@ fn request() -> LinkRequest {
         output: PathBuf::from("build/bin/app"),
         flags: LinkFlags::parse(&["-dead_strip".to_owned(), "-ObjC".to_owned()])
             .expect("known flags"),
+        mergeable_libraries: false,
     }
 }
 
