@@ -438,6 +438,9 @@ pub(crate) fn compile_graph(
         sdk_root: None,
         sdk: None,
         settings_stack: None,
+        // HM-44 A4: the toolchain plugins come from the real probe — the
+        // same layout the fingerprint rode.
+        toolchain_plugins: hbr_compile::discover_toolchain_plugins(&context.layout),
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: context.loaded.manifest.project.min_os.clone(),
