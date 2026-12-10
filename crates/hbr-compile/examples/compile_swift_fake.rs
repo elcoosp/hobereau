@@ -102,6 +102,8 @@ fn fake_script(root: &Path, targets: &[Target]) -> FakeDriver {
                 parse_as_library: hbr_compile::parse_as_library(target.product),
                 num_threads: None,
                 explicit_modules: false,
+
+                bridging_header: None,
             },
         )
         .expect("the target's argv synthesizes");
@@ -293,6 +295,9 @@ fn main() {
         settings: settings.clone(),
         parse_as_library: true,
         num_threads: Some(4),
+        module_inputs: Vec::new(),
+        bridging_header: None,
+        overlay: None,
     };
     let action = swiftc_action(&config, &unit).expect("the unit plans");
     println!("swiftc argv: {:?}", action.argv());
