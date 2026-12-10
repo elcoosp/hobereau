@@ -880,6 +880,34 @@ message = "mixed target cannot be planned: {detail}"
 remediation = "make the target's mixed-language nouns agree (a bridging header needs swift sources; framework headers need declared headers) or drop the noun the target cannot carry (HM-43)"
 
 [[diag]]
+code = "HBR-0620"
+name = "setting_value_invalid"
+crate = "hbr-compile"
+message = "build setting carries an unknown value: {setting}={value}"
+remediation = "use one of the setting's documented values; the flags table maps exactly the xcode-documented set and verbatim unknown flags ride other_cflags / other_swift_flags (HM-45)"
+
+[[diag]]
+code = "HBR-0621"
+name = "setting_not_supported"
+crate = "hbr-compile"
+message = "build setting affects compilation but has no mapping: {setting}"
+remediation = "move the setting's flags into other_cflags / other_swift_flags, or drop it; the flags table maps settings per the xcode oracle and never guesses (HM-45)"
+
+[[diag]]
+code = "HBR-0622"
+name = "lto_backend_unsupported"
+crate = "hbr-compile"
+message = "LTO is not supported by the {backend} backend: {detail}"
+remediation = "set link.backend = \"ld64\" to link with LTO, or disable llvm_lto; peregrine rejects LTO today and hobereau never patches peregrine (HM-45, ADR-0013)"
+
+[[diag]]
+code = "HBR-0623"
+name = "sanitizer_runtime_unresolved"
+crate = "hbr-compile"
+message = "sanitizer runtime library is unresolved: {detail}"
+remediation = "probe a toolchain whose clang resource dir carries the sanitizer runtime (usr/lib/clang/<ver>/lib/darwin); a product without its runtime crashes at load, so the plan refuses (HM-45)"
+
+[[diag]]
 code = "HBR-0701"
 name = "request_invalid"
 crate = "hbr-link"
