@@ -1516,6 +1516,62 @@ message = "xcconfig file is unreadable: {detail}"
 remediation = "check that the file is a readable regular file with UTF-8 content"
 
 [[diag]]
+code = "HBR-2801"
+name = "script_denied"
+crate = "hbr-trust"
+message = "script {phase} is denied by default; set {setting} to a permissive mode to enable it"
+remediation = "set scripts.mode = \"declared\" in hobereau.toml to run scripts sandboxed with their declared inputs and outputs, or scripts.mode = \"trusted\" to allowlist individual scripts by digest; deny stays the fail-closed default"
+
+[[diag]]
+code = "HBR-2802"
+name = "script_violation"
+crate = "hbr-trust"
+message = "sandboxed script {phase} violated the sandbox: {detail}"
+remediation = "declare the accessed path in the phase's inputPaths or outputPaths so the sandbox allows it; check the captured stderr for the denied path"
+
+[[diag]]
+code = "HBR-2803"
+name = "script_failed"
+crate = "hbr-trust"
+message = "script {phase} failed (exit {exit}): {detail}"
+remediation = "read the captured stdout and stderr of the run; fix the script or mark the failing tool inputs as declared"
+
+[[diag]]
+code = "HBR-2804"
+name = "script_replay_failed"
+crate = "hbr-trust"
+message = "cached script outputs could not be replayed: {detail}"
+remediation = "the action cache entry is unusable; rerun the phase so it re-executes and re-records its outputs"
+
+[[diag]]
+code = "HBR-2805"
+name = "trust_store_corrupt"
+crate = "hbr-trust"
+message = "trust store is corrupt: {detail}"
+remediation = "fix or delete the trust store file; trusted entries are keyed by script digest and are re-added by trusting the script again"
+
+[[diag]]
+code = "HBR-2806"
+name = "profile_refused"
+crate = "hbr-trust"
+message = "sandbox profile refused: {detail}"
+remediation = "declared inputs and outputs must be repo-relative paths inside the worktree; expand .xcfilelist files into explicit inputPaths and outputPaths or use trusted mode"
+
+[[diag]]
+code = "HBR-2807"
+name = "trust_mode_invalid"
+crate = "hbr-trust"
+message = "scripts.mode value {value} is not one of deny|declared|trusted"
+remediation = "set scripts.mode to deny, declared or trusted in hobereau.toml"
+
+[[diag]]
+code = "HBR-2808"
+name = "script_input_unreadable"
+crate = "hbr-trust"
+message = "declared input {path} of script {phase} is unreadable: {detail}"
+remediation = "the declared input must exist when the phase runs; check the phase's inputPaths against the worktree"
+
+[[diag]]
 code = "HBR-3001"
 name = "parse_depth_limit"
 crate = "hbr-pbxproj"
@@ -1677,3 +1733,12 @@ last = "HBR-3099"
 crate = "hbr-compile"
 first = "HBR-3101"
 last = "HBR-3199"
+
+# Note (HM-52): the milestone front matter allocates hbr-trust the
+# "HBR-28xx" block for the sandbox and trust model diagnostics (A.5/D11:
+# scripts are deny-by-default, then sandboxed-declared, then
+# trusted-by-digest). Append-only: nothing renumbered or reused.
+[[block]]
+crate = "hbr-trust"
+first = "HBR-2801"
+last = "HBR-2899"
