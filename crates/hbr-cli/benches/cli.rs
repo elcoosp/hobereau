@@ -10,6 +10,7 @@ use std::sync::Arc;
 use criterion::{Criterion, criterion_group, criterion_main};
 
 use hbr_cli::pipeline::Pipeline;
+use hbr_compile::SwiftIncremental;
 use hbr_exec::ToolDriver;
 use hbr_fixtures::FakeDriver;
 use hbr_link::BackendConfig;
@@ -58,6 +59,7 @@ let package = Package(
         cache_dir: root.join("cache"),
         backend: BackendConfig::Auto,
         verify_cas: false,
+        swift_incremental: SwiftIncremental::Off,
         progress: None,
     };
     (root, pipeline)
@@ -185,6 +187,7 @@ let package = Package(
         cache_dir: root.join("cache"),
         backend: BackendConfig::Auto,
         verify_cas: false,
+        swift_incremental: SwiftIncremental::Off,
         progress: None,
     };
     let first = hbr_cli::pipeline::build(&pipeline).expect("the warm build");
