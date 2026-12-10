@@ -12,10 +12,15 @@ use std::sync::Arc;
 
 use hbr_diag::Diagnostic;
 use hbr_exec::{ToolDriver, ToolRequest, ToolResponse};
+use hbr_fs::write_atomic;
 use hbr_model::{Manifest, Platform, Target};
-use hbr_swiftpm::{PackageManifest, PackageResolved, load_package, lower_package, parse_manifest};
+use hbr_swiftpm::{
+    MirrorsConfig, PackageManifest, PackageResolved, ResolveOptions, load_package, lower_package,
+    parse_manifest, resolve_package_graph,
+};
 
 use crate::error::{CliError, CliResult};
+use crate::pipeline::Pipeline;
 
 /// The sized bridge over the §5.4 seam: `hbr-swiftpm`'s helpers take
 /// `&impl ToolDriver` (sized), while the pipeline carries
@@ -256,6 +261,101 @@ fn orchestration(diagnostic: &Diagnostic) -> CliError {
     CliError::Orchestration {
         detail: diagnostic.message().to_owned(),
     }
+}
+
+/// Resolves `SwiftPM` dependency versions and writes `Package.resolved`
+/// (HM-51 scope: "hobereau resolve [--update pkg]"): the root
+/// `Package.swift` loads through the declarative parse (the dump
+/// fallback stays available), the solve runs through the §5.4 seam with
+/// `<root>/.hobereau/mirrors.json` applied to every fetch URL, and the
+/// v3 file writes atomically with the `computeResolvedFileOriginHash`
+/// origin hash. A valid pin is reused unless `--update` names its
+/// identity; `--offline` consumes the recorded pins with zero network.
+///
+/// # Errors
+///
+/// [`CliError::Orchestration`] when the manifest is unreadable, the
+/// solve fails (an unsatisfiable graph carries `HBR-0523`), or the
+/// resolved file cannot be written.
+pub fn resolve(
+    pipeline: &Pipeline,
+    update: &[String],
+    offline: bool,
+) -> CliResult<serde_json::Value> {
+    let root = pipeline.root.as_path();
+    let manifest_text = std::fs::read_to_string(root.join("Package.swift")).map_err(|error| {
+        CliError::Orchestration {
+            detail: format!("Package.swift is unreadable: {error}"),
+        }
+    })?;
+    let manifest = load_package_manifest(root, &pipeline.env, &pipeline.driver)?;
+    let mirrors_path = root.join(".hobereau").join("mirrors.json");
+    let mirrors = if mirrors_path.is_file() {
+        let text =
+            std::fs::read_to_string(&mirrors_path).map_err(|error| CliError::Orchestration {
+                detail: format!("mirrors.json is unreadable: {error}"),
+            })?;
+        MirrorsConfig::parse(&text).map_err(|error| orchestration(&error.diagnostic()))?
+    } else {
+        MirrorsConfig::default()
+    };
+    let pins = load_resolved(root)?;
+    let options = ResolveOptions {
+        mirrors: &mirrors,
+        offline,
+        pins: pins.as_ref(),
+        update,
+    };
+    let plan = resolve_package_graph(
+        &DriverBridge(Arc::clone(&pipeline.driver)),
+        &pipeline.env,
+        root,
+        &manifest,
+        &options,
+    )
+    .map_err(|error| orchestration(&error.diagnostic()))?;
+    // The origin-hash preimage: the root manifest text, then the root
+    // dependency locations (the recipe `Package.resolved` readers check).
+    let locations: Vec<String> = manifest
+        .dependencies
+        .iter()
+        .filter_map(|dependency| dependency.url.clone())
+        .collect();
+    let location_refs: Vec<&str> = locations.iter().map(String::as_str).collect();
+    let resolved =
+        PackageResolved::from_resolution(&plan, &[manifest_text.as_str()], &location_refs)
+            .map_err(|error| orchestration(&error.diagnostic()))?;
+    let bytes = resolved
+        .to_json_v3()
+        .map_err(|error| orchestration(&error.diagnostic()))?;
+    let resolved_path = root.join("Package.resolved");
+    write_atomic(&resolved_path, bytes.as_bytes()).map_err(|error| CliError::Orchestration {
+        detail: format!(
+            "Package.resolved is unwritable: {}",
+            error.diagnostic().message()
+        ),
+    })?;
+    let selections: Vec<serde_json::Value> = plan
+        .selections
+        .iter()
+        .map(|(identity, selection)| {
+            serde_json::json!({
+                "identity": identity,
+                "version": selection.version.as_ref().map(ToString::to_string),
+                "branch": selection.branch,
+                "revision": selection.revision,
+                "location": selection.location,
+            })
+        })
+        .collect();
+    Ok(serde_json::json!({
+        "command": "resolve",
+        "offline": offline,
+        "updated": update,
+        "wrote": "Package.resolved",
+        "resolved": selections,
+        "paths": plan.paths,
+    }))
 }
 
 #[cfg(test)]
