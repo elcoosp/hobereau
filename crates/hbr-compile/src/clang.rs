@@ -65,6 +65,18 @@ pub struct ClangCompilePlan<'a> {
     /// (`-fmodule-file=<name>=<path>`, repo-relative; HM-42 slice 3) —
     /// empty compiles without explicit module inputs.
     pub module_files: &'a [(String, String)],
+    /// The framework search directories the TU resolves frameworks through
+    /// (`-F<dir>`; HM-43 A2 — the VFS overlay's framework root lives under
+    /// the overlay directory) — empty searches no extra framework dir.
+    pub framework_dirs: &'a [String],
+    /// The VFS overlay file the TU loads (`-ivfsoverlay`, repo-relative;
+    /// HM-43 A2) — framework-style headers resolve through the overlay,
+    /// never through copies.
+    pub overlay: Option<&'a str>,
+    /// The swift module's generated `ObjC` interface header the TU includes
+    /// (repo-relative; HM-43 A1/A3) — its directory rides `-I` so the
+    /// `#import "…-Swift.h"` resolves at the phase-ordered compile.
+    pub swift_header: Option<&'a str>,
 }
 
 /// One `compile_commands.json` entry for editor integration and the BSP
@@ -162,6 +174,21 @@ pub fn clang_compile_argv(
     for path in words(plan.settings.get("HEADER_SEARCH_PATHS")) {
         argv.push(format!("-I{path}"));
     }
+    for dir in plan.framework_dirs {
+        argv.push(format!("-F{dir}"));
+    }
+    if let Some(overlay) = plan.overlay {
+        argv.push("-ivfsoverlay".to_owned());
+        argv.push(overlay.to_owned());
+    }
+    if let Some(header) = plan.swift_header
+        && let Some(dir) = Path::new(header)
+            .parent()
+            .and_then(|parent| parent.to_str())
+    {
+        argv.push("-I".to_owned());
+        argv.push(dir.to_owned());
+    }
     argv.extend(words(plan.settings.get("OTHER_CFLAGS")));
     let cxx_family = matches!(plan.language, "c++" | "objective-c++");
     if cxx_family {
@@ -246,6 +273,9 @@ mod tests {
                 settings: &BTreeMap::new(),
                 pch: None,
                 module_files: &[],
+                framework_dirs: &[],
+                overlay: None,
+                swift_header: None,
             },
         );
         assert_eq!(argv.first().map(String::as_str), Some("clang"));
@@ -253,6 +283,49 @@ mod tests {
         assert!(
             argv.iter()
                 .all(|a| !a.contains("/r") || a.starts_with("-f"))
+        );
+    }
+
+    #[test]
+    fn framework_overlay_and_swift_header_flags_land_in_synthesis_order() {
+        let argv = clang_compile_argv(
+            Path::new("/r"),
+            None,
+            ClangCompilePlan {
+                language: "objective-c",
+                source: "src/a.m",
+                output: "build/a.o",
+                dep_file: "build/a.d",
+                min_os: "13.0",
+                settings: &BTreeMap::new(),
+                pch: None,
+                module_files: &[],
+                framework_dirs: &["build/MyKit".to_owned()],
+                overlay: Some("build/MyKit/vfs.overlay.yaml"),
+                swift_header: Some("build/MyKit/MyKit-Swift.h"),
+            },
+        );
+        let pairs: Vec<(&String, &String)> = argv.windows(2).map(|w| (&w[0], &w[1])).collect();
+        assert!(
+            argv.iter().any(|a| a == "-Fbuild/MyKit"),
+            "the framework dir rides -F"
+        );
+        assert!(
+            pairs.iter().any(|(a, b)| a.as_str() == "-ivfsoverlay"
+                && b.as_str() == "build/MyKit/vfs.overlay.yaml"),
+            "the overlay rides -ivfsoverlay: {argv:?}"
+        );
+        assert!(
+            pairs
+                .iter()
+                .any(|(a, b)| a.as_str() == "-I" && b.as_str() == "build/MyKit"),
+            "the -Swift.h directory rides -I: {argv:?}"
+        );
+        assert!(
+            !argv
+                .iter()
+                .any(|a| a.contains("/r") && !a.starts_with("-f")),
+            "no checkout path outside the prefix maps"
         );
     }
 }
