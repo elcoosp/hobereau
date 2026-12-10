@@ -1,6 +1,7 @@
 //! The `hbr-compile` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0601`…`HBR-0617`, docs/ARCHITECTURE.md A.10; the swiftc factory
-//! is HM-25, the explicit-module scan HM-42).
+//! (`HBR-0601`…`HBR-0619`, docs/ARCHITECTURE.md A.10; the swiftc factory
+//! is HM-25, the explicit-module scan HM-42, the mixed-target lowering
+//! HM-43).
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -50,6 +51,10 @@ pub(crate) mod codes {
     /// `HBR-0618`: an SDK-external module the `@sdk` seam cannot cover
     /// (HM-42 slice 2; fail closed when no identity covers the module).
     pub const SDK_EXTERNAL_UNRESOLVED: u16 = 618;
+    /// `HBR-0619`: a mixed ObjC/Swift target the mixed lowering cannot
+    /// plan honestly (HM-43; fail closed — e.g. a bridging header without
+    /// swift sources).
+    pub const MIXED_TARGET_INVALID: u16 = 619;
 }
 
 /// Errors raised by `hbr-compile` while planning and running compile
@@ -183,6 +188,14 @@ pub enum CompileError {
         /// The module name and the uncovered path or probe failure.
         detail: String,
     },
+    /// A mixed ObjC/Swift target the HM-43 lowering cannot plan honestly:
+    /// e.g. a bridging header on a target without swift sources (fail
+    /// closed — never a silently unwired noun).
+    #[error("mixed target cannot be planned: {detail}")]
+    MixedTargetInvalid {
+        /// The target and the mismatch.
+        detail: String,
+    },
 }
 
 impl CompileError {
@@ -198,7 +211,7 @@ impl CompileError {
     /// builder met a non-swift module, `HBR-0615` unknown scan kind,
     /// `HBR-0616` conflicting module definitions, `HBR-0617` clang module
     /// without a recorded command line, `HBR-0618` an uncovered SDK
-    /// external.
+    /// external, `HBR-0619` an unplannable mixed target.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -207,6 +220,7 @@ impl CompileError {
             | CompileError::ModuleDefinitionConflict { .. }
             | CompileError::PcmCommandLineMissing { .. }
             | CompileError::SdkExternalUnresolved { .. } => hm42_diagnostic(self),
+            CompileError::MixedTargetInvalid { .. } => hm43_diagnostic(self),
             CompileError::KeyInvalid { .. }
             | CompileError::SourceUnsupported { .. }
             | CompileError::SettingUnresolved { .. }
@@ -385,6 +399,22 @@ fn hm42_diagnostic(error: &CompileError) -> (u16, String, String, String) {
     }
 }
 
+/// The HM-43 mixed-target diagnostic arm (`HBR-0619`).
+fn hm43_diagnostic(error: &CompileError) -> (u16, String, String, String) {
+    match error {
+        CompileError::MixedTargetInvalid { detail } => (
+            codes::MIXED_TARGET_INVALID,
+            format!("mixed target cannot be planned: {detail}"),
+            "make the target's mixed-language nouns agree (a bridging header needs swift \
+             sources; framework headers need declared headers) or drop the noun the target \
+             cannot carry (HM-43)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        _ => unreachable!("the pre-HM-43 variants map through their own diagnostic arms"),
+    }
+}
+
 /// Convenience alias for `hbr-compile` results.
 pub type CompileResult<T> = Result<T, CompileError>;
 
@@ -503,6 +533,12 @@ mod tests {
                     detail: "shared_core".to_owned(),
                 },
                 "HBR-0617",
+            ),
+            (
+                CompileError::MixedTargetInvalid {
+                    detail: "PlainKit has no swift sources".to_owned(),
+                },
+                "HBR-0619",
             ),
         ];
         for (error, code) in cases {
