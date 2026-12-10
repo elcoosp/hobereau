@@ -1327,6 +1327,13 @@ crate = "hbr-pbxproj"
 message = "input of {actual} bytes exceeds the {limit}-byte parse limit"
 remediation = "raise ParseLimits::max_size if the document is meant to be this large, or split the project into referenced sub-documents"
 
+[[diag]]
+code = "HBR-3101"
+name = "macro_package_untrusted"
+crate = "hbr-compile"
+message = "macro package {package} is not trusted"
+remediation = "add the package name to the [macros] trusted list in hobereau.toml; macro targets are deny-by-default and fail closed without the trust setting"
+
 # Data-driven crate-to-range ownership (HM-06 A3): validation reads the
 # crate-to-block table from this registry, never from hard-coded Rust.
 # Blocks are append-only allocations: extending one is a registry edit,
@@ -1459,3 +1466,12 @@ last = "HBR-1299"
 crate = "hbr-pbxproj"
 first = "HBR-3001"
 last = "HBR-3099"
+
+# Note (HM-44): the milestone front matter allocates hbr-compile the
+# "HBR-06xx+31xx" blocks. The second block 3101..3199 carries the macro
+# trust and plugin diagnostics (A.13/D11: macros are deny-by-default).
+# Append-only: nothing renumbered or reused.
+[[block]]
+crate = "hbr-compile"
+first = "HBR-3101"
+last = "HBR-3199"
