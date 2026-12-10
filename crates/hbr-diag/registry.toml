@@ -787,6 +787,26 @@ name = "trait_cycle"
 crate = "hbr-swiftpm"
 message = "package trait graph has a cycle: {detail}"
 remediation = "break the enabledTraits cycle named in the detail; traits compose acyclically"
+[[diag]]
+code = "HBR-0523"
+name = "resolution_conflict"
+crate = "hbr-swiftpm"
+message = "version resolution found a conflict: {detail}"
+remediation = "raise or align the requirements the derivation names so one version satisfies every dependent, or pin the graph in Package.resolved; the derivation chain names each conflicting requirement and its requirer"
+
+[[diag]]
+code = "HBR-0524"
+name = "resolve_requirement_invalid"
+crate = "hbr-swiftpm"
+message = "version requirement is invalid: {detail}"
+remediation = "declare the requirement as from:, upToNextMinor, exact, range, branch or revision; a dumped requirement must carry a known kind key and the manifest must stay inside the declarative subset"
+
+[[diag]]
+code = "HBR-0525"
+name = "resolve_config_invalid"
+crate = "hbr-swiftpm"
+message = "resolve configuration is invalid: {detail}"
+remediation = "check the mirrors.json schema version and the netrc block structure; both parse fail-closed and an unusable file is refused instead of ignored"
 
 [[diag]]
 code = "HBR-0601"
