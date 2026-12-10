@@ -429,6 +429,13 @@ impl CasStore {
             let Some((_, file)) = token.as_str().split_once('/') else {
                 continue;
             };
+            // Transient put files (`<digest>.hbr-tmp-<pid>-<n>`) are
+            // in-flight writes: the putting process renames or removes
+            // them atomically, so a sweep that meets one leaves it alone
+            // instead of racing the rename (the concurrent-put GC test).
+            if file.contains(".hbr-tmp-") {
+                continue;
+            }
             let path = self.root.join(token.as_path());
             match file.strip_suffix(".meta") {
                 Some(digest) => {
