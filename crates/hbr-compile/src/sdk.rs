@@ -225,6 +225,8 @@ mod tests {
             settings_stack: None,
             toolchain_plugins: Vec::new(),
             sdk,
+            link_backend: crate::flags::LinkBackend::Ld64,
+            toolchain_dir: None,
             env_path: "/usr/bin:/bin".to_owned(),
             platform: "macos".to_owned(),
             min_os: "13.0".to_owned(),
