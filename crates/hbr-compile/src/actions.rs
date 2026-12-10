@@ -57,6 +57,11 @@ pub struct CompileConfig {
     /// when `None`, the target's own settings layer is the stack (callers
     /// without a project compose via `hbr_model::target_settings_stack`).
     pub settings_stack: Option<hbr_model::SettingsStack>,
+    /// The toolchain-provided plugin executables discovered through the
+    /// toolchain model (HM-44 A4): every swift compile loads them through
+    /// `-external-plugin-path`; their absolute toolchain paths ride out of
+    /// the key side and their identity rides the toolchain fingerprint.
+    pub toolchain_plugins: Vec<crate::macros::ToolchainPlugin>,
     /// The constructed minimal `PATH` passed through the §6 scrubber.
     pub env_path: String,
     /// The canonical platform name (`"macos"`).
@@ -245,6 +250,10 @@ pub struct SwiftUnit {
     /// The VFS overlay the module compile loads (HM-43 A2), written before
     /// the invocation. `None` compiles without one.
     pub overlay: Option<OverlayFile>,
+    /// The built macro plugins the module loads (`-load-plugin-executable`,
+    /// HM-44 A1): their action keys ride the module key (constructive
+    /// trace) and their ids are graph deps. Empty compiles without them.
+    pub macro_plugins: Vec<crate::macros::MacroPluginInput>,
 }
 
 /// A clang compile action (`HBR` domain `clang`, HM-24): invokes the
@@ -663,7 +672,11 @@ fn read_output(root: &Path, out_path: &Path) -> Result<Vec<u8>, Diagnostic> {
 
 /// The key-affecting settings every compile key carries, so module identity
 /// and platform stay in the preimage even if an argv flag ever changes.
-fn base_settings(module_name: &str, platform: &str, min_os: &str) -> BTreeMap<String, String> {
+pub(crate) fn base_settings(
+    module_name: &str,
+    platform: &str,
+    min_os: &str,
+) -> BTreeMap<String, String> {
     BTreeMap::from([
         ("module".to_owned(), module_name.to_owned()),
         ("platform".to_owned(), platform.to_owned()),
@@ -675,7 +688,7 @@ fn base_settings(module_name: &str, platform: &str, min_os: &str) -> BTreeMap<St
 /// /`HBR-0005` to `HBR-0601` (the input is unreadable at plan time). The
 /// preimage consumes the typed [`Digest`] (HM-04: `Digest` is the public
 /// type; the HM-09 TLV preimage encodes the raw 32 bytes).
-fn digest_input(root: &Path, token: &PathToken) -> CompileResult<Digest> {
+pub(crate) fn digest_input(root: &Path, token: &PathToken) -> CompileResult<Digest> {
     StatCache::new()
         .digest(root, token)
         .map_err(|e| CompileError::SourceUnreadable {
@@ -993,6 +1006,8 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
             num_threads: unit.num_threads,
             explicit_modules: unit.module_map.is_some(),
             bridging_header: unit.bridging_header.as_deref(),
+            macro_plugins: &unit.macro_plugins,
+            toolchain_plugins: &config.toolchain_plugins,
         },
     )?;
     // HM-43 A2: the VFS overlay's framework root lives under the overlay
@@ -1019,11 +1034,26 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
     // (the module table's deterministic outputs) and their keys ride the
     // TU key (A1's TU half).
     push_module_inputs(&mut argv, &mut settings, &unit.module_inputs);
+    // HM-44 A1: the macro plugins' keys ride the module key (constructive
+    // trace — a macro source edit invalidates exactly the dependents) and
+    // the macro builds are graph deps.
+    let mut deps = unit
+        .module_inputs
+        .iter()
+        .map(|module| {
+            ActionId::new(format!("module:{}", module.name)).expect("module ids are valid")
+        })
+        .collect::<Vec<_>>();
+    push_macro_plugins(&mut settings, &mut deps, &unit.macro_plugins);
     for source in &unit.sources {
         argv.push(source.clone());
     }
 
-    let key_side = key_argv(&argv, &["-sdk"], root);
+    // The key side drops the `-sdk` pair (SDK identity rides the
+    // fingerprint) and the `-external-plugin-path` pairs (toolchain paths
+    // out of preimage reach — their identity rides the toolchain
+    // fingerprint, HM-44 A4).
+    let key_side = key_argv(&argv, &["-sdk", "-external-plugin-path"], root);
     let key = build_key(config, Domain::Swiftc, &key_side, inputs, settings)?;
     let rewriter = KeyRewriter::new(root);
     let normalized = rewriter
@@ -1042,13 +1072,6 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
     // output — the same function of the settings the argv's
     // `-emit-objc-header-path` rides.
     let objc_header = crate::swift::objc_interface_header_path(&unit.module_name, &unit.settings);
-    let deps = unit
-        .module_inputs
-        .iter()
-        .map(|module| {
-            ActionId::new(format!("module:{}", module.name)).expect("module ids are valid")
-        })
-        .collect();
     Ok(SwiftcAction {
         id,
         key,
@@ -1087,6 +1110,25 @@ fn push_module_inputs(
         argv.push("-Xcc".to_owned());
         argv.push(format!("-fmodule-file={}={}", module.name, module.file));
         settings.insert(format!("dep:{}", module.name), module.key.to_string());
+    }
+}
+
+/// The `dep:macro:<module>` key settings and the `macro:<module>` graph
+/// deps of one swift TU's loaded macro plugins (HM-44 A1: the constructive
+/// trace over the macro executables — a macro source edit moves the
+/// macro's key, which moves exactly the dependents' keys; ADR-0019 keys on
+/// identity, never the binary bytes).
+fn push_macro_plugins(
+    settings: &mut BTreeMap<String, String>,
+    deps: &mut Vec<ActionId>,
+    plugins: &[crate::macros::MacroPluginInput],
+) {
+    for plugin in plugins {
+        settings.insert(
+            format!("dep:macro:{}", plugin.module),
+            plugin.key.to_string(),
+        );
+        deps.push(ActionId::new(format!("macro:{}", plugin.module)).expect("module ids are valid"));
     }
 }
 
@@ -1853,6 +1895,7 @@ mod tests {
             sdk_root: None,
             sdk: None,
             settings_stack: None,
+            toolchain_plugins: Vec::new(),
             env_path: "/usr/bin:/bin".to_owned(),
             platform: "macos".to_owned(),
             min_os: "13.0".to_owned(),
@@ -1872,6 +1915,7 @@ mod tests {
                 module_inputs: Vec::new(),
                 bridging_header: None,
                 overlay: None,
+                macro_plugins: Vec::new(),
             },
         )
         .expect("unit builds");
