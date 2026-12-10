@@ -873,6 +873,13 @@ message = "sdk external module is unresolved: {detail}"
 remediation = "probe the SDK with hbr-toolchain and pass it in the compile config, or regenerate the scan with a current swift toolchain (HM-42); a path covered by neither the worktree root nor the probed SDK root refuses the run"
 
 [[diag]]
+code = "HBR-0619"
+name = "mixed_target_invalid"
+crate = "hbr-compile"
+message = "mixed target cannot be planned: {detail}"
+remediation = "make the target's mixed-language nouns agree (a bridging header needs swift sources; framework headers need declared headers) or drop the noun the target cannot carry (HM-43)"
+
+[[diag]]
 code = "HBR-0701"
 name = "request_invalid"
 crate = "hbr-link"
