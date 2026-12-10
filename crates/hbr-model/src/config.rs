@@ -78,7 +78,7 @@ struct KeySpec {
     default: Option<&'static str>,
 }
 
-const KNOWN_KEYS: [KeySpec; 10] = [
+const KNOWN_KEYS: [KeySpec; 11] = [
     KeySpec {
         key: "project.name",
         kind: ConfigKind::Text,
@@ -128,6 +128,11 @@ const KNOWN_KEYS: [KeySpec; 10] = [
         key: "build.jobs",
         kind: ConfigKind::Integer,
         default: Some("0"),
+    },
+    KeySpec {
+        key: "macros.trusted",
+        kind: ConfigKind::List,
+        default: Some(""),
     },
 ];
 
@@ -702,6 +707,7 @@ pub fn config_json_schema() -> serde_json::Value {
             "link": section("link", &[]),
             "cache": section("cache", &[]),
             "build": section("build", &[]),
+            "macros": section("macros", &[]),
             "targets": reserved(),
             "destinations": reserved(),
             "signing": reserved(),
