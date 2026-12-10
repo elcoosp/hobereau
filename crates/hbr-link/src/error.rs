@@ -454,19 +454,21 @@ fn hm27_parts(error: &LinkError) -> (u16, String, &'static str, String) {
         LinkError::TimeJsonInvalid { detail } => (
             codes::PGR_TIME_JSON_INVALID,
             format!("pgr --time-json output is invalid: {detail}"),
-            "the pgr --time-json face is the compact single-line rows/notes interchange \
-             (phase token, detail kind, wall time in whole microseconds, permille share; \
-             peregrine README M58); re-run the link to regenerate it and check the pgr \
-             version against peregrine.lock",
+            "the pgr --time-json face is the recorded single-line interchange (phases[] rows \
+             carrying a phase token, a detail object whose kind names the detail, the wall \
+             time in whole microseconds as elapsed_us, then emit_us/total_us and notes[]; \
+             pinned by the recorded real golden); re-run the link to regenerate it and check \
+             the pgr version against peregrine.lock",
             detail.clone(),
         ),
         LinkError::DependencyInfoInvalid { detail } => (
             codes::DEPENDENCY_INFO_INVALID,
             format!("the -dependency_info record is invalid: {detail}"),
-            "the record is the ld64-family opcode layout peregrine documents (rows sorted \
-             by opcode and path; 0x00 linker version, 0x10 inputs, 0x11 missing, 0x40 \
-             outputs); re-run the link to regenerate it and check the pgr version against \
-             peregrine.lock",
+            "the record is the recorded ld64-family opcode layout (the 0x00 linker-version \
+             row leading with its NUL-terminated string, then the (opcode, path, NUL) rows \
+             sorted by opcode and path; 0x10 inputs, 0x11 missing, 0x40 outputs; pinned by \
+             the recorded real golden); re-run the link to regenerate it and check the pgr \
+             version against peregrine.lock",
             detail.clone(),
         ),
         LinkError::PeregrinePinDrift { detail } => (
