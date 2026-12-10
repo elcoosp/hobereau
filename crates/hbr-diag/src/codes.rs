@@ -585,6 +585,24 @@ pub const SWIFTPM_TRAIT_CYCLE: u16 = 522;
 /// The message template of `HBR-0522` from the registry.
 pub const SWIFTPM_TRAIT_CYCLE_MESSAGE: &str = "package trait graph has a cycle: {detail}";
 
+/// `HBR-0523` message template.
+pub const SWIFTPM_RESOLUTION_CONFLICT: u16 = 523;
+/// The message template of `HBR-0523` from the registry.
+pub const SWIFTPM_RESOLUTION_CONFLICT_MESSAGE: &str =
+    "version resolution found a conflict: {detail}";
+
+/// `HBR-0524` message template.
+pub const SWIFTPM_RESOLVE_REQUIREMENT_INVALID: u16 = 524;
+/// The message template of `HBR-0524` from the registry.
+pub const SWIFTPM_RESOLVE_REQUIREMENT_INVALID_MESSAGE: &str =
+    "version requirement is invalid: {detail}";
+
+/// `HBR-0525` message template.
+pub const SWIFTPM_RESOLVE_CONFIG_INVALID: u16 = 525;
+/// The message template of `HBR-0525` from the registry.
+pub const SWIFTPM_RESOLVE_CONFIG_INVALID_MESSAGE: &str =
+    "resolve configuration is invalid: {detail}";
+
 /// `HBR-0601` message template.
 pub const COMPILE_INPUT_UNREADABLE: u16 = 601;
 /// The message template of `HBR-0601` from the registry.
