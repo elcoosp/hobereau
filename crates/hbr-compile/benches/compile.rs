@@ -78,6 +78,8 @@ fn bench_clang_key_build(c: &mut Criterion) {
         sdk: None,
         settings_stack: None,
         toolchain_plugins: Vec::new(),
+        link_backend: hbr_compile::LinkBackend::Ld64,
+        toolchain_dir: None,
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
@@ -156,8 +158,10 @@ fn bench_clang_argv_synthesis(c: &mut Criterion) {
                     framework_dirs: &[],
                     overlay: None,
                     swift_header: None,
+                    link_backend: hbr_compile::LinkBackend::Ld64,
                 },
-            );
+            )
+            .expect("argv synthesizes");
             assert!(argv.len() > 20);
         });
     });
@@ -185,6 +189,8 @@ fn bench_swift_key_build(c: &mut Criterion) {
         sdk: None,
         settings_stack: None,
         toolchain_plugins: Vec::new(),
+        link_backend: hbr_compile::LinkBackend::Ld64,
+        toolchain_dir: None,
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
