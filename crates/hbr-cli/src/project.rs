@@ -162,6 +162,7 @@ fn default_manifest() -> Manifest {
             verify: false,
         },
         build: hbr_model::BuildSection { jobs: 0 },
+        macros: hbr_model::MacrosSection::default(),
         targets: None,
         destinations: None,
         signing: None,
