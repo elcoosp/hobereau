@@ -1,3 +1,142 @@
+# STATUS.md — hobereau handoff (session of 2026-12-10, thirty-eighth session)
+
+> Session thirty-eight summary: **HM-52 shipped whole in one session —
+> the S7 spike (ADR-0021: generated SBPL profiles behind the ToolDriver
+> seam) plus all four pins: the deny-by-default trust decision naming the
+> phase and `scripts.mode` (A1), the CAS-cached declared-mode script
+> action with CAS replay (A2, invocation-counter + a REAL /bin/sh lane),
+> the deterministic sandbox profile golden denying network and
+> undeclared writes (A3), and the digest-keyed trust store that an
+> edited script loses (A4) — the new `hbr-trust` crate (workspace
+> member) with the HBR-28xx registry block.**
+
+**HM-52 `trust_scripts`** (`milestones/HM-52.md`, `crates: [hbr-trust]`,
+`depends_on: [HM-07, HM-18, HM-13]` — re-verified IN CODE: HM-07 via
+`crates/hbr-exec/src/driver.rs:17` `pub trait ToolDriver`; HM-13 via
+`crates/hbr-graph/src/lib.rs` (the `ActionGraph`/`Scheduler` module docs
+name HM-13); HM-18 via `crates/hbr-model/src/phase.rs`
+(`ScriptPhase`/`ScriptRule` records, the v1 fail-closed fence
+`ensure_execution_allowed` → `HBR-0419`) and `crates/hbr-model/src/config.rs`
+(`KNOWN_KEYS`, ROADMAP L105 maps hbr-model → HM-18). Spot-checks: HM-29
+(`crates/hbr-bundle/src/assemble.rs:310` `pub fn assemble_cached`) and
+HM-50 (`crates/hbr-swiftpm/src/manifest.rs:946` `pub fn parse_manifest`)
+pass. PHASE 0 was a no-op: the scoreboard is already ratcheted through
+HM-51 (48 done, 39/40/42 partial hardware-gated with ONLY T3 halves —
+blocked-external, nightly CI wired).
+
+**Slices shipped** (RED-first, each green before the next): S0 the spike
+— `docs/adr/0021-sandbox-technology-for-scripts.md` (S7: GO on generated
+SBPL profiles applied through `sandbox-exec -p` ARGV WRAPPING inside the
+existing `hbr_exec::ToolDriver` seam — never a second spawn site —
+Linux/T2 runs the same decision machinery unwrapped, violations reported
+from the captured stderr with the denied path where obtainable; the ADR
+also adds the A.5 edges `hbr-trust <- diag, exec, model, fs, cas` the A2
+CAS replay requires). S1 (A1): `crates/hbr-trust/src/decision.rs::decide_phase`
+/`decide_rule` — deny is the default and refuses `HBR-2801` naming the
+phase (`decision.rs::phase_label`, unnamed form included) and the
+setting; the new `scripts.mode` config key (additive, `hbr-model`
+`KNOWN_KEYS` 12 keys, schema default `"deny"`, `manifest.rs::ScriptsSection`);
+`.xcfilelist` phases refuse in declared mode with `HBR-2806` (P2
+workaround named). S2 (A2): `crates/hbr-trust/src/action.rs::run_declared`
+— the `Domain::Script` preimage (`KeyBuilder`: tool fingerprint +
+`script.digest` setting + declared input digests + `env.*` settings +
+`sandbox.profile` digest), consult → `OutputManifest::replay` from the
+real `CasStore`/`ActionCache`, miss → run through the ToolDriver seam →
+outputs hashed/put/manifested; invocation-counter pinned (FakeDriver
+lane + a REAL `hbr_exec::RealDriver` + host `/bin/sh` lane whose in-script
+counter file stays at 1 across the hit); `always_out_of_date`
+(`ScriptSpec.always_out_of_date`, lowered from the additive
+`ScriptPhase.always_out_of_date` field in `crates/hbr-pbxproj/src/lower.rs::shell_script`)
+never consults and never keys. S3 (A3): `crates/hbr-trust/src/profile.rs::SandboxPolicy::render`
+— the deterministic SBPL spine (deny default → runtime floor + declared
+reads → declared writes → `deny network*` LAST, later rules win in
+SBPL), golden `tests/golden/script_profile_v1.txt`; `wrap_argv` is the
+`-p` wrapper (macOS cfg; Linux T2 unwrapped); `crates/hbr-trust/src/violation.rs::scan_stderr`
+reports the denied path where obtainable (`HBR-2802`, honest "denied
+path not reported" otherwise). S4 (A4): `crates/hbr-trust/src/trust_store.rs`
+— TOML store (`schema_version = 1`, `[[entry]] digest/note`, atomic
+write) keyed by `TrustStore::script_digest` (domain-separated BLAKE3
+`hbr-trust/script-v1`); editing the script revokes trust (pinned);
+corrupt store → `HBR-2805`. Registry `HBR-2801..2808` appended in the
+new `hbr-trust` HBR-28xx block (ascending position after HBR-1204) +
+`cargo xtask codegen` (225 constants).
+
+**Gates**: `cargo xtask gates` all green (G0-G7, exactly CI; zero
+warnings; `CARGO_INCREMENTAL=0`); the no-allow/expect grep is clean;
+workspace tests green (hbr-trust: 14 lib + 6 pins, including the real-seam
+lane; hbr-model 41+7+29+… green after the additive schema golden refresh
+`tests/golden/config_schema_v1.json` via `HBR_UPDATE_GOLDENS=1`); the
+G6 `-D warnings` doc build is clean; example
+`crates/hbr-trust/examples/script_sandbox.rs` runs the deny → profile →
+cached-run → trust-revoke chain end-to-end (exit 0) with zero real tool
+spawns on Linux.
+
+**NOT-RUN**: the real `sandbox-exec` enforcement run (macOS CI T3 — the
+wrapper is `cfg(target_os = "macos")`; the profile TEXT is
+Linux-golden-tested); real network lanes (FENCE: no network allowances).
+NOTHING is faked-as-real: the A2 caching lanes ride the REAL
+`CasStore`/`ActionCache`/`ToolDriver` seams, one of them spawning the
+real host shell.
+
+Drift: ADR-0021 adds the `fs`/`cas` A.5 edges for hbr-trust (the A2 pin
+cannot be real over `diag, exec, model` alone) — the A.5 table TEXT is
+amended by the next docs milestone (C.8; the PR carries the note); the
+profile's runtime floor allows `/usr/lib`, `/usr/bin`, `/bin`, `/sbin`,
+`/System`, `/private/var/db/dyld` reads (the interpreter/dyld floor every
+seatbelt profile grants; undeclared writes and network stay denied);
+trusted scripts run unsandboxed by design (sandboxing trusted entries is
+future scope); `scripts.mode` gets no `HBR_*` env mapping this milestone
+(`macros.trusted` precedent).
+
+Gotchas for the next session: (1) the trust store note is escaped only
+for `"` and `\` — TOML basic strings; keep notes ASCII-simple; (2)
+`SandboxPolicy::render` bakes `root` into absolute subpaths at spawn time
+— the KEY never carries them (only `sandbox.profile` digest); (3) the
+registry's ascending-order validation rejects out-of-order diag entries
+— new blocks insert at their numeric position, not at the file end
+(HBR-2801..2808 sit after HBR-1204); (4) `Domain::Script`/`Plugin`
+existed since HM-09 — no domain change was needed; (5) `decide_*` takes
+`Option<&TrustStore>` — pass the loaded store for trusted mode, `None`
+is an honest untrusted state; (6) the `ship validate` union check wants
+exactly one [[commit]] per dirty file — status.md's refresh is part of
+the set.
+
+## Explicitly left undone (next milestones)
+
+- HM-54 is next and eligible (`depends_on` per its front matter — check
+  it in the recon step; HM-53 depends on the hardware-gated HM-42 T3
+  halves and stays blocked-external).
+- The A.5 table text amendment for `hbr-trust <- diag, exec, model, fs,
+  cas` (docs milestone; ADR-0021 carries the decision).
+- A real seatbelt capture (a macOS CI T3 run of `wrap_argv` against
+  `/bin/sh`) would turn the violation scan into recorded evidence.
+- Milestone front-matter drift untouched per C.8: HM-52 was flipped in
+  this session; HM-39/40/42 stay `partial` (hardware-gated T3 only).
+
+## Where the next session should start
+
+1. Set `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `ROADMAP.md` Part C, then
+   `milestones/HM-54.md` fully, then `crates/hbr-cli/src/` +
+   `crates/hbr-import/` (the import noun may need the named-but-missing
+   crate — creating it IS the work). Inventory what exists vs HM-54's
+   pins (quote each pin verbatim and mark done/partial/missing first).
+2. First micro-step (TDD red): create the HM-54 pins test quoting the
+   milestone's pins; the not-yet-implemented ones must fail before any
+   change lands.
+3. Registry: hbr-trust's next codes continue the 28xx block at HBR-2809;
+   `grep -c MESSAGE crates/hbr-diag/src/codes.rs` = 225 constants.
+4. Gates before handoff: fmt, clippy pedantic (`-D warnings -W
+   clippy::pedantic`), `cargo test --workspace --all-features`,
+   `cargo test --workspace --benches`, the allow/expect grep, the `-D
+   warnings` doc build, `cargo +1.90 check --workspace --all-targets`,
+   `cargo deny check licenses bans`, `cargo xtask docs-check`, run every
+   touched example once. Leave the tree dirty; refresh `ship.toml` (one
+   [[commit]] per dirty file, `base_commit` = `git rev-parse HEAD`),
+   `.github/pr-body.md`, and this file. Zip = full tracked tree +
+   explicit untracked enumeration (never
+   `git ls-files --others --exclude-standard` alone).
+
 # STATUS.md — hobereau handoff (session of 2026-12-10, thirty-seventh session)
 
 > Session thirty-seven summary: **HM-51 shipped whole in one session —
