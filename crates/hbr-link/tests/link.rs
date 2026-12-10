@@ -51,6 +51,7 @@ fn request(_root: &Path, output_rel: &str) -> LinkRequest {
         dependency_info: None,
         output: PathBuf::from(output_rel),
         flags: LinkFlags::empty(),
+        mergeable_libraries: false,
     }
 }
 
