@@ -1,0 +1,24 @@
+[package]
+name = "hbr-import"
+description = "Legacy ecosystem import for hobereau: project detection, the unsupported-feature registry and the deterministic import report with its readiness score (HM-54)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hbr-diag = { path = "../hbr-diag" }
+hbr-model = { path = "../hbr-model" }
+hbr-pbxproj = { path = "../hbr-pbxproj" }
+hbr-swiftpm = { path = "../hbr-swiftpm" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+hbr-fixtures = { path = "../hbr-fixtures" }
