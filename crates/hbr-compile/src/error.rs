@@ -55,6 +55,10 @@ pub(crate) mod codes {
     /// plan honestly (HM-43; fail closed — e.g. a bridging header without
     /// swift sources).
     pub const MIXED_TARGET_INVALID: u16 = 619;
+    /// `HBR-3101`: a macro target's package is not listed in the `[macros]`
+    /// `trusted` manifest setting (HM-44 A3; A.13/D11 deny-by-default —
+    /// the plan refuses before any action exists).
+    pub const MACRO_PACKAGE_UNTRUSTED: u16 = 3101;
 }
 
 /// Errors raised by `hbr-compile` while planning and running compile
@@ -196,6 +200,14 @@ pub enum CompileError {
         /// The target and the mismatch.
         detail: String,
     },
+    /// A macro target whose package is not listed in the `[macros]`
+    /// `trusted` manifest setting (HM-44 A3; A.13/D11 deny-by-default —
+    /// the plan refuses before any action exists, never a silent skip).
+    #[error("macro package is not trusted: {package}")]
+    MacroPackageUntrusted {
+        /// The untrusted package name.
+        package: String,
+    },
 }
 
 impl CompileError {
@@ -211,7 +223,8 @@ impl CompileError {
     /// builder met a non-swift module, `HBR-0615` unknown scan kind,
     /// `HBR-0616` conflicting module definitions, `HBR-0617` clang module
     /// without a recorded command line, `HBR-0618` an uncovered SDK
-    /// external, `HBR-0619` an unplannable mixed target.
+    /// external, `HBR-0619` an unplannable mixed target, `HBR-3101` a
+    /// macro package outside the `[macros]` `trusted` list.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -221,6 +234,7 @@ impl CompileError {
             | CompileError::PcmCommandLineMissing { .. }
             | CompileError::SdkExternalUnresolved { .. } => hm42_diagnostic(self),
             CompileError::MixedTargetInvalid { .. } => hm43_diagnostic(self),
+            CompileError::MacroPackageUntrusted { .. } => hm44_diagnostic(self),
             CompileError::KeyInvalid { .. }
             | CompileError::SourceUnsupported { .. }
             | CompileError::SettingUnresolved { .. }
@@ -415,6 +429,25 @@ fn hm43_diagnostic(error: &CompileError) -> (u16, String, String, String) {
     }
 }
 
+/// The HM-44 macro-trust diagnostic arm (`HBR-3101`).
+fn hm44_diagnostic(error: &CompileError) -> (u16, String, String, String) {
+    match error {
+        CompileError::MacroPackageUntrusted { package } => (
+            codes::MACRO_PACKAGE_UNTRUSTED,
+            format!(
+                "macro package {package} is not listed in the [macros] trusted setting; \
+                 macro targets are deny-by-default and fail closed"
+            ),
+            "add the package name to the [macros] trusted list in hobereau.toml; macro \
+             executables load as compiler plugins and need the explicit trust setting (HM-44 \
+             A3, A.13/D11)"
+                .to_owned(),
+            package.clone(),
+        ),
+        _ => unreachable!("the pre-HM-44 variants map through their own diagnostic arms"),
+    }
+}
+
 /// Convenience alias for `hbr-compile` results.
 pub type CompileResult<T> = Result<T, CompileError>;
 
@@ -539,6 +572,12 @@ mod tests {
                     detail: "PlainKit has no swift sources".to_owned(),
                 },
                 "HBR-0619",
+            ),
+            (
+                CompileError::MacroPackageUntrusted {
+                    package: "UntrustedPkg".to_owned(),
+                },
+                "HBR-3101",
             ),
         ];
         for (error, code) in cases {
