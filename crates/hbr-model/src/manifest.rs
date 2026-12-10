@@ -147,6 +147,25 @@ pub struct MacrosSection {
     pub trusted: Vec<String>,
 }
 
+/// The `[scripts]` section (HM-52, additive): the script trust policy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScriptsSection {
+    /// The trust mode for shell-script phases and build rules:
+    /// `deny` (default), `declared` (sandboxed with declared IO, cached)
+    /// or `trusted` (digest allowlisted). Unknown values fail closed in
+    /// the trust model (`HBR-2807`).
+    pub mode: String,
+}
+
+impl Default for ScriptsSection {
+    /// `deny` — the fail-closed default (HM-52 A1).
+    fn default() -> Self {
+        ScriptsSection {
+            mode: "deny".to_owned(),
+        }
+    }
+}
+
 /// The `[compile]` section (HM-46, additive): the compile-stage policy.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CompileSection {
@@ -189,6 +208,8 @@ pub struct Manifest {
     pub build: BuildSection,
     /// The `[macros]` trust policy (HM-44), defaulting to deny-all.
     pub macros: MacrosSection,
+    /// The `[scripts]` trust policy (HM-52, additive), defaulting to deny.
+    pub scripts: ScriptsSection,
     /// The `[compile]` policy (HM-46, additive), defaulting to off.
     pub compile: CompileSection,
     /// The reserved `[targets]` table (HM-70 owns the semantics).
@@ -212,6 +233,7 @@ struct ManifestToml {
     cache: CacheToml,
     build: BuildToml,
     macros: Option<MacrosToml>,
+    scripts: Option<ScriptsToml>,
     compile: Option<CompileToml>,
 }
 
@@ -254,6 +276,12 @@ struct BuildToml {
 #[serde(default)]
 struct MacrosToml {
     trusted: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ScriptsToml {
+    mode: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -346,6 +374,12 @@ impl Manifest {
                     .and_then(|macros| macros.trusted)
                     .unwrap_or_default(),
             },
+            scripts: ScriptsSection {
+                mode: raw
+                    .scripts
+                    .and_then(|scripts| scripts.mode)
+                    .unwrap_or_else(|| "deny".to_owned()),
+            },
             compile: CompileSection {
                 swift: SwiftCompileSection {
                     incremental: match raw
@@ -432,6 +466,10 @@ impl Manifest {
         entries.insert(
             "macros.trusted".to_owned(),
             ConfigValue::List(self.macros.trusted.clone()),
+        );
+        entries.insert(
+            "scripts.mode".to_owned(),
+            ConfigValue::Text(self.scripts.mode.clone()),
         );
         if let Some(incremental) = self.compile.swift.incremental {
             entries.insert(
