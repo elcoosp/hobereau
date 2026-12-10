@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use hbr_exec::ToolDriver;
 use hbr_fixtures::{
-    FakeDriver, FixtureSet, ScriptStep, macho_object, macho_object_with_linker_options,
+    FakeDriver, FixtureSet, ScriptStep, macho_object_with_linker_options, macho_object_with_symbols,
 };
 use hbr_fs::PathToken;
 use hbr_link::{
@@ -210,7 +210,7 @@ fn demo_session_gate(root: &Path, fx: &FixtureSet) {
         ),
         ScriptStep::new(
             &[pgr.display().to_string().as_str(), "--version"],
-            hbr_exec::ToolResponse::plain(0, b"pgr 1.2.3 (peregrine)\n".to_vec(), Vec::new()),
+            hbr_exec::ToolResponse::plain(0, b"pgr (Peregrine) 0.22.0\n".to_vec(), Vec::new()),
         ),
         ScriptStep::new(
             &[
@@ -222,7 +222,7 @@ fn demo_session_gate(root: &Path, fx: &FixtureSet) {
         )
         .creates(
             root.join("build/probe/peregrine/linked.out"),
-            macho_object(b"probe link bytes").expect("fixture fits"),
+            macho_object_with_symbols(b"probe link bytes").expect("fixture fits"),
         ),
         ScriptStep::new(
             &[ld.display().to_string().as_str(), "-o", "build/bin/app"],
@@ -230,7 +230,7 @@ fn demo_session_gate(root: &Path, fx: &FixtureSet) {
         )
         .creates(
             root.join("build/bin/app"),
-            macho_object(b"fallback link bytes").expect("fixture fits"),
+            macho_object_with_symbols(b"fallback link bytes").expect("fixture fits"),
         ),
     ]));
     let journal = hbr_events::Journal::open(
@@ -277,7 +277,7 @@ fn main() {
 
     // The demo object bytes: a plain object and an autolink-carrying one
     // (a real LC_LINKER_OPTION command, parsed for real by the scan).
-    let plain = macho_object(b"example plain object").expect("fixture fits");
+    let plain = macho_object_with_symbols(b"example plain object").expect("fixture fits");
     let autolink =
         macho_object_with_linker_options(&["-framework", "ExampleKit"]).expect("fixture fits");
     std::fs::write(root.join("build/obj/plain.o"), &plain).expect("object written");
