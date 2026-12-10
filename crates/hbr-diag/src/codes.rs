@@ -799,6 +799,29 @@ pub const LINK_CPUTYPE_UNSUPPORTED: u16 = 718;
 /// The message template of `HBR-0718` from the registry.
 pub const LINK_CPUTYPE_UNSUPPORTED_MESSAGE: &str = "the Mach-O cputype is unsupported: {detail}";
 
+/// `HBR-0719` message template.
+pub const LINK_DSYM_UUID_MISMATCH: u16 = 719;
+/// The message template of `HBR-0719` from the registry.
+pub const LINK_DSYM_UUID_MISMATCH_MESSAGE: &str =
+    "the dSYM dwarf UUID does not match the binary's: {detail}";
+
+/// `HBR-0720` message template.
+pub const LINK_DSYM_PREFIX_LEAK: u16 = 720;
+/// The message template of `HBR-0720` from the registry.
+pub const LINK_DSYM_PREFIX_LEAK_MESSAGE: &str =
+    "the checkout root appears inside the dSYM: {detail}";
+
+/// `HBR-0721` message template.
+pub const LINK_DSYM_DEBUG_MAP_MISSING: u16 = 721;
+/// The message template of `HBR-0721` from the registry.
+pub const LINK_DSYM_DEBUG_MAP_MISSING_MESSAGE: &str =
+    "the linker backend emits no debug map: {detail}";
+
+/// `HBR-0722` message template.
+pub const LINK_STRIP_REQUEST_INVALID: u16 = 722;
+/// The message template of `HBR-0722` from the registry.
+pub const LINK_STRIP_REQUEST_INVALID_MESSAGE: &str = "the strip request is invalid: {detail}";
+
 /// `HBR-0801` message template.
 pub const BUNDLE_PLAN_INVALID: u16 = 801;
 /// The message template of `HBR-0801` from the registry.
@@ -860,6 +883,30 @@ pub const BUNDLE_PLIST_FILE_INVALID_MESSAGE: &str = "the Info.plist input is inv
 pub const BUNDLE_BUNDLE_CACHE_UNUSABLE: u16 = 812;
 /// The message template of `HBR-0812` from the registry.
 pub const BUNDLE_BUNDLE_CACHE_UNUSABLE_MESSAGE: &str = "the cached bundle is unusable: {detail}";
+
+/// `HBR-0813` message template.
+pub const BUNDLE_EMBED_INSTALL_NAME_UNRESOLVED: u16 = 813;
+/// The message template of `HBR-0813` from the registry.
+pub const BUNDLE_EMBED_INSTALL_NAME_UNRESOLVED_MESSAGE: &str =
+    "embed install name is unresolved: {detail}";
+
+/// `HBR-0814` message template.
+pub const BUNDLE_EMBED_SOURCE_UNREADABLE: u16 = 814;
+/// The message template of `HBR-0814` from the registry.
+pub const BUNDLE_EMBED_SOURCE_UNREADABLE_MESSAGE: &str =
+    "the embed source framework is unreadable: {detail}";
+
+/// `HBR-0815` message template.
+pub const BUNDLE_STDLIB_POLICY_INVALID: u16 = 815;
+/// The message template of `HBR-0815` from the registry.
+pub const BUNDLE_STDLIB_POLICY_INVALID_MESSAGE: &str =
+    "the swift-stdlib policy is invalid: {detail}";
+
+/// `HBR-0816` message template.
+pub const BUNDLE_RESOURCE_BUNDLE_INVALID: u16 = 816;
+/// The message template of `HBR-0816` from the registry.
+pub const BUNDLE_RESOURCE_BUNDLE_INVALID_MESSAGE: &str =
+    "the SwiftPM resource bundle is invalid: {detail}";
 
 /// `HBR-0901` message template.
 pub const CLI_MANIFEST_INVALID: u16 = 901;
