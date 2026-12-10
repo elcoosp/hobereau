@@ -747,6 +747,48 @@ message = "duplicate resource rule: {detail}"
 remediation = "declare each file under exactly one resource rule; nested declarations inside an already-declared directory are duplicates"
 
 [[diag]]
+code = "HBR-0517"
+name = "binary_checksum_mismatch"
+crate = "hbr-swiftpm"
+message = "binary target checksum mismatch: {detail}"
+remediation = "verify the artifact source is the one the declared checksum names and re-download; the mismatched archive is refused instead of extracted"
+
+[[diag]]
+code = "HBR-0518"
+name = "binary_artifact_invalid"
+crate = "hbr-swiftpm"
+message = "binary target artifact is invalid: {detail}"
+remediation = "declare a checksum of 64 hexadecimal SHA-256 characters, point path: at an existing .xcframework directory, or re-export and re-upload the archive"
+
+[[diag]]
+code = "HBR-0519"
+name = "xcframework_plist_invalid"
+crate = "hbr-swiftpm"
+message = "XCFramework Info.plist is invalid: {detail}"
+remediation = "the Info.plist must be the XML plist with an AvailableLibraries array of library dicts; re-export the framework"
+
+[[diag]]
+code = "HBR-0520"
+name = "xcframework_slice_missing"
+crate = "hbr-swiftpm"
+message = "no XCFramework slice matches the destination: {detail}"
+remediation = "check the destination's platform, arch and variant against the framework's AvailableLibraries; re-export with the missing slice"
+
+[[diag]]
+code = "HBR-0521"
+name = "trait_decl_invalid"
+crate = "hbr-swiftpm"
+message = "package traits declaration is invalid: {detail}"
+remediation = "declare each trait once, keep requested and enabledTraits names declared, and reserve the default and defaults names for the .default member"
+
+[[diag]]
+code = "HBR-0522"
+name = "trait_cycle"
+crate = "hbr-swiftpm"
+message = "package trait graph has a cycle: {detail}"
+remediation = "break the enabledTraits cycle named in the detail; traits compose acyclically"
+
+[[diag]]
 code = "HBR-0601"
 name = "input_unreadable"
 crate = "hbr-compile"
