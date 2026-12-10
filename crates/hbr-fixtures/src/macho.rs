@@ -11,8 +11,14 @@ const MAGIC64: u32 = 0xFEED_FACF;
 const CPU_TYPE_ARM64: u32 = 0x0100_000C;
 /// `filetype` for an object file (`MH_OBJECT`).
 const FILETYPE_OBJECT: u32 = 1;
+/// `filetype` for a dynamic library (`MH_DYLIB`).
+const FILETYPE_DYLIB: u32 = 6;
 /// `cmd` for `LC_SEGMENT_64`.
 const LC_SEGMENT_64: u32 = 0x19;
+/// `cmd` for `LC_ID_DYLIB`.
+const LC_ID_DYLIB: u32 = 0xd;
+/// `cmd` for `LC_RPATH` (includes `LC_REQ_DYLD`, the real emitted form).
+const LC_RPATH: u32 = 0x1c | 0x8000_0000;
 /// `maxprot`/`initprot` for a read-execute `__TEXT` segment (`r-x`).
 const PROT_R_X: u32 = 5;
 
@@ -88,6 +94,114 @@ pub fn macho_object(text: &[u8]) -> FixturesResult<Vec<u8>> {
     push_u32(&mut out, 0); // reserved3
     out.extend_from_slice(text);
     Ok(out)
+}
+
+/// Builds a deterministic 64-bit arm64 `MH_DYLIB` Mach-O whose load
+/// commands are the real dylib identity commands: one `LC_ID_DYLIB`
+/// carrying `install_name` and one `LC_RPATH` per `rpaths` entry in
+/// order — the bytes a link stage writes for the `-install_name` /
+/// `-rpath` argv (HM-47: the embed `LC_RPATH` verification parses these
+/// with the `object` crate's load-command reader). String payloads pad
+/// to the 8-byte command alignment ld64 emits; the output embeds no
+/// wall-clock, hostname or path data, so two runs are byte-identical
+/// (A1).
+///
+/// # Errors
+///
+/// [`FixturesError::InvalidInput`] when an install name or rpath is
+/// empty or a command block exceeds the 32-bit size space.
+pub fn macho_dylib_with_rpaths(install_name: &str, rpaths: &[&str]) -> FixturesResult<Vec<u8>> {
+    if install_name.is_empty() {
+        return Err(FixturesError::InvalidInput {
+            detail: "the dylib install name must not be empty".to_owned(),
+        });
+    }
+    for rpath in rpaths {
+        if rpath.is_empty() {
+            return Err(FixturesError::InvalidInput {
+                detail: "an rpath entry must not be empty".to_owned(),
+            });
+        }
+    }
+    let fit_u32 = |value: usize, what: &str| {
+        u32::try_from(value).map_err(|_| FixturesError::InvalidInput {
+            detail: format!("{what} of {value} exceeds the 32-bit space"),
+        })
+    };
+    let dylib_command_size = |name: &str| align_up(24 + name.len() + 1, 8);
+    let rpath_command_size = |path: &str| align_up(12 + path.len() + 1, 8);
+    let rpath_sizes: Vec<usize> = rpaths.iter().map(|p| rpath_command_size(p)).collect();
+    let total = dylib_command_size(install_name) + rpath_sizes.iter().sum::<usize>();
+    let sizeofcmds = fit_u32(total, "the load-command block")?;
+    let ncmds = fit_u32(1 + rpaths.len(), "the load-command count")?;
+
+    let mut out = Vec::new();
+    // mach_header_64
+    push_u32(&mut out, MAGIC64);
+    push_u32(&mut out, CPU_TYPE_ARM64);
+    push_u32(&mut out, 0); // cpusubtype
+    push_u32(&mut out, FILETYPE_DYLIB);
+    push_u32(&mut out, ncmds);
+    push_u32(&mut out, sizeofcmds);
+    push_u32(&mut out, 0); // flags
+    push_u32(&mut out, 0); // reserved
+    // LC_ID_DYLIB: cmd, cmdsize, name.offset(=24), timestamp(1),
+    // current_version(0), compatibility_version(0), then the name.
+    push_u32(&mut out, LC_ID_DYLIB);
+    let name_size = dylib_command_size(install_name);
+    push_u32(&mut out, fit_u32(name_size, "the dylib command size")?);
+    push_u32(&mut out, 24); // dylib.name.offset: after the 24-byte dylib_command prefix
+    push_u32(&mut out, 1); // timestamp: a fixed value, never a wall clock
+    push_u32(&mut out, 0); // current_version
+    push_u32(&mut out, 0); // compatibility_version
+    // The 24-byte dylib_command prefix is already written; the command
+    // block ends name_size bytes past the command start.
+    let command_end = out.len() + name_size - 24;
+    out.extend_from_slice(install_name.as_bytes());
+    out.resize(command_end, 0);
+    // LC_RPATH: cmd, cmdsize, path.offset(=12), then the path.
+    for (rpath, size) in rpaths.iter().zip(rpath_sizes) {
+        push_u32(&mut out, LC_RPATH);
+        push_u32(&mut out, fit_u32(size, "the rpath command size")?);
+        push_u32(&mut out, 12); // rpath.path.offset, inside the command
+        let command_end = out.len() + size - 12;
+        out.extend_from_slice(rpath.as_bytes());
+        out.resize(command_end, 0);
+    }
+    Ok(out)
+}
+
+/// `cmd` for `LC_UUID`.
+const LC_UUID: u32 = 0x1b;
+
+/// Builds a deterministic 64-bit arm64 `MH_DYLIB` Mach-O carrying a real
+/// `LC_UUID` load command with `uuid` (HM-48: the dSYM UUID parity check
+/// parses the binary's and the dSYM dwarf's UUIDs with the `object`
+/// crate's load-command reader). The output embeds no wall-clock,
+/// hostname or path data, so two runs are byte-identical (A1).
+///
+/// # Errors
+///
+/// [`FixturesError::InvalidInput`] — never for these fixed inputs.
+pub fn macho_dylib_with_uuid(uuid: [u8; 16]) -> FixturesResult<Vec<u8>> {
+    let mut out = Vec::new();
+    push_u32(&mut out, MAGIC64);
+    push_u32(&mut out, CPU_TYPE_ARM64);
+    push_u32(&mut out, 0); // cpusubtype
+    push_u32(&mut out, FILETYPE_DYLIB);
+    push_u32(&mut out, 1); // ncmds
+    push_u32(&mut out, 24); // cmdsize
+    push_u32(&mut out, 0); // flags
+    push_u32(&mut out, 0); // reserved
+    push_u32(&mut out, LC_UUID);
+    push_u32(&mut out, 24);
+    out.extend_from_slice(&uuid);
+    Ok(out)
+}
+
+/// Rounds `value` up to the next multiple of `alignment`.
+fn align_up(value: usize, alignment: usize) -> usize {
+    value.div_ceil(alignment) * alignment
 }
 
 /// Builds a deterministic thin `ar` archive from `(name, bytes)` members.
