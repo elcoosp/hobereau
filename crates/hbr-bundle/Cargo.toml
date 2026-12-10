@@ -23,6 +23,7 @@ thiserror = { workspace = true }
 hbr-exec = { path = "../hbr-exec" }
 criterion = { workspace = true }
 hbr-fixtures = { path = "../hbr-fixtures" }
+object = { workspace = true }
 
 [[bench]]
 name = "bundle"
