@@ -87,6 +87,16 @@
       "const": 1,
       "type": "integer"
     },
+    "scripts": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
     "signing": {
       "description": "reserved for a later milestone; carries no keys yet",
       "maxProperties": 0,
