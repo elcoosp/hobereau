@@ -10,7 +10,9 @@
 //! the A.11 exit codes, the one-final-JSON contract and the `tool_exec`
 //! journal evidence. Since HM-32 the `--version --json` interaction
 //! carries the release metadata report (crate version, baked git sha,
-//! schema versions).
+//! schema versions). HM-54 adds the onboarding commands `init` and
+//! `import-report` — both dispatch before the pipeline stage because they
+//! serve directories that carry no manifest yet.
 
 #![deny(missing_docs)]
 
@@ -21,6 +23,7 @@ pub mod diff;
 pub mod error;
 pub mod explain;
 pub mod graph;
+pub mod init;
 pub mod journal;
 pub mod pipeline;
 pub mod project;
