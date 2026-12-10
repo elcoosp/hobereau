@@ -101,7 +101,7 @@ pub(crate) fn language_mode(settings: &BTreeMap<String, String>) -> CompileResul
 /// The strict-concurrency level from the model: the `SWIFT_STRICT_CONCURRENCY`
 /// setting when set; the Swift 6 mode default (`complete`) when the derived
 /// language mode is 6; `None` otherwise (mode 5 compiles without the flag).
-fn strict_concurrency(
+pub(crate) fn strict_concurrency(
     settings: &BTreeMap<String, String>,
     mode: &str,
 ) -> CompileResult<Option<String>> {
@@ -121,7 +121,7 @@ fn strict_concurrency(
 /// The optimization level from the model (`SWIFT_OPTIMIZATION_LEVEL`):
 /// `-Onone` (or absence) is the debug default, `-O`/`-Osize`/`-Ounchecked`
 /// the release set. Unknown values fail closed.
-fn optimization(settings: &BTreeMap<String, String>) -> CompileResult<Option<&String>> {
+pub(crate) fn optimization(settings: &BTreeMap<String, String>) -> CompileResult<Option<&String>> {
     match settings.get("SWIFT_OPTIMIZATION_LEVEL") {
         Some(level) if matches!(level.as_str(), "-Onone" | "-O" | "-Osize" | "-Ounchecked") => {
             Ok(Some(level))
@@ -138,7 +138,9 @@ fn optimization(settings: &BTreeMap<String, String>) -> CompileResult<Option<&St
 /// debug, WMO for release"): `SWIFT_COMPILATION_MODE` overrides; absent,
 /// the optimization policy applies — `-Onone`/absent rides batch mode
 /// (debug), `-O*` rides whole-module optimization (release).
-fn driver_mode(settings: &BTreeMap<String, String>) -> CompileResult<Option<&'static str>> {
+pub(crate) fn driver_mode(
+    settings: &BTreeMap<String, String>,
+) -> CompileResult<Option<&'static str>> {
     match settings.get("SWIFT_COMPILATION_MODE").map(String::as_str) {
         Some("wholemodule") => Ok(Some("-wmo")),
         Some("incremental") => Ok(Some("-enable-batch-mode")),
@@ -222,14 +224,17 @@ pub const fn parse_as_library(product: Product) -> bool {
 }
 
 /// Synthesizes the full swiftc invocation argv for one compile plan (HM-25
-/// scope). The argv is repo-relative (the driver runs with `cwd =` the
-/// worktree root), in the documented order: module identity, parse mode,
-/// language mode, strict concurrency, target, SDK, C++ interop (HM-43),
-/// framework and include search paths, verbatim flag group, the bridging
-/// header (HM-43), driver mode, compile parallelism, module-cache
+/// scope, catalog-driven since HM-45). The argv is repo-relative (the
+/// driver runs with `cwd =` the worktree root), in the documented order:
+/// module identity, the settings-catalog block (language mode, strict
+/// concurrency, optimization, driver mode, debug information, testability,
+/// active conditions, coverage, sanitizers, index store — the
+/// [`crate::FLAGS_TABLE`] swift rows, values failing closed), target, SDK,
+/// C++ interop (HM-43), framework and include search paths, verbatim flag
+/// group, the bridging header (HM-43), compile parallelism, module-cache
 /// redirect, prefix maps, dependency emission, the output-file-map, the
-/// index store, the objc interface header, the explicit-module flags, the
-/// macro plugin edges (HM-44), and the sources.
+/// objc interface header, the explicit-module flags, the macro plugin
+/// edges (HM-44), and the sources.
 ///
 /// The probed SDK root rides `-sdk` with its absolute path — it sits
 /// outside the worktree root, so [`crate::swiftc_action`] strips the pair
@@ -242,17 +247,15 @@ pub const fn parse_as_library(product: Product) -> bool {
 /// [`CompileError::SwiftSettingInvalid`] (`HBR-0612`) when a swift setting
 /// carries a value outside its documented set (`SWIFT_VERSION`,
 /// `SWIFT_STRICT_CONCURRENCY`, `SWIFT_OPTIMIZATION_LEVEL`,
-/// `SWIFT_COMPILATION_MODE`).
+/// `SWIFT_COMPILATION_MODE`); [`CompileError::SettingValueInvalid`]
+/// (`HBR-0620`) for any other catalog setting value outside its documented
+/// set (`DEBUG_INFORMATION_FORMAT`, `ENABLE_*`, sanitizers).
 pub fn swift_compile_argv(
     root: &Path,
     sdk_root: Option<&Path>,
     plan: SwiftCompilePlan<'_>,
 ) -> CompileResult<Vec<String>> {
     let settings = plan.settings;
-    let mode = language_mode(settings)?;
-    let concurrency = strict_concurrency(settings, &mode)?;
-    let mode_flag = driver_mode(settings)?;
-
     let mut argv = vec![
         "swiftc".to_owned(),
         "-module-name".to_owned(),
@@ -261,11 +264,14 @@ pub fn swift_compile_argv(
     if plan.parse_as_library {
         argv.push("-parse-as-library".to_owned());
     }
-    argv.push("-swift-version".to_owned());
-    argv.push(mode);
-    if let Some(level) = concurrency {
-        argv.push(format!("-strict-concurrency={level}"));
-    }
+    // The settings-catalog block (HM-45): the FLAGS_TABLE swift rows, in
+    // table order — language mode, strict concurrency (mode-6 default),
+    // optimization, driver mode (optimization-derived), debug information,
+    // testability, active conditions, coverage, sanitizers, index store.
+    argv.extend(crate::flags::swift_catalog_flags(
+        settings,
+        plan.module_name,
+    )?);
     argv.push("-target".to_owned());
     argv.push(format!("{ARCH}-apple-macos{}", plan.min_os));
     if let Some(sdk) = sdk_root {
@@ -286,9 +292,6 @@ pub fn swift_compile_argv(
         argv.push("-import-objc-header".to_owned());
         argv.push(header.to_owned());
     }
-    if let Some(flag) = mode_flag {
-        argv.push(flag.to_owned());
-    }
     if let Some(threads) = plan.num_threads {
         argv.push("-num-threads".to_owned());
         argv.push(threads.to_string());
@@ -306,14 +309,6 @@ pub fn swift_compile_argv(
     argv.push("-emit-dependencies".to_owned());
     argv.push("-output-file-map".to_owned());
     argv.push(format!("build/{}/output-file-map.json", plan.module_name));
-    if settings
-        .get("COMPILER_INDEX_STORE_ENABLE")
-        .map(String::as_str)
-        == Some("YES")
-    {
-        argv.push("-index-store-path".to_owned());
-        argv.push(format!("build/{}/index/store", plan.module_name));
-    }
     if let Some(header) = objc_interface_header_path(plan.module_name, settings) {
         argv.push("-emit-objc-header".to_owned());
         argv.push("-emit-objc-header-path".to_owned());
