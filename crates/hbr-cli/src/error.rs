@@ -1,10 +1,10 @@
 //! The `hbr-cli` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0901`…`HBR-0909`, the append-only registry 09xx block, HM-30 and
-//! HM-31). Diagnostics raised by the workspace crates ride through
-//! unchanged in [`CliError::Failure`] — the registry code is theirs.
-//! `HBR-0903` (verify mirror) was registered by the pre-HM-30 surface and
-//! is consumed again by the HM-31 verify command — codes are never
-//! removed or reused.
+//! (`HBR-0901`…`HBR-0910`, the append-only registry 09xx block, HM-30,
+//! HM-31 and HM-54). Diagnostics raised by the workspace crates ride
+//! through unchanged in [`CliError::Failure`] — the registry code is
+//! theirs. `HBR-0903` (verify mirror) was registered by the pre-HM-30
+//! surface and is consumed again by the HM-31 verify command — codes are
+//! never removed or reused.
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -29,6 +29,9 @@ mod codes {
     pub const DIFF_UNREADABLE: u16 = 908;
     /// `HBR-0909`: explain was asked for an unregistered code.
     pub const EXPLAIN_UNKNOWN_CODE: u16 = 909;
+    /// `HBR-0910`: init refuses to overwrite an existing manifest
+    /// without `--force` (HM-54 A1).
+    pub const INIT_REFUSES_OVERWRITE: u16 = 910;
 }
 
 /// Errors raised by the `hobereau` CLI while wiring the workspace crates.
@@ -98,6 +101,13 @@ pub enum CliError {
     CacheFailed {
         /// What the cache operation could not do.
         detail: String,
+    },
+    /// `hobereau init` found an existing `hobereau.toml` and `--force`
+    /// was not passed (`HBR-0910`, HM-54 A1).
+    #[error("hobereau.toml exists at {root}; pass --force to overwrite it")]
+    InitRefusesOverwrite {
+        /// The init root as the caller passed it.
+        root: String,
     },
     /// A workspace crate reported a [`Diagnostic`] (its own registered
     /// code rides through): the command failed, exit code 1.
@@ -184,6 +194,13 @@ impl CliError {
             ),
             // Foreign diagnostics keep their own registered code.
             CliError::Failure(diagnostic) => diagnostic.clone(),
+            CliError::InitRefusesOverwrite { root } => plain(
+                codes::INIT_REFUSES_OVERWRITE,
+                format!("hobereau.toml exists at {root}; pass --force to overwrite it"),
+                "rerun with --force to overwrite the existing manifest, or keep it and edit \
+                 it by hand; init never rewrites an existing manifest without the flag",
+                root.clone(),
+            ),
         }
     }
 
