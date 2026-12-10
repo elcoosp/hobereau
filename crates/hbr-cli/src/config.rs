@@ -20,7 +20,13 @@ const LOCAL_CONFIG_NAME: &str = "hobereau.local.toml";
 
 /// The config keys the CLI commands resolve (a subset of the HM-20
 /// schema; the model stage reads the manifest's typed sections directly).
-const RESOLVED_KEYS: [&str; 4] = ["build.jobs", "link.backend", "cache.dir", "cache.verify"];
+const RESOLVED_KEYS: [&str; 5] = [
+    "build.jobs",
+    "link.backend",
+    "cache.dir",
+    "cache.verify",
+    "compile.swift.incremental",
+];
 
 /// The effective command settings the layered configuration resolves to:
 /// the scheduler concurrency, the §5.5 backend policy, the cache root and
@@ -35,6 +41,11 @@ pub struct ResolvedConfig {
     pub cache_dir: PathBuf,
     /// Re-execute cache-hit actions and compare digests (`cache.verify`).
     pub verify_cas: bool,
+    /// The file-granular incremental Swift policy
+    /// (`compile.swift.incremental`, HM-46): `driver` delegates the
+    /// per-file cascade to swift-driver, `primary-files` is refused at
+    /// plan time (ADR-0020), the key absent is off.
+    pub swift_incremental: hbr_compile::SwiftIncremental,
     /// `key -> origin rendering` for the resolved keys (HM-20 A2), the
     /// layering evidence `plan --json` reports.
     pub origins: BTreeMap<String, String>,
@@ -132,11 +143,25 @@ pub fn resolve(
         .effective
         .get("cache.verify")
         .is_some_and(|entry| entry.value == ConfigValue::Flag(true));
+    let swift_incremental = match resolution.effective.get("compile.swift.incremental") {
+        Some(entry) => {
+            hbr_compile::SwiftIncremental::parse(&entry.value.to_string()).map_err(|_| {
+                CliError::Orchestration {
+                    detail: format!(
+                        "compile.swift.incremental {:?} is not one of driver | primary-files",
+                        entry.value
+                    ),
+                }
+            })?
+        }
+        None => hbr_compile::SwiftIncremental::Off,
+    };
     Ok(ResolvedConfig {
         jobs,
         backend,
         cache_dir,
         verify_cas,
+        swift_incremental,
         origins,
     })
 }
@@ -263,6 +288,50 @@ mod tests {
         let env = env_with(&[("HOME", "/home/test")]);
         // The typed manifest schema refuses the value at the text layer
         // (HBR-0401): an invalid backend never resolves.
+        let error = resolve(&root, &env, &BTreeMap::new()).expect_err("warp is refused");
+        assert!(matches!(error, CliError::ManifestInvalid { .. }));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn compile_swift_incremental_resolves_and_defaults_off() {
+        let root = std::env::temp_dir().join(format!("hbr-cli-cfg-incr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("root");
+        // The key absent resolves to off.
+        std::fs::write(
+            root.join("hobereau.toml"),
+            "[project]\nname = \"App\"\nplatforms = [\"macos\"]\nmin_os = \"13.0\"\n",
+        )
+        .expect("manifest");
+        let env = env_with(&[("HOME", "/home/test")]);
+        let config = resolve(&root, &env, &BTreeMap::new()).expect("absent key resolves");
+        assert_eq!(config.swift_incremental, hbr_compile::SwiftIncremental::Off);
+
+        // The repo manifest sets the documented value; the origin names
+        // the repo layer.
+        std::fs::write(
+            root.join("hobereau.toml"),
+            "[project]\nname = \"App\"\nplatforms = [\"macos\"]\nmin_os = \"13.0\"\n\n[compile.swift]\nincremental = \"driver\"\n",
+        )
+        .expect("manifest");
+        let config = resolve(&root, &env, &BTreeMap::new()).expect("driver resolves");
+        assert_eq!(
+            config.swift_incremental,
+            hbr_compile::SwiftIncremental::Driver
+        );
+        assert!(origins_say(
+            &config.origins,
+            "compile.swift.incremental",
+            "repo"
+        ));
+
+        // An unknown value fails closed at the text layer (HBR-0401).
+        std::fs::write(
+            root.join("hobereau.toml"),
+            "[project]\nname = \"App\"\nplatforms = [\"macos\"]\nmin_os = \"13.0\"\n\n[compile.swift]\nincremental = \"warp\"\n",
+        )
+        .expect("manifest");
         let error = resolve(&root, &env, &BTreeMap::new()).expect_err("warp is refused");
         assert!(matches!(error, CliError::ManifestInvalid { .. }));
         let _ = std::fs::remove_dir_all(&root);
