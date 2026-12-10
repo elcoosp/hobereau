@@ -20,10 +20,10 @@ use crate::error::{CompileError, CompileResult};
 use crate::swift::parse_as_library;
 
 /// The C-family and swift settings the factories synthesize argv from
-/// (HM-24 C-family set; HM-25 swift set): the closed set this crate maps
-/// onto flags. Anything else in the stack is other milestones' surface and
-/// stays untouched.
-const KNOWN_SETTINGS: [&str; 19] = [
+/// (HM-24 C-family set; HM-25 swift set; HM-43 the mixed-target set): the
+/// closed set this crate maps onto flags. Anything else in the stack is
+/// other milestones' surface and stays untouched.
+const KNOWN_SETTINGS: [&str; 21] = [
     "GCC_PREPROCESSOR_DEFINITIONS",
     "HEADER_SEARCH_PATHS",
     "OTHER_CFLAGS",
@@ -40,6 +40,8 @@ const KNOWN_SETTINGS: [&str; 19] = [
     "SWIFT_OPTIMIZATION_LEVEL",
     "SWIFT_COMPILATION_MODE",
     "SWIFT_OBJC_INTERFACE_HEADER_NAME",
+    "SWIFT_OBJC_BRIDGING_HEADER",
+    "SWIFT_OBJC_INTEROP_MODE",
     "COMPILER_INDEX_STORE_ENABLE",
     "FRAMEWORK_SEARCH_PATHS",
     "OTHER_SWIFT_FLAGS",
@@ -49,7 +51,7 @@ const KNOWN_SETTINGS: [&str; 19] = [
 /// when [`CompileConfig`] carries one, otherwise the target's own settings
 /// layer (the callers without a project; conditional assignments resolve
 /// with all condition parameters absent — the `stack.resolve` contract).
-fn effective_stack(config: &CompileConfig, target: &Target) -> hbr_model::SettingsStack {
+pub(crate) fn effective_stack(config: &CompileConfig, target: &Target) -> hbr_model::SettingsStack {
     if let Some(stack) = &config.settings_stack {
         return stack.clone();
     }
@@ -62,7 +64,7 @@ fn effective_stack(config: &CompileConfig, target: &Target) -> hbr_model::Settin
 /// closed: an expansion failure is `HBR-0610`, never a silently dropped
 /// setting (§1 non-goals; the typed `hbr-model` expansion diagnostics
 /// surface their detail).
-fn expanded_settings(
+pub(crate) fn expanded_settings(
     config: &CompileConfig,
     target: &Target,
 ) -> CompileResult<BTreeMap<String, String>> {
@@ -126,6 +128,7 @@ fn lower_prefix_header(
         platform: platform.to_owned(),
         min_os: min_os.to_owned(),
         settings: settings.clone(),
+        overlay: None,
     };
     Ok(Some(pch_action(config, &pch_unit)?))
 }
@@ -209,9 +212,11 @@ pub fn target_compile_plan(
                 platform: platform.clone(),
                 min_os: min_os.clone(),
                 // HM-42 slice 3: target-level TU module wiring rides the
-                // callers that hold the workspace scan graph (HM-43+);
-                // the plan-level factory compiles without module inputs.
+                // callers that hold the workspace scan graph (HM-43's
+                // mixed factory wires the mixed targets).
                 modules: Vec::new(),
+                swift_header: None,
+                overlay: None,
             };
             let action = clang_action(config, &unit)?;
             objects.push(ObjectArtifact {
@@ -238,8 +243,11 @@ pub fn target_compile_plan(
                 parse_as_library: parse_as_library(target.product),
                 num_threads: None,
                 // HM-42 slice 3: target-level TU module wiring rides the
-                // callers that hold the workspace scan graph (HM-43+).
+                // callers that hold the workspace scan graph (HM-43's
+                // mixed factory wires the mixed targets).
                 module_inputs: Vec::new(),
+                bridging_header: None,
+                overlay: None,
             };
             let action = swiftc_action(config, &unit)?;
             objects.extend(action.objects().iter().map(|path| ObjectArtifact {
@@ -314,12 +322,12 @@ fn action_out_path(action: &PchAction) -> String {
 }
 
 /// `true` when the source routes to clang (the HM-24 language set).
-fn clang_source(source: &str) -> bool {
+pub(crate) fn clang_source(source: &str) -> bool {
     source_language(source).is_some()
 }
 
 /// The extension-stripped source path, for the deterministic output names.
-fn source_stem(source: &str) -> String {
+pub(crate) fn source_stem(source: &str) -> String {
     let extension = Path::new(source)
         .extension()
         .and_then(|e| e.to_str())
@@ -331,7 +339,7 @@ fn source_stem(source: &str) -> String {
 }
 
 /// `true` when the source carries the `.swift` extension.
-fn swift_extension(source: &str) -> bool {
+pub(crate) fn swift_extension(source: &str) -> bool {
     Path::new(source)
         .extension()
         .is_some_and(|extension| extension == "swift")
