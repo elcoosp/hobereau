@@ -187,7 +187,7 @@ where
         &[pgr.display().to_string().as_str(), "--version"],
         ToolResponse::plain(
             i32::from(!pgr_green),
-            b"pgr 1.2.3 (peregrine)\n".to_vec(),
+            b"pgr (Peregrine) 0.22.0\n".to_vec(),
             b"probe failed".to_vec(),
         ),
     ));
