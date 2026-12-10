@@ -74,6 +74,10 @@ fn fake_script(root: &Path) -> FakeDriver {
             settings: &BTreeMap::new(),
             pch: None,
             module_files: &[],
+
+            framework_dirs: &[],
+            overlay: None,
+            swift_header: None,
         },
     );
     let end = clang_argv
@@ -232,6 +236,8 @@ fn header_edit_demo(root: &Path, config: &CompileConfig) -> bool {
             platform: "macos".to_owned(),
             min_os: "13.0".to_owned(),
             modules: Vec::new(),
+            swift_header: None,
+            overlay: None,
         }
     };
     let before = clang_action(config, &unit(&headers))
