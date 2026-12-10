@@ -529,8 +529,8 @@ fn the_hm21_surface_lowers_into_the_canonical_model() {
         .collect();
     assert_eq!(
         by_name.get("RichMacros").copied(),
-        Some(Product::Bundle),
-        "macro targets lower to the loadable plugin bundle"
+        Some(Product::Macro),
+        "macro targets lower to the host-platform macro product (HM-44)"
     );
     assert_eq!(by_name.get("RichPlugin").copied(), Some(Product::Bundle));
     assert_eq!(
