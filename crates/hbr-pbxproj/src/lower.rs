@@ -661,6 +661,7 @@ impl<'doc> LoweringContext<'_, 'doc> {
             run_only_for_deployment_postprocessing: bool_field(
                 "runOnlyForDeploymentPostprocessing",
             ),
+            always_out_of_date: bool_field("alwaysOutOfDate"),
             trusted: false,
         })
     }
