@@ -1,5 +1,5 @@
 //! The `hbr-link` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0701`…`HBR-0718`, docs/ARCHITECTURE.md §8, HM-10 + HM-26 +
+//! (`HBR-0701`…`HBR-0722`, docs/ARCHITECTURE.md §8, HM-10 + HM-26 +
 //! HM-27 + HM-28).
 
 use hbr_diag::{Code, Diagnostic};
@@ -46,6 +46,14 @@ mod codes {
     pub const FAT_CONTAINER_INVALID: u16 = 717;
     /// `HBR-0718`: a Mach-O cputype outside the supported table (HM-28).
     pub const CPUTYPE_UNSUPPORTED: u16 = 718;
+    /// `HBR-0719`: the dSYM dwarf UUID does not match the binary's (HM-48).
+    pub const DSYM_UUID_MISMATCH: u16 = 719;
+    /// `HBR-0720`: the checkout root appears inside the dSYM (HM-48).
+    pub const DSYM_PREFIX_LEAK: u16 = 720;
+    /// `HBR-0721`: the linker backend emits no debug map (HM-48).
+    pub const DSYM_DEBUG_MAP_MISSING: u16 = 721;
+    /// `HBR-0722`: the strip request is invalid (HM-48).
+    pub const STRIP_REQUEST_INVALID: u16 = 722;
 }
 
 /// Errors raised by `hbr-link` while locating, probing and driving
@@ -170,6 +178,37 @@ pub enum LinkError {
         /// The broken shape and its byte position.
         detail: String,
     },
+    /// The dSYM dwarf's `LC_UUID` does not match the linked binary's
+    /// (HM-48 A1, `object`-crate check): the bundle was produced from a
+    /// different (or stale) link output.
+    #[error("the dSYM dwarf UUID does not match the binary's: {detail}")]
+    DsymUuidMismatch {
+        /// The two UUID sets that failed parity.
+        detail: String,
+    },
+    /// A checkout-root path appears inside the produced dSYM (HM-48 A2,
+    /// the leak scan): the dsymutil action ran without (or with an
+    /// incomplete) object prefix map.
+    #[error("the checkout root appears inside the dSYM: {detail}")]
+    DsymPrefixLeak {
+        /// The leaked root and where it was found.
+        detail: String,
+    },
+    /// The requested linker backend emits no debug map (HM-48 scope, the
+    /// peregrine D3 history): the dSYM build downgrades to ld64 with this
+    /// typed diagnostic — never a silent fallback.
+    #[error("the linker backend emits no debug map: {detail}")]
+    DsymDebugMapMissing {
+        /// Which backend was requested and the recorded gap.
+        detail: String,
+    },
+    /// The strip request is invalid (HM-48 A4): a non-token binary path
+    /// or a `STRIP_STYLE` outside the real strip flags.
+    #[error("the strip request is invalid: {detail}")]
+    StripRequestInvalid {
+        /// What the strip lowering produced.
+        detail: String,
+    },
     /// The fat container bytes or slice set are malformed (HM-28): a bad
     /// `FAT_MAGIC`/`FAT_MAGIC_64` header, a truncated slice table, an
     /// out-of-bounds slice, an empty slice set, a duplicate
@@ -201,7 +240,9 @@ impl LinkError {
     /// `-dependency_info`, `HBR-0712` `peregrine.lock` pin drift,
     /// `HBR-0713` invalid `--trace`, `HBR-0714` recorded upstream gap,
     /// `HBR-0715` archive write failure, `HBR-0716` invalid archive,
-    /// `HBR-0717` invalid fat container, `HBR-0718` unsupported cputype.
+    /// `HBR-0717` invalid fat container, `HBR-0718` unsupported cputype,
+    /// `HBR-0719` dSYM UUID mismatch, `HBR-0720` dSYM root leak,
+    /// `HBR-0721` missing debug map, `HBR-0722` invalid strip request.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -287,6 +328,17 @@ impl LinkError {
                 // The HM-28 refusals carry their own (long) remediation
                 // texts — the arms live in [`Self::hm28_parts`].
                 let (code, message, remediation, detail) = hm28_parts(hm28);
+                return Diagnostic::new(Code::new(code), message, remediation)
+                    .with_context("origin", "hbr-link")
+                    .with_context("detail", detail);
+            }
+            hm48 @ (LinkError::DsymUuidMismatch { .. }
+            | LinkError::DsymPrefixLeak { .. }
+            | LinkError::DsymDebugMapMissing { .. }
+            | LinkError::StripRequestInvalid { .. }) => {
+                // The HM-48 refusals carry their own (long) remediation
+                // texts — the arms live in [`Self::hm48_parts`].
+                let (code, message, remediation, detail) = hm48_parts(hm48);
                 return Diagnostic::new(Code::new(code), message, remediation)
                     .with_context("origin", "hbr-link")
                     .with_context("detail", detail);
@@ -397,6 +449,50 @@ fn hm28_parts(error: &LinkError) -> (u16, String, &'static str, String) {
         // `hm28_parts` is only called on the HM-28 variants (see the
         // diagnostic() match guard); every other variant is unreachable.
         other => unreachable!("hm28_parts is called only on the HM-28 variants: {other:?}"),
+    }
+}
+
+/// The (code, message, remediation, detail) parts of the HM-48
+/// refusals (the dSYM and strip diagnostics; `HBR-0719`..`HBR-0722`),
+/// split out so every [`LinkError::diagnostic`] stays under the
+/// function-size budget.
+fn hm48_parts(error: &LinkError) -> (u16, String, &'static str, String) {
+    match error {
+        LinkError::DsymUuidMismatch { detail } => (
+            codes::DSYM_UUID_MISMATCH,
+            format!("the dSYM dwarf UUID does not match the binary's: {detail}"),
+            "the dSYM bundle must be produced from the same link output it ships with (HM-48 \
+             A1); re-run the dsymutil action against the current binary — a stale or foreign \
+             dSYM crashes symbolication",
+            detail.clone(),
+        ),
+        LinkError::DsymPrefixLeak { detail } => (
+            codes::DSYM_PREFIX_LEAK,
+            format!("the checkout root appears inside the dSYM: {detail}"),
+            "run the dsymutil action with one --object-prefix-map pair per checkout-root path \
+             so the dwarf carries only root-independent paths (HM-48 A2); the leak scan \
+             refuses the bundle before it can ship",
+            detail.clone(),
+        ),
+        LinkError::DsymDebugMapMissing { detail } => (
+            codes::DSYM_DEBUG_MAP_MISSING,
+            format!("the linker backend emits no debug map: {detail}"),
+            "peregrine does not emit the debug map dsymutil consumes (upstream gap \
+             pgr-debug-map, the D3 history); a dSYM build downgrades to the ld64 backend \
+             with this typed diagnostic — never a silent fallback",
+            detail.clone(),
+        ),
+        LinkError::StripRequestInvalid { detail } => (
+            codes::STRIP_REQUEST_INVALID,
+            format!("the strip request is invalid: {detail}"),
+            "the strip binary must be a repo-relative token and the STRIP_STYLE flag one of \
+             the real strip flags (all, -x non-global, -S debugging); check the lowering \
+             that produced the strip plan (HM-48 A4)",
+            detail.clone(),
+        ),
+        // `hm48_parts` is only called on the HM-48 variants (see the
+        // diagnostic() match guard); every other variant is unreachable.
+        other => unreachable!("hm48_parts is called only on the HM-48 variants: {other:?}"),
     }
 }
 
