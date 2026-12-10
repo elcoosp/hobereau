@@ -66,6 +66,7 @@ fn demo_config(root: &Path, driver: Arc<dyn hbr_exec::ToolDriver>) -> CompileCon
         sdk_root: None,
         sdk: None,
         settings_stack: None,
+        toolchain_plugins: Vec::new(),
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
@@ -104,6 +105,8 @@ fn fake_script(root: &Path, targets: &[Target]) -> FakeDriver {
                 explicit_modules: false,
 
                 bridging_header: None,
+                macro_plugins: &[],
+                toolchain_plugins: &[],
             },
         )
         .expect("the target's argv synthesizes");
@@ -298,6 +301,7 @@ fn main() {
         module_inputs: Vec::new(),
         bridging_header: None,
         overlay: None,
+        macro_plugins: Vec::new(),
     };
     let action = swiftc_action(&config, &unit).expect("the unit plans");
     println!("swiftc argv: {:?}", action.argv());
