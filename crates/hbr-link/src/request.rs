@@ -592,8 +592,10 @@ pub fn key_argv(argv: &[String], value_flags: &[&str]) -> Vec<String> {
 ///     HM-27 scope: under `<cache>/pgr-cache`, repo-relative);
 /// 18. `-verify` when the strict verifier gate is on (the output is
 ///     never created when the gate fails);
-/// 19. `--time-json <path>` when the per-pass wall report is collected
-///     (parsed into `link_phase` events, HM-27 A4);
+/// 19. the bare `--time-json` flag when the per-pass wall report is
+///     collected (the REAL flag carries no value: the report rides
+///     STDOUT as one JSON line, parsed into `link_phase` events,
+///     HM-27 A4 — the recorded-truth stamp);
 /// 20. `--trace <path>` when the Chrome-trace timeline is collected.
 ///
 /// Every option path is repo-relative (the caller resolves them against
@@ -615,9 +617,8 @@ pub fn build_pgr_argv(
     if options.verify_gate {
         argv.push("-verify".to_owned());
     }
-    if let Some(time_json) = &options.time_json {
+    if options.time_json {
         argv.push("--time-json".to_owned());
-        argv.push(time_json.display().to_string());
     }
     if let Some(trace) = &options.trace {
         argv.push("--trace".to_owned());
