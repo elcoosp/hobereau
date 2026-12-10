@@ -620,6 +620,7 @@ dependencies = [
  "hbr-fs",
  "hbr-graph",
  "hbr-model",
+ "hbr-swiftpm",
  "hbr-toolchain",
  "serde",
  "serde_json",
