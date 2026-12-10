@@ -42,6 +42,10 @@ pub const UPSTREAM_GAPS: &[UpstreamGap] = &[
                unknown semantics",
     },
     UpstreamGap {
+        id: "pgr-linker-option",
+        note: "peregrine's v0.22 contract does not document consuming the                LC_LINKER_OPTION autolink entries clang embeds in objects;                driving peregrine with autolink-carrying objects would                silently miss frameworks the code requires, so the HM-49 A4                capability gate refuses the request (HBR-0727) until                recorded real output pins the consumption contract",
+    },
+    UpstreamGap {
         id: "dependency-info-header-constants",
         note: "peregrine M60 documents the dependency-info opcode table \
                (0x00/0x10/0x11/0x40, rows sorted by opcode and path) but \
