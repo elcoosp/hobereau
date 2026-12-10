@@ -518,7 +518,7 @@ fn a4_the_session_gate_refuses_forced_peregrine_and_falls_back_under_auto() {
         ),
         hbr_fixtures::ScriptStep::new(
             &[pgr.display().to_string().as_str(), "--version"],
-            hbr_exec::ToolResponse::plain(0, b"pgr 1.2.3 (peregrine)\n".to_vec(), Vec::new()),
+            hbr_exec::ToolResponse::plain(0, b"pgr (Peregrine) 0.22.0\n".to_vec(), Vec::new()),
         ),
         // The peregrine probe's fixture link (version → fixture link
         // → object-crate parse, §5.5).
