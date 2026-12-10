@@ -173,6 +173,7 @@ fn main() {
         sdk_fingerprint: Some("example-sdk-fingerprint".to_owned()),
         sdk_root: None,
         settings_stack: Some(stack),
+        toolchain_plugins: Vec::new(),
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
