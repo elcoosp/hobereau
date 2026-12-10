@@ -598,6 +598,7 @@ dependencies = [
  "hbr-fixtures",
  "hbr-fs",
  "hbr-graph",
+ "hbr-import",
  "hbr-link",
  "hbr-model",
  "hbr-swiftpm",
@@ -714,6 +715,20 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "hbr-import"
+version = "0.1.0"
+dependencies = [
+ "hbr-diag",
+ "hbr-fixtures",
+ "hbr-model",
+ "hbr-pbxproj",
+ "hbr-swiftpm",
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]
