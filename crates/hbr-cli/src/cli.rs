@@ -21,6 +21,7 @@ use crate::error::{CliError, CliResult};
 use crate::explain;
 use crate::graph::{self, GraphFormat};
 use crate::pipeline::{self, Pipeline};
+use crate::project;
 use crate::verify;
 use crate::version;
 use crate::why;
@@ -112,6 +113,18 @@ enum Command {
         /// The code, e.g. `HBR-0903`.
         #[arg(value_name = "CODE")]
         code: String,
+    },
+    /// Resolve `SwiftPM` dependency versions into `Package.resolved`
+    /// (HM-51): builds never resolve implicitly, this command owns the
+    /// solve.
+    Resolve {
+        /// Re-solve these package identities even when a valid pin
+        /// exists (`--update pkg`).
+        #[arg(long, value_name = "PKG")]
+        update: Vec<String>,
+        /// Resolve from the recorded pins only; zero network I/O.
+        #[arg(long)]
+        offline: bool,
     },
 }
 
@@ -222,6 +235,7 @@ pub fn run_argv_with_output(
         Command::Graph { format } => graph::graph(&pipeline, *format),
         Command::Diff { a, b } => diff::diff(&pipeline, a, b),
         Command::Explain { code } => explain::explain(code),
+        Command::Resolve { update, offline } => project::resolve(&pipeline, update, *offline),
     };
     // The progress buffer drains to stderr first, then --verbose echoes
     // the RecordingDriver's deterministic log (one NDJSON line per
