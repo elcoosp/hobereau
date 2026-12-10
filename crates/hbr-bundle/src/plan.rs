@@ -300,6 +300,12 @@ pub struct BundlePlan {
     /// Repo-relative resource paths, copied to `Contents/Resources/<rel>`;
     /// sorted at construction.
     pub resources: Vec<String>,
+    /// Repo-relative `SwiftPM` resource-bundle directories
+    /// (`<Pkg>_<Target>.bundle`, HM-47 scope: "`SwiftPM` resource bundles
+    /// into Resources"), copied whole into
+    /// `Contents/Resources/<basename>` (never flattened); sorted at
+    /// construction.
+    pub resource_bundles: Vec<String>,
     /// The synthesized-and-merged Info.plist.
     pub info_plist: InfoPlist,
 }
@@ -447,8 +453,27 @@ impl BundlePlan {
             min_os: min_os.into(),
             executable_source,
             resources,
+            resource_bundles: Vec::new(),
             info_plist: InfoPlist { entries },
         })
+    }
+
+    /// Replaces the `SwiftPM` resource-bundle directory list (HM-47): every
+    /// entry must be a repo-relative `.bundle` token (the
+    /// `<Pkg>_<Target>.bundle` `SwiftPM` record, `HBR-0816` otherwise); the
+    /// list sorts at construction.
+    ///
+    /// # Errors
+    ///
+    /// [`BundleError::ResourceBundleInvalid`] (`HBR-0816`).
+    pub fn with_resource_bundles(mut self, dirs: Vec<String>) -> BundleResult<Self> {
+        for dir in &dirs {
+            crate::embed::validate_resource_bundle_dir(dir)?;
+        }
+        let mut dirs = dirs;
+        dirs.sort();
+        self.resource_bundles = dirs;
+        Ok(self)
     }
 
     /// The bundle directory name (`HelloApp.app`).
@@ -490,13 +515,15 @@ impl BundlePlan {
     }
 
     /// Validates the plan end-to-end: bundle-shaped product, executable
-    /// and resource paths, and the required Info.plist keys (A2).
+    /// and resource paths, resource-bundle directories (HM-47), and the
+    /// required Info.plist keys (A2).
     ///
     /// # Errors
     ///
     /// [`BundleError::MissingInfoPlistKeys`] (`HBR-0802`),
-    /// [`BundleError::PlanInvalid`] (`HBR-0801`) or
-    /// [`BundleError::ProductNotBundle`] (`HBR-0804`).
+    /// [`BundleError::PlanInvalid`] (`HBR-0801`),
+    /// [`BundleError::ProductNotBundle`] (`HBR-0804`) or
+    /// [`BundleError::ResourceBundleInvalid`] (`HBR-0816`).
     pub fn validate(&self) -> BundleResult<()> {
         package_type(self.product)?;
         PathToken::new(&self.executable_source).map_err(|_| BundleError::PlanInvalid {
@@ -509,6 +536,9 @@ impl BundlePlan {
             PathToken::new(resource).map_err(|_| BundleError::PlanInvalid {
                 detail: format!("resource {resource:?} is not a repo-relative token"),
             })?;
+        }
+        for bundle in &self.resource_bundles {
+            crate::embed::validate_resource_bundle_dir(bundle)?;
         }
         self.info_plist.validate()
     }
