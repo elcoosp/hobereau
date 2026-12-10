@@ -55,6 +55,18 @@ pub(crate) mod codes {
     /// plan honestly (HM-43; fail closed — e.g. a bridging header without
     /// swift sources).
     pub const MIXED_TARGET_INVALID: u16 = 619;
+    /// `HBR-0620`: a build setting carries a value outside its documented
+    /// set (HM-45; the flags catalog validates every mapped value).
+    pub const SETTING_VALUE_INVALID: u16 = 620;
+    /// `HBR-0621`: a build setting affects compilation but has no flags
+    /// table mapping (HM-45 A2; the not-supported notice).
+    pub const SETTING_NOT_SUPPORTED: u16 = 621;
+    /// `HBR-0622`: the selected link backend does not support LTO
+    /// (HM-45 A3; peregrine rejects LTO today).
+    pub const LTO_BACKEND_UNSUPPORTED: u16 = 622;
+    /// `HBR-0623`: a sanitizer runtime library could not be resolved
+    /// through the toolchain's clang resource dir (HM-45 A4; fail closed).
+    pub const SANITIZER_RUNTIME_UNRESOLVED: u16 = 623;
     /// `HBR-3101`: a macro target's package is not listed in the `[macros]`
     /// `trusted` manifest setting (HM-44 A3; A.13/D11 deny-by-default —
     /// the plan refuses before any action exists).
@@ -208,6 +220,34 @@ pub enum CompileError {
         /// The untrusted package name.
         package: String,
     },
+    /// A build setting carries a value outside its documented set (HM-45;
+    /// the flags catalog validates every mapped value — never a silent
+    /// verbatim flag).
+    #[error("build setting carries an unknown value: {setting}={value}")]
+    SettingValueInvalid {
+        /// The setting name that failed validation.
+        setting: String,
+        /// The offending value.
+        value: String,
+    },
+    /// The selected link backend does not support LTO (HM-45 A3;
+    /// peregrine rejects LTO today — the typed refusal cites the upstream
+    /// gap, never a silent non-LTO link).
+    #[error("LTO is not supported by the {backend} backend: {detail}")]
+    LtoBackendUnsupported {
+        /// The refusing backend name (`peregrine`).
+        backend: String,
+        /// The upstream-gap detail.
+        detail: String,
+    },
+    /// A sanitizer runtime library could not be resolved through the
+    /// toolchain's clang resource dir (HM-45 A4; fail closed — a product
+    /// without its sanitizer runtime crashes at load).
+    #[error("sanitizer runtime library is unresolved: {detail}")]
+    SanitizerRuntimeUnresolved {
+        /// What is missing and where.
+        detail: String,
+    },
 }
 
 impl CompileError {
@@ -235,6 +275,9 @@ impl CompileError {
             | CompileError::SdkExternalUnresolved { .. } => hm42_diagnostic(self),
             CompileError::MixedTargetInvalid { .. } => hm43_diagnostic(self),
             CompileError::MacroPackageUntrusted { .. } => hm44_diagnostic(self),
+            CompileError::SettingValueInvalid { .. }
+            | CompileError::LtoBackendUnsupported { .. }
+            | CompileError::SanitizerRuntimeUnresolved { .. } => hm45_diagnostic(self),
             CompileError::KeyInvalid { .. }
             | CompileError::SourceUnsupported { .. }
             | CompileError::SettingUnresolved { .. }
@@ -445,6 +488,39 @@ fn hm44_diagnostic(error: &CompileError) -> (u16, String, String, String) {
             package.clone(),
         ),
         _ => unreachable!("the pre-HM-44 variants map through their own diagnostic arms"),
+    }
+}
+
+/// The HM-45 settings-catalog diagnostic arms (`HBR-0620`..`HBR-0623`).
+fn hm45_diagnostic(error: &CompileError) -> (u16, String, String, String) {
+    match error {
+        CompileError::SettingValueInvalid { setting, value } => (
+            codes::SETTING_VALUE_INVALID,
+            format!("build setting carries an unknown value: {setting}={value}"),
+            "use one of the setting's documented values (the flags table maps exactly the \
+             Xcode-documented set); verbatim unknown flags ride OTHER_CFLAGS / \
+             OTHER_SWIFT_FLAGS (HM-45)"
+                .to_owned(),
+            format!("{setting}={value}"),
+        ),
+        CompileError::LtoBackendUnsupported { backend, detail } => (
+            codes::LTO_BACKEND_UNSUPPORTED,
+            format!("LTO is not supported by the {backend} backend: {detail}"),
+            "set link.backend = \"ld64\" to link with LTO, or disable LLVM_LTO; peregrine \
+             rejects LTO today and hobereau never patches peregrine (HM-45 A3, ADR-0013)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        CompileError::SanitizerRuntimeUnresolved { detail } => (
+            codes::SANITIZER_RUNTIME_UNRESOLVED,
+            format!("sanitizer runtime library is unresolved: {detail}"),
+            "probe a toolchain whose clang resource dir carries the sanitizer runtime \
+             (usr/lib/clang/<ver>/lib/darwin); a product without its runtime crashes at \
+             load, so the plan refuses (HM-45 A4)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        _ => unreachable!("the pre-HM-45 variants map through their own diagnostic arms"),
     }
 }
 
