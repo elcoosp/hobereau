@@ -47,19 +47,28 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Validate the pinned corpus manifest
         run: cargo xtask corpus validate
-      - name: Build pgr from the pinned tag (optional)
+      - name: Build pgr from the pinned commit (optional)
         # The sibling linker is optional corpus material: a missing or
-        # moved tag degrades the linker policy to ld64, it does not fail
-        # the corpus job (the run records the fallback honestly).
+        # moved ref degrades the linker policy to ld64, it does not fail
+        # the corpus job (the run records the fallback honestly). The
+        # dead-pin drift repair: `v0.22.0` never existed as a tag (the
+        # latest upstream tag was v0.19.0 at the time of the repair), so
+        # this step silently skipped and T3 was ld64-only — the pin is
+        # the recorded peregrine COMMIT SHA now (tag pins drift; a SHA
+        # cannot), and `git clone` fetches it with the default branch
+        # before the checkout pins the tree.
         continue-on-error: true
         env:
-          PGR_TAG: v0.22.0
+          PGR_SHA: 60f1138bced2a1e8a5e8719f1513ced013d85cc5
         run: |
-          git clone --depth 1 --branch "$PGR_TAG" \
-            https://github.com/elcoosp/peregrine peregrine
-          cargo build --release --locked --manifest-path peregrine/Cargo.toml
+          git clone https://github.com/elcoosp/peregrine peregrine
+          git -C peregrine checkout --detach "$PGR_SHA"
+          cargo build --release --locked --manifest-path peregrine/Cargo.toml \
+            -p pgr-driver -p pgr-verify
           sudo cp peregrine/target/release/pgr /usr/local/bin/pgr
+          sudo cp peregrine/target/release/pgr-verify /usr/local/bin/pgr-verify
           pgr --version
+          sha256sum peregrine/target/release/pgr
       - name: T3 tier — run the corpus-feature ignored tests
         run: cargo test --workspace --features xtask/corpus,hbr-link/corpus,hbr-compile/corpus -- --ignored
       - name: R0 corpus run over the pinned SwiftPM sample
