@@ -908,6 +908,34 @@ message = "sanitizer runtime library is unresolved: {detail}"
 remediation = "probe a toolchain whose clang resource dir carries the sanitizer runtime (usr/lib/clang/<ver>/lib/darwin); a product without its runtime crashes at load, so the plan refuses (HM-45)"
 
 [[diag]]
+code = "HBR-0624"
+name = "swift_incremental_primary_files_unsupported"
+crate = "hbr-compile"
+message = "compile.swift.incremental = primary-files is unsupported: {detail}"
+remediation = "set compile.swift.incremental = \"driver\" — the delegate mode plans -incremental with a hermetic state dir and captures the per-file state to the cas; adr-0020 (spike s11) closed primary-file orchestration because the swiftdeps container is fragile and opaque and swift-driver owns the cascade (HM-46)"
+
+[[diag]]
+code = "HBR-0625"
+name = "swift_incremental_state_unreadable"
+crate = "hbr-compile"
+message = "prior swiftdeps state is unreadable: {detail}"
+remediation = "clear the module's build directory to start a clean incremental state; the plan falls back to a full module rebuild and journals the reason (HM-46, ADR-0020)"
+
+[[diag]]
+code = "HBR-0626"
+name = "swift_incremental_wmo_conflict"
+crate = "hbr-compile"
+message = "incremental builds do not mix with whole-module builds: {detail}"
+remediation = "keep compile.swift.incremental = \"driver\" for non-whole-module compilation modes, or drop the setting for the whole-module job; the plan rebuilds the module whole and journals the reason (HM-46, ADR-0020)"
+
+[[diag]]
+code = "HBR-0627"
+name = "swift_incremental_mode_unknown"
+crate = "hbr-compile"
+message = "compile.swift.incremental carries an unknown value: {detail}"
+remediation = "set compile.swift.incremental to one of driver | primary-files; primary-files is refused per adr-0020, driver is the shipped delegate mode (HM-46)"
+
+[[diag]]
 code = "HBR-0701"
 name = "request_invalid"
 crate = "hbr-link"
