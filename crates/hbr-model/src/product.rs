@@ -40,12 +40,18 @@ pub enum Product {
     /// exists to batch dependency edges. Validation exempts it from the
     /// sources invariant.
     Aggregate,
+    /// A `SwiftPM` `.macro` target (HM-44): builds a host-platform plugin
+    /// executable that dependents load with
+    /// `-load-plugin-executable`. Never a device product — the bundle
+    /// stage rejects it like every other non-bundle kind.
+    Macro,
 }
 
 impl Product {
     /// All products in declaration order (HM-18: nine kinds; HM-36 adds
-    /// the aggregate target as the tenth).
-    pub const ALL: [Product; 10] = [
+    /// the aggregate target as the tenth; HM-44 adds the macro target as
+    /// the eleventh).
+    pub const ALL: [Product; 11] = [
         Product::Application,
         Product::Framework,
         Product::StaticLib,
@@ -56,6 +62,7 @@ impl Product {
         Product::CommandLineTool,
         Product::XCFramework,
         Product::Aggregate,
+        Product::Macro,
     ];
 
     /// The canonical product name (`"Application"`, `"StaticLib"`, …).
@@ -72,6 +79,7 @@ impl Product {
             Product::CommandLineTool => "CommandLineTool",
             Product::XCFramework => "XCFramework",
             Product::Aggregate => "Aggregate",
+            Product::Macro => "Macro",
         }
     }
 
@@ -94,8 +102,9 @@ impl Product {
             "CommandLineTool" => Ok(Product::CommandLineTool),
             "XCFramework" => Ok(Product::XCFramework),
             "Aggregate" => Ok(Product::Aggregate),
+            "Macro" => Ok(Product::Macro),
             other => Err(ModelError::UnknownProduct {
-                detail: format!("{other:?} is not one of the ten product names"),
+                detail: format!("{other:?} is not one of the eleven product names"),
             }),
         }
     }
@@ -169,9 +178,10 @@ mod tests {
     #[test]
     fn product_names_are_exactly_the_v2_set() {
         // HM-18 pinned nine kinds; HM-36 (ADR-0017 decision 4) adds the
-        // aggregate target as the additive tenth — the `non_exhaustive`
-        // set anticipated growth, and the enum stays closed.
-        assert_eq!(Product::ALL.len(), 10);
+        // aggregate target as the additive tenth; HM-44 adds the macro
+        // target as the additive eleventh — the `non_exhaustive` set
+        // anticipated growth, and the enum stays closed.
+        assert_eq!(Product::ALL.len(), 11);
         for product in Product::ALL {
             assert_eq!(Product::from_name(product.as_str()), Ok(product));
         }
