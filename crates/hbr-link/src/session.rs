@@ -219,6 +219,35 @@ impl LinkSession<'_> {
         });
     }
 
+    /// The HM-49 capability gate (A4): the autolink scan + decision for
+    /// a backend that could refuse the entries (ld64 honors them —
+    /// verified against ld64's `Options.cpp`, the source the flag
+    /// spellings cite — so its links pay no scan), and the
+    /// mergeable-libraries refusal for every backend. The scan reads the
+    /// request's real object bytes under the key config's root.
+    fn gate_capabilities(&self, req: &LinkRequest, linker: LinkerId) -> Result<(), Diagnostic> {
+        if !crate::autolink::honors_autolink(linker) {
+            let entries = crate::autolink::scan_autolink_entries(&self.key_config.root, req)
+                .map_err(|e| e.diagnostic())?;
+            crate::autolink::autolink_decision(&entries, linker).map_err(|e| e.diagnostic())?;
+        }
+        crate::autolink::mergeable_decision(req, linker).map_err(|e| e.diagnostic())
+    }
+
+    /// The journaled capability gate: a red gate journals its diagnostic
+    /// and fails with it (the fail-closed face, HM-49 A4).
+    fn gate_or_journal(&self, linker: LinkerId, req: &LinkRequest) -> Result<(), Diagnostic> {
+        if let Err(diagnostic) = self.gate_capabilities(req, linker) {
+            self.journal_diagnostic(
+                &diagnostic.code().to_string(),
+                diagnostic.message(),
+                &req.output,
+            );
+            return Err(diagnostic);
+        }
+        Ok(())
+    }
+
     /// Computes the request's A.6 link key (HM-26 A2) or fails closed:
     /// a link whose key cannot be built must not run ungoverned. The
     /// failure is journalled.
@@ -283,27 +312,44 @@ impl LinkSession<'_> {
         match config {
             BackendConfig::Ld64 => {
                 let key = self.link_key_or_fail(req)?;
+                self.gate_or_journal(LinkerId::Ld64, req)?;
                 self.run(LinkerId::Ld64.as_str(), &self.ld64, req, &key)
             }
             BackendConfig::Auto => {
                 let key = self.link_key_or_fail(req)?;
-                match &self.peregrine {
-                    Some(peregrine) => match peregrine.probe(fx) {
-                        // Green probe: peregrine is the chosen backend.
-                        Ok(_) => self.run(LinkerId::Peregrine.as_str(), peregrine, req, &key),
-                        // Fallback carries an explicit reason event (A2).
-                        Err(probe_error) => {
-                            self.journal_fallback(
-                                LinkerId::Ld64.as_str(),
-                                probe_error.message(),
-                                &req.output,
-                            );
-                            self.run(LinkerId::Ld64.as_str(), &self.ld64, req, &key)
-                        }
-                    },
-                    // No pgr located: ld64 without a fallback event — there was
-                    // never a peregrine candidate to fall back from.
-                    None => self.run(LinkerId::Ld64.as_str(), &self.ld64, req, &key),
+                let Some(peregrine) = &self.peregrine else {
+                    // No pgr located: ld64 without a fallback event — there
+                    // was never a peregrine candidate to fall back from.
+                    self.gate_or_journal(LinkerId::Ld64, req)?;
+                    return self.run(LinkerId::Ld64.as_str(), &self.ld64, req, &key);
+                };
+                if let Err(probe_error) = peregrine.probe(fx) {
+                    // Fallback carries an explicit reason event (A2).
+                    self.journal_fallback(
+                        LinkerId::Ld64.as_str(),
+                        probe_error.message(),
+                        &req.output,
+                    );
+                    return self.run(LinkerId::Ld64.as_str(), &self.ld64, req, &key);
+                }
+                // Green probe: peregrine is the chosen backend — when it
+                // carries the capabilities the request needs (HM-49 A4).
+                match self.gate_capabilities(req, LinkerId::Peregrine) {
+                    Ok(()) => self.run(LinkerId::Peregrine.as_str(), peregrine, req, &key),
+                    Err(capability) => {
+                        // The probed peregrine lacks a capability the
+                        // request needs: fallback with the explicit
+                        // reason (A2), and re-gate — a request no backend
+                        // can run (mergeable libraries) refuses typed
+                        // here, never silently linked unmerged.
+                        self.journal_fallback(
+                            LinkerId::Ld64.as_str(),
+                            capability.message(),
+                            &req.output,
+                        );
+                        self.gate_or_journal(LinkerId::Ld64, req)?;
+                        self.run(LinkerId::Ld64.as_str(), &self.ld64, req, &key)
+                    }
                 }
             }
             BackendConfig::Peregrine => {
@@ -323,6 +369,10 @@ impl LinkSession<'_> {
                     );
                     return Err(probe_error);
                 }
+                // The capability gate (HM-49 A4): a green probe does not
+                // make the backend able to run THIS request — the
+                // autolink and mergeable refusals fail closed.
+                self.gate_or_journal(LinkerId::Peregrine, req)?;
                 self.run(LinkerId::Peregrine.as_str(), peregrine, req, &key)
             }
         }
