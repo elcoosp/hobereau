@@ -111,6 +111,47 @@ pub struct DependencyDecl {
     /// The declared requirement, rendered for the journal (pins live in
     /// `Package.resolved`).
     pub requirement: Option<String>,
+    /// The trait gate (`condition: .when(traits:)`): the dependency
+    /// rides exactly when one of the named traits is active (HM-50 A4).
+    pub condition: Option<DependencyCondition>,
+    /// The trait selection (`traits: [.defaults, "Name"]`): the traits
+    /// the resolver would enable in the dependency itself (SE-0450
+    /// consumer semantics; HM-50 A4).
+    pub trait_selection: Vec<TraitSelection>,
+}
+
+/// The `condition: .when(traits: [...])` gate of a dependency
+/// declaration (HM-50 A4).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DependencyCondition {
+    /// The gate traits; the dependency rides when any of them is active.
+    pub traits: Vec<String>,
+}
+
+/// One entry of a dependency's `traits:` selection list (SE-0450): the
+/// reserved `.defaults` member or a named trait of the dependency.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub enum TraitSelection {
+    /// `.defaults` — re-enables the dependency's default traits.
+    Defaults,
+    /// A named trait of the dependency.
+    Named(String),
+}
+
+/// One declared package trait (`traits: [.trait(name:...)]`, SE-0450,
+/// HM-50 A4).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TraitDecl {
+    /// The trait name (the reserved `default`/`defaults` names ride only
+    /// as the `.default` member, flagged in `is_default`).
+    pub name: String,
+    /// The declared `description:`.
+    pub description: Option<String>,
+    /// The traits this declaration composes (`enabledTraits:`).
+    pub enabled_traits: Vec<String>,
+    /// Whether the declaration is the special `.default` member (the
+    /// trait list active unless explicitly disabled).
+    pub is_default: bool,
 }
 
 impl DependencyDecl {
@@ -319,6 +360,8 @@ pub struct PackageManifest {
     pub dependencies: Vec<DependencyDecl>,
     /// The declared targets.
     pub targets: Vec<TargetDecl>,
+    /// The declared package traits (HM-50 A4, SE-0450).
+    pub traits: Vec<TraitDecl>,
 }
 
 /// Words that make a manifest imperative (control flow and declarations).
@@ -1006,6 +1049,9 @@ fn parse_package_label(
         "targets" => {
             manifest.targets = parser.parse_array(parse_target)?;
         }
+        "traits" => {
+            manifest.traits = parser.parse_array(parse_trait)?;
+        }
         other => {
             return Err(unsupported(
                 parser
@@ -1175,6 +1221,8 @@ fn parse_dependency(parser: &mut ArgParser) -> Result<DependencyDecl, Unsupporte
         url: None,
         path: None,
         requirement: None,
+        condition: None,
+        trait_selection: Vec::new(),
     };
     loop {
         match parser.peek() {
@@ -1228,6 +1276,12 @@ fn parse_dependency(parser: &mut ArgParser) -> Result<DependencyDecl, Unsupporte
                     "from" | "exact" | "revision" | "branch" => {
                         decl.requirement = Some(parser.expect_str("the requirement value")?);
                     }
+                    "condition" => {
+                        decl.condition = Some(parse_dependency_condition(parser)?);
+                    }
+                    "traits" => {
+                        decl.trait_selection = parser.parse_array(parse_trait_selection)?;
+                    }
                     other => {
                         return Err(unsupported(
                             current_span(parser),
@@ -1254,6 +1308,240 @@ fn parse_dependency(parser: &mut ArgParser) -> Result<DependencyDecl, Unsupporte
         ));
     }
     Ok(decl)
+}
+
+/// Parses `condition: .when(traits: [...])` into the dependency gate
+/// (HM-50 A4). The dependency-condition form carries only trait gates;
+/// other members are outside the subset (the dump fallback owns them).
+fn parse_dependency_condition(
+    parser: &mut ArgParser,
+) -> Result<DependencyCondition, UnsupportedReason> {
+    let member = parser.expect_dot_word("the condition member")?;
+    if member != "when" {
+        return Err(unsupported(
+            current_span(parser),
+            format!("the `.{member}` condition member"),
+            format!("unsupported condition member `.{member}`"),
+        ));
+    }
+    parser.expect_punct('(', "after `.when`")?;
+    let mut traits = Vec::new();
+    loop {
+        match parser.peek() {
+            None => {
+                return Err(unsupported(
+                    parser.end_span.clone(),
+                    "the `.when` condition",
+                    "unterminated .when condition",
+                ));
+            }
+            Some(Token {
+                kind: TokenKind::Punct(')'),
+                ..
+            }) => {
+                parser.next();
+                break;
+            }
+            Some(Token {
+                kind: TokenKind::Punct(','),
+                ..
+            }) => {
+                parser.next();
+            }
+            Some(Token {
+                kind: TokenKind::Word(label),
+                ..
+            }) => {
+                let label = label.clone();
+                parser.next();
+                parser.expect_punct(':', "after the condition label")?;
+                match label.as_str() {
+                    "traits" => {
+                        traits = parser.parse_array(|parser| parser.expect_str("a trait name"))?;
+                    }
+                    other => {
+                        return Err(unsupported(
+                            current_span(parser),
+                            format!("the `{other}` condition argument"),
+                            format!("unsupported condition argument `{other}`"),
+                        ));
+                    }
+                }
+            }
+            Some(token) => {
+                return Err(unsupported(
+                    token.span.clone(),
+                    "the `.when` condition",
+                    format!("expected a condition label, found {}", token.describe()),
+                ));
+            }
+        }
+    }
+    Ok(DependencyCondition { traits })
+}
+
+/// One `traits:` selection entry: the reserved `.defaults` member or a
+/// plain string naming a trait of the dependency (SE-0450).
+fn parse_trait_selection(parser: &mut ArgParser) -> Result<TraitSelection, UnsupportedReason> {
+    match parser.next() {
+        Some(Token {
+            kind: TokenKind::Word(word),
+            ..
+        }) if word.starts_with('.') && word[1..] == *"defaults" => Ok(TraitSelection::Defaults),
+        Some(Token {
+            kind: TokenKind::Str(name),
+            ..
+        }) => Ok(TraitSelection::Named(name)),
+        Some(token) => Err(unsupported(
+            token.span.clone(),
+            "the dependency trait selection",
+            format!(
+                "a selection entry is the `.defaults` member or a string, found {}",
+                token.describe()
+            ),
+        )),
+        None => Err(unsupported(
+            parser.end_span.clone(),
+            "the dependency trait selection",
+            "a selection entry is the `.defaults` member or a string, found end of manifest",
+        )),
+    }
+}
+
+/// One `traits:` array entry of the `Package(...)` call: the
+/// `.default(enabledTraits: [...])` member, the
+/// `.trait(name:description:enabledTraits:)` member, or a string-literal
+/// trait (SE-0450, HM-50 A4).
+fn parse_trait(parser: &mut ArgParser) -> Result<TraitDecl, UnsupportedReason> {
+    match parser.next() {
+        Some(Token {
+            kind: TokenKind::Word(word),
+            ..
+        }) if word.starts_with('.') => parse_trait_member(parser, &word),
+        Some(Token {
+            kind: TokenKind::Str(name),
+            ..
+        }) => Ok(TraitDecl {
+            name,
+            description: None,
+            enabled_traits: Vec::new(),
+            is_default: false,
+        }),
+        Some(token) => Err(unsupported(
+            token.span.clone(),
+            "the traits array",
+            format!(
+                "a trait entry is a string or a `.member`, found {}",
+                token.describe()
+            ),
+        )),
+        None => Err(unsupported(
+            parser.end_span.clone(),
+            "the traits array",
+            "a trait entry is a string or a `.member`, found end of manifest",
+        )),
+    }
+}
+
+/// One `.{member}(...)` trait entry: the label loop plus the
+/// `.default`/`.trait` finalization (the name defaults to the reserved
+/// marker for `.default`, which carries no `name:`).
+fn parse_trait_member(parser: &mut ArgParser, word: &str) -> Result<TraitDecl, UnsupportedReason> {
+    let member = word[1..].to_owned();
+    parser.expect_punct('(', &format!("after `.{member}`"))?;
+    let mut name = None;
+    let mut description = None;
+    let mut enabled: Vec<String> = Vec::new();
+    let is_default = match member.as_str() {
+        "default" => true,
+        "trait" => false,
+        other => {
+            return Err(unsupported(
+                current_span(parser),
+                format!("the `.{other}` trait member"),
+                format!("unsupported trait member `.{other}`"),
+            ));
+        }
+    };
+    loop {
+        match parser.peek() {
+            None => {
+                return Err(unsupported(
+                    parser.end_span.clone(),
+                    "the trait declaration",
+                    "unterminated trait declaration",
+                ));
+            }
+            Some(Token {
+                kind: TokenKind::Punct(')'),
+                ..
+            }) => {
+                parser.next();
+                break;
+            }
+            Some(Token {
+                kind: TokenKind::Punct(','),
+                ..
+            }) => {
+                parser.next();
+            }
+            Some(Token {
+                kind: TokenKind::Word(label),
+                ..
+            }) => {
+                let label = label.clone();
+                parser.next();
+                parser.expect_punct(':', "after the trait label")?;
+                match label.as_str() {
+                    "name" => {
+                        name = Some(parser.expect_str("the trait name")?);
+                    }
+                    "description" => {
+                        description = Some(parser.expect_str("the trait description")?);
+                    }
+                    "enabledTraits" => {
+                        enabled = parser.parse_array(|parser| parser.expect_str("a trait name"))?;
+                    }
+                    other => {
+                        return Err(unsupported(
+                            current_span(parser),
+                            format!("the `{other}` trait argument"),
+                            format!("unsupported trait argument `{other}`"),
+                        ));
+                    }
+                }
+            }
+            Some(token) => {
+                return Err(unsupported(
+                    token.span.clone(),
+                    "the trait declaration",
+                    format!("expected a trait label, found {}", token.describe()),
+                ));
+            }
+        }
+    }
+    if is_default {
+        if name.is_some() {
+            return Err(unsupported(
+                current_span(parser),
+                "the `.default` member",
+                ".default carries enabledTraits, not a name",
+            ));
+        }
+        name = Some("default".to_owned());
+    } else if name.is_none() {
+        return Err(unsupported(
+            parser.end_span.clone(),
+            "the trait declaration",
+            ".trait needs name:",
+        ));
+    }
+    Ok(TraitDecl {
+        name: name.unwrap_or_default(),
+        description,
+        enabled_traits: enabled,
+        is_default,
+    })
 }
 
 /// The label sets a target kind accepts. The first entry of every set is
