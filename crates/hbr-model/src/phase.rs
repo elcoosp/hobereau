@@ -192,8 +192,14 @@ pub struct ScriptPhase {
     /// `runOnlyForDeploymentPostprocessing`: the phase runs only for
     /// install/archive builds.
     pub run_only_for_deployment_postprocessing: bool,
-    /// Whether a trust decision (HM-52) cleared this script. Nothing
-    /// sets it today; importers lower it `false`.
+    /// `alwaysOutOfDate`: Xcode's "run without consulting its outputs'
+    /// freshness" attribute. The trust model honors it by never consulting
+    /// or filling the action cache for such a phase (HM-52 scope:
+    /// "alwaysOutOfDate never cached").
+    pub always_out_of_date: bool,
+    /// Whether a trust decision (HM-52) cleared this script. Importers
+    /// lower it `false`; the executor sets it after a
+    /// [`crate::ScriptPhase::ensure_execution_allowed`] pass.
     pub trusted: bool,
 }
 
@@ -313,6 +319,7 @@ mod tests {
             input_file_lists: None,
             output_file_lists: None,
             run_only_for_deployment_postprocessing: false,
+            always_out_of_date: false,
             trusted: false,
         };
         let error = script
