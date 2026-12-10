@@ -15,6 +15,5 @@ build/obj/libfootbar.a
 cache/pgr-cache
 -verify
 --time-json
-build/pgr/time.json
 --trace
 build/pgr/trace.json
