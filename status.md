@@ -1,3 +1,113 @@
+# STATUS.md — hobereau handoff (session of 2026-12-10, thirty-fifth session)
+
+> Session thirty-five summary: **HM-50 shipped whole in one session —
+> all three slices (a/b/c): the verified binary-target lane over the
+> real curl/unzip seams with CAS caching, the zero-dependency
+> XCFramework plist parser with the slice-selection matrix, and the
+> SE-0450 package-traits activation; v0.2's import lane now consumes
+> prebuilt artifacts and traits typed.**
+
+**HM-50 `spm_binary`** (`milestones/HM-50.md`, `crates: [hbr-swiftpm]`,
+`depends_on: [HM-23, HM-10]` — re-verified IN CODE: HM-23 via
+`crates/hbr-swiftpm/src/lower.rs:132` `pub fn lower_package` +
+`lower.rs:218` `lower_package_at`; HM-10 via
+`crates/hbr-cas/src/store.rs:86` `CasStore` + `store.rs:305`
+`put_content` / `store.rs:326` `get_content`; spot-checks HM-21
+(`crates/hbr-swiftpm/src/manifest.rs:868` `pub fn parse_manifest`) and
+HM-45 (`crates/hbr-compile/src/target.rs:56`
+`compile_settings_catalog`) pass. PHASE 0 was a no-op: every status
+through HM-49 was already ratcheted; HM-39/40/42 stay `partial` with
+ONLY hardware-gated T3 halves — blocked-external).
+
+**HM-50 delivered** (`status: done`): A1
+`crates/hbr-swiftpm/src/binary.rs::resolve_binary_artifacts` — the
+remote `.binaryTarget` archive downloads through the REAL `curl
+--fail --silent --show-error --location -- <url>` argv on the
+`hbr_exec::ToolDriver` seam (`BinarySeam::run`, §A.6-scrubbed env,
+tag `swiftpm-binary`), hashes SHA-256 against the declared checksum
+BEFORE any use and refuses `HBR-0517` with declared+observed digests
+and NOTHING extracted (no artifact dir, no CAS blob, empty ledger —
+asserted); the matched archive rides `CasStore::put_content` (HM-10:
+downloads cached in CAS) and extracts via the real `unzip -q -o` argv
+staged `<digest>.partial` → atomic rename (the hardened entry policy
+stays with HM-123's shared safe extractor); malformed checksums and
+missing/mis-typed vendored `.xcframework` paths refuse `HBR-0518`
+BEFORE the network. A3 `ArtifactLedger` +
+`binary_artifact_digest(url, checksum)` (the `checkout_digest`
+precedent) plus the extracted artifact directory as the cross-process
+cache: warm-ledger AND fresh-ledger resolves report `fetched: false`
+with zero curl invocations and every curl argv names a declared URL.
+A2 `crates/hbr-swiftpm/src/xcframework.rs` — the zero-dependency
+XML-plist subset reader (`plist_root`/`parse_element`/
+`PlistScanner`: dict/array/string/key only, entities decoded,
+binary-plist magic and unknown nodes fail closed `HBR-0519`) and
+`XcFramework::select_slice` (platform+variant match, then arch rank
+`SupportedArchitectures` > identifier archs, sorted-identifier
+tie-break, `HBR-0520` naming destination + available identifiers;
+8-case matrix incl. simulator + maccatalyst; e2e over the REAL
+extracted Info.plist bytes; benches `plist_parse_three_slices` ≈5.5µs,
+`select_slice_matrix` ≈321ns). A4
+`crates/hbr-swiftpm/src/traits.rs::resolve_trait_gated_dependencies` —
+SE-0450 semantics verified against the merged proposal: the
+`.default(enabledTraits:)` member, transitive `enabledTraits` closure
+via the colored DFS `close` (back edge → `HBR-0522` with the walked
+path), duplicate/reserved-name (`default`/`defaults` any casing)/
+unknown names refuse `HBR-0521`, the empty request disables everything
+including the default, and every `condition: .when(traits:)` gate
+enables/disables its dependency while the consumer-side
+`traits: [.defaults, "Name"]` selection rides the enabled record; the
+parser gains `manifest.rs::parse_trait`/`parse_trait_member` (also
+`parse_dependency_condition`, `parse_trait_selection`). HM-50 scope:
+`lower.rs::module_map_for` now carries a `.systemLibrary`'s ON-DISK
+`module.modulemap` verbatim (`ModuleMap` gains `synthesized: bool` +
+`pkg_config: Option<String>`), no synthesis, missing map fails closed
+`HBR-0506`; the discovery no-sources refusal no longer applies to
+systemLibrary (`lower_package_at` special case;
+`discover.rs::resolve_target_path`/`rel_string` widened
+`pub(crate)`). Registry `HBR-0517..0522` appended
+(`cargo xtask codegen` → 214 constants; NOTE: the first codegen run
+aborted on a mid-session compile error and had to be re-run — G2's
+`a1_generated_codes_match_the_registry` caught it, exactly its job).
+Example `examples/spm_binary.rs` runs the whole lane end-to-end (zero
+real tool spawns). Goldens: `tests/golden/spm_binary_resolution_v1.txt`
+(new, repo-relative paths) and the additive refresh of
+`spm_manifest_hm21.json` (`condition`/`trait_selection`/`traits`
+fields — schema append only, `HBR_UPDATE_GOLDENS=1`).
+
+**Micro-debt (drift, not plan)**: the dump fallback reports no traits
+yet (`dump.rs::into_manifest` — the dumped-JSON trait schema is
+unverified against a current toolchain and stays out until the
+HM-51-lane dump-schema work models it; drift-noted in the PR body).
+
+**NOT-RUN**: real curl/unzip execution against a live URL and the
+real compile/link consumption of a downloaded artifact (macOS/T3
+tier; T2 scripts both argvs through the §5.4 FakeDriver with zero
+spawns on Linux).
+
+Gotchas for the next session: (1) `cargo xtask codegen` writes
+`codes.rs` only when the whole workspace compiles — after registry
+appends mid-TDD, RE-RUN codegen once the impl lands or G2 fails
+(the failure text prints the expected file); (2) clippy pedantic
+wants `XCFramework`/`SwiftPM` backticked in ALL doc comments
+including examples and tests; (3) let-chains
+(`if a && let Some(x) = b`) are the repo's idiom for collapsed ifs
+(rust 1.99, edition 2024 behavior — no #[allow] needed, just write
+them); (4) FakeDriver `creates` paths are relative to the request
+cwd — the unzip seam runs with cwd at the artifacts root, so fake
+extraction entries must use the `<digest>.partial/` staging prefix;
+(5) goldens must never carry absolute or per-run paths (strip the
+pkg root before rendering); (6) keep `CARGO_PROFILE_TEST_DEBUG=0` +
+`CARGO_INCREMENTAL=0` — the sandbox disk is tight.
+
+## Explicitly left undone (next milestones)
+
+- **HM-51 is next and eligible** (size L; `depends_on: [HM-50]`, done
+  this session) — hbr-swiftpm V: version resolution, registries,
+  mirrors.
+- HM-39/40/42 T3 halves stay open (macOS CI; blocked-external).
+- HM-123 owns the hardened shared zip extractor; the binary lane
+  stages extractions atomically until then.
+
 # STATUS.md — hobereau handoff (session of 2026-12-10, thirty-fourth session)
 
 > Session thirty-four summary: **HM-49 shipped whole in one session —
