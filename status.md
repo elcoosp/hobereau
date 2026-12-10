@@ -1,3 +1,82 @@
+# STATUS.md — hobereau handoff (session of 2026-12-10, thirtieth session)
+
+> Session thirty summary: **HM-44 shipped whole (the L row is done)** —
+> hbr-compile V of the plan row `compile_macros`
+> (`milestones/HM-44.md`, `crates: [hbr-compile]`, `depends_on: [HM-42,
+> HM-23]` — re-verified IN CODE: HM-42 via
+> `crates/hbr-compile/src/workspace.rs:61` `WorkspaceScanAction`
+> (exported `lib.rs:94`) and `actions.rs::module_actions` /
+> `target_module_inputs` / `TuModuleInput`; HM-23 via
+> `crates/hbr-swiftpm/src/lower.rs:217` `lower_package_at`; spot-checks
+> HM-26 (`crates/hbr-link/src/linker.rs:89` `pub trait Linker`) and
+> HM-43 (`crates/hbr-compile/src/mixed.rs:665` `mixed_target_plan`) pass).
+> PHASE 0 was a no-op this session: the C.1.7 ratchet for HM-07..38 was
+> already committed by session twenty-nine (the ratchet lines dated
+> 2026-12-09 are in the files); HM-39/HM-40/HM-42 remain `partial` with
+> ONLY hardware-gated T3 halves open (real xcodebuild / real macOS trace,
+> nightly CI wired per `.github/workflows/macos.yml`) — blocked-external,
+> skipped per the eligibility rule. SPIKE S14 landed FIRST as ADR-0019
+> (`docs/adr/0019-s14-macro-plugin-determinism.md`): the Swift forums
+> compile-cache thread (LC_UUID + ad-hoc-signature binary drift) grounds
+> the decision — identity over content (dependents carry the macro
+> action's KEY, never the binary bytes), no sidecar file, prebuilt macros
+> deferred to the trusted-by-digest tier of D11. **A1**: the
+> host-platform action `crates/hbr-compile/src/macros.rs::
+> macro_executable_action` (`MacroAction`, id `macro:<name>`, argv
+> `swiftc -emit-executable -module-name -parse-as-library
+> -disable-implicit-concurrency-module-import
+> -disable-implicit-string-processing-modules -swift-version <mode>`, NO
+> `-target`/`-sdk`/module cache — the host identity rides the toolchain
+> fingerprint), keyed in the A.6 `plugin` domain, deterministic output
+> `build/macros/<name>/<name>`; the SwiftPM seam is real:
+> `hbr-model::Product::Macro` (additive eleventh kind,
+> `crates/hbr-model/src/product.rs`) and
+> `crates/hbr-swiftpm/src/lower.rs::product_for_kind` maps `.macro` →
+> `Macro` (`.plugin` stays `Bundle`); the dependent edge
+> `MacroPluginInput` rides `SwiftUnit.macro_plugins` →
+> `SwiftCompilePlan.macro_plugins` → `-load-plugin-executable
+> <path>#<module>` with the constructive trace `dep:macro:<module>` key
+> setting + `macro:<module>` graph dep (`actions.rs::push_macro_plugins`);
+> an e2e Scheduler run (FakeDriver) proves macro-before-dependent.
+> **A2**: R0 — identical keys + normalized argv planned from two
+> different checkout roots and identical faked payloads; the
+> binary-level nondeterminism source is ADR-0019's report. **A3**: the
+> `[macros] trusted` manifest section (`crates/hbr-model/src/manifest.rs`
+> `MacrosSection`, config key `macros.trusted` in `KNOWN_KEYS` + the
+> JSON schema, golden `config_schema_v1.json` regenerated additively)
+> parsed by `MacroTrust::from_manifest`; untrusted packages refuse
+> `HBR-3101 macro_package_untrusted` (new registry block hbr-compile
+> 3101..3199, `cargo xtask codegen` = 188 constants) naming the trust
+> setting before any action exists. **A4**:
+> `crates/hbr-compile/src/macros.rs::discover_toolchain_plugins` over the
+> REAL probe (`hbr_toolchain::probe` on a `DEVELOPER_DIR` layout): the
+> search roots come from `ToolchainLayout.toolchain_dir` (never
+> hard-coded), honest-empty on an unknown layout; the CLI wiring rides
+> the real probed layout (`crates/hbr-cli/src/pipeline.rs::compile_graph`
+> populates `CompileConfig.toolchain_plugins`), the argv carries
+> `-external-plugin-path <path>#<module>` and `key_argv` drops the pair
+> (toolchain paths never enter a preimage). Example
+> `examples/macro_plan.rs` runs (exit 0); pins
+> `crates/hbr-compile/tests/hm44_pins.rs` (7 tests, RED first as
+> unresolved-API compile errors). Gates: fmt clean; clippy pedantic
+> `-D warnings` 0 errors; `cargo test --workspace --all-features` 1014
+> passed / 0 failed; benches exit 0; `cargo deny check licenses bans` ok;
+> r0 tests pass; rustdoc `-D warnings` clean; **G7 `cargo +1.90 check
+> --workspace --all-targets` exit 0** (the MSRV toolchain was installed
+> this session); `cargo xtask docs-check` 129/129; allow/expect grep
+> over src/crates/tests/benches/examples = 0. NOT-RUN: real swiftc macro
+> builds and real toolchain plugin fixtures — the T2 contract runs
+> FakeDriver; the real macOS fixture recording rides the corpus job per
+> A.12 tiering (HM-44 carries no T3 tier). Drift items: HM-42's body
+> table still reads `| Status | todo |` while its front matter says
+> `partial` (predates this session, left untouched per C.8);
+> `parse_as_library` does not treat `Product::Macro` (macro targets
+> never ride the standard swiftc factory — the macro factory synthesizes
+> its own argv). Next: **HM-45 is the lowest-ID open row** — read
+> `milestones/HM-45.md` fully and inventory against its pins before
+> writing red tests (HM-39/40/42 stay blocked-external on their T3
+> halves).
+
 # STATUS.md — hobereau handoff (session of 2026-12-09, twenty-ninth session)
 
 > Session twenty-nine summary: **HM-43 shipped (slices a, b AND c, the row
