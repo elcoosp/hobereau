@@ -1,0 +1,7 @@
+artifact CartHost: url https://example.com/CartHost.xcframework.zip checksum 95007b2033e41fa39d1e677d06f06ed9b5efd2584a0373881f4d30420eb2b56d fetched true digest 26747a221f185c51e54bb89dcb1257a5e6a85364b27336dc9fc51255aea655b5 dir 26747a221f185c51e54bb89dcb1257a5e6a85364b27336dc9fc51255aea655b5
+artifact Vendored: vendored Vendor/Vendored.xcframework
+traits ["Logging"]
+enabled logging
+enabled cloudsync
+enabled core
+disabled telephony gated_by ["Telephony"]
