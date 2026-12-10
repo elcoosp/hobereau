@@ -209,19 +209,23 @@ pub struct SearchPath {
 /// flags are refused with a fix string, never silently dropped (A1).
 ///
 /// argv synthesis emits the set flags in a fixed documented order (see
-/// [`LinkFlags::argv_elements`]); the committed golden pins it.
+/// [`LinkFlags::argv_elements`]); the committed golden pins it. HM-49 A3
+/// adds `-force_load`, the one value-taking flag in the table: it needs
+/// the archive path as the next flag-list element (the real
+/// `OTHER_LDFLAGS` shape — the flag and its path are two entries).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LinkFlags {
     dead_strip: bool,
     objc: bool,
     all_load: bool,
+    force_load: Vec<PathToken>,
 }
 
 impl LinkFlags {
-    /// The phase-1 known-flag table (the arity-0 ld64 flags the model
-    /// reaches). Extending it with a typed field is the documented fix
-    /// path for new flags (A1).
-    pub const KNOWN: [&'static str; 3] = ["-dead_strip", "-ObjC", "-all_load"];
+    /// The known-flag table (the ld64 flags the model reaches; HM-49 A3
+    /// adds the value-taking `-force_load`). Extending it with a typed
+    /// field is the documented fix path for new flags (A1).
+    pub const KNOWN: [&'static str; 4] = ["-dead_strip", "-ObjC", "-all_load", "-force_load"];
 
     /// The empty flag set.
     #[must_use]
@@ -230,19 +234,39 @@ impl LinkFlags {
     }
 
     /// Parses `values` into the typed fields. Duplicate known flags are
-    /// idempotent.
+    /// idempotent; `-force_load` consumes the next element as its archive
+    /// path (HM-49 A3).
     ///
     /// # Errors
     ///
     /// [`LinkError::UnknownFlag`] (`HBR-0702`) when a flag is outside
     /// [`LinkFlags::KNOWN`]; the remediation carries the fix string (A1).
+    /// [`LinkError::FlagValueMissing`] (`HBR-0725`) when `-force_load`
+    /// arrives without the path element that follows it, or the path does
+    /// not validate as a repo-relative token.
     pub fn parse(values: &[String]) -> LinkResult<Self> {
         let mut flags = Self::empty();
-        for value in values {
-            match value.as_str() {
+        let mut index = 0;
+        while index < values.len() {
+            match values[index].as_str() {
                 "-dead_strip" => flags.dead_strip = true,
                 "-ObjC" => flags.objc = true,
                 "-all_load" => flags.all_load = true,
+                "-force_load" => {
+                    let path =
+                        values
+                            .get(index + 1)
+                            .ok_or_else(|| LinkError::FlagValueMissing {
+                                flag: "-force_load".to_owned(),
+                                detail: "the flag list ends after -force_load".to_owned(),
+                            })?;
+                    let token = PathToken::new(path).map_err(|e| LinkError::FlagValueMissing {
+                        flag: "-force_load".to_owned(),
+                        detail: format!("{path:?} does not validate as a repo-relative token: {e}"),
+                    })?;
+                    flags.force_load.push(token);
+                    index += 1; // the path element is consumed with the flag
+                }
                 other => {
                     return Err(LinkError::UnknownFlag {
                         flag: other.to_owned(),
@@ -255,6 +279,7 @@ impl LinkFlags {
                     });
                 }
             }
+            index += 1;
         }
         Ok(flags)
     }
@@ -277,19 +302,35 @@ impl LinkFlags {
         self.all_load
     }
 
-    /// The argv elements for the set flags, in the canonical fixed order
-    /// (golden stability).
+    /// The `-force_load` archive paths (HM-49 A3), in canonical
+    /// (lexicographic) order — the same content-derived tie-break the
+    /// canonical input order uses, so permuting the declaration order of
+    /// the flags list cannot move the argv.
     #[must_use]
-    pub fn argv_elements(&self) -> Vec<&'static str> {
+    pub fn force_load(&self) -> Vec<PathToken> {
+        let mut arcs = self.force_load.clone();
+        arcs.sort_by_key(|token| token.as_path().display().to_string());
+        arcs
+    }
+
+    /// The argv elements for the set flags, in the canonical fixed order
+    /// (golden stability): `-dead_strip`, `-ObjC`, `-all_load`, then one
+    /// `-force_load <path>` pair per requested archive (HM-49 A3).
+    #[must_use]
+    pub fn argv_elements(&self) -> Vec<String> {
         let mut out = Vec::new();
         if self.dead_strip {
-            out.push("-dead_strip");
+            out.push("-dead_strip".to_owned());
         }
         if self.objc {
-            out.push("-ObjC");
+            out.push("-ObjC".to_owned());
         }
         if self.all_load {
-            out.push("-all_load");
+            out.push("-all_load".to_owned());
+        }
+        for token in self.force_load() {
+            out.push("-force_load".to_owned());
+            out.push(token.as_path().display().to_string());
         }
         out
     }
@@ -297,7 +338,32 @@ impl LinkFlags {
     /// `true` when no flags are set.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        !self.dead_strip && !self.objc && !self.all_load
+        !self.dead_strip && !self.objc && !self.all_load && self.force_load.is_empty()
+    }
+
+    /// A copy with `-ObjC` requested (the propagation merge, HM-49 A3).
+    #[must_use]
+    pub fn with_objc(mut self) -> Self {
+        self.objc = true;
+        self
+    }
+
+    /// A copy with `-all_load` requested (the propagation merge, HM-49
+    /// A3).
+    #[must_use]
+    pub fn with_all_load(mut self) -> Self {
+        self.all_load = true;
+        self
+    }
+
+    /// A copy with one `-force_load` archive path added (the propagation
+    /// merge, HM-49 A3); duplicates of the same path collapse.
+    #[must_use]
+    pub fn with_force_load(mut self, token: PathToken) -> Self {
+        if !self.force_load.contains(&token) {
+            self.force_load.push(token);
+        }
+        self
     }
 }
 
@@ -352,6 +418,12 @@ pub struct LinkRequest {
     pub output: PathBuf,
     /// The validated typed flags.
     pub flags: LinkFlags,
+    /// Mergeable libraries were requested for this link (HM-49: the
+    /// merged-binary workflow). Phase 1's backend capability table does
+    /// not carry the capability — both backends refuse the request typed
+    /// (`HBR-0728`, [`crate::mergeable_decision`]) — and the table
+    /// widens only with a real-tool probe (C.7: never a faked result).
+    pub mergeable_libraries: bool,
 }
 
 impl LinkRequest {
@@ -581,6 +653,7 @@ mod tests {
             dependency_info: None,
             output: PathBuf::from("build/liba.dylib"),
             flags: LinkFlags::parse(&["-dead_strip".to_owned()]).expect("known flag"),
+            mergeable_libraries: false,
         }
     }
 
@@ -649,7 +722,7 @@ mod tests {
         assert!(flags.dead_strip() && flags.all_load() && !flags.objc());
         assert_eq!(
             flags.argv_elements(),
-            vec!["-dead_strip", "-all_load"],
+            vec!["-dead_strip".to_owned(), "-all_load".to_owned()],
             "the canonical fixed flag order"
         );
         assert!(LinkFlags::empty().is_empty());
