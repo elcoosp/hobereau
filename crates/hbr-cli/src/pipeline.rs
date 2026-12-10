@@ -96,13 +96,19 @@ pub(crate) struct BuildContext {
 }
 
 /// `hobereau doctor` (HM-17 at the CLI level): per-check ok|warn|fail
-/// with HBR codes and remediation, as one final JSON object.
+/// with HBR codes and remediation, as one final JSON object. The
+/// `--settings-coverage` flag (HM-45 A2 at the CLI level) adds the flags
+/// catalog's per-target coverage report: which of the target's defined
+/// settings the table maps, which are known compile-affecting but
+/// not-supported (the A2 notices, `HBR-0621`), and which are not
+/// compile-affecting at all.
 ///
 /// # Errors
 ///
 /// Never fails: an unhealthy toolchain is a valid doctor report (the
-/// caller maps `healthy` to the exit code).
-pub fn doctor(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
+/// caller maps `healthy` to the exit code); a project that cannot load
+/// reports the coverage section with the error instead.
+pub fn doctor(pipeline: &Pipeline, settings_coverage: bool) -> CliResult<serde_json::Value> {
     let env = effective_env(&pipeline.env);
     let tmp = pipeline.root.join(".hobereau/tmp");
     let _ = std::fs::create_dir_all(&tmp);
@@ -122,11 +128,82 @@ pub fn doctor(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
             })
         })
         .collect();
+    let coverage = if settings_coverage {
+        Some(settings_coverage_report(pipeline, &env))
+    } else {
+        None
+    };
     Ok(serde_json::json!({
         "command": "doctor",
         "healthy": report.is_healthy(),
         "checks": checks,
+        "settings_coverage": coverage,
     }))
+}
+
+/// The `--settings-coverage` report (HM-45): the flags catalog's coverage
+/// over each target's defined settings, classified through the REAL
+/// `hbr-compile` catalog ([`hbr_compile::FLAGS_TABLE`], the plumbing set
+/// and [`hbr_compile::classify_setting`]). A project that cannot load
+/// reports the error instead of failing the doctor.
+fn settings_coverage_report(
+    pipeline: &Pipeline,
+    env: &BTreeMap<String, String>,
+) -> serde_json::Value {
+    let loaded = match load_project(&pipeline.root, env, &pipeline.driver) {
+        Ok(loaded) => loaded,
+        Err(error) => {
+            return serde_json::json!({
+                "error": error.to_string(),
+            });
+        }
+    };
+    let targets: Vec<serde_json::Value> = loaded
+        .targets
+        .iter()
+        .map(|target| {
+            // The target layer's defined keys (conditional suffixes
+            // stripped; an empty value counts as unset).
+            let mut defined: BTreeMap<&str, &str> = BTreeMap::new();
+            for (key, value) in &target.settings {
+                let name = key.split('[').next().unwrap_or(key);
+                defined.insert(name, value.as_str());
+            }
+            let (mut mapped, mut not_supported, mut not_compile) =
+                (Vec::new(), Vec::new(), Vec::new());
+            for (name, value) in &defined {
+                if value.is_empty() {
+                    continue;
+                }
+                let mapped_catalog = hbr_compile::FLAGS_TABLE
+                    .iter()
+                    .any(|entry| entry.setting == *name)
+                    || hbr_compile::PLUMBING_SETTINGS.contains(name);
+                match hbr_compile::classify_setting(name) {
+                    Some(notice) => {
+                        let diagnostic = notice.diagnostic();
+                        not_supported.push(serde_json::json!({
+                            "setting": name,
+                            "code": diagnostic.code().to_string(),
+                            "message": diagnostic.message(),
+                            "remediation": diagnostic.remediation(),
+                        }));
+                    }
+                    None if mapped_catalog => mapped.push((*name).to_owned()),
+                    None => not_compile.push((*name).to_owned()),
+                }
+            }
+            serde_json::json!({
+                "target": target.name,
+                "mapped": mapped,
+                "not_supported": not_supported,
+                "non_compile": not_compile,
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "targets": targets,
+    })
 }
 
 /// `hobereau plan`: the deterministic JSON dump of the plan stage over all
@@ -441,6 +518,14 @@ pub(crate) fn compile_graph(
         // HM-44 A4: the toolchain plugins come from the real probe — the
         // same layout the fingerprint rode.
         toolchain_plugins: hbr_compile::discover_toolchain_plugins(&context.layout),
+        link_backend: match pipeline.backend {
+            hbr_link::BackendConfig::Peregrine => hbr_compile::LinkBackend::Peregrine,
+            hbr_link::BackendConfig::Ld64 => hbr_compile::LinkBackend::Ld64,
+            // The §5.5 auto policy cannot prove its backend at compile
+            // plan time; the flags catalog refuses LTO under it (HM-45 A3).
+            hbr_link::BackendConfig::Auto => hbr_compile::LinkBackend::Auto,
+        },
+        toolchain_dir: Some(context.layout.toolchain_dir.clone()),
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: context.loaded.manifest.project.min_os.clone(),
