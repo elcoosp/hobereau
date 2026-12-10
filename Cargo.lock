@@ -565,6 +565,7 @@ dependencies = [
  "hbr-fixtures",
  "hbr-fs",
  "hbr-model",
+ "object 0.37.3",
  "thiserror",
 ]
 
