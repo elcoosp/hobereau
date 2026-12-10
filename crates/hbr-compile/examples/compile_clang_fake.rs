@@ -50,6 +50,10 @@ fn tu_pattern(root: &Path, settings: &BTreeMap<String, String>, source: &str) ->
             settings,
             pch: None,
             module_files: &[],
+
+            framework_dirs: &[],
+            overlay: None,
+            swift_header: None,
         },
     );
     let end = argv
@@ -172,6 +176,8 @@ fn main() {
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
+
+        sdk: None,
     };
 
     // The HM-24 lowering: one PCH action plus PCH-using clang units.
@@ -228,6 +234,8 @@ fn pch_invalidation_demo(root: &Path, config: &CompileConfig) -> bool {
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
         settings: BTreeMap::new(),
+
+        overlay: None,
     };
     let pch_before = pch_action(config, &pch_unit(Vec::new()))
         .expect("pch plans")
@@ -256,6 +264,9 @@ fn fragment_and_diagnostics_demo(root: &Path, config: &CompileConfig) {
             platform: "macos".to_owned(),
             min_os: "13.0".to_owned(),
             modules: Vec::new(),
+
+            swift_header: None,
+            overlay: None,
         },
     )
     .expect("the unit plans");
