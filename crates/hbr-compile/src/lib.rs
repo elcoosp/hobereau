@@ -83,6 +83,24 @@
 //! the upstream gap with `HBR-0622` (A3); sanitizer builds plan
 //! [`SanitizerEmbedAction`] runtime-library embeds resolved through the
 //! probed toolchain's clang resource dir (A4, `HBR-0623` when absent).
+//!
+//! The file-granular incremental seam is HM-46: [`SwiftIncremental`] is the
+//! `compile.swift.incremental` policy (`driver | primary-files`, `Off` when
+//! the key is absent) and the REAL module factory lowers it — `driver`
+//! mode (the shipped one, per the spike ADR
+//! `docs/adr/0020-s11-swiftdeps-incremental.md`) appends `-incremental` to
+//! the module's single driver invocation, declares the output-file-map's
+//! per-source `.swiftdeps` state files as action outputs captured into the
+//! CAS payload (so the state dir is durable content and the per-file
+//! digest delta between builds is measurable without reading the graph),
+//! and falls back to the full module rebuild with a journaled
+//! `Event::Fallback` when a prior state file fails the [`check_swiftdeps_stamp`]
+//! container check (`HBR-0625`) or the whole-module compilation mode makes
+//! the pair incoherent (`HBR-0626`); `primary-files` refuses `HBR-0624` —
+//! the `.swiftdeps` container is fragile and opaque and swift-driver owns
+//! the cascade. The recorded real container flows through the T2 suites
+//! from `fixtures/swiftdeps/` (PROVENANCE.md carries the source and the
+//! tool version stamp).
 
 #![deny(missing_docs)]
 
@@ -93,6 +111,7 @@ mod diagnostics;
 mod error;
 mod filemap;
 mod flags;
+mod incremental;
 mod macros;
 mod mixed;
 mod scan;
@@ -118,6 +137,7 @@ pub use flags::{
     PLUMBING_SETTINGS, Sanitizer, SettingNotice, clang_resource_dir, classify_setting,
     lto_decision, sanitizer_runtime_path, sanitizers_requested, settings_notices,
 };
+pub use incremental::{SwiftIncremental, check_swiftdeps_stamp, swiftdeps_paths};
 pub use macros::{
     MacroAction, MacroPluginInput, MacroTrust, MacroUnit, ToolchainPlugin,
     discover_toolchain_plugins, macro_executable_action,
