@@ -30,6 +30,7 @@ hbr-events = { path = "../hbr-events" }
 hbr-exec = { path = "../hbr-exec" }
 hbr-fs = { path = "../hbr-fs" }
 hbr-fixtures = { path = "../hbr-fixtures" }
+hbr-import = { path = "../hbr-import" }
 hbr-graph = { path = "../hbr-graph" }
 hbr-link = { path = "../hbr-link" }
 hbr-model = { path = "../hbr-model" }
