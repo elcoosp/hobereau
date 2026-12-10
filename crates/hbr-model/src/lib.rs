@@ -52,7 +52,8 @@ pub use error::{ModelError, ModelResult};
 pub use linkflags::{LinkFlag, LinkFlags, LinkFlagsRefusal};
 pub use manifest::{
     BuildSection, CacheSection, CompileSection, LinkBackend, LinkSection, MacrosSection, Manifest,
-    ProjectSection, ReservedTable, SwiftCompileSection, SwiftIncrementalMode, ToolchainSection,
+    ProjectSection, ReservedTable, ScriptsSection, SwiftCompileSection, SwiftIncrementalMode,
+    ToolchainSection,
 };
 pub use phase::{
     CopyDestination, CopyToken, FileSettings, HeaderVisibility, Linkage, PhasePayload, ScriptPhase,
