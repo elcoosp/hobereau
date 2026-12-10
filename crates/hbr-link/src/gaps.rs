@@ -37,6 +37,11 @@ pub const UPSTREAM_GAPS: &[UpstreamGap] = &[
                output pins the vocabulary",
     },
     UpstreamGap {
+        id: "pgr-debug-map",
+        note: "peregrine does not emit the debug map dsymutil consumes (the D3                history); a dSYM build downgrades to the ld64 backend with the                typed HBR-0721 diagnostic instead of driving peregrine with \
+               unknown semantics",
+    },
+    UpstreamGap {
         id: "dependency-info-header-constants",
         note: "peregrine M60 documents the dependency-info opcode table \
                (0x00/0x10/0x11/0x40, rows sorted by opcode and path) but \
