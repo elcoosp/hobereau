@@ -1,0 +1,19 @@
+(version 1)
+; hobereau script sandbox v1 (ADR-0021): deny default,
+; declared reads/writes only, network denied.
+(deny default)
+(allow process*)
+(allow file-read*
+       (subpath "/usr/lib")
+       (subpath "/usr/bin")
+       (subpath "/bin")
+       (subpath "/sbin")
+       (subpath "/System")
+       (subpath "/private/var/db/dyld")
+       (subpath "/repo/Sources/in.txt")
+       (subpath "/repo/Vendor/lib/config.txt")
+)
+(allow file-write*
+       (subpath "/repo/build/generated.h")
+)
+(deny network*)
