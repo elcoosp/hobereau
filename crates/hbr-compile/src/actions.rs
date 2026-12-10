@@ -62,6 +62,16 @@ pub struct CompileConfig {
     /// `-external-plugin-path`; their absolute toolchain paths ride out of
     /// the key side and their identity rides the toolchain fingerprint.
     pub toolchain_plugins: Vec<crate::macros::ToolchainPlugin>,
+    /// The link backend the plan selected (`[link].backend`, HM-45 A3):
+    /// the flags catalog's LTO decision consumes it — a requested
+    /// `LLVM_LTO` level under peregrine (or the ambiguous `auto` policy)
+    /// refuses `HBR-0622` at plan time.
+    pub link_backend: crate::flags::LinkBackend,
+    /// The probed toolchain dir (`ToolchainLayout.toolchain_dir`, HM-45
+    /// A4): the sanitizer runtime libraries resolve through its clang
+    /// resource directory; `None` refuses sanitizer builds honestly
+    /// (`HBR-0623`) instead of planning an unembeddable runtime.
+    pub toolchain_dir: Option<std::path::PathBuf>,
     /// The constructed minimal `PATH` passed through the §6 scrubber.
     pub env_path: String,
     /// The canonical platform name (`"macos"`).
@@ -791,8 +801,9 @@ pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<C
             framework_dirs: &framework_dirs,
             overlay: overlay_path,
             swift_header: unit.swift_header.as_ref().map(|h| h.path.as_str()),
+            link_backend: config.link_backend,
         },
-    );
+    )?;
     let mut settings = base_settings(&unit.module_name, &unit.platform, &unit.min_os);
     if let Some(pch) = &unit.pch {
         settings.insert("pch".to_owned(), pch.key.to_string());
@@ -896,8 +907,9 @@ pub fn pch_action(config: &CompileConfig, unit: &PchUnit) -> CompileResult<PchAc
             framework_dirs: &pch_framework_dirs,
             overlay: unit.overlay.as_ref().map(|o| o.path.as_str()),
             swift_header: None,
+            link_backend: config.link_backend,
         },
-    );
+    )?;
     let key_side = key_argv(&argv, &["-isysroot"], root);
     let settings = base_settings(&unit.module_name, &unit.platform, &unit.min_os);
     let key = build_key(config, Domain::Clang, &key_side, inputs, settings)?;
@@ -1867,6 +1879,168 @@ fn write_map(path: &Path, content: &str) -> Result<(), Diagnostic> {
     })
 }
 
+/// One sanitizer runtime-library embed action (HM-45 A4: "Sanitizer builds
+/// plan runtime-library embed actions"): the compiler-rt runtime dylib a
+/// sanitizer build needs beside its product, copied from the toolchain's
+/// clang resource dir into the target's build directory. The runtime's
+/// identity rides the `@toolchain/<rel>` token and the toolchain
+/// fingerprint (the HM-14 A2 contract — never the absolute path), the
+/// declared output is the repo-relative embed path, and `run` copies the
+/// bytes (the CAS payload is the runtime itself, so a cache hit replays
+/// the embed without the toolchain).
+pub struct SanitizerEmbedAction {
+    /// The stable id (`embed:<target>/<library>`).
+    id: ActionId,
+    /// The content-addressed key (A.6 `Resource` domain: the copied
+    /// runtime's identity).
+    key: ActionKey,
+    /// The sanitizer the runtime serves.
+    sanitizer: crate::flags::Sanitizer,
+    /// The runtime library name (`libclang_rt.asan_osx_dynamic.dylib`).
+    library: &'static str,
+    /// The toolchain-relative token of the runtime (`usr/lib/clang/…`).
+    runtime_token: PathToken,
+    /// The absolute runtime path the copy reads (plan-side; never keyed).
+    runtime: PathBuf,
+    /// The repo-relative output path (`build/<target>/<library>`).
+    out_path: String,
+    /// The worktree root.
+    root: PathBuf,
+}
+
+impl SanitizerEmbedAction {
+    /// The repo-relative path the runtime embeds at.
+    #[must_use]
+    pub fn output_path(&self) -> &str {
+        &self.out_path
+    }
+
+    /// The sanitizer the runtime serves.
+    #[must_use]
+    pub const fn sanitizer(&self) -> crate::flags::Sanitizer {
+        self.sanitizer
+    }
+
+    /// The runtime library name the action embeds
+    /// (`libclang_rt.asan_osx_dynamic.dylib`).
+    #[must_use]
+    pub const fn library(&self) -> &'static str {
+        self.library
+    }
+
+    /// The runtime's `@toolchain/<rel>` token (the identity that rides the
+    /// key side and the plan dumps).
+    #[must_use]
+    pub const fn runtime_token(&self) -> &PathToken {
+        &self.runtime_token
+    }
+}
+
+/// Plans one sanitizer runtime embed action (HM-45 A4): `runtime` is the
+/// resolved toolchain path ([`crate::sanitizer_runtime_path`]); the
+/// `@toolchain` token is derived from the runtime's clang-resource layout
+/// (`usr/lib/clang/…`), so the key is R0-stable at every checkout root.
+///
+/// # Errors
+///
+/// [`CompileError::KeyInvalid`] when the runtime path does not carry the
+/// clang-resource layout (`usr/lib/clang/<ver>/lib/darwin`).
+///
+/// # Panics
+///
+/// Only if the target or library name is empty, which no real target or
+/// compiler-rt runtime reaches (the `ActionId` contract rejects empty
+/// ids).
+pub fn sanitizer_embed_action(
+    root: &Path,
+    target: &str,
+    sanitizer: crate::flags::Sanitizer,
+    runtime: &Path,
+) -> CompileResult<SanitizerEmbedAction> {
+    let runtime_str = runtime.display().to_string();
+    let marker = "usr/lib/clang/";
+    let marker_index = runtime_str
+        .find(marker)
+        .ok_or_else(|| CompileError::KeyInvalid {
+            detail: format!(
+                "the sanitizer runtime does not live under a clang resource dir: {runtime_str}"
+            ),
+        })?;
+    let runtime_rel = runtime_str[marker_index..].to_owned();
+    let library = sanitizer.runtime_library();
+    let out_path = format!("build/{target}/{library}");
+    let token = PathToken::toolchain(&runtime_rel).map_err(|error| CompileError::KeyInvalid {
+        detail: error.to_string(),
+    })?;
+    let key = ActionKey::of(
+        &KeyBuilder::new(Domain::Resource)
+            .args([
+                ArgToken::Lit("embed".to_owned()),
+                ArgToken::Lit(target.to_owned()),
+                ArgToken::Lit(sanitizer.flag().to_owned()),
+                ArgToken::Path(token.clone()),
+            ])
+            .build(),
+    );
+    let id = ActionId::new(format!("embed:{target}/{library}"))
+        .expect("target and library names are non-empty");
+    Ok(SanitizerEmbedAction {
+        id,
+        key,
+        sanitizer,
+        library,
+        runtime_token: token,
+        runtime: runtime.to_path_buf(),
+        out_path,
+        root: root.to_path_buf(),
+    })
+}
+
+impl Action for SanitizerEmbedAction {
+    fn kind(&self) -> ActionKind {
+        ActionKind::compile()
+    }
+
+    fn id(&self) -> ActionId {
+        self.id.clone()
+    }
+
+    fn key(&self) -> ActionKey {
+        self.key.clone()
+    }
+
+    fn deps(&self) -> &[ActionId] {
+        &[]
+    }
+
+    fn run(&self, _ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
+        let out = self.root.join(&self.out_path);
+        if let Some(parent) = out.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| {
+                CompileError::OutputInvalid {
+                    path: self.out_path.clone(),
+                    detail: error.to_string(),
+                }
+                .diagnostic()
+            })?;
+        }
+        std::fs::copy(&self.runtime, &out).map_err(|error| {
+            CompileError::SanitizerRuntimeUnresolved {
+                detail: format!("embedding {} failed: {error}", self.runtime.display()),
+            }
+            .diagnostic()
+        })?;
+        let payload = std::fs::read(&out).map_err(|error| {
+            CompileError::OutputInvalid {
+                path: self.out_path.clone(),
+                detail: error.to_string(),
+            }
+            .diagnostic()
+        })?;
+        Ok(ActionOutput { payload })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1896,6 +2070,8 @@ mod tests {
             sdk: None,
             settings_stack: None,
             toolchain_plugins: Vec::new(),
+            link_backend: crate::flags::LinkBackend::Ld64,
+            toolchain_dir: None,
             env_path: "/usr/bin:/bin".to_owned(),
             platform: "macos".to_owned(),
             min_os: "13.0".to_owned(),
