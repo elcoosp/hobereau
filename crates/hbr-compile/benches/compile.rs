@@ -77,6 +77,7 @@ fn bench_clang_key_build(c: &mut Criterion) {
         sdk_root: None,
         sdk: None,
         settings_stack: None,
+        toolchain_plugins: Vec::new(),
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
@@ -183,6 +184,7 @@ fn bench_swift_key_build(c: &mut Criterion) {
         sdk_root: None,
         sdk: None,
         settings_stack: None,
+        toolchain_plugins: Vec::new(),
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
@@ -204,6 +206,7 @@ fn bench_swift_key_build(c: &mut Criterion) {
 
         bridging_header: None,
         overlay: None,
+        macro_plugins: Vec::new(),
     };
     c.bench_function("swiftc_action_key_build", |b| {
         b.iter(|| {
