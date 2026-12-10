@@ -27,11 +27,11 @@ mod trees;
 
 pub use driver::{FakeDriver, ScriptStep};
 pub use error::{FixturesError, FixturesResult};
-pub use fixtureset::FixtureSet;
+pub use fixtureset::{FixtureSet, probe_libsystem_tbd};
 pub use golden::{GoldenMode, golden_check_pretty_json, golden_check_str, golden_check_str_with};
 pub use macho::{
     macho_dylib_with_rpaths, macho_dylib_with_uuid, macho_object, macho_object_with_linker_options,
-    thin_archive,
+    macho_object_with_symbols, thin_archive,
 };
 pub use pbxproj::{OsValue, PbxprojDoc};
 pub use plist::PlistValue;
