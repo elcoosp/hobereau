@@ -1,5 +1,5 @@
 //! The `hbr-swiftpm` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0501`…`HBR-0516`, docs/ARCHITECTURE.md §A.10).
+//! (`HBR-0501`…`HBR-0524`, docs/ARCHITECTURE.md §A.10).
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -69,6 +69,19 @@ mod codes {
     /// `HBR-0522`: the `enabledTraits` composition graph has a cycle
     /// (HM-50 A4).
     pub const TRAIT_CYCLE: u16 = 522;
+    /// `HBR-0523`: version resolution found no satisfying assignment;
+    /// the derivation chain names every conflicting requirement (HM-51
+    /// A2).
+    pub const RESOLUTION_CONFLICT: u16 = 523;
+    /// `HBR-0524`: a version requirement is unusable — unparsable
+    /// version/range text, an unknown dump requirement kind, an
+    /// ambiguous manifest requirement without its kind record, or a
+    /// dependency manifest outside the declarative subset (HM-51).
+    pub const REQUIREMENT_INVALID: u16 = 524;
+    /// `HBR-0525`: the resolve-lane configuration is unusable — a
+    /// mirrors.json or netrc file that does not parse, or an unknown
+    /// mirrors schema version (HM-51 A4).
+    pub const RESOLVE_CONFIG_INVALID: u16 = 525;
 }
 
 /// Errors raised by `hbr-swiftpm` loading and lowering. Every variant maps
@@ -239,6 +252,31 @@ pub enum SwiftpmError {
         /// The cycle path.
         detail: String,
     },
+    /// Version resolution found no assignment satisfying every
+    /// requirement (HM-51 A2): the detail carries the derivation chain
+    /// naming every conflicting requirement.
+    #[error("version resolution found a conflict: {detail}")]
+    ResolutionConflict {
+        /// The rendered derivation chain.
+        detail: String,
+    },
+    /// A version requirement is unusable (HM-51): an unparsable version
+    /// or range, an unknown dump requirement kind, an ambiguous manifest
+    /// requirement without its kind record, or a dependency manifest
+    /// outside the declarative subset that resolution cannot see into.
+    #[error("version requirement is invalid: {detail}")]
+    RequirementInvalid {
+        /// The offending requirement text and why it was refused.
+        detail: String,
+    },
+    /// The resolve-lane configuration is unusable (HM-51 A4): a
+    /// mirrors.json or netrc file that does not parse, or an unknown
+    /// mirrors schema version.
+    #[error("resolve configuration is invalid: {detail}")]
+    ResolveConfigInvalid {
+        /// The offending file and what is wrong with it.
+        detail: String,
+    },
 }
 
 impl SwiftpmError {
@@ -259,7 +297,9 @@ impl SwiftpmError {
     /// mismatch (HM-50 A1), `HBR-0518` binary artifact invalid (HM-50),
     /// `HBR-0519` `XCFramework` plist invalid (HM-50 A2), `HBR-0520` slice
     /// missing (HM-50 A2), `HBR-0521` traits declaration invalid (HM-50
-    /// A4), `HBR-0522` trait cycle (HM-50 A4).
+    /// A4), `HBR-0522` trait cycle (HM-50 A4), `HBR-0523` resolution
+    /// conflict (HM-51 A2), `HBR-0524` requirement invalid (HM-51),
+    /// `HBR-0525` resolve configuration invalid (HM-51 A4).
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -420,7 +460,38 @@ fn hm50_parts(error: &SwiftpmError) -> (u16, String, &'static str, &String) {
             "break the enabledTraits cycle named in the detail; traits compose acyclically",
             detail,
         ),
-        other => unreachable!("hm50_parts is only called for the HM-50 variants: {other:?}"),
+        SwiftpmError::ResolveConfigInvalid { detail } => (
+            codes::RESOLVE_CONFIG_INVALID,
+            format!("resolve configuration is invalid: {detail}"),
+            "check the mirrors.json schema version and the netrc block structure; both parse              fail-closed and an unusable file is refused instead of ignored",
+            detail,
+        ),
+        other => hm51_parts(other),
+    }
+}
+
+/// The registered parts of the HM-51 resolution variants (codes,
+/// message, remediation and detail): split out of
+/// [`SwiftpmError::diagnostic`] to keep each mapping readable.
+fn hm51_parts(error: &SwiftpmError) -> (u16, String, &'static str, &String) {
+    match error {
+        SwiftpmError::ResolutionConflict { detail } => (
+            codes::RESOLUTION_CONFLICT,
+            format!("version resolution found a conflict: {detail}"),
+            "raise or align the requirements the derivation names so one version satisfies \
+             every dependent, or pin the graph in Package.resolved; the derivation chain \
+             names each conflicting requirement and its requirer",
+            detail,
+        ),
+        SwiftpmError::RequirementInvalid { detail } => (
+            codes::REQUIREMENT_INVALID,
+            format!("version requirement is invalid: {detail}"),
+            "declare the requirement as from:, upToNextMinor, exact, range, branch or \
+             revision; a dumped requirement must carry a known kind key and the manifest \
+             must stay inside the declarative subset",
+            detail,
+        ),
+        other => unreachable!("hm51_parts is only called for the HM-51 variants: {other:?}"),
     }
 }
 
@@ -667,5 +738,47 @@ mod tests {
         }
         .diagnostic();
         assert_eq!(stale.severity(), hbr_diag::Severity::Warning);
+    }
+
+    #[test]
+    fn hm51_variants_map_to_their_registered_codes() {
+        let cases = [
+            (
+                SwiftpmError::ResolutionConflict {
+                    detail: "app-a 1.0.0 depends on swift-shared exact 1.2.0".to_owned(),
+                },
+                "HBR-0523",
+            ),
+            (
+                SwiftpmError::RequirementInvalid {
+                    detail: "\"abc\" is not a semantic version".to_owned(),
+                },
+                "HBR-0524",
+            ),
+        ];
+        for (error, code) in cases {
+            assert_eq!(
+                error.diagnostic().code(),
+                Code::from_str(code).expect("valid code"),
+                "{code} mapping"
+            );
+            assert_eq!(
+                error
+                    .diagnostic()
+                    .context()
+                    .get("origin")
+                    .map(String::as_str),
+                Some("hbr-swiftpm")
+            );
+        }
+        let conflict = SwiftpmError::ResolutionConflict {
+            detail: "the chain".to_owned(),
+        }
+        .diagnostic();
+        assert!(
+            conflict.message().contains("the chain"),
+            "the derivation chain rides the message: {}",
+            conflict.message()
+        );
     }
 }
