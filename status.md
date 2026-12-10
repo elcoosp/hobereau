@@ -1,3 +1,130 @@
+# STATUS.md — hobereau handoff (session of 2026-12-10, thirty-third session)
+
+> Session thirty-three summary: **HM-47 and HM-48 shipped whole in one
+> session — the pack lane and the link debug lane both complete; v0.2's
+> bundle+sign+dsym surface is now real end-to-end**.
+>
+> **HM-47 `bundle_frameworks`** (`milestones/HM-47.md`, `crates:
+> [hbr-bundle]`, `depends_on: [HM-29, HM-27]` — re-verified IN CODE:
+> HM-29 via `crates/hbr-bundle/src/assemble.rs:98` `pub fn assemble` and
+> `assemble.rs:162` `pub fn bundle_digest` (the mode-and-symlink-aware
+> walk) and `plan.rs:347` `BundlePlan::for_target_in_workspace`; HM-27
+> via `crates/hbr-link/src/request.rs:339` `LinkRequest.rpaths` /
+> `request.rs:342` `install_name` with the argv synthesis at
+> `request.rs:437..442`; spot-checks HM-33 (xtask corpus manifest +
+> `.github/workflows/macos.yml` — the pinned-SHA test resolves
+> `a4a233d2…` over the unshallowed history) and HM-25
+> (`crates/hbr-compile/src/actions.rs` swiftc module factory) pass).
+> PHASE 0 was a no-op: every status through HM-46 was already ratcheted
+> (session 32's flip); HM-39/40/42 stay `partial` with ONLY
+> hardware-gated T3 halves open — blocked-external.
+>
+> **HM-47 delivered** (`status: done`): A1 the versioned macOS framework
+> layout — `crates/hbr-bundle/src/framework.rs` `assemble_framework`
+> (`Versions/A` + `Versions/Current -> A` + the top-level symlink web
+> stored as DATA in `FrameworkOutput.symlinks`; flat iOS-family layout
+> behind `with_layout`; digest via `assemble.rs::bundle_digest` whose
+> `symlink:<target>` records make every link target a digest input; the
+> relink test proves a target-string change moves the digest); A2
+> `crates/hbr-bundle/src/embed.rs` `embed` — the
+> `Contents/{Frameworks,PlugIns,XPCServices,Helpers,Library/LoginItems}`
+> installs with `@executable_path/<dest>` rpath synthesis and the
+> fail-closed install-name resolution check (`HBR-0813`:
+> `@rpath/`-prefixed AND subpath ∈ the installed layout's reachable
+> paths), verified by parsing a REAL Mach-O container's `LC_ID_DYLIB`/
+> `LC_RPATH` load commands with the `object` crate's load-command reader
+> (`tests/hm47_pins.rs::parse_macho_dylib_identity`) over the new
+> `hbr-fixtures::macho_dylib_with_rpaths` builder (byte-accurate
+> dylib_command/rpath_command layout — the name.offset=24 bug surfaced
+> through the object-crate parse); A3 `src/stdlib.rs` `stdlib_decision`
+> (macos 10.14.4 / ios+tvos 12.2 / watchos 5.2 / visionos 1.0; unknown
+> platform or unparsable target = `HBR-0815`) + `embed_stdlib` into
+> `Contents/Frameworks`; A4 `embed_cached` + `embed_state_key`
+> (`Domain::Bundle`) — the stored manifest carries the regular files and
+> the symlink web replays from plan data ("store symlinks as data", the
+> risk-table mitigation), the replay self-checks against the framework
+> digest, a damaged tree repairs from the store with the source staging
+> tree DELETED (the consult rides the CAS, never the source). Scope:
+> `BundlePlan::with_resource_bundles` + the `assemble` whole-dir copy
+> (never flattened) + `BundleKeyInput.resource_bundles` in the state key
+> + the CLI wiring (`crates/hbr-cli/src/pipeline.rs` digests each bundle
+> tree via `hbr_bundle::bundle_digest`). Registry `HBR-0813..0816` (200
+> constants) with the hbr-bundle block-boundary amendment (0811..0816;
+> sign resumes 0817 — the session-31 gotcha anticipated this
+> amendment). Example `examples/framework_bundle.rs` runs end-to-end
+> (A1..A4 printed, zero §5.4 invocations). Pins `tests/hm47_pins.rs`
+> (6 tests; RED first as 13 unresolved-API compile errors).
+>
+> **HM-48 delivered** (`status: done`): A1 `crates/hbr-link/src/dsym.rs`
+> `macho_uuids` (the `object`-crate load-command walk for `LC_UUID`) +
+> `run_dsym`'s parity check — a dwarf with a foreign UUID refuses with
+> `HBR-0719`; A2 `build_dsymutil_argv` — one `--object-prefix-map
+> <old=new>` pair per checkout root plus the probed `--linker=parallel`
+> capability (llvm-dsymutil CommandGuide: the parallel DWARF linker;
+> `--num-threads` is the only other parallelism knob), and the leak scan
+> over the produced dwarf bytes refuses a leaked root with `HBR-0720`;
+> A3 `dsym_key` (`Domain::Dsym`; binary + object digests as inputs, the
+> prefix-map pairs and the capability as settings, the `-o` pair and
+> prefix-map values excluded from the argv preimage — the old side
+> carries the checkout root by design) + `dsym_cached` — the second
+> consult hits with the source binary DELETED (replay from the store,
+> digest equality self-check); A4 `src/strip.rs` `strip_decision` +
+> `run_strip` — STRIP_INSTALLED_PRODUCT per settings (Release default
+> via `default_strip_installed_product`), STRIP_STYLE →
+> all/-x/-S, typed `action_start`/`action_end` events (domain `strip`)
+> plus the `strip_settings` evidence event through the §5.4 seam. Scope:
+> `debug_map_backend` — a dSYM build downgrades peregrine to ld64 with
+> the typed `HBR-0721` naming the NEW upstream-gap register entry
+> `pgr-debug-map` (the D3 history). Registry `HBR-0719..0722` (204
+> constants). Example `examples/dsym_plan.rs` runs end-to-end (the
+> journal shows 3 action_start / 3 action_end / 1 strip_settings).
+> Pins `tests/hm48_pins.rs` (5 tests).
+>
+> **Micro-debt cleaned (drift, not plan)**: the hbr-cas GC sweep
+> (`store.rs::sweep_hex`) now skips in-flight `.hbr-tmp-` put files —
+> the concurrent-put GC test raced a put's rename into a NotFound
+> removal and failed ~1 run in 3 (pre-existing flake, hbr-cas untouched
+> by this session otherwise); 5/5 stress runs green after the fix.
+>
+> **NOT-RUN**: the real-dsymutil / real-strip execution (macOS-only;
+> the T1/T2 tiers of HM-47/HM-48 carry no T3 halves, so the rows are
+> `done` per C.7 — the fixtures are byte-accurate Mach-O containers the
+> `object` crate parses for real, and the tool seam is the §5.4
+> FakeDriver with zero spawns on Linux).
+>
+> Gotchas for the next session: (1) the `object` crate's
+> `MachHeader64::parse` is the TRAIT method (`use
+> object::read::macho::MachHeader as _;`) taking raw bytes; LC_RPATH's
+> constant already includes LC_REQ_DYLD; (2) the fixtures crate's dylib
+> builder pads `dylib.name.offset = 24` (after the 24-byte
+> dylib_command prefix) — object reads strings command-relative; (3)
+> hbr-link's `tests/common/mod.rs` is "fully used by the three existing
+> test binaries" — a FOURTH binary including it trips dead_code, so
+> `tests/hm48_pins.rs` defines its own scratch and includes nothing;
+> (4) `Journal::close` consumes self (pass by value into closers);
+> (5) `Event::ActionEnd` carries `dur_ms`, not `ok`; (6) the dsym key's
+> argv preimage must exempt `--object-prefix-map` pairs (the old side
+> IS the checkout root) — they ride as `prefix_map.NNNN` settings; (7)
+> clippy pedantic wants doc backticks on `LC_RPATH`/`SwiftPM` even
+> INSIDE quoted pins (session-31 gotcha (5), still true).
+>
+> ## Explicitly left undone (next milestones)
+>
+> - **HM-49 is next and eligible** (size M; check `milestones/HM-49.md`
+> front matter — depends should be HM-48-era link work). The HM-47/48
+> synthesis pattern (`tests/hmN_pins.rs` + per-module `src/*.rs` + the
+> example + registry append) is the model.
+> - HM-39/40/42 T3 halves stay open (macOS CI; blocked-external).
+> - HM-47's CLI orchestration of embeds (the graph wiring that lowers
+> target deps into EmbedPlans) rides with the owning milestone.
+>
+> ## Where the next session should start
+>
+> 1. Read `milestones/HM-49.md` fully; inventory `crates/hbr-link/src/`
+> against its pins before writing red tests (the HM-48 pattern).
+> 2. Gates before handoff: fmt, clippy pedantic
+> (`-D warnings -W clippy::pedantic`), `cargo xtask gates` (G0-G7).
+>
 # STATUS.md — hobereau handoff (session of 2026-12-10, thirty-second session)
 
 > Session thirty-two summary: **HM-46 shipped whole (S11 spike + all three
