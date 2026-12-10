@@ -154,15 +154,14 @@ impl LinkSession<'_> {
     fn journal_artifacts(&self, output: &LinkOutput) {
         let action_id = Self::action_id(&output.path);
         if let Some(report) = &output.time_report {
-            for phase in &report.rows {
+            for phase in &report.phases {
                 self.journal.emit(Event::Extension {
                     kind: "link_phase".to_owned(),
                     fields: BTreeMap::from([
                         ("action_id".to_owned(), Value::from(action_id.clone())),
                         ("phase".to_owned(), Value::from(phase.phase.clone())),
                         ("detail".to_owned(), Value::from(phase.detail.clone())),
-                        ("wall_us".to_owned(), Value::from(phase.wall_us)),
-                        ("permille".to_owned(), Value::from(phase.permille)),
+                        ("elapsed_us".to_owned(), Value::from(phase.elapsed_us)),
                     ]),
                 });
             }
