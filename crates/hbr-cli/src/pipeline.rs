@@ -1159,6 +1159,7 @@ fn link_request(
         dependency_info: None,
         output: PathBuf::from(format!("build/bin/{}", target.name)),
         flags: LinkFlags::parse(&[]).map_err(|error| CliError::Failure(error.diagnostic()))?,
+        mergeable_libraries: false,
     })
 }
 
