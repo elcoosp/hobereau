@@ -47,7 +47,7 @@ pub struct LinkerCaps {
     /// Which linker was probed.
     pub linker: LinkerId,
     /// The version the linker reported: the parsed release token for
-    /// peregrine (`pgr 1.2.3 (peregrine)` → `1.2.3` — the value the
+    /// peregrine (`pgr (Peregrine) 0.22.0` → `0.22.0` — the value the
     /// `peregrine.lock` pin and the contract-minimum gate consume,
     /// HM-27), the raw `-V` stdout for ld64.
     pub version: String,
@@ -212,6 +212,19 @@ pub(crate) fn probe_fixture_link(
         }
         .diagnostic()
     })?;
+    // The probe's libSystem stub (the recorded REAL v4 tbd shape the
+    // real linkers parse) rides the probe dir, and the request carries
+    // the repo-relative search path over it — the `-l System` reference
+    // resolves on a bare host (the drift repair: the probe's fixture
+    // link previously relied on host SDK defaults that do not exist on
+    // Linux, so the real-pgr lane could never probe through).
+    let stub_rel = format!("{probe_rel}/libSystem.tbd");
+    std::fs::write(root.join(&stub_rel), hbr_fixtures::probe_libsystem_tbd()).map_err(|e| {
+        LinkError::OutputInvalid {
+            detail: format!("{}: {e}", root.join(&stub_rel).display()),
+        }
+        .diagnostic()
+    })?;
     let request = LinkRequest {
         output_kind: crate::request::OutputKind::Execute,
         arch: "arm64".to_owned(),
@@ -222,7 +235,10 @@ pub(crate) fn probe_fixture_link(
         libraries: vec![crate::request::LinkLibrary::Dylib {
             name: "System".to_owned(),
         }],
-        search_paths: Vec::new(),
+        search_paths: vec![crate::request::SearchPath {
+            kind: crate::request::SearchPathKind::Library,
+            token: PathToken::new(&probe_rel).map_err(|e| e.diagnostic())?,
+        }],
         sdk_root: None,
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
@@ -258,20 +274,23 @@ pub(crate) fn link_request(
     driver: &dyn ToolDriver,
 ) -> Result<LinkOutput, Diagnostic> {
     let argv = build_ld64_argv(tool, req).map_err(|e| e.diagnostic())?;
-    run_with_argv(tool, &argv, req, root, driver)
+    let (output, _response) = run_with_argv(tool, &argv, req, root, driver)?;
+    Ok(output)
 }
 
 /// The shared run half: a validated request against a synthesized argv
 /// through the tool driver, the output bytes digested (§5.5
 /// `LinkOutput`; the HM-27 artifact fields default to empty — the
-/// peregrine backend fills them after the run).
+/// peregrine backend fills them after the run). The tool response rides
+/// beside the output: the peregrine backend reads the machine-readable
+/// STDOUT faces off it (the recorded `--time-json` line).
 pub(crate) fn run_with_argv(
     tool: &Path,
     argv: &[String],
     req: &LinkRequest,
     root: &Path,
     driver: &dyn ToolDriver,
-) -> Result<LinkOutput, Diagnostic> {
+) -> Result<(LinkOutput, hbr_toolchain::ToolResponse), Diagnostic> {
     req.validate().map_err(|e| e.diagnostic())?;
     let started = Instant::now();
     let response = run_tool(argv, root, driver)?;
@@ -293,13 +312,16 @@ pub(crate) fn run_with_argv(
         .diagnostic()
     })?;
     let dur_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    Ok(LinkOutput {
-        path: req.output.clone(),
-        digest: blake3::hash(&bytes).to_hex().to_string(),
-        byte_identity: None,
-        dur_ms,
-        time_report: None,
-        trace_spans: Vec::new(),
-        dependency_info: None,
-    })
+    Ok((
+        LinkOutput {
+            path: req.output.clone(),
+            digest: blake3::hash(&bytes).to_hex().to_string(),
+            byte_identity: None,
+            dur_ms,
+            time_report: None,
+            trace_spans: Vec::new(),
+            dependency_info: None,
+        },
+        response,
+    ))
 }
