@@ -650,6 +650,11 @@ pub const COMPILE_SDK_EXTERNAL_UNRESOLVED: u16 = 618;
 pub const COMPILE_SDK_EXTERNAL_UNRESOLVED_MESSAGE: &str =
     "sdk external module is unresolved: {detail}";
 
+/// `HBR-0619` message template.
+pub const COMPILE_MIXED_TARGET_INVALID: u16 = 619;
+/// The message template of `HBR-0619` from the registry.
+pub const COMPILE_MIXED_TARGET_INVALID_MESSAGE: &str = "mixed target cannot be planned: {detail}";
+
 /// `HBR-0701` message template.
 pub const LINK_REQUEST_INVALID: u16 = 701;
 /// The message template of `HBR-0701` from the registry.
