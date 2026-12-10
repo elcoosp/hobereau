@@ -43,8 +43,17 @@
 //! consumption ([`target_module_inputs`]: clang TUs and swiftc TUs load
 //! the built PCM/interface files and carry the module actions' keys — A1's
 //! TU half — and explicit-module swiftc argvs reference no implicit
-//! module cache, A4's T2 policy). FENCE (HM-25): no macros or file-level
-//! incrementality (HM-44/46).
+//! module cache, A4's T2 policy). The mixed-target seam is HM-43:
+//! [`mixed_target_plan`] lowers a mixed `ObjC`/Swift target into phase-
+//! ordered actions (clang modules for Swift first, the swift module
+//! emitting the generated `-Swift.h` as a declared action output,
+//! dependent `ObjC` TUs carrying the swift action's key — A1/A3), the
+//! bridging header rides the swift module's key inputs, framework headers
+//! resolve through the deterministic root-independent VFS overlay
+//! ([`framework_vfs_overlay`], A2), C++ interop flags propagate through
+//! the swiftc synthesis (`-cxx-interoperability-mode` + `-Xcc -std=`,
+//! A4), and [`sanitize_module_name`] is the identifier modifier. FENCE
+//! (HM-25): no macros or file-level incrementality (HM-44/46).
 
 #![deny(missing_docs)]
 
@@ -54,6 +63,7 @@ mod depfile;
 mod diagnostics;
 mod error;
 mod filemap;
+mod mixed;
 mod scan;
 mod sdk;
 mod swift;
@@ -61,16 +71,20 @@ mod target;
 mod workspace;
 
 pub use actions::{
-    ClangAction, ClangPcmAction, ClangUnit, CompileConfig, ModuleBuildAction, PchAction, PchInput,
-    PchUnit, ScanAction, SwiftModuleAction, SwiftUnit, SwiftcAction, TuModuleInput, clang_action,
-    module_actions, pch_action, scan_action, swift_module_actions, swiftc_action,
-    target_module_inputs,
+    ClangAction, ClangPcmAction, ClangUnit, CompileConfig, ModuleBuildAction, OverlayFile,
+    PchAction, PchInput, PchUnit, ScanAction, SwiftHeaderInput, SwiftModuleAction, SwiftUnit,
+    SwiftcAction, TuModuleInput, clang_action, module_actions, pch_action, scan_action,
+    swift_module_actions, swiftc_action, target_module_inputs,
 };
 pub use clang::{ClangCompilePlan, CompileCommandFragment, clang_compile_argv, source_language};
 pub use depfile::normalize_depfile;
 pub use diagnostics::parse_tool_diagnostics;
 pub use error::{CompileError, CompileResult};
 pub use filemap::{module_map_file, output_file_map};
+pub use mixed::{
+    HeaderArtifact, MixedPhase, MixedPhaseKind, MixedTargetPlan, framework_vfs_overlay,
+    mixed_target_plan, sanitize_module_name,
+};
 pub use scan::{ModuleScanGraph, ModuleScanNode, ScanModuleKind, parse_scan_dependencies};
 pub use sdk::{SdkExternal, SdkResolved, resolve_sdk_externals};
 pub use swift::{
