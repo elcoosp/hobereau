@@ -42,6 +42,8 @@ pub fn config(root: &Path, driver: Arc<dyn hbr_exec::ToolDriver>) -> CompileConf
         sdk: None,
         settings_stack: None,
         toolchain_plugins: Vec::new(),
+        link_backend: hbr_compile::LinkBackend::Ld64,
+        toolchain_dir: None,
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
