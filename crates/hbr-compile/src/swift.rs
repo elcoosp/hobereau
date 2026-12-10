@@ -68,10 +68,17 @@ pub struct SwiftCompilePlan<'a> {
     /// a bridging-header edit moves the swift module's key. `None` compiles
     /// without a bridging header.
     pub bridging_header: Option<&'a str>,
+    /// The built macro plugins the compile loads (`-load-plugin-executable
+    /// <path>#<module>`, HM-44 A1). Empty compiles without them.
+    pub macro_plugins: &'a [crate::macros::MacroPluginInput],
+    /// The toolchain-provided plugins the compile loads through the
+    /// external-plugin seam (`-external-plugin-path <path>#<module>`,
+    /// HM-44 A4). Empty compiles without them.
+    pub toolchain_plugins: &'a [crate::macros::ToolchainPlugin],
 }
 
 /// The normalized swift language mode (`4`, `4.2`, `5`, `6`).
-fn language_mode(settings: &BTreeMap<String, String>) -> CompileResult<String> {
+pub(crate) fn language_mode(settings: &BTreeMap<String, String>) -> CompileResult<String> {
     let Some(value) = settings.get("SWIFT_VERSION") else {
         // The compiler's tools-version default: mode 5 (the lowering bakes
         // `SWIFT_VERSION` from the tools version, so absence means the
@@ -221,8 +228,8 @@ pub const fn parse_as_library(product: Product) -> bool {
 /// framework and include search paths, verbatim flag group, the bridging
 /// header (HM-43), driver mode, compile parallelism, module-cache
 /// redirect, prefix maps, dependency emission, the output-file-map, the
-/// index store, the objc interface header, the explicit-module flags, and
-/// the sources.
+/// index store, the objc interface header, the explicit-module flags, the
+/// macro plugin edges (HM-44), and the sources.
 ///
 /// The probed SDK root rides `-sdk` with its absolute path — it sits
 /// outside the worktree root, so [`crate::swiftc_action`] strips the pair
@@ -311,6 +318,19 @@ pub fn swift_compile_argv(
         argv.push("-emit-objc-header".to_owned());
         argv.push("-emit-objc-header-path".to_owned());
         argv.push(header);
+    }
+    // HM-44 A1: the trusted macro plugins ride `-load-plugin-executable`
+    // (repo-relative executable `#` module). HM-44 A4: the
+    // toolchain-discovered plugins ride `-external-plugin-path` (absolute
+    // toolchain paths; the key side drops the pair — their identity rides
+    // the toolchain fingerprint).
+    for plugin in plan.macro_plugins {
+        argv.push("-load-plugin-executable".to_owned());
+        argv.push(format!("{}#{}", plugin.executable, plugin.module));
+    }
+    for plugin in plan.toolchain_plugins {
+        argv.push("-external-plugin-path".to_owned());
+        argv.push(format!("{}#{}", plugin.path.display(), plugin.name));
     }
     Ok(argv)
 }
