@@ -103,25 +103,24 @@ fn bench_link_key_build(c: &mut Criterion) {
 }
 
 fn bench_time_json_parse(c: &mut Criterion) {
-    // The 64-row peregrine wall report: the parse cost per machine-
-    // readable output (HM-27 A4).
-    let rows: Vec<String> = (0..64)
+    // The 64-phase peregrine wall report in the recorded interchange
+    // shape: the parse cost per machine-readable output (HM-27 A4).
+    let phases: Vec<String> = (0..64)
         .map(|index| {
             format!(
-                r#"{{"phase":"phase{index}","detail":"detail{index}","wall_us":{index},"permille":{}}}"#,
-                index % 1000
+                r#"{{"phase":"phase{index}","detail":{{"kind":"objects","inputs":{index}}},"elapsed_us":{index}}}"#,
             )
         })
         .collect();
     let payload = format!(
-        r#"{{"rows":[{}],"notes":["resolve-reuse fallback"]}}"#,
-        rows.join(",")
+        r#"{{"phases":[{}],"emit_us":null,"total_us":6400,"notes":["resolve-reuse fallback"]}}"#,
+        phases.join(",")
     );
     c.bench_function("pgr_time_json_parse_64_rows", |b| {
         b.iter(|| {
             let report = hbr_link::parse_time_json(black_box(payload.as_bytes()))
                 .expect("the report parses");
-            assert_eq!(report.rows.len(), 64);
+            assert_eq!(report.phases.len(), 64);
         });
     });
 }
