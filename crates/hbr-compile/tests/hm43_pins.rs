@@ -355,6 +355,7 @@ fn the_bridging_header_is_a_swift_module_key_input_and_refuses_without_swift() {
         module_inputs: Vec::new(),
         bridging_header: Some("Sources/MyKit/Bridging-Header.h".to_owned()),
         overlay: None,
+        macro_plugins: Vec::new(),
     };
     let action = swiftc_action(&config, &unit()).expect("the swift unit builds");
     let argv = action.argv().join("\u{1f}");
