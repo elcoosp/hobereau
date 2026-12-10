@@ -1,4 +1,9 @@
-{"action_id":"link:app","detail":"objects","kind":"link_phase","permille":250,"phase":"parse","wall_us":1200}
-{"action_id":"link:app","detail":"symbols","kind":"link_phase","permille":500,"phase":"resolve","wall_us":2400}
-{"action_id":"link:app","detail":"segments","kind":"link_phase","permille":250,"phase":"layout","wall_us":1200}
-{"action_id":"link:app","kind":"link_phase_note","note":"resolve-reuse fallback"}
+{"action_id":"link:app","detail":"objects","elapsed_us":26,"kind":"link_phase","phase":"parse"}
+{"action_id":"link:app","detail":"members","elapsed_us":0,"kind":"link_phase","phase":"archive_pull"}
+{"action_id":"link:app","detail":"names","elapsed_us":1,"kind":"link_phase","phase":"intern"}
+{"action_id":"link:app","detail":"winners","elapsed_us":5,"kind":"link_phase","phase":"resolve"}
+{"action_id":"link:app","detail":"live","elapsed_us":0,"kind":"link_phase","phase":"liveness"}
+{"action_id":"link:app","detail":"folded","elapsed_us":0,"kind":"link_phase","phase":"fold"}
+{"action_id":"link:app","detail":"planned","elapsed_us":263,"kind":"link_phase","phase":"layout"}
+{"action_id":"link:app","detail":"emitted","elapsed_us":319,"kind":"link_phase","phase":"emit"}
+{"action_id":"link:app","detail":"flushed","elapsed_us":124,"kind":"link_phase","phase":"flush"}
