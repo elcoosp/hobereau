@@ -1355,6 +1355,13 @@ message = "no diagnostic is registered under {code}"
 remediation = "the registered codes live in crates/hbr-diag/registry.toml with their owning blocks; explain prints the long-form text for every registered HBR-xxxx code"
 
 [[diag]]
+code = "HBR-0910"
+name = "init_refuses_overwrite"
+crate = "hbr-cli"
+message = "hobereau.toml exists at {root}; pass --force to overwrite it"
+remediation = "rerun with --force to overwrite the existing manifest, or keep it and edit it by hand; init never rewrites an existing manifest without the flag"
+
+[[diag]]
 code = "HBR-1001"
 name = "front_matter_invalid"
 crate = "xtask"
@@ -1571,6 +1578,60 @@ crate = "hbr-trust"
 message = "declared input {path} of script {phase} is unreadable: {detail}"
 remediation = "the declared input must exist when the phase runs; check the phase's inputPaths against the worktree"
 
+# Note (HM-54): the import report enumerates unsupported input as typed
+# diagnostics (P2). 2901..2904 carry the feature findings; the gated
+# features reuse the owning crates' codes (HBR-2801 for script phases,
+# HBR-3101 for macro targets) — codes are never minted twice.
+
+[[diag]]
+code = "HBR-2901"
+name = "swift_plugin_target"
+crate = "hbr-import"
+message = "package target {target} declares a plugin ({capability})"
+remediation = "run the plugin's tool manually before the build, or drop the plugin target until HM-53 lands"
+
+[[diag]]
+code = "HBR-2902"
+name = "non_macos_platform"
+crate = "hbr-import"
+message = "platform {platform} is outside the phase-1 macOS platform model"
+remediation = "target macos only until HM-66 expands the platform model to the iOS family"
+
+[[diag]]
+code = "HBR-2903"
+name = "asset_catalog"
+crate = "hbr-import"
+message = "asset catalog {path} requires actool"
+remediation = "precompile the asset catalog with actool outside hobereau and reference the compiled output until HM-73 lands"
+
+[[diag]]
+code = "HBR-2904"
+name = "signing_settings"
+crate = "hbr-import"
+message = "signing setting {key} is set but identity signing is unimplemented"
+remediation = "build unsigned or seal ad-hoc until HM-85 lands, then move the signing settings into the [signing] manifest table"
+
+[[diag]]
+code = "HBR-2905"
+name = "no_project"
+crate = "hbr-import"
+message = "no SwiftPM package, Xcode project or workspace found at {root}"
+remediation = "run the command in a directory holding a Package.swift, an .xcodeproj or an .xcworkspace"
+
+[[diag]]
+code = "HBR-2906"
+name = "input_unreadable"
+crate = "hbr-import"
+message = "project input unreadable during import analysis: {detail}"
+remediation = "check that the detected project files exist and are readable; parser diagnostics carry the owning importer's code"
+
+[[diag]]
+code = "HBR-2907"
+name = "storyboard_xib"
+crate = "hbr-import"
+message = "storyboard or xib {path} requires ibtool"
+remediation = "precompile the storyboard or xib with ibtool outside hobereau and reference the compiled output until HM-75 lands"
+
 [[diag]]
 code = "HBR-3001"
 name = "parse_depth_limit"
@@ -1742,3 +1803,13 @@ last = "HBR-3199"
 crate = "hbr-trust"
 first = "HBR-2801"
 last = "HBR-2899"
+
+# Note (HM-54): the milestone front matter allocates hbr-import the
+# "HBR-29xx" block for the legacy-ecosystem import diagnostics (A.2/P2:
+# unsupported input is a typed diagnostic naming the code, the workaround
+# and the milestone that fixes it). Append-only: nothing renumbered or
+# reused.
+[[block]]
+crate = "hbr-import"
+first = "HBR-2901"
+last = "HBR-2999"
