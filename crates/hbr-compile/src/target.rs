@@ -248,6 +248,9 @@ pub fn target_compile_plan(
                 module_inputs: Vec::new(),
                 bridging_header: None,
                 overlay: None,
+                // HM-44: the macro-plugin edge rides the callers that hold
+                // the macro table (the same wiring rule as module inputs).
+                macro_plugins: Vec::new(),
             };
             let action = swiftc_action(config, &unit)?;
             objects.extend(action.objects().iter().map(|path| ObjectArtifact {
