@@ -655,6 +655,30 @@ pub const COMPILE_MIXED_TARGET_INVALID: u16 = 619;
 /// The message template of `HBR-0619` from the registry.
 pub const COMPILE_MIXED_TARGET_INVALID_MESSAGE: &str = "mixed target cannot be planned: {detail}";
 
+/// `HBR-0620` message template.
+pub const COMPILE_SETTING_VALUE_INVALID: u16 = 620;
+/// The message template of `HBR-0620` from the registry.
+pub const COMPILE_SETTING_VALUE_INVALID_MESSAGE: &str =
+    "build setting carries an unknown value: {setting}={value}";
+
+/// `HBR-0621` message template.
+pub const COMPILE_SETTING_NOT_SUPPORTED: u16 = 621;
+/// The message template of `HBR-0621` from the registry.
+pub const COMPILE_SETTING_NOT_SUPPORTED_MESSAGE: &str =
+    "build setting affects compilation but has no mapping: {setting}";
+
+/// `HBR-0622` message template.
+pub const COMPILE_LTO_BACKEND_UNSUPPORTED: u16 = 622;
+/// The message template of `HBR-0622` from the registry.
+pub const COMPILE_LTO_BACKEND_UNSUPPORTED_MESSAGE: &str =
+    "LTO is not supported by the {backend} backend: {detail}";
+
+/// `HBR-0623` message template.
+pub const COMPILE_SANITIZER_RUNTIME_UNRESOLVED: u16 = 623;
+/// The message template of `HBR-0623` from the registry.
+pub const COMPILE_SANITIZER_RUNTIME_UNRESOLVED_MESSAGE: &str =
+    "sanitizer runtime library is unresolved: {detail}";
+
 /// `HBR-0701` message template.
 pub const LINK_REQUEST_INVALID: u16 = 701;
 /// The message template of `HBR-0701` from the registry.
