@@ -98,6 +98,16 @@ pub struct BuildSection {
     pub jobs: u32,
 }
 
+/// The `[macros]` section (HM-44): the macro trust policy. Swift macros
+/// are deny-by-default (A.13/D11): a macro target may only build and load
+/// when its package is listed in `trusted`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MacrosSection {
+    /// Package names whose macro targets may build and load as compiler
+    /// plugins. Empty (the default) denies every macro package.
+    pub trusted: Vec<String>,
+}
+
 /// A reserved configuration table (`[targets]`, `[destinations]`,
 /// `[signing]`, `[unstable]`; HM-20 scope: "reserved … tables"). Phase 1
 /// carries no semantics for them (the HM-20 fence): an empty table is
@@ -123,6 +133,8 @@ pub struct Manifest {
     pub cache: CacheSection,
     /// The `[build]` section with its documented defaults.
     pub build: BuildSection,
+    /// The `[macros]` trust policy (HM-44), defaulting to deny-all.
+    pub macros: MacrosSection,
     /// The reserved `[targets]` table (HM-70 owns the semantics).
     pub targets: Option<ReservedTable>,
     /// The reserved `[destinations]` table (HM-38 owns the semantics).
@@ -143,6 +155,7 @@ struct ManifestToml {
     link: LinkToml,
     cache: CacheToml,
     build: BuildToml,
+    macros: Option<MacrosToml>,
 }
 
 #[derive(Deserialize, Default)]
@@ -178,6 +191,12 @@ struct CacheToml {
 #[serde(default)]
 struct BuildToml {
     jobs: Option<u32>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct MacrosToml {
+    trusted: Option<Vec<String>>,
 }
 
 fn invalid(detail: impl Into<String>) -> ModelError {
@@ -252,6 +271,12 @@ impl Manifest {
             build: BuildSection {
                 jobs: raw.build.jobs.unwrap_or(0),
             },
+            macros: MacrosSection {
+                trusted: raw
+                    .macros
+                    .and_then(|macros| macros.trusted)
+                    .unwrap_or_default(),
+            },
             targets: reserved.contains("targets").then(ReservedTable::default),
             destinations: reserved
                 .contains("destinations")
@@ -321,6 +346,10 @@ impl Manifest {
         entries.insert(
             "build.jobs".to_owned(),
             ConfigValue::Integer(i64::from(self.build.jobs)),
+        );
+        entries.insert(
+            "macros.trusted".to_owned(),
+            ConfigValue::List(self.macros.trusted.clone()),
         );
         entries
     }
@@ -474,5 +503,31 @@ mod tests {
     fn scalar_documents_fail_as_manifest_errors() {
         let error = Manifest::from_toml_str("just-a-string").expect_err("not a table");
         assert_eq!(error.diagnostic().code().to_string(), "HBR-0401");
+    }
+
+    #[test]
+    fn macros_trusted_defaults_to_deny_all_and_parses_the_list() {
+        let minimal = Manifest::from_toml_str(
+            "[project]\nname = \"S\"\nplatforms = [\"macos\"]\nmin_os = \"13.0\"\n",
+        )
+        .expect("the minimal manifest parses");
+        assert!(
+            minimal.macros.trusted.is_empty(),
+            "no [macros] section denies every macro package"
+        );
+
+        let trusted = Manifest::from_toml_str(
+            "[project]\nname = \"S\"\nplatforms = [\"macos\"]\nmin_os = \"13.0\"\n\n[macros]\ntrusted = [\"MacroLib\", \"Other\"]\n",
+        )
+        .expect("the trusted manifest parses");
+        assert_eq!(trusted.macros.trusted, vec!["MacroLib", "Other"]);
+        assert_eq!(
+            trusted.config_entries().get("macros.trusted").cloned(),
+            Some(ConfigValue::List(vec![
+                "MacroLib".to_owned(),
+                "Other".to_owned()
+            ])),
+            "the trust list rides the layered config as a list"
+        );
     }
 }
