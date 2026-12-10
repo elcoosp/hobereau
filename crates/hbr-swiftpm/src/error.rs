@@ -49,6 +49,26 @@ mod codes {
     /// `HBR-0516`: one file is covered by two resource rules (HM-23 A1:
     /// nested declarations inside a declared directory).
     pub const RESOURCE_RULE_DUPLICATE: u16 = 516;
+    /// `HBR-0517`: a downloaded binary target archive does not hash to
+    /// its declared SHA-256 checksum (HM-50 A1: refuse, extract nothing).
+    pub const BINARY_CHECKSUM_MISMATCH: u16 = 517;
+    /// `HBR-0518`: a binary target artifact is unusable — a malformed
+    /// checksum, a missing or mis-typed vendored path, or a failed
+    /// download/extraction step (HM-50 A1).
+    pub const BINARY_ARTIFACT_INVALID: u16 = 518;
+    /// `HBR-0519`: an `XCFramework` `Info.plist` is missing, binary-form
+    /// or outside the parsed XML-plist subset (HM-50 A2).
+    pub const XCFRAMEWORK_PLIST_INVALID: u16 = 519;
+    /// `HBR-0520`: no `XCFramework` slice matches the destination's
+    /// platform, arch and variant (HM-50 A2).
+    pub const XCFRAMEWORK_SLICE_MISSING: u16 = 520;
+    /// `HBR-0521`: the traits declaration is invalid — duplicates,
+    /// reserved names, or a requested/enabled name with no declaration
+    /// (HM-50 A4).
+    pub const TRAIT_DECL_INVALID: u16 = 521;
+    /// `HBR-0522`: the `enabledTraits` composition graph has a cycle
+    /// (HM-50 A4).
+    pub const TRAIT_CYCLE: u16 = 522;
 }
 
 /// Errors raised by `hbr-swiftpm` loading and lowering. Every variant maps
@@ -173,6 +193,52 @@ pub enum SwiftpmError {
         /// The file and the two rules covering it.
         detail: String,
     },
+    /// A downloaded binary target archive does not hash to its declared
+    /// SHA-256 checksum (HM-50 A1): the mismatch is refused and nothing
+    /// is extracted.
+    #[error("binary target checksum mismatch: {detail}")]
+    BinaryChecksumMismatch {
+        /// The target, its URL, and the declared vs observed digests.
+        detail: String,
+    },
+    /// A binary target artifact is unusable (HM-50 A1): a checksum that
+    /// is not 64 hexadecimal SHA-256 characters, a vendored `path:` that
+    /// is not an existing `.xcframework`, or a failed download or
+    /// extraction step.
+    #[error("binary target artifact is invalid: {detail}")]
+    BinaryArtifactInvalid {
+        /// The target and what failed.
+        detail: String,
+    },
+    /// An `XCFramework` `Info.plist` is missing, the binary-plist form, or
+    /// outside the parsed XML-plist subset (HM-50 A2: fail closed).
+    #[error("XCFramework Info.plist is invalid: {detail}")]
+    XcFrameworkPlistInvalid {
+        /// The file and the offending node or shape.
+        detail: String,
+    },
+    /// No `XCFramework` slice matches the destination's platform, arch and
+    /// variant (HM-50 A2).
+    #[error("no XCFramework slice matches the destination: {detail}")]
+    XcFrameworkSliceMissing {
+        /// The destination and the available identifiers.
+        detail: String,
+    },
+    /// The traits declaration is invalid (HM-50 A4): a duplicate name, a
+    /// reserved `default`/`defaults` name outside the `.default` member,
+    /// or a requested/enabled name with no declaration.
+    #[error("package traits declaration is invalid: {detail}")]
+    TraitDeclInvalid {
+        /// The offending trait name and why.
+        detail: String,
+    },
+    /// The `enabledTraits` composition graph has a cycle (HM-50 A4):
+    /// traits compose acyclically, so the cycle is a typed refusal.
+    #[error("package trait graph has a cycle: {detail}")]
+    TraitCycle {
+        /// The cycle path.
+        detail: String,
+    },
 }
 
 impl SwiftpmError {
@@ -189,7 +255,11 @@ impl SwiftpmError {
     /// `HBR-0512` origin-hash mismatch (HM-22 scope: warns), `HBR-0513`
     /// source discovery failure (HM-23 A2), `HBR-0514` tools-version gate
     /// (HM-23 A4), `HBR-0515` settings member outside the phase-1 mapping,
-    /// `HBR-0516` duplicate resource rule.
+    /// `HBR-0516` duplicate resource rule, `HBR-0517` binary checksum
+    /// mismatch (HM-50 A1), `HBR-0518` binary artifact invalid (HM-50),
+    /// `HBR-0519` `XCFramework` plist invalid (HM-50 A2), `HBR-0520` slice
+    /// missing (HM-50 A2), `HBR-0521` traits declaration invalid (HM-50
+    /// A4), `HBR-0522` trait cycle (HM-50 A4).
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -304,6 +374,56 @@ fn hm23_parts(error: &SwiftpmError) -> (u16, String, &'static str, &String) {
     }
 }
 
+/// The registered parts of the HM-50 binary/XCFramework/traits variants
+/// (codes, message, remediation and detail): split out of
+/// [`SwiftpmError::diagnostic`] to keep each mapping readable.
+fn hm50_parts(error: &SwiftpmError) -> (u16, String, &'static str, &String) {
+    match error {
+        SwiftpmError::BinaryChecksumMismatch { detail } => (
+            codes::BINARY_CHECKSUM_MISMATCH,
+            format!("binary target checksum mismatch: {detail}"),
+            "verify the artifact source is the one the declared checksum names and re-download; \
+             the mismatched archive is refused instead of extracted",
+            detail,
+        ),
+        SwiftpmError::BinaryArtifactInvalid { detail } => (
+            codes::BINARY_ARTIFACT_INVALID,
+            format!("binary target artifact is invalid: {detail}"),
+            "declare a checksum of 64 hexadecimal SHA-256 characters, point path: at an \
+             existing .xcframework directory, or re-export and re-upload the archive",
+            detail,
+        ),
+        SwiftpmError::XcFrameworkPlistInvalid { detail } => (
+            codes::XCFRAMEWORK_PLIST_INVALID,
+            format!("XCFramework Info.plist is invalid: {detail}"),
+            "the Info.plist must be the XML plist with an AvailableLibraries array of library \
+             dicts; re-export the framework",
+            detail,
+        ),
+        SwiftpmError::XcFrameworkSliceMissing { detail } => (
+            codes::XCFRAMEWORK_SLICE_MISSING,
+            format!("no XCFramework slice matches the destination: {detail}"),
+            "check the destination's platform, arch and variant against the framework's \
+             AvailableLibraries; re-export with the missing slice",
+            detail,
+        ),
+        SwiftpmError::TraitDeclInvalid { detail } => (
+            codes::TRAIT_DECL_INVALID,
+            format!("package traits declaration is invalid: {detail}"),
+            "declare each trait once, keep requested and enabledTraits names declared, and \
+             reserve the default and defaults names for the .default member",
+            detail,
+        ),
+        SwiftpmError::TraitCycle { detail } => (
+            codes::TRAIT_CYCLE,
+            format!("package trait graph has a cycle: {detail}"),
+            "break the enabledTraits cycle named in the detail; traits compose acyclically",
+            detail,
+        ),
+        other => unreachable!("hm50_parts is only called for the HM-50 variants: {other:?}"),
+    }
+}
+
 /// The registered parts of the HM-22 resolution variants (codes, message,
 /// remediation and detail): split out of [`SwiftpmError::diagnostic`] to
 /// keep each mapping readable.
@@ -344,7 +464,7 @@ fn hm22_parts(error: &SwiftpmError) -> (u16, String, &'static str, &String) {
              re-resolve to refresh Package.resolved and its origin hash",
             detail,
         ),
-        other => unreachable!("hm22_parts is only called for the HM-22 variants: {other:?}"),
+        other => hm50_parts(other),
     }
 }
 
