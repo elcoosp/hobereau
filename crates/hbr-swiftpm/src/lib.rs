@@ -28,6 +28,7 @@
 #![deny(missing_docs)]
 
 mod binary;
+mod config;
 mod discover;
 mod dump;
 mod error;
@@ -35,14 +36,20 @@ mod fetch;
 mod load;
 mod lower;
 mod manifest;
+mod resolve;
 mod resolved;
 mod tools_version;
 mod traits;
+mod version;
 mod xcframework;
 
 pub use binary::{
     ArtifactLedger, ArtifactRecord, ArtifactResolution, BinaryArtifact, binary_artifact_digest,
     resolve_binary_artifacts,
+};
+pub use config::{
+    MirrorRule, MirrorsConfig, Netrc, NetrcCredential, host_of, registry_identity,
+    registry_listing_url,
 };
 pub use discover::DiscoveredResource;
 pub use dump::{
@@ -60,14 +67,21 @@ pub use lower::{
     LoweredPackage, ModuleMap, ResourceBundle, lower_package, lower_package_at, resource_accessor,
 };
 pub use manifest::{
-    BinaryLocation, DependencyCondition, DependencyDecl, MANIFEST_FILE, PackageManifest,
-    PlatformDecl, PluginCapability, ProductDecl, ProductKind, ResourceDecl, ResourceRule,
-    SettingEntry, TargetDecl, TargetDependency, TargetKind, TraitDecl, TraitSelection,
-    UnsupportedReason, parse_manifest,
+    BinaryLocation, DependencyCondition, DependencyDecl, DependencyRequirementKind, MANIFEST_FILE,
+    PackageManifest, PlatformDecl, PluginCapability, ProductDecl, ProductKind, ResourceDecl,
+    ResourceRule, SettingEntry, TargetDecl, TargetDependency, TargetKind, TraitDecl,
+    TraitSelection, UnsupportedReason, parse_manifest,
+};
+pub use resolve::{
+    ConflictDerivation, ConflictLink, ConstraintSource, DependencyRequest, Interval, PackageIndex,
+    PackageSelection, RegistryRelease, ResolutionPlan, ResolveOptions, VersionRequirement,
+    parse_ls_remote_branch, parse_ls_remote_tags, registry_release_listing, resolve_package_graph,
+    resolve_versions,
 };
 pub use resolved::{PackageResolved, Pin, PinKind, ResolvedVersion, identity_for_url, origin_hash};
 pub use traits::{
     DisabledDependency, EnabledDependency, TraitActivation, TraitRequest,
     resolve_trait_gated_dependencies,
 };
+pub use version::{PrereleaseToken, SemVer};
 pub use xcframework::{AvailableLibrary, SliceDestination, XcFramework, XcVariant};
