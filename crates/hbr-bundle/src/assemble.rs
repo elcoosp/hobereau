@@ -120,6 +120,24 @@ pub fn assemble(plan: &BundlePlan, root: &Path, copy: &FileCopy) -> BundleResult
         copy_file(root, resource, &destination, copy)?;
     }
 
+    // SwiftPM resource bundles (HM-47) install whole into
+    // Contents/Resources (never flattened).
+    for bundle in &plan.resource_bundles {
+        let source = root.join(bundle);
+        let basename = bundle.rsplit('/').next().unwrap_or(bundle);
+        let destination = app_dir.join("Contents/Resources").join(basename);
+        let parent = destination
+            .parent()
+            .ok_or_else(|| BundleError::PlanInvalid {
+                detail: format!("resource bundle {bundle:?} has no parent directory"),
+            })?;
+        std::fs::create_dir_all(parent).map_err(|e| BundleError::AssembleFailed {
+            path: parent.display().to_string(),
+            detail: e.to_string(),
+        })?;
+        crate::embed::copy_tree(&source, &destination, copy)?;
+    }
+
     let plist_path = app_dir.join("Contents/Info.plist");
     write_atomic(&plist_path, plan.info_plist.to_xml()?.as_bytes()).map_err(|e| {
         BundleError::AssembleFailed {
@@ -136,7 +154,7 @@ pub fn assemble(plan: &BundlePlan, root: &Path, copy: &FileCopy) -> BundleResult
         }
     })?;
 
-    normalize_tree(&app_dir, &plan.name)?;
+    normalize_tree(&app_dir, &[format!("Contents/MacOS/{}", plan.name)])?;
     let digest = bundle_digest(&app_dir)?;
     Ok(BundleOutput { app_dir, digest })
 }
@@ -202,9 +220,10 @@ pub fn bundle_digest(app_dir: &Path) -> BundleResult<String> {
 }
 
 /// The CAS state-key inputs for one bundle (§A.6, `Domain::Bundle`): the
-/// linked executable, the sorted resource digests and the Info.plist
-/// digest ride as inputs/settings; there is deliberately no field for
-/// absolute paths, env, wall-clock or identity.
+/// linked executable, the sorted resource digests, the `SwiftPM` resource
+/// bundle digests (HM-47) and the Info.plist digest ride as
+/// inputs/settings; there is deliberately no field for absolute paths,
+/// env, wall-clock or identity.
 pub struct BundleKeyInput {
     /// The toolchain fingerprint (hbr-toolchain, HM-06).
     pub toolchain_fingerprint: String,
@@ -215,6 +234,10 @@ pub struct BundleKeyInput {
     pub executable: (PathToken, String),
     /// The resources: sorted `(PathToken, content digest hex)` pairs.
     pub resources: BTreeMap<PathToken, String>,
+    /// The `SwiftPM` resource bundles (HM-47): sorted `(PathToken, tree
+    /// digest hex)` pairs — the whole-directory digests (symlink targets
+    /// included).
+    pub resource_bundles: BTreeMap<PathToken, String>,
     /// The BLAKE3 digest of the canonical Info.plist
     /// ([`InfoPlist::digest_hex`](crate::InfoPlist::digest_hex)).
     pub info_plist_digest: String,
@@ -253,6 +276,9 @@ pub fn state_key(input: &BundleKeyInput) -> BundleResult<ActionKey> {
         .sdk_fingerprint(input.sdk_fingerprint.clone());
     for (token, digest) in resources {
         builder = builder.input(token, digest);
+    }
+    for (token, hex) in &input.resource_bundles {
+        builder = builder.input(token.clone(), digest_of(hex)?);
     }
     builder = builder
         .setting("product", input.product.clone())
@@ -305,7 +331,7 @@ pub fn assemble_cached(
             .map_err(|e| BundleError::CacheUnusable {
                 detail: e.to_string(),
             })?;
-        normalize_tree(&app_dir, &plan.name)?;
+        normalize_tree(&app_dir, &[format!("Contents/MacOS/{}", plan.name)])?;
         let digest = bundle_digest(&app_dir)?;
         return Ok(CachedBundle {
             output: BundleOutput { app_dir, digest },
@@ -331,7 +357,7 @@ pub fn assemble_cached(
 
 /// Builds the output manifest of an assembled tree: every regular file
 /// becomes a CAS content blob plus a `(path, digest, mode)` entry.
-fn manifest_of(app_dir: &Path, store: &CasStore) -> BundleResult<OutputManifest> {
+pub(crate) fn manifest_of(app_dir: &Path, store: &CasStore) -> BundleResult<OutputManifest> {
     let tokens = walk_sorted(app_dir).map_err(|e| BundleError::TreeUnreadable {
         path: app_dir.display().to_string(),
         detail: e.to_string(),
@@ -401,16 +427,18 @@ fn entry_mode(_metadata: &std::fs::Metadata) -> u32 {
     0o644
 }
 
-/// Normalizes the assembled tree (A4): the executable to `0755`, every
-/// other file to `0644`, every directory to `0755`, and every file and
-/// directory mtime to the fixed bundle clock.
-fn normalize_tree(app_dir: &Path, executable_name: &str) -> BundleResult<()> {
-    let tokens = walk_sorted(app_dir).map_err(|e| BundleError::TreeUnreadable {
-        path: app_dir.display().to_string(),
+/// Normalizes the assembled tree (A4): the executables named by
+/// `executable_tokens` (tree-relative) to `0755`, every other file to
+/// `0644`, every directory to `0755`, and every file and directory mtime
+/// to the fixed bundle clock. Shared by the app assembly, the framework
+/// assembly, the embeds and the stdlib install (HM-47).
+pub(crate) fn normalize_tree(tree_root: &Path, executable_tokens: &[String]) -> BundleResult<()> {
+    let tokens = walk_sorted(tree_root).map_err(|e| BundleError::TreeUnreadable {
+        path: tree_root.display().to_string(),
         detail: e.to_string(),
     })?;
     for token in &tokens {
-        let path = app_dir.join(token.as_path());
+        let path = tree_root.join(token.as_path());
         let metadata =
             std::fs::symlink_metadata(&path).map_err(|e| BundleError::TreeUnreadable {
                 path: path.display().to_string(),
@@ -422,7 +450,9 @@ fn normalize_tree(app_dir: &Path, executable_name: &str) -> BundleResult<()> {
         if metadata.is_symlink() {
             continue; // links are recorded, never rewritten
         }
-        let is_executable = token.as_str() == format!("Contents/MacOS/{executable_name}");
+        let is_executable = executable_tokens
+            .iter()
+            .any(|executable| token.as_str() == executable.as_str());
         apply_mode(
             &path,
             if is_executable {
@@ -439,7 +469,7 @@ fn normalize_tree(app_dir: &Path, executable_name: &str) -> BundleResult<()> {
     let mut dirs: Vec<&PathToken> = tokens.iter().collect();
     dirs.reverse();
     for token in dirs {
-        let path = app_dir.join(token.as_path());
+        let path = tree_root.join(token.as_path());
         let metadata =
             std::fs::symlink_metadata(&path).map_err(|e| BundleError::TreeUnreadable {
                 path: path.display().to_string(),
@@ -450,8 +480,8 @@ fn normalize_tree(app_dir: &Path, executable_name: &str) -> BundleResult<()> {
             stamp_mtime(&path)?;
         }
     }
-    apply_mode(app_dir, DIR_MODE)?;
-    stamp_mtime(app_dir)?;
+    apply_mode(tree_root, DIR_MODE)?;
+    stamp_mtime(tree_root)?;
     Ok(())
 }
 
@@ -497,7 +527,7 @@ fn stamp_mtime(path: &Path) -> BundleResult<()> {
 }
 
 /// Removes an existing bundle tree so assembly is idempotent.
-fn clean_tree(app_dir: &Path) -> BundleResult<()> {
+pub(crate) fn clean_tree(app_dir: &Path) -> BundleResult<()> {
     if !app_dir.exists() {
         return Ok(());
     }
@@ -521,7 +551,7 @@ fn create_contents_dirs(app_dir: &Path) -> BundleResult<()> {
 
 /// Copies one repo-relative source file to an absolute destination via the
 /// reflink-preferred helper.
-fn copy_file(
+pub(crate) fn copy_file(
     root: &Path,
     source_rel: &str,
     destination: &Path,
