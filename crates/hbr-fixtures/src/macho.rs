@@ -21,6 +21,10 @@ const LC_ID_DYLIB: u32 = 0xd;
 const LC_RPATH: u32 = 0x1c | 0x8000_0000;
 /// `maxprot`/`initprot` for a read-execute `__TEXT` segment (`r-x`).
 const PROT_R_X: u32 = 5;
+/// `cmd` for `LC_SYMTAB`.
+const LC_SYMTAB: u32 = 0x2;
+/// The symbol type for a defined external section symbol (`N_SECT | N_EXT`).
+const N_SECT_EXT: u8 = 0x0E | 0x01;
 
 fn push_u32(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
@@ -92,6 +96,95 @@ pub fn macho_object(text: &[u8]) -> FixturesResult<Vec<u8>> {
     push_u32(&mut out, 0); // reserved1
     push_u32(&mut out, 0); // reserved2
     push_u32(&mut out, 0); // reserved3
+    out.extend_from_slice(text);
+    Ok(out)
+}
+
+/// Builds a deterministic 64-bit arm64 `MH_OBJECT` shaped like a REAL
+/// compiler output: the [`macho_object`] body plus an `LC_SYMTAB`
+/// carrying one global defined symbol `_main` (`N_SECT` | `N_EXT`, section 1,
+/// value 0) over its own string table. The real linkers in the drift
+/// repair (pgr at the recorded pin) refuse relocatable objects without
+/// an `LC_SYMTAB` ("relocatable object has no `LC_SYMTAB`"), so the §5.5
+/// probe fixture — the object a real linker must link — carries one.
+/// The symbol name is fixed and the payload never embeds wall-clock,
+/// hostname or path data, so two runs are byte-identical (A1).
+///
+/// # Errors
+///
+/// [`FixturesError::InvalidInput`] when the payload exceeds the 32-bit
+/// file-offset space of the fixture layout.
+pub fn macho_object_with_symbols(text: &[u8]) -> FixturesResult<Vec<u8>> {
+    const HEADER_SIZE: u32 = 32;
+    // LC_SEGMENT_64 (72 bytes) plus one section_64 (80 bytes).
+    const SEGMENT_SIZE: u32 = 72 + 80;
+    // LC_SYMTAB: cmd, cmdsize(24), symoff, nsyms, stroff, strsize.
+    const SYMTAB_CMD_SIZE: u32 = 24;
+    // One nlist_64 (16 bytes) plus the string table ("\0_main\0").
+    const NLIST_SIZE: u32 = 16;
+    const STRSIZE: u32 = 7;
+    const SYM_OFF: u32 = HEADER_SIZE + SEGMENT_SIZE + SYMTAB_CMD_SIZE;
+    const STROFF: u32 = SYM_OFF + NLIST_SIZE;
+    let section_offset = STROFF + STRSIZE;
+    let payload_len = u32::try_from(text.len()).map_err(|_| FixturesError::InvalidInput {
+        detail: format!(
+            "fixture payload of {} bytes exceeds the 32-bit offset space",
+            text.len()
+        ),
+    })?;
+
+    let mut out = Vec::with_capacity(section_offset as usize + text.len());
+    // mach_header_64: two commands (the segment, the symtab).
+    push_u32(&mut out, MAGIC64);
+    push_u32(&mut out, CPU_TYPE_ARM64);
+    push_u32(&mut out, 0); // cpusubtype
+    push_u32(&mut out, FILETYPE_OBJECT);
+    push_u32(&mut out, 2); // ncmds
+    push_u32(&mut out, SEGMENT_SIZE + SYMTAB_CMD_SIZE); // sizeofcmds
+    push_u32(&mut out, 0); // flags
+    push_u32(&mut out, 0); // reserved
+    // LC_SEGMENT_64 __TEXT
+    push_u32(&mut out, LC_SEGMENT_64);
+    push_u32(&mut out, SEGMENT_SIZE); // cmdsize
+    push_fixed_name(&mut out, "__TEXT");
+    push_u64(&mut out, 0); // vmaddr
+    push_u64(&mut out, u64::from(payload_len)); // vmsize
+    push_u64(&mut out, 0); // fileoff
+    push_u64(&mut out, u64::from(payload_len)); // filesize
+    push_u32(&mut out, PROT_R_X); // maxprot
+    push_u32(&mut out, PROT_R_X); // initprot
+    push_u32(&mut out, 1); // nsects
+    push_u32(&mut out, 0); // flags
+    // section_64 __TEXT,__text
+    push_fixed_name(&mut out, "__text");
+    push_fixed_name(&mut out, "__TEXT");
+    push_u64(&mut out, 0); // addr
+    push_u64(&mut out, u64::from(payload_len)); // size
+    push_u32(&mut out, section_offset); // offset
+    push_u32(&mut out, 4); // align: 2^4 = 16
+    push_u32(&mut out, 0); // reloff
+    push_u32(&mut out, 0); // nreloc
+    push_u32(&mut out, 0); // flags
+    push_u32(&mut out, 0); // reserved1
+    push_u32(&mut out, 0); // reserved2
+    push_u32(&mut out, 0); // reserved3
+    // LC_SYMTAB: one global defined `_main` (the executable entry point
+    // symbol the real linkers resolve) over its own string table.
+    push_u32(&mut out, LC_SYMTAB);
+    push_u32(&mut out, SYMTAB_CMD_SIZE); // cmdsize
+    push_u32(&mut out, SYM_OFF); // symoff
+    push_u32(&mut out, 1); // nsyms
+    push_u32(&mut out, STROFF); // stroff
+    push_u32(&mut out, STRSIZE); // strsize
+    // nlist_64: n_strx("_main" at 1), n_type(N_SECT|N_EXT), n_sect(1),
+    // n_desc(0), n_value(0 — the section start).
+    push_u32(&mut out, 1); // n_strx
+    out.push(N_SECT_EXT); // n_type
+    out.push(1); // n_sect
+    out.extend_from_slice(&0u16.to_le_bytes()); // n_desc
+    push_u64(&mut out, 0); // n_value
+    // The string table: the NUL lead byte, "_main", the NUL terminator.
+    out.extend_from_slice(b"\0_main\0");
     out.extend_from_slice(text);
     Ok(out)
 }
