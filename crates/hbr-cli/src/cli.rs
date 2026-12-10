@@ -315,6 +315,7 @@ fn pipeline_from(
             cache_dir: resolved.cache_dir,
             backend: resolved.backend,
             verify_cas: resolved.verify_cas,
+            swift_incremental: resolved.swift_incremental,
             progress: Some(Arc::new(std::sync::Mutex::new(Vec::new()))),
         },
         recording,
