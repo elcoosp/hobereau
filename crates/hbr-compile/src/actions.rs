@@ -72,6 +72,12 @@ pub struct CompileConfig {
     /// resource directory; `None` refuses sanitizer builds honestly
     /// (`HBR-0623`) instead of planning an unembeddable runtime.
     pub toolchain_dir: Option<std::path::PathBuf>,
+    /// The `compile.swift.incremental` policy (`driver | primary-files`,
+    /// HM-46; `Off` = the key absent): delegate mode plans `-incremental`
+    /// with a hermetic state dir and captures the per-source `.swiftdeps`
+    /// state into the CAS payload; `primary-files` refuses `HBR-0624`
+    /// (ADR-0020).
+    pub swift_incremental: crate::incremental::SwiftIncremental,
     /// The constructed minimal `PATH` passed through the §6 scrubber.
     pub env_path: String,
     /// The canonical platform name (`"macos"`).
@@ -319,6 +325,16 @@ pub struct SwiftcAction {
     interface: Option<String>,
     objc_header: Option<String>,
     overlay: Option<OverlayFile>,
+    /// The per-source `.swiftdeps` state files (HM-46, delegate mode):
+    /// declared outputs — captured into the CAS payload so the state dir
+    /// is durable content and the per-file digest delta between builds is
+    /// measurable. Empty without the policy (or on a fallback rebuild).
+    swiftdeps: Vec<String>,
+    /// The journaled fallback (`HM-46 A3` / ADR-0020's whole-module
+    /// incompatibility): the registry code and the rendered reason the
+    /// action emits as `Event::Fallback` when it executes. `None` when
+    /// the plan is incremental-delegate or the policy is off.
+    fallback: Option<(&'static str, String)>,
     deps: Vec<ActionId>,
     driver: Arc<dyn ToolDriver>,
 }
@@ -477,6 +493,31 @@ impl SwiftcAction {
     #[must_use]
     pub fn map_content(&self) -> &str {
         &self.map_content
+    }
+
+    /// The per-source `.swiftdeps` state outputs (HM-46, delegate mode):
+    /// repo-relative, captured into the CAS payload. Empty without the
+    /// policy or on a fallback rebuild.
+    #[must_use]
+    pub fn swiftdeps_outputs(&self) -> &[String] {
+        &self.swiftdeps
+    }
+
+    /// The journaled fallback (`HM-46 A3` / ADR-0020's whole-module
+    /// incompatibility): the registry code and the rendered reason. `None`
+    /// when the plan is incremental-delegate or the policy is off.
+    #[must_use]
+    pub fn incremental_fallback(&self) -> Option<(&'static str, &str)> {
+        self.fallback
+            .as_ref()
+            .map(|(code, reason)| (*code, reason.as_str()))
+    }
+
+    /// The worktree root the action runs against (the state-dir precheck
+    /// and the CAS capture are rooted here).
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 }
 
@@ -831,8 +872,7 @@ pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<C
     }
     let key_side = key_argv(&argv, &["-isysroot"], root);
     let key = build_key(config, Domain::Clang, &key_side, inputs, settings)?;
-    let rewriter = KeyRewriter::new(root);
-    let normalized = rewriter
+    let normalized = KeyRewriter::new(root)
         .rewrite_argv(&key_side)
         .map_err(|e| CompileError::KeyInvalid {
             detail: e.to_string(),
@@ -961,6 +1001,42 @@ fn key_argv(argv: &[String], value_flags: &[&str], root: &Path) -> Vec<String> {
     out
 }
 
+/// The HM-46 incremental pieces of one module job: the declared
+/// `.swiftdeps` state outputs and the optional journaled fallback
+/// (code, reason).
+type IncrementalPieces = (Vec<String>, Option<(&'static str, String)>);
+
+/// The HM-46 incremental pieces of one module job: delegate mode appends
+/// `-incremental` to the argv and declares the output file map's
+/// per-source `.swiftdeps` state files as captured outputs; a graph-read
+/// failure or the whole-module incompatibility yields the journaled
+/// fallback reason; `primary-files` refuses (`HBR-0624`, ADR-0020).
+fn incremental_module_pieces(
+    config: &CompileConfig,
+    unit: &SwiftUnit,
+    argv: &mut Vec<String>,
+) -> CompileResult<IncrementalPieces> {
+    match crate::incremental::incremental_decision(
+        config.swift_incremental,
+        &unit.settings,
+        &config.root,
+        &unit.module_name,
+        &unit.sources,
+    )? {
+        crate::incremental::SwiftIncrementalDecision::Off => Ok((Vec::new(), None)),
+        crate::incremental::SwiftIncrementalDecision::Delegate => {
+            argv.push("-incremental".to_owned());
+            Ok((
+                crate::incremental::swiftdeps_paths(&unit.module_name, &unit.sources),
+                None,
+            ))
+        }
+        crate::incremental::SwiftIncrementalDecision::Fallback { code, reason } => {
+            Ok((Vec::new(), Some((code, reason))))
+        }
+    }
+}
+
 /// Builds one swift module compile action (HM-25). The key inputs are the
 /// sorted digests of every module source (one batch/WMO invocation compiles
 /// the whole module, so any source edit moves exactly the owning module's
@@ -1022,6 +1098,9 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
             toolchain_plugins: &config.toolchain_plugins,
         },
     )?;
+    // HM-46: the incremental-mode decision rides the REAL policy (see
+    // [`incremental_module_pieces`]).
+    let (swiftdeps, fallback) = incremental_module_pieces(config, unit, &mut argv)?;
     // HM-43 A2: the VFS overlay's framework root lives under the overlay
     // directory — the directory is the framework search path and the
     // overlay rides `-vfsoverlay`.
@@ -1067,8 +1146,7 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
     // fingerprint, HM-44 A4).
     let key_side = key_argv(&argv, &["-sdk", "-external-plugin-path"], root);
     let key = build_key(config, Domain::Swiftc, &key_side, inputs, settings)?;
-    let rewriter = KeyRewriter::new(root);
-    let normalized = rewriter
+    let normalized = KeyRewriter::new(root)
         .rewrite_argv(&key_side)
         .map_err(|e| CompileError::KeyInvalid {
             detail: e.to_string(),
@@ -1097,6 +1175,8 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
         interface: Some(interface_rel),
         objc_header,
         overlay: unit.overlay.clone(),
+        swiftdeps,
+        fallback,
         deps,
         driver: Arc::clone(&config.driver),
     })
@@ -1543,8 +1623,7 @@ fn swift_module_action_for(
     // the key's sdk_fingerprint (the §5.2 `-isysroot` contract).
     let key_side = key_argv(&argv, &["-sdk"], root);
     let key = build_key(config, Domain::Module, &key_side, inputs, settings)?;
-    let rewriter = KeyRewriter::new(root);
-    let normalized = rewriter
+    let normalized = KeyRewriter::new(root)
         .rewrite_argv(&key_side)
         .map_err(|e| CompileError::KeyInvalid {
             detail: e.to_string(),
@@ -1720,6 +1799,16 @@ impl Action for SwiftcAction {
 
     fn run(&self, ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
         write_map(&self.map_path, &self.map_content)?;
+        // HM-46 A3: the journaled fallback — the reason (the unreadable
+        // prior state or the whole-module incompatibility) lands in the
+        // build journal beside the scheduler's own events.
+        if let Some((code, reason)) = &self.fallback {
+            ctx.sink.emit(hbr_events::Event::Fallback {
+                action_id: self.id.to_string(),
+                backend: "swift-incremental".to_owned(),
+                reason: format!("{code}: {reason}"),
+            });
+        }
         // HM-43 A2: the VFS overlay is written before the tool runs, so
         // the `-vfsoverlay` path resolves at invocation time.
         if let Some(overlay) = &self.overlay {
@@ -1730,11 +1819,16 @@ impl Action for SwiftcAction {
         // The module's products: every object plus the interface and the
         // generated ObjC interface header (HM-43 A1), read back and
         // bundled canonically (the CAS payload; the per-object bytes
-        // survive cache hits for the link stage's digests).
+        // survive cache hits for the link stage's digests). HM-46
+        // delegate mode: the per-source `.swiftdeps` state files ride the
+        // same payload — outputs captured to the CAS after each build, so
+        // the per-file digest delta between builds is measurable and the
+        // state dir is durable content.
         let mut product = ModuleProduct::new();
         let mut declared: Vec<&str> = self.objects.iter().map(String::as_str).collect();
         declared.extend(self.interface.iter().map(String::as_str));
         declared.extend(self.objc_header.iter().map(String::as_str));
+        declared.extend(self.swiftdeps.iter().map(String::as_str));
         for path in declared {
             let bytes = read_output(&self.root, Path::new(path))?;
             product.push(path, bytes);
@@ -2072,6 +2166,7 @@ mod tests {
             toolchain_plugins: Vec::new(),
             link_backend: crate::flags::LinkBackend::Ld64,
             toolchain_dir: None,
+            swift_incremental: crate::incremental::SwiftIncremental::Off,
             env_path: "/usr/bin:/bin".to_owned(),
             platform: "macos".to_owned(),
             min_os: "13.0".to_owned(),
