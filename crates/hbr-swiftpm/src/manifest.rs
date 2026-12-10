@@ -99,6 +99,25 @@ pub struct ProductDecl {
     pub targets: Vec<String>,
 }
 
+/// The requirement kind a `.package(...)` declaration carries (HM-51,
+/// additive): the rendered requirement text alone cannot distinguish
+/// `from:` from `exact:`, so the parser records the kind it observed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum DependencyRequirementKind {
+    /// `from: "1.2.0"` / `.upToNextMajor(from:)`.
+    UpToNextMajor,
+    /// `.upToNextMinor(from:)`.
+    UpToNextMinor,
+    /// `exact: "1.2.3"` / `.exact(from:)`.
+    Exact,
+    /// `.range(from: "1.0.0..<2.0.0")`.
+    Range,
+    /// `branch: "main"`.
+    Branch,
+    /// `revision: "<sha>"`.
+    Revision,
+}
+
 /// A `.package(...)` dependency declaration.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct DependencyDecl {
@@ -111,6 +130,11 @@ pub struct DependencyDecl {
     /// The declared requirement, rendered for the journal (pins live in
     /// `Package.resolved`).
     pub requirement: Option<String>,
+    /// The requirement kind the parser observed (HM-51, additive; kept
+    /// out of the rendered JSON when absent so the HM-21 golden shape
+    /// stays byte-stable).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requirement_kind: Option<DependencyRequirementKind>,
     /// The trait gate (`condition: .when(traits:)`): the dependency
     /// rides exactly when one of the named traits is active (HM-50 A4).
     pub condition: Option<DependencyCondition>,
@@ -159,6 +183,17 @@ impl DependencyDecl {
     #[must_use]
     pub const fn is_remote(&self) -> bool {
         self.url.is_some()
+    }
+}
+
+/// Maps a requirement label or positional member onto its kind (HM-51).
+pub(crate) fn requirement_kind_for_label(label: &str) -> Option<DependencyRequirementKind> {
+    match label {
+        "from" => Some(DependencyRequirementKind::UpToNextMajor),
+        "exact" => Some(DependencyRequirementKind::Exact),
+        "revision" => Some(DependencyRequirementKind::Revision),
+        "branch" => Some(DependencyRequirementKind::Branch),
+        _ => None,
     }
 }
 
@@ -1221,6 +1256,7 @@ fn parse_dependency(parser: &mut ArgParser) -> Result<DependencyDecl, Unsupporte
         url: None,
         path: None,
         requirement: None,
+        requirement_kind: None,
         condition: None,
         trait_selection: Vec::new(),
     };
@@ -1254,18 +1290,7 @@ fn parse_dependency(parser: &mut ArgParser) -> Result<DependencyDecl, Unsupporte
                 parser.next();
                 if let Some(member) = word.strip_prefix('.') {
                     // Positional requirement members: `.upToNextMajor(from: "1.0")`.
-                    if matches!(
-                        member,
-                        "upToNextMajor" | "upToNextMinor" | "exact" | "range"
-                    ) {
-                        decl.requirement = Some(parse_requirement_member(parser, member)?);
-                    } else {
-                        return Err(unsupported(
-                            current_span(parser),
-                            format!("the `.{member}` requirement member"),
-                            format!("unsupported requirement member `.{member}`"),
-                        ));
-                    }
+                    parse_positional_requirement(parser, member, &mut decl)?;
                     continue;
                 }
                 parser.expect_punct(':', &format!("after the `{word}` label"))?;
@@ -1275,6 +1300,7 @@ fn parse_dependency(parser: &mut ArgParser) -> Result<DependencyDecl, Unsupporte
                     "path" => decl.path = Some(parser.expect_str("the dependency path")?),
                     "from" | "exact" | "revision" | "branch" => {
                         decl.requirement = Some(parser.expect_str("the requirement value")?);
+                        decl.requirement_kind = requirement_kind_for_label(&word);
                     }
                     "condition" => {
                         decl.condition = Some(parse_dependency_condition(parser)?);
@@ -1547,12 +1573,50 @@ fn parse_trait_member(parser: &mut ArgParser, word: &str) -> Result<TraitDecl, U
 /// The label sets a target kind accepts. The first entry of every set is
 /// `name` (already consumed before dispatch); `path` and `dependencies`
 /// are legal across kinds, the rest are kind-specific.
+/// Parses the positional requirement members (`.upToNextMajor(from:)`
+/// and friends): the supported members record their requirement and its
+/// kind on the declaration; anything else is unsupported.
+fn parse_positional_requirement(
+    parser: &mut ArgParser,
+    member: &str,
+    decl: &mut DependencyDecl,
+) -> Result<(), UnsupportedReason> {
+    if !matches!(
+        member,
+        "upToNextMajor" | "upToNextMinor" | "exact" | "range"
+    ) {
+        return Err(unsupported(
+            current_span(parser),
+            format!("the `.{member}` requirement member"),
+            format!("unsupported requirement member `.{member}`"),
+        ));
+    }
+    let (kind, value) = parse_requirement_member(parser, member)?;
+    decl.requirement = Some(value);
+    decl.requirement_kind = Some(kind);
+    Ok(())
+}
+
 /// Parses the positional requirement `.upToNextMajor(from: "1.0")` and
-/// friends into the rendered requirement value.
+/// friends into the requirement kind plus the rendered requirement
+/// value.
 fn parse_requirement_member(
     parser: &mut ArgParser,
     member: &str,
-) -> Result<String, UnsupportedReason> {
+) -> Result<(DependencyRequirementKind, String), UnsupportedReason> {
+    let kind = match member {
+        "upToNextMajor" => DependencyRequirementKind::UpToNextMajor,
+        "upToNextMinor" => DependencyRequirementKind::UpToNextMinor,
+        "exact" => DependencyRequirementKind::Exact,
+        "range" => DependencyRequirementKind::Range,
+        _ => {
+            return Err(unsupported(
+                current_span(parser),
+                format!("the `.{member}` requirement member"),
+                format!("unsupported requirement member `.{member}`"),
+            ));
+        }
+    };
     parser.expect_punct('(', &format!("after `.{member}`"))?;
     let label = parser.expect_word("the `from` label")?;
     if label != "from" && label != "lowerBound" {
@@ -1565,7 +1629,7 @@ fn parse_requirement_member(
     parser.expect_punct(':', "after the requirement label")?;
     let value = parser.expect_str("the requirement version")?;
     parser.expect_punct(')', "after the requirement")?;
-    Ok(value)
+    Ok((kind, value))
 }
 
 /// The `.{member}` target kind for the seven HM-21 kinds.
