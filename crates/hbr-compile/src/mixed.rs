@@ -725,6 +725,7 @@ pub fn mixed_target_plan(
                 module_inputs: module_inputs.clone(),
                 bridging_header: bridging.clone(),
                 overlay: overlay.clone(),
+                macro_plugins: Vec::new(),
             },
         )?;
         objects.extend(action.objects().iter().map(|path| ObjectArtifact {
