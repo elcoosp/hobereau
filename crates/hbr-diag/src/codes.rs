@@ -550,6 +550,41 @@ pub const SWIFTPM_RESOURCE_RULE_DUPLICATE: u16 = 516;
 /// The message template of `HBR-0516` from the registry.
 pub const SWIFTPM_RESOURCE_RULE_DUPLICATE_MESSAGE: &str = "duplicate resource rule: {detail}";
 
+/// `HBR-0517` message template.
+pub const SWIFTPM_BINARY_CHECKSUM_MISMATCH: u16 = 517;
+/// The message template of `HBR-0517` from the registry.
+pub const SWIFTPM_BINARY_CHECKSUM_MISMATCH_MESSAGE: &str =
+    "binary target checksum mismatch: {detail}";
+
+/// `HBR-0518` message template.
+pub const SWIFTPM_BINARY_ARTIFACT_INVALID: u16 = 518;
+/// The message template of `HBR-0518` from the registry.
+pub const SWIFTPM_BINARY_ARTIFACT_INVALID_MESSAGE: &str =
+    "binary target artifact is invalid: {detail}";
+
+/// `HBR-0519` message template.
+pub const SWIFTPM_XCFRAMEWORK_PLIST_INVALID: u16 = 519;
+/// The message template of `HBR-0519` from the registry.
+pub const SWIFTPM_XCFRAMEWORK_PLIST_INVALID_MESSAGE: &str =
+    "XCFramework Info.plist is invalid: {detail}";
+
+/// `HBR-0520` message template.
+pub const SWIFTPM_XCFRAMEWORK_SLICE_MISSING: u16 = 520;
+/// The message template of `HBR-0520` from the registry.
+pub const SWIFTPM_XCFRAMEWORK_SLICE_MISSING_MESSAGE: &str =
+    "no XCFramework slice matches the destination: {detail}";
+
+/// `HBR-0521` message template.
+pub const SWIFTPM_TRAIT_DECL_INVALID: u16 = 521;
+/// The message template of `HBR-0521` from the registry.
+pub const SWIFTPM_TRAIT_DECL_INVALID_MESSAGE: &str =
+    "package traits declaration is invalid: {detail}";
+
+/// `HBR-0522` message template.
+pub const SWIFTPM_TRAIT_CYCLE: u16 = 522;
+/// The message template of `HBR-0522` from the registry.
+pub const SWIFTPM_TRAIT_CYCLE_MESSAGE: &str = "package trait graph has a cycle: {detail}";
+
 /// `HBR-0601` message template.
 pub const COMPILE_INPUT_UNREADABLE: u16 = 601;
 /// The message template of `HBR-0601` from the registry.
