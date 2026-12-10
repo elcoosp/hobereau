@@ -13,6 +13,9 @@ workspace = true
 
 [dependencies]
 blake3 = { workspace = true }
+# The HM-50 binary lane caches verified downloads in the CAS content
+# family (HM-10): the DAG (§A.5) already lists `hbr-cas` for this crate.
+hbr-cas = { path = "../hbr-cas" }
 hbr-diag = { path = "../hbr-diag" }
 hbr-exec = { path = "../hbr-exec" }
 hbr-model = { path = "../hbr-model" }
