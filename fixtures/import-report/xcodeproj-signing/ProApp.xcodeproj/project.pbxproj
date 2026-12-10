@@ -1,0 +1,88 @@
+// !$*UTF8*$!
+{
+	archiveVersion = "1";
+	objectVersion = "56";
+	classes = ();
+	objects = {
+		AB0000000000000000000001 = {
+			isa = PBXProject;
+			name = "ProApp";
+			mainGroup = AE0000000000000000000001;
+			buildConfigurationList = AC0000000000000000000001;
+		};
+		AC0000000000000000000001 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AD0000000000000000000001,);
+		};
+		AD0000000000000000000001 = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "Apple Development";
+				DEVELOPMENT_TEAM = "TEAM1234";
+				SDKROOT = macosx;
+			};
+		};
+		AE0000000000000000000001 = {
+			isa = PBXGroup;
+			children = ();
+			sourceTree = "<group>";
+		};
+		AA00000000000000000000A1 = {
+			isa = PBXNativeTarget;
+			name = "ProApp";
+			productType = "com.apple.product-type.application";
+			buildConfigurationList = AF0000000000000000000001;
+			buildPhases = (
+				AA00000000000000000000B1, /* Sources */
+				AA00000000000000000000B2, /* Resources */
+				AA00000000000000000000B3, /* ShellScript */
+			);
+		};
+		AF0000000000000000000001 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AF0000000000000000000002,);
+		};
+		AF0000000000000000000002 = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "ProApp/ProApp.entitlements";
+				PRODUCT_NAME = ProApp;
+			};
+		};
+		AA00000000000000000000B1 = {
+			isa = PBXSourcesBuildPhase;
+			files = ();
+		};
+		AA00000000000000000000B2 = {
+			isa = PBXResourcesBuildPhase;
+			files = (AA00000000000000000000C1, AA00000000000000000000C2,);
+		};
+		AA00000000000000000000C1 = {
+			isa = PBXBuildFile;
+			fileRef = AA00000000000000000000D1;
+		};
+		AA00000000000000000000C2 = {
+			isa = PBXBuildFile;
+			fileRef = AA00000000000000000000D2;
+		};
+		AA00000000000000000000D1 = {
+			isa = PBXFileReference;
+			path = "Assets.xcassets";
+			sourceTree = "<group>";
+		};
+		AA00000000000000000000D2 = {
+			isa = PBXFileReference;
+			path = "LaunchScreen.storyboard";
+			sourceTree = "<group>";
+		};
+		AA00000000000000000000B3 = {
+			isa = PBXShellScriptBuildPhase;
+			name = "Generate Sources";
+			shellScript = "\"$SRCROOT/tools/gen.sh\"\n";
+			inputPaths = ();
+			outputPaths = ();
+		};
+	};
+}
