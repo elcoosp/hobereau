@@ -92,6 +92,9 @@ fn bench_clang_key_build(c: &mut Criterion) {
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
         modules: Vec::new(),
+
+        swift_header: None,
+        overlay: None,
     };
     for index in 0..8 {
         std::fs::write(
@@ -148,6 +151,10 @@ fn bench_clang_argv_synthesis(c: &mut Criterion) {
                     settings: black_box(&settings),
                     pch: None,
                     module_files: &[],
+
+                    framework_dirs: &[],
+                    overlay: None,
+                    swift_header: None,
                 },
             );
             assert!(argv.len() > 20);
@@ -194,6 +201,9 @@ fn bench_swift_key_build(c: &mut Criterion) {
         parse_as_library: true,
         num_threads: None,
         module_inputs: Vec::new(),
+
+        bridging_header: None,
+        overlay: None,
     };
     c.bench_function("swiftc_action_key_build", |b| {
         b.iter(|| {
