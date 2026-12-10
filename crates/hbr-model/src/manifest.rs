@@ -48,6 +48,45 @@ impl LinkBackend {
     }
 }
 
+/// The file-granular incremental Swift policy (HM-46):
+/// `compile.swift.incremental = driver | primary-files`. `driver`
+/// delegates the per-file cascade to swift-driver (the shipped mode,
+/// ADR-0020); `primary-files` parses but the compile planner refuses it
+/// with `HBR-0624` (the `.swiftdeps` container is fragile and opaque).
+/// The key's absence is off (no incremental compilation).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SwiftIncrementalMode {
+    /// Delegate to swift-driver: `-incremental` on the module's single
+    /// driver invocation with a hermetic state dir (ADR-0020).
+    Driver,
+    /// Orchestrate `swift-frontend -primary-file` jobs from parsed
+    /// `.swiftdeps` — closed by ADR-0020; the compile planner refuses.
+    PrimaryFiles,
+}
+
+impl SwiftIncrementalMode {
+    /// The canonical lowercase name (`"driver"`, `"primary-files"`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            SwiftIncrementalMode::Driver => "driver",
+            SwiftIncrementalMode::PrimaryFiles => "primary-files",
+        }
+    }
+
+    fn from_manifest_text(text: &str) -> ModelResult<Self> {
+        match text {
+            "driver" => Ok(SwiftIncrementalMode::Driver),
+            "primary-files" => Ok(SwiftIncrementalMode::PrimaryFiles),
+            other => Err(ModelError::Manifest {
+                detail: format!(
+                    "unknown compile.swift.incremental {other:?}; expected driver or primary-files"
+                ),
+            }),
+        }
+    }
+}
+
 /// The `[project]` section of `hobereau.toml` (A.11): required by the
 /// schema. The canonical IR's project node is [`crate::Project`] — two
 /// different things on purpose.
@@ -108,6 +147,21 @@ pub struct MacrosSection {
     pub trusted: Vec<String>,
 }
 
+/// The `[compile]` section (HM-46, additive): the compile-stage policy.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CompileSection {
+    /// The `[compile.swift]` sub-section.
+    pub swift: SwiftCompileSection,
+}
+
+/// The `[compile.swift]` sub-section (HM-46, additive).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SwiftCompileSection {
+    /// `compile.swift.incremental`: `driver | primary-files`; `None` is
+    /// off (the key absent — no incremental compilation).
+    pub incremental: Option<SwiftIncrementalMode>,
+}
+
 /// A reserved configuration table (`[targets]`, `[destinations]`,
 /// `[signing]`, `[unstable]`; HM-20 scope: "reserved … tables"). Phase 1
 /// carries no semantics for them (the HM-20 fence): an empty table is
@@ -135,6 +189,8 @@ pub struct Manifest {
     pub build: BuildSection,
     /// The `[macros]` trust policy (HM-44), defaulting to deny-all.
     pub macros: MacrosSection,
+    /// The `[compile]` policy (HM-46, additive), defaulting to off.
+    pub compile: CompileSection,
     /// The reserved `[targets]` table (HM-70 owns the semantics).
     pub targets: Option<ReservedTable>,
     /// The reserved `[destinations]` table (HM-38 owns the semantics).
@@ -156,6 +212,7 @@ struct ManifestToml {
     cache: CacheToml,
     build: BuildToml,
     macros: Option<MacrosToml>,
+    compile: Option<CompileToml>,
 }
 
 #[derive(Deserialize, Default)]
@@ -197,6 +254,18 @@ struct BuildToml {
 #[serde(default)]
 struct MacrosToml {
     trusted: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct CompileToml {
+    swift: Option<SwiftCompileToml>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct SwiftCompileToml {
+    incremental: Option<String>,
 }
 
 fn invalid(detail: impl Into<String>) -> ModelError {
@@ -277,6 +346,19 @@ impl Manifest {
                     .and_then(|macros| macros.trusted)
                     .unwrap_or_default(),
             },
+            compile: CompileSection {
+                swift: SwiftCompileSection {
+                    incremental: match raw
+                        .compile
+                        .as_ref()
+                        .and_then(|compile| compile.swift.as_ref())
+                        .and_then(|swift| swift.incremental.as_deref())
+                    {
+                        None => None,
+                        Some(text) => Some(SwiftIncrementalMode::from_manifest_text(text)?),
+                    },
+                },
+            },
             targets: reserved.contains("targets").then(ReservedTable::default),
             destinations: reserved
                 .contains("destinations")
@@ -351,6 +433,12 @@ impl Manifest {
             "macros.trusted".to_owned(),
             ConfigValue::List(self.macros.trusted.clone()),
         );
+        if let Some(incremental) = self.compile.swift.incremental {
+            entries.insert(
+                "compile.swift.incremental".to_owned(),
+                ConfigValue::Text(incremental.as_str().to_owned()),
+            );
+        }
         entries
     }
 
@@ -456,6 +544,21 @@ pub(crate) fn partial_entries(text: &str) -> ModelResult<BTreeMap<String, Config
         entries.insert(
             "build.jobs".to_owned(),
             ConfigValue::Integer(i64::from(jobs)),
+        );
+    }
+    if let Some(incremental) = raw
+        .compile
+        .as_ref()
+        .and_then(|compile| compile.swift.as_ref())
+        .and_then(|swift| swift.incremental.as_deref())
+    {
+        entries.insert(
+            "compile.swift.incremental".to_owned(),
+            ConfigValue::Text(
+                SwiftIncrementalMode::from_manifest_text(incremental)?
+                    .as_str()
+                    .to_owned(),
+            ),
         );
     }
     Ok(entries)
