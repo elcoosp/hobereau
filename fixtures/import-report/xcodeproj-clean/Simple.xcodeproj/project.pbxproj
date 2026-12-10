@@ -1,0 +1,43 @@
+// !$*UTF8*$!
+{
+	archiveVersion = "1";
+	objectVersion = "56";
+	classes = ();
+	objects = {
+		BB0000000000000000000001 = {
+			isa = PBXProject;
+			name = "Simple";
+			mainGroup = BE0000000000000000000001;
+			buildConfigurationList = BC0000000000000000000001;
+		};
+		BC0000000000000000000001 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (BD0000000000000000000001,);
+		};
+		BD0000000000000000000001 = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				SDKROOT = macosx;
+				CODE_SIGN_IDENTITY = "-";
+			};
+		};
+		BE0000000000000000000001 = {
+			isa = PBXGroup;
+			children = ();
+			sourceTree = "<group>";
+		};
+		BA00000000000000000000A1 = {
+			isa = PBXNativeTarget;
+			name = "Simple";
+			productType = "com.apple.product-type.application";
+			buildPhases = (
+				BA00000000000000000000B1, /* Sources */
+			);
+		};
+		BA00000000000000000000B1 = {
+			isa = PBXSourcesBuildPhase;
+			files = ();
+		};
+	};
+}
