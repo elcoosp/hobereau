@@ -814,6 +814,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbr-trust"
+version = "0.1.0"
+dependencies = [
+ "hbr-cas",
+ "hbr-diag",
+ "hbr-exec",
+ "hbr-fixtures",
+ "hbr-fs",
+ "hbr-model",
+ "serde",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "hbr-xcconfig"
 version = "0.1.0"
 dependencies = [
