@@ -1,3 +1,86 @@
+# STATUS.md — hobereau handoff (session of 2026-12-10, thirty-first session)
+
+> Session thirty-one summary: **HM-45 shipped whole (all four pins, the L
+> row is done)** — hbr-compile VI of the plan row `compile_flags`
+> (`milestones/HM-45.md`, `crates: [hbr-compile]`, `depends_on: [HM-43,
+> HM-39]` — re-verified IN CODE: HM-43 via
+> `crates/hbr-compile/src/mixed.rs:665` `mixed_target_plan` and HM-39's
+> model half via `crates/hbr-model/src/settings/resolved.rs:40`
+> `resolved_settings` (the xtask parity engine was session 24's seam);
+> spot-checks HM-26 (`crates/hbr-link/src/linker.rs:89` `pub trait
+> Linker`) and HM-29 (`crates/hbr-cas/src/cache.rs:281`
+> `ActionCache::get`) pass). PHASE 0 was a no-op: every status flip
+> through HM-44 was already committed (session 30's block); HM-39/40/42
+> stay `partial` with ONLY hardware-gated T3 halves open —
+> blocked-external per the eligibility rule. **The row**: the
+> data-driven settings-to-flags catalog
+> `crates/hbr-compile/src/flags.rs` — `FLAGS_TABLE` (41 rows: setting ×
+> [`CompilerFamily`] × [`FlagRule`]) is the mapping of record; the REAL
+> syntheses (`swift_compile_argv`, `clang_compile_argv`) lower every
+> catalog setting through it, every value outside its documented set
+> fails closed `HBR-0620` (`GCC_OPTIMIZATION_LEVEL=banana` no longer
+> emits `-Obanana` verbatim). **A1**: every table row has an Xcode-oracle
+> fixture (documented Debug/Release defaults) pinning the exact argv
+> fragments through the real synthesis — both directions, so the table
+> cannot grow an unpinned mapping (`crates/hbr-compile/tests/
+> hm45_pins.rs`, 6 tests, RED first as unresolved-API compile errors).
+> **A2**: `KNOWN_UNMAPPED` (9 real compile-affecting settings) plus
+> unmapped `GCC_WARN_*`/`CLANG_WARN_*` families classify through
+> `classify_setting`/`settings_notices`; `TargetCompilePlan` gains
+> `notices` (the scan runs over the stack's defined keys, conditional
+> suffixes stripped, top-most non-empty value wins) and
+> `hobereau doctor --settings-coverage` renders the per-target
+> mapped/not-supported/non-compile report (HBR-0621). **A3**:
+> `lto_decision` — peregrine (and the ambiguous `auto` policy, whose
+> probe outcome the compile side cannot see) refuses `LLVM_LTO`
+> YES/YES_THIN with `HBR-0622` citing the upstream gap; ld64 proceeds
+> and the clang synthesis carries `-flto`/`-flto=thin`; the refusal
+> fires at plan time through `target_compile_plan` for both families.
+> **A4**: `Sanitizer` (address/thread/undefined with the compiler-rt
+> runtime names) + `sanitizer_runtime_path` (the toolchain's
+> `usr/lib/clang/<ver>/lib/darwin`, lexically-greatest version wins) +
+> `SanitizerEmbedAction` (the `@toolchain/<rel>` token keyed in the
+> `Resource` domain over the toolchain fingerprint per HM-14 A2;
+> `run` copies the runtime, the CAS payload is the bytes) — planned by
+> `target_compile_plan` whenever an `ENABLE_*_SANITIZER` setting is YES,
+> honest `HBR-0623` refusal without a probed toolchain. `CompileConfig`
+> gains `link_backend` (the CLI maps the real `[link].backend` policy)
+> and `toolchain_dir` (the CLI passes the probed layout's dir); clang
+> synthesis is fallible now (fail-closed validation needs `Result`).
+> Registry: 0620..0623 appended inside the hbr-compile 06xx block
+> (`cargo xtask codegen` = 192 constants). Example
+> `crates/hbr-compile/examples/flags_table.rs` runs (exit 0); the hm43
+> cxx-interop golden refreshed via `HBR_UPDATE_GOLDENS=1` (the diff is
+> exactly the driver-mode flag moving into the catalog block before
+> `-target`).
+>
+> Gates: fmt clean; clippy pedantic `-D warnings` 0 errors;
+> `cargo test --workspace --all-features` green (**1024 passed / 0
+> failed** across 127 suites — the 1014 baseline + 6 hm45 pins + 1 cli
+> coverage test + suite drift from the catalog validation); benches exit
+> 0; allow/
+> expect grep over crates/ xtask = 0; `cargo xtask docs-check` 129/129;
+> G4 `cargo deny check licenses bans` ok; **G7 `cargo +1.90 check
+> --workspace --all-targets` exit 0** (MSRV toolchain installed this
+> session); `cargo xtask gates` (G0-G7) green; the flags_table example
+> runs (exit 0). NOT-RUN: real swiftc/clang sanitizer builds and real
+> toolchain runtime fixtures — the T2 contract runs the real syntheses
+> and the real embed copy; the macOS fixture recording rides the corpus
+> job per A.12 tiering (HM-45 carries no T3 tier). Drift items: the
+> clang catalog block sits BEFORE the user flag groups (settings flags
+> precede user flags — the HM-24 std/modules/-O/-g sites moved into the
+> table order; no test pinned the old relative positions); `auto`
+> backend + LTO refuses at compile time by design (a silent ld64
+> fallback would link a non-LTO binary — documented in `LinkBackend`
+> docs); the peregrine LTO gap is cited in the refusal text but NOT yet
+> added to hbr-link's `UPSTREAM_GAPS` register (the link-side LTO
+> milestone owns that seam; hbr-compile cannot depend on hbr-link per
+> A.5). Next: **HM-46 is the lowest-ID open row** — it OPENS with spike
+> S11 (`.swiftdeps` format, delegate vs orchestrate; one session,
+> time-boxed, ADR per C.6). Read `milestones/HM-46.md` fully and run
+> the spike first; HM-39/40/42 stay blocked-external on their T3
+> halves.
+
 # STATUS.md — hobereau handoff (session of 2026-12-10, thirtieth session)
 
 > Session thirty summary: **HM-44 shipped whole (the L row is done)** —
