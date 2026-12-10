@@ -93,14 +93,15 @@ fn request_with_dependency_info() -> LinkRequest {
 }
 
 /// The full-option HM-27 surface: the peregrine cache lane under
-/// `<cache>/pgr-cache`, the `-verify` gate, the `--time-json` and
-/// `--trace` machine outputs and the `peregrine.lock` pin.
+/// `<cache>/pgr-cache`, the `-verify` gate, the bare `--time-json`
+/// stdout face and the `--trace` machine output and the
+/// `peregrine.lock` pin.
 fn pgr_options(root: &std::path::Path, artifacts: bool) -> PgrLinkOptions {
     let pin = PeregrinePin::load(root).expect("the pin loads");
     PgrLinkOptions {
         cache_dir: Some(PathBuf::from("cache/pgr-cache")),
         verify_gate: true,
-        time_json: artifacts.then(|| PathBuf::from("build/pgr/time.json")),
+        time_json: artifacts,
         trace: artifacts.then(|| PathBuf::from("build/pgr/trace.json")),
         strict_probe: false,
         pin,
@@ -290,11 +291,11 @@ fn a3_verify_mismatch_is_an_hbr_error_through_peregrine() {
 /// HM-27 A4: "pgr --time-json output parses into link phase events
 /// (golden from recorded real output)."
 ///
-/// The scripted fake pgr writes the recorded `--time-json` interchange
-/// line (`tests/goldens/pgr_time_json_v1.json`); the journaled session
-/// turns the parsed rows into `link_phase` events (plus one
-/// `link_phase_note` event per recorded note) whose payload rendering is
-/// golden-pinned.
+/// The scripted fake pgr carries the recorded `--time-json` interchange
+/// line on its STDOUT (`tests/goldens/pgr_time_json_v1.json` — the
+/// recorded REAL stdout line); the journaled session turns the parsed
+/// rows into `link_phase` events (plus one `link_phase_note` event per
+/// recorded note) whose payload rendering is golden-pinned.
 #[test]
 fn a4_time_json_parses_into_link_phase_events() {
     let common = common_hm27::setup_artifacts("hm27-a4", true, &PgrArtifacts::recorded());
@@ -312,10 +313,10 @@ fn a4_time_json_parses_into_link_phase_events() {
             .time_report
             .as_ref()
             .expect("the report parses")
-            .rows
+            .phases
             .len(),
-        3,
-        "the parsed rows ride the output"
+        9,
+        "the parsed recorded rows ride the output"
     );
     let events = common.close_journal_and_parse();
     let rendered = common_hm27::render_payload_events(&events, &["link_phase", "link_phase_note"]);
@@ -390,7 +391,7 @@ fn a5_dependency_info_input_list_equals_the_declared_inputs() {
 #[test]
 fn a5_broken_dependency_info_names_the_byte_position() {
     let mut record = common_hm27::dependency_info_record(
-        "pgr 1.2.3 (peregrine)",
+        "pgr (Peregrine) 1.2.3",
         &["build/obj/main.o"],
         &[],
         &["build/bin/app"],
@@ -474,11 +475,11 @@ fn empty_options_render_the_ld64_shaped_argv() {
 /// is refused at load time.
 #[test]
 fn the_peregrine_pin_gates_the_probe() {
-    let green = common_hm27::setup_with_pin("hm27-pin-green", true, "1.2.3");
+    let green = common_hm27::setup_with_pin("hm27-pin-green", true, "0.22.0");
     let pin = PeregrinePin::load(&green.root)
         .expect("the pin loads")
         .expect("a pin file exists");
-    assert_eq!(pin.version, "1.2.3", "the pinned version is loaded");
+    assert_eq!(pin.version, "0.22.0", "the pinned version is loaded");
     let fx = hbr_fixtures::FixtureSet::build().expect("fixtures build");
     let options = PgrLinkOptions {
         pin: Some(pin),
@@ -548,7 +549,7 @@ fn upstream_gaps_are_registered_and_an_old_pgr_fails_closed() {
         "every gap carries its note"
     );
 
-    let common = common_hm27::setup_with_version("hm27-gap", true, "pgr 0.21.0 (peregrine)\n");
+    let common = common_hm27::setup_with_version("hm27-gap", true, "pgr (Peregrine) 0.21.0\n");
     let fx = hbr_fixtures::FixtureSet::build().expect("fixtures build");
     let options = PgrLinkOptions::default();
     let forced = session_with_options(&common, key_config(&common.root), options.clone());
@@ -589,7 +590,7 @@ fn the_strict_probe_gate_fails_closed() {
     let options = |pin: bool| PgrLinkOptions {
         strict_probe: true,
         pin: pin.then_some(PeregrinePin {
-            version: "1.2.3".to_owned(),
+            version: "0.22.0".to_owned(),
         }),
         ..PgrLinkOptions::default()
     };
@@ -635,8 +636,9 @@ fn trace_parses_into_link_trace_span_events() {
         .expect("the pgr link runs");
     assert_eq!(
         output.trace_spans.len(),
-        2,
-        "the parsed spans ride the output"
+        11,
+        "the parsed recorded spans ride the output (the real timeline carries the \
+         per-input task spans beside the phase spans)"
     );
     let events = common.close_journal_and_parse();
     let rendered = common_hm27::render_payload_events(&events, &["link_trace_span"]);
