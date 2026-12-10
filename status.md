@@ -1,3 +1,103 @@
+# STATUS.md — hobereau handoff (session of 2026-12-10, thirty-fourth session)
+
+> Session thirty-four summary: **HM-49 shipped whole in one session —
+> all three slices (a/b/c): deterministic link inputs, static-lib
+> framework propagation, and the LC_LINKER_OPTION autolink capability
+> gate; v0.2's link lane now orders, propagates and refuses typed.**
+
+**HM-49 `link_autolink`** (`milestones/HM-49.md`, `crates: [hbr-link]`,
+`depends_on: [HM-27, HM-43]` — re-verified IN CODE: HM-27 via
+`crates/hbr-link/src/request.rs:314` `pub struct LinkRequest` +
+`request.rs:339` `rpaths` + `request.rs:342` `install_name`; HM-43 via
+`crates/hbr-compile/src/clang.rs:196` `-ivfsoverlay` argv emission +
+`crates/hbr-compile/src/mixed.rs`; spot-checks HM-31
+(`crates/hbr-cli/src/verify.rs:137` `verify`, `graph.rs:102`, `why.rs:190`,
+`diff.rs:502`) and HM-36 (`crates/hbr-pbxproj/src/graph.rs:100`
+`ObjectGraph`) pass. PHASE 0 was a no-op: every status through HM-48 was
+already ratcheted; HM-39/40/42 stay `partial` with ONLY hardware-gated
+T3 halves — blocked-external).
+
+**HM-49 delivered** (`status: done`): A1 `crates/hbr-link/src/order.rs`
+`canonical_input_order` + `LinkOrderEdge` + `LinkRequest::
+with_canonical_input_order` — Kahn over the declared edges with the ready
+frontier in a `BTreeSet` keyed by the content-derived (token, digest,
+index) tie-break: two requests built from permuted declarations of
+independent deps canonicalize into the same request, so
+`build_ld64_argv` and `link_key` agree on both; declared edges place
+every dependency AFTER its dependent (single-pass static-archive
+resolution); a cycle/self-edge refuses `HBR-0723`, an out-of-range edge
+`HBR-0724`. A2 `crates/hbr-link/src/propagate.rs`
+`StaticLibDeclarations` + `propagate_static_lib_declarations` — the
+declared frameworks/dylibs/tbd append to the dependent's link line,
+deduplicated by argv spelling, canonical order; `-ObjC`/`-all_load`
+OR-merge, `-force_load` arcs union, `-dead_strip` deliberately does NOT
+propagate (the final binary's policy); a declaration for an unlinked
+archive refuses `HBR-0726`; golden
+`tests/goldens/link_propagation_v1.txt`. A3 `-force_load` typed into
+`request.rs` `LinkFlags` (`KNOWN` table gains the one value-taking flag;
+parse consumes the archive-path pair, the real OTHER_LDFLAGS shape;
+dangling refuses `HBR-0725`; canonical emission sorted; the HM-26
+`ld64_argv_v1` golden unchanged). A4 `crates/hbr-link/src/autolink.rs`:
+`linker_option_strings` (`LC_LINKER_OPTION` = plain `0x2D`, LLVM/
+object-crate layout, parsed with the `object` crate's load-command walk
+over the request's REAL object bytes), `scan_autolink_entries`,
+`honors_autolink` (ld64 honors — verified against ld64's `Options.cpp`;
+peregrine v0.22 does not — the NEW upstream-gap register entry
+`pgr-linker-option`), `autolink_decision` (`HBR-0727` naming the
+entries) + `mergeable_decision` (`HBR-0728`, both backends — phase 1
+carries no merged-binary capability; the table widens only after a
+real-tool probe, C.7). The gate is wired in the session
+(`session.rs::gate_capabilities` + `gate_or_journal`): forced peregrine
+fails closed AFTER a green probe, `auto` falls back to ld64 with an
+explicit reason event and re-gates (a mergeable request refuses typed,
+never silently unmerged), ld64 pays no autolink scan but still refuses
+mergeable. `LinkRequest::mergeable_libraries: bool` is additive; every
+construction site updated (`crates/hbr-cli/src/pipeline.rs:1145`, the
+probe fixture link, benches, tests, examples). Fixture builder
+`hbr-fixtures::macho_object_with_linker_options` (real `LC_LINKER_OPTION`
+command over the HM-08 layout; byte-identical runs). Registry
+`HBR-0723..0728` (210 constants; `cargo xtask codegen` regenerated
+`crates/hbr-diag/src/codes.rs`). Example `examples/link_order.rs` runs
+end-to-end (A1..A4 printed; zero §5.4 invocations). Pins
+`tests/hm49_pins.rs` (10 tests; RED first as unresolved-API compile
+errors, then green per slice).
+
+**Micro-debt (drift, not plan)**: the shared fake-tool setups
+(`tests/common/mod.rs`, `tests/common/hm27.rs`) now write the requests'
+real input objects as Mach-O bytes so the capability gate scans real
+data on every peregrine-driven test link; the `diagnostic()` match was
+split (`error.rs::milestone_parts`) after the HM-49 arms pushed it over
+the function-size budget.
+
+**NOT-RUN**: real ld64/pgr execution and real mergeable-libraries
+spelling (macOS-only; T1/T2 tiers carry no T3 halves — the autolink
+objects are byte-accurate Mach-O containers the `object` crate parses
+for real, and the tool seam is the §5.4 FakeDriver with zero spawns on
+Linux).
+
+Gotchas for the next session: (1) `MachHeader64::parse` is the TRAIT
+method (`use object::read::macho::MachHeader as _;`) — the session-33
+gotcha bit again; (2) `LC_LINKER_OPTION` is plain `0x2D`, NOT
+`LC_REQ_DYLD`-tagged, and its payload is `count` + concatenated
+NUL-terminated strings (object crate's `LinkerOptionCommand`, LLVM
+layout); (3) the registry append REQUIRES `cargo xtask codegen` — the
+`a1_generated_codes_match_the_registry` drift test fails otherwise;
+(4) clippy pedantic wants backticks on `-ObjC`/`-force_load`/
+`LC_LINKER_OPTION` even INSIDE verbatim pin quotes (session-31 gotcha
+(5), still true); (5) the sandbox runs out of disk on a full debug
+build — build with `CARGO_PROFILE_DEV_DEBUG=0` (+ `CARGO_PROFILE_TEST_DEBUG=0`)
+and `CARGO_INCREMENTAL=0`; (6) `cargo xtask gates` G0 catches any
+hand-formatted edit — run `cargo fmt --all` before it.
+
+## Explicitly left undone (next milestones)
+
+- **HM-50 is next and eligible** (size M; `depends_on: [HM-23, HM-10]`,
+  both done in code) — hbr-swiftpm IV: binary targets, XCFramework
+  consumption, traits.
+- HM-39/40/42 T3 halves stay open (macOS CI; blocked-external).
+- peregrine may adopt `LC_LINKER_OPTION` consumption upstream; the
+  `pgr-linker-option` gap entry then shrinks the register (the ratchet).
+
 # STATUS.md — hobereau handoff (session of 2026-12-10, thirty-third session)
 
 > Session thirty-three summary: **HM-47 and HM-48 shipped whole in one
