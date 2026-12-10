@@ -13,10 +13,11 @@
 //!   `.executableTarget` → [`Product::Application`] (the phase-1 product
 //!   the bundle stage wraps), `.testTarget` → [`Product::TestBundle`];
 //! - the HM-21 target kinds map to the closest phase-1 product:
-//!   `.macro` and `.plugin` → [`Product::Bundle`] (loadable
-//!   `MH_BUNDLE` plugins), `.binaryTarget` → [`Product::XCFramework`]
-//!   (prebuilt artifacts are consumed, not rebuilt), `.systemLibrary` →
-//!   [`Product::StaticLib`];
+//!   `.macro` → [`Product::Macro`] (a host-platform plugin executable,
+//!   HM-44; before HM-44 it lowered to `Bundle`) and `.plugin` →
+//!   [`Product::Bundle`] (loadable `MH_BUNDLE` plugin), `.binaryTarget` →
+//!   [`Product::XCFramework`] (prebuilt artifacts are consumed, not
+//!   rebuilt), `.systemLibrary` → [`Product::StaticLib`];
 //! - platform/`min_os` come from the `.macos` platform declaration
 //!   (`v13` → `"13.0"`, `v13_1` → `"13.1"`), defaulting to the §A.11
 //!   `"13.0"`; non-macOS platform declarations are tolerated in the
@@ -600,13 +601,17 @@ fn validate_dependency(
 }
 
 /// The §5.6 product for a `SwiftPM` target kind (HM-21: the seven kinds).
+/// `.macro` lowers to [`Product::Macro`] as of HM-44 (macro targets build
+/// host-platform plugin executables, not loadable bundles); `.plugin`
+/// stays a loadable `MH_BUNDLE` plugin.
 fn product_for_kind(kind: &TargetKind) -> Product {
     match kind {
         TargetKind::Library { dynamic } if *dynamic => Product::DynamicLib,
         TargetKind::Library { .. } | TargetKind::SystemLibrary => Product::StaticLib,
         TargetKind::Executable => Product::Application,
         TargetKind::Test => Product::TestBundle,
-        TargetKind::Macro | TargetKind::Plugin { .. } => Product::Bundle,
+        TargetKind::Macro => Product::Macro,
+        TargetKind::Plugin { .. } => Product::Bundle,
         TargetKind::Binary { .. } => Product::XCFramework,
     }
 }
@@ -677,7 +682,7 @@ mod tests {
             product_for_kind(&TargetKind::Library { dynamic: false }),
             Product::StaticLib
         );
-        assert_eq!(product_for_kind(&TargetKind::Macro), Product::Bundle);
+        assert_eq!(product_for_kind(&TargetKind::Macro), Product::Macro);
         assert_eq!(
             product_for_kind(&TargetKind::Plugin {
                 capability: crate::manifest::PluginCapability::BuildTool
