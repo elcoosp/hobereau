@@ -95,6 +95,16 @@ pub struct ClangUnit {
     /// argv loads their PCM/interface files and the key carries their
     /// action keys (A1's TU half). Empty compiles without them.
     pub modules: Vec<TuModuleInput>,
+    /// The swift module's generated `ObjC` interface header the TU includes
+    /// (HM-43 A3): the swift action's key rides the TU key, the header's
+    /// directory rides the argv, and the `swiftc:<module>` action id is a
+    /// graph dep. `None` when the TU does not include the header.
+    pub swift_header: Option<SwiftHeaderInput>,
+    /// The VFS overlay the TU loads (HM-43 A2): the action writes the
+    /// overlay file before the invocation and the argv carries
+    /// `-ivfsoverlay` plus the framework search dir. `None` compiles
+    /// without one.
+    pub overlay: Option<OverlayFile>,
 }
 
 /// The precompiled-header input one clang unit loads: the `.pch` path plus
@@ -129,6 +139,9 @@ pub struct PchUnit {
     pub min_os: String,
     /// The expanded build settings the argv synthesizes from (HM-24).
     pub settings: BTreeMap<String, String>,
+    /// The VFS overlay the PCH compile loads (HM-43 A2), written before
+    /// the invocation. `None` compiles without one.
+    pub overlay: Option<OverlayFile>,
 }
 
 /// One built scan-graph module a translation unit consumes (HM-42 slice 3,
@@ -146,6 +159,52 @@ pub struct TuModuleInput {
     pub file: String,
     /// The key of the module build action that produces [`file`].
     pub key: ActionKey,
+}
+
+/// The swift module's generated `ObjC` interface header one `ObjC` TU includes
+/// (HM-43 A3): the deterministic header path (which rides the TU argv as
+/// its `-I` directory), the swift module action's key — which rides the
+/// TU's key, so a `-Swift.h` change invalidates exactly the TUs that
+/// include it — and the swift module name, whose `swiftc:<module>` action
+/// id becomes a graph dep of the TU.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SwiftHeaderInput {
+    /// The generated header path, repo-relative
+    /// (`build/MyKit/MyKit-Swift.h`).
+    pub path: String,
+    /// The key of the swift module action that emits the header.
+    pub key: ActionKey,
+    /// The swift module name (its `swiftc:<module>` id is the TU's dep).
+    pub module: String,
+}
+
+/// One generated VFS overlay file an action writes before its tool
+/// invocation (HM-43 A2): framework-style headers resolve through the
+/// overlay at their repo locations — no copy actions. The bytes are a pure
+/// function of the target's declared headers (deterministic and
+/// root-independent; relative `external-contents` resolve against the
+/// overlay file's own repo-relative directory).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OverlayFile {
+    /// The overlay file path, repo-relative
+    /// (`build/MyKit/vfs.overlay.yaml`).
+    pub path: String,
+    /// The deterministic overlay bytes (the JSON the `-ivfsoverlay` /
+    /// `-vfsoverlay` flag loads).
+    pub content: String,
+}
+
+impl OverlayFile {
+    /// The directory containing the overlay file, repo-relative — the
+    /// framework search dir the consuming compiles add (`-F`).
+    #[must_use]
+    pub fn dir(&self) -> String {
+        Path::new(&self.path)
+            .parent()
+            .and_then(|parent| parent.to_str())
+            .unwrap_or_default()
+            .to_owned()
+    }
 }
 
 /// One swift module compile unit (HM-25): the whole module — every source
@@ -179,6 +238,13 @@ pub struct SwiftUnit {
     /// argv loads their PCM/interface files through `-Xcc -fmodule-file=`
     /// and the key carries their action keys. Empty compiles without them.
     pub module_inputs: Vec<TuModuleInput>,
+    /// The `ObjC` bridging header the module loads (HM-43:
+    /// `-import-objc-header`; its digest rides the action's key inputs).
+    /// `None` compiles without one.
+    pub bridging_header: Option<String>,
+    /// The VFS overlay the module compile loads (HM-43 A2), written before
+    /// the invocation. `None` compiles without one.
+    pub overlay: Option<OverlayFile>,
 }
 
 /// A clang compile action (`HBR` domain `clang`, HM-24): invokes the
@@ -195,6 +261,7 @@ pub struct ClangAction {
     source: String,
     out_path: PathBuf,
     deps: Vec<ActionId>,
+    overlay: Option<OverlayFile>,
     driver: Arc<dyn ToolDriver>,
 }
 
@@ -209,6 +276,7 @@ pub struct PchAction {
     env_path: String,
     root: PathBuf,
     out_path: PathBuf,
+    overlay: Option<OverlayFile>,
     driver: Arc<dyn ToolDriver>,
 }
 
@@ -230,6 +298,8 @@ pub struct SwiftcAction {
     map_content: String,
     objects: Vec<String>,
     interface: Option<String>,
+    objc_header: Option<String>,
+    overlay: Option<OverlayFile>,
     deps: Vec<ActionId>,
     driver: Arc<dyn ToolDriver>,
 }
@@ -367,6 +437,15 @@ impl SwiftcAction {
     #[must_use]
     pub fn interface_path(&self) -> Option<&str> {
         self.interface.as_deref()
+    }
+
+    /// The generated `ObjC` interface header (`-Swift.h`) output path,
+    /// repo-relative, when the module emits one (HM-43 A1: the header is a
+    /// declared action output — its bytes ride the module product payload
+    /// and its action key is the A3 invalidation identity).
+    #[must_use]
+    pub fn objc_header_path(&self) -> Option<&str> {
+        self.objc_header.as_deref()
     }
 
     /// The output-file-map path, repo-relative.
@@ -678,6 +757,12 @@ pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<C
         .iter()
         .map(|input| (input.name.clone(), input.file.clone()))
         .collect();
+    // HM-43 A2: the overlay's framework root lives under the overlay
+    // directory, so the directory is the framework search path.
+    let (framework_dirs, overlay_path) = match &unit.overlay {
+        Some(overlay) => (vec![overlay.dir()], Some(overlay.path.as_str())),
+        None => (Vec::new(), None),
+    };
     let argv = clang_compile_argv(
         root,
         config.sdk_root.as_deref(),
@@ -690,6 +775,9 @@ pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<C
             settings: &unit.settings,
             pch: unit.pch.as_ref().map(|pch| pch.path.as_str()),
             module_files: &module_files,
+            framework_dirs: &framework_dirs,
+            overlay: overlay_path,
+            swift_header: unit.swift_header.as_ref().map(|h| h.path.as_str()),
         },
     );
     let mut settings = base_settings(&unit.module_name, &unit.platform, &unit.min_os);
@@ -702,6 +790,21 @@ pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<C
     for module in &unit.modules {
         settings.insert(format!("dep:{}", module.name), module.key.to_string());
     }
+    // HM-43 A3: the swift module's generated -Swift.h rides the TU key, so
+    // a header change invalidates exactly the TUs that include it.
+    let mut deps = unit
+        .modules
+        .iter()
+        .map(|module| {
+            ActionId::new(format!("module:{}", module.name)).expect("module ids are valid")
+        })
+        .collect::<Vec<_>>();
+    if let Some(header) = &unit.swift_header {
+        settings.insert("dep:swift-header".to_owned(), header.key.to_string());
+        deps.push(
+            ActionId::new(format!("swiftc:{}", header.module)).expect("module ids are valid"),
+        );
+    }
     let key_side = key_argv(&argv, &["-isysroot"], root);
     let key = build_key(config, Domain::Clang, &key_side, inputs, settings)?;
     let rewriter = KeyRewriter::new(root);
@@ -711,13 +814,6 @@ pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<C
             detail: e.to_string(),
         })?;
     let id = ActionId::new(format!("clang:{}", unit.source)).expect("source ids are non-empty");
-    let deps = unit
-        .modules
-        .iter()
-        .map(|module| {
-            ActionId::new(format!("module:{}", module.name)).expect("module ids are valid")
-        })
-        .collect();
     Ok(ClangAction {
         id,
         key,
@@ -728,6 +824,7 @@ pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<C
         source: unit.source.clone(),
         out_path: PathBuf::from(&unit.out_object),
         deps,
+        overlay: unit.overlay.clone(),
         driver: Arc::clone(&config.driver),
     })
 }
@@ -764,6 +861,11 @@ pub fn pch_action(config: &CompileConfig, unit: &PchUnit) -> CompileResult<PchAc
     let header_digest = digest_input(root, &header_token)?;
     inputs.insert(header_token, header_digest);
 
+    let pch_framework_dirs: Vec<String> = unit
+        .overlay
+        .as_ref()
+        .map(|overlay| vec![overlay.dir()])
+        .unwrap_or_default();
     let argv = clang_compile_argv(
         root,
         config.sdk_root.as_deref(),
@@ -778,6 +880,9 @@ pub fn pch_action(config: &CompileConfig, unit: &PchUnit) -> CompileResult<PchAc
             settings: &unit.settings,
             pch: None,
             module_files: &[],
+            framework_dirs: &pch_framework_dirs,
+            overlay: unit.overlay.as_ref().map(|o| o.path.as_str()),
+            swift_header: None,
         },
     );
     let key_side = key_argv(&argv, &["-isysroot"], root);
@@ -791,6 +896,7 @@ pub fn pch_action(config: &CompileConfig, unit: &PchUnit) -> CompileResult<PchAc
         env_path: config.env_path.clone(),
         root: config.root.clone(),
         out_path: PathBuf::from(&unit.out_pch),
+        overlay: unit.overlay.clone(),
         driver: Arc::clone(&config.driver),
     })
 }
@@ -858,6 +964,14 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
         })?;
         inputs.insert(token.clone(), digest_input(root, &token)?);
     }
+    // HM-43: the bridging header's digest rides the swift module's key
+    // inputs — a bridging-header edit moves the module's key.
+    if let Some(header) = &unit.bridging_header {
+        let token = PathToken::new(header).map_err(|_| CompileError::DepPathOutside {
+            path: header.clone(),
+        })?;
+        inputs.insert(token.clone(), digest_input(root, &token)?);
+    }
 
     let output_map_rel = format!("build/{}/output-file-map.json", unit.module_name);
     let interface_rel = format!(
@@ -878,8 +992,17 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
             parse_as_library: unit.parse_as_library,
             num_threads: unit.num_threads,
             explicit_modules: unit.module_map.is_some(),
+            bridging_header: unit.bridging_header.as_deref(),
         },
     )?;
+    // HM-43 A2: the VFS overlay's framework root lives under the overlay
+    // directory — the directory is the framework search path and the
+    // overlay rides `-vfsoverlay`.
+    if let Some(overlay) = &unit.overlay {
+        argv.push(format!("-F{}", overlay.dir()));
+        argv.push("-vfsoverlay".to_owned());
+        argv.push(overlay.path.clone());
+    }
     if let Some(map) = &unit.module_map {
         push_explicit_module_flags(&mut argv);
         argv.push("-explicit-swift-module-map-file".to_owned());
@@ -891,21 +1014,15 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
             "-fmodule-file={module}=build/{module}/{module}.swiftmodule"
         ));
     }
+    let mut settings = base_settings(&unit.module_name, &unit.platform, &unit.min_os);
     // HM-42 slice 3: the built module inputs ride `-Xcc -fmodule-file=`
     // (the module table's deterministic outputs) and their keys ride the
     // TU key (A1's TU half).
-    for module in &unit.module_inputs {
-        argv.push("-Xcc".to_owned());
-        argv.push(format!("-fmodule-file={}={}", module.name, module.file));
-    }
+    push_module_inputs(&mut argv, &mut settings, &unit.module_inputs);
     for source in &unit.sources {
         argv.push(source.clone());
     }
 
-    let mut settings = base_settings(&unit.module_name, &unit.platform, &unit.min_os);
-    for module in &unit.module_inputs {
-        settings.insert(format!("dep:{}", module.name), module.key.to_string());
-    }
     let key_side = key_argv(&argv, &["-sdk"], root);
     let key = build_key(config, Domain::Swiftc, &key_side, inputs, settings)?;
     let rewriter = KeyRewriter::new(root);
@@ -921,6 +1038,10 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
         .iter()
         .map(|source| swift_object_path(&unit.module_name, source))
         .collect();
+    // HM-43 A1: the generated ObjC interface header is a declared action
+    // output — the same function of the settings the argv's
+    // `-emit-objc-header-path` rides.
+    let objc_header = crate::swift::objc_interface_header_path(&unit.module_name, &unit.settings);
     let deps = unit
         .module_inputs
         .iter()
@@ -939,6 +1060,8 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
         map_content,
         objects,
         interface: Some(interface_rel),
+        objc_header,
+        overlay: unit.overlay.clone(),
         deps,
         driver: Arc::clone(&config.driver),
     })
@@ -949,6 +1072,22 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
 fn swift_object_path(module_name: &str, source: &str) -> String {
     let stem = source.trim_end_matches(".swift");
     format!("build/{module_name}/{stem}.o")
+}
+
+/// The `-Xcc -fmodule-file=` tokens and the `dep:<name>` key settings of
+/// one swift TU's consumed module inputs (HM-42 slice 3: the constructive
+/// trace — a dependency PCM/interface change propagates to exactly the
+/// dependent TUs).
+fn push_module_inputs(
+    argv: &mut Vec<String>,
+    settings: &mut BTreeMap<String, String>,
+    inputs: &[TuModuleInput],
+) {
+    for module in inputs {
+        argv.push("-Xcc".to_owned());
+        argv.push(format!("-fmodule-file={}={}", module.name, module.file));
+        settings.insert(format!("dep:{}", module.name), module.key.to_string());
+    }
 }
 
 /// Builds the scan action for one module (HM-09 A1/A2; HM-42 slice 2 the
@@ -1468,6 +1607,11 @@ impl Action for ClangAction {
     }
 
     fn run(&self, ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
+        // HM-43 A2: the VFS overlay is written before the tool runs, so
+        // the `-ivfsoverlay` path resolves at invocation time.
+        if let Some(overlay) = &self.overlay {
+            write_map(&self.root.join(&overlay.path), &overlay.content)?;
+        }
         let response = invoke(&self.argv, &self.env_path, &self.root, &*self.driver, ctx)?;
         expect_ok(response, "clang", &self.root)?;
         let payload = read_output(&self.root, &self.out_path)?;
@@ -1493,6 +1637,9 @@ impl Action for PchAction {
     }
 
     fn run(&self, ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
+        if let Some(overlay) = &self.overlay {
+            write_map(&self.root.join(&overlay.path), &overlay.content)?;
+        }
         let response = invoke(&self.argv, &self.env_path, &self.root, &*self.driver, ctx)?;
         expect_ok(response, "clang", &self.root)?;
         let payload = read_output(&self.root, &self.out_path)?;
@@ -1519,14 +1666,21 @@ impl Action for SwiftcAction {
 
     fn run(&self, ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
         write_map(&self.map_path, &self.map_content)?;
+        // HM-43 A2: the VFS overlay is written before the tool runs, so
+        // the `-vfsoverlay` path resolves at invocation time.
+        if let Some(overlay) = &self.overlay {
+            write_map(&self.root.join(&overlay.path), &overlay.content)?;
+        }
         let response = invoke(&self.argv, &self.env_path, &self.root, &*self.driver, ctx)?;
         expect_ok(response, "swiftc", &self.root)?;
-        // The module's products: every object plus the interface, read
-        // back and bundled canonically (the CAS payload; the per-object
-        // bytes survive cache hits for the link stage's digests).
+        // The module's products: every object plus the interface and the
+        // generated ObjC interface header (HM-43 A1), read back and
+        // bundled canonically (the CAS payload; the per-object bytes
+        // survive cache hits for the link stage's digests).
         let mut product = ModuleProduct::new();
         let mut declared: Vec<&str> = self.objects.iter().map(String::as_str).collect();
         declared.extend(self.interface.iter().map(String::as_str));
+        declared.extend(self.objc_header.iter().map(String::as_str));
         for path in declared {
             let bytes = read_output(&self.root, Path::new(path))?;
             product.push(path, bytes);
@@ -1716,6 +1870,8 @@ mod tests {
                 parse_as_library: false,
                 num_threads: None,
                 module_inputs: Vec::new(),
+                bridging_header: None,
+                overlay: None,
             },
         )
         .expect("unit builds");
