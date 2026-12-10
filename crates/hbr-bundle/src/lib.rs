@@ -8,6 +8,19 @@
 //! aware sorted-walk bundle state digest keyed in the CAS `bundle` domain
 //! (§A.6), and the cached-action consult over the HM-10 action cache.
 //!
+//! Framework bundles and embedding (HM-47): the versioned macOS
+//! framework layout (`Versions/A`, `Versions/Current`, the top-level
+//! symlink web) and the flat iOS-family layout
+//! ([`assemble_framework`]), the embed of assembled frameworks into
+//! `Contents/{Frameworks,PlugIns,XPCServices,Helpers,Library/LoginItems}`
+//! with the `@executable_path` `LC_RPATH` synthesis and the fail-closed
+//! install-name resolution check ([`embed`]), the swift-stdlib
+//! deployment-target policy ([`stdlib_decision`]) and stdlib embed
+//! ([`embed_stdlib`]), and the cached embed consult — the stored
+//! manifest carries the regular files while the symlink web rides as
+//! plan data ("store symlinks as data"), so re-embedding unchanged
+//! frameworks is a cache hit (A4).
+//!
 //! The crate consumes ONLY the canonical model (§A.6); it never invokes a
 //! tool — every file move rides the hbr-fs reflink helper, the one §5.4
 //! exemption — so a resource-only edit re-assembles the bundle without
@@ -17,14 +30,23 @@
 #![deny(missing_docs)]
 
 mod assemble;
+mod embed;
 mod error;
+mod framework;
 mod plan;
 mod plist;
+mod stdlib;
 
 pub use assemble::{
     BUNDLE_MTIME_UNIX, BundleKeyInput, BundleOutput, CachedBundle, assemble, assemble_cached,
     bundle_digest, fixed_mtime, state_key,
 };
+pub use embed::{
+    CachedEmbed, EmbedDestination, EmbedKeyInput, EmbedOutput, EmbedPlan, StdlibEmbedOutput,
+    StdlibEmbedPlan, embed, embed_cached, embed_state_key, embed_stdlib,
+};
 pub use error::{BundleError, BundleResult};
+pub use framework::{FrameworkLayout, FrameworkOutput, FrameworkPlan, assemble_framework};
 pub use plan::{BundleIdentity, BundlePlan, InfoPlist, REQUIRED_INFO_PLIST_KEYS};
 pub use plist::{PlistEntry, parse_info_plist_xml};
+pub use stdlib::{StdlibDecision, stdlib_decision};
