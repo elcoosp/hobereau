@@ -1,0 +1,62 @@
+name: linux-real-pgr
+
+# The REAL peregrine ratchet lane (the HM-27 drift-repair unlock): a
+# Linux job builds the real `pgr` binary from the pinned peregrine
+# COMMIT SHA and runs the feature-gated `hbr-link/real-pgr` integration
+# tests against it — the probe (version gate + fixture link + Mach-O
+# parse) and a REAL end-to-end link with the machine-output parses
+# (S1-S4). This is real cross-host tool evidence (no Xcode, no macOS):
+# the tier-model extension recorded in the PR drift notes (A.12's T3
+# stays the macOS real-toolchain tier; this lane is the Linux real-linker
+# tier and does NOT redefine it).
+#
+# Recorded-truth stamp: peregrine
+# 60f1138bced2a1e8a5e8719f1513ced013d85cc5, `pgr (Peregrine) 0.22.0`,
+# binary sha256 9a0c3e66d947a99a0b5357c946be65c014dd94f0812821b40fb0f3f5e61baf06.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: real-pgr-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  real-pgr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/index
+            target
+          key: real-pgr-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Build the real pgr from the pinned commit
+        # The peregrine pin is the recorded commit SHA (a tag pin drifted
+        # once already — the dead `v0.22.0` tag); the driver and the
+        # strict verifier both build (`--locked`, the committed lock).
+        env:
+          PGR_SHA: 60f1138bced2a1e8a5e8719f1513ced013d85cc5
+        run: |
+          git clone https://github.com/elcoosp/peregrine peregrine
+          git -C peregrine checkout --detach "$PGR_SHA"
+          CARGO_PROFILE_RELEASE_DEBUG=0 cargo build --release --locked \
+            --manifest-path peregrine/Cargo.toml -p pgr-driver -p pgr-verify
+          echo "PGR_SHA=$PGR_SHA" >> "$GITHUB_ENV"
+          sha256sum peregrine/target/release/pgr peregrine/target/release/pgr-verify
+          peregrine/target/release/pgr --version
+      - name: The REAL peregrine ratchet (probe + link + machine outputs)
+        run: cargo test -p hbr-link --features real-pgr --test real_pgr
+        env:
+          HBR_PGR: ${{ github.workspace }}/peregrine/target/release/pgr
