@@ -16,6 +16,7 @@ members = [
   "crates/hbr-link",
   "crates/hbr-bundle",
   "crates/hbr-sign",
+  "crates/hbr-trust",
   "crates/hbr-cli",
   "crates/hbr-xcconfig",
   "xtask",
