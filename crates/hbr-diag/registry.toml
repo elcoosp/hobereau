@@ -1543,6 +1543,65 @@ crate = "hbr-xcconfig"
 message = "xcconfig file is unreadable: {detail}"
 remediation = "check that the file is a readable regular file with UTF-8 content"
 
+# HM-56 (hbr-daemon): the resident process protocol and lifecycle. The
+# block starts the crate's HBR-18xx range (A.5: hbr-daemon <- diag, graph,
+# model, events). Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-1801"
+name = "daemon_protocol_mismatch"
+crate = "hbr-daemon"
+message = "daemon protocol version mismatch: client {client_version}, server {server_version}"
+remediation = "stop the stale daemon and let the client restart it transparently"
+
+[[diag]]
+code = "HBR-1802"
+name = "daemon_lock_held"
+crate = "hbr-daemon"
+message = "another daemon instance holds the single-instance lock: {detail}"
+remediation = "use the running instance (status) or stop it before starting a new one"
+
+[[diag]]
+code = "HBR-1803"
+name = "daemon_peer_refused"
+crate = "hbr-daemon"
+message = "connection refused: peer uid {peer_uid} is not the daemon owner uid {owner_uid}"
+remediation = "connect as the user that owns the runtime directory"
+
+[[diag]]
+code = "HBR-1804"
+name = "daemon_frame_invalid"
+crate = "hbr-daemon"
+message = "protocol frame invalid: {detail}"
+remediation = "speak protocol v1: one length-prefixed frame per message within the size cap"
+
+[[diag]]
+code = "HBR-1805"
+name = "daemon_spawn_failed"
+crate = "hbr-daemon"
+message = "daemon spawn failed: {detail}"
+remediation = "run the build in-process; the client falls back automatically"
+
+[[diag]]
+code = "HBR-1806"
+name = "daemon_build_host_failed"
+crate = "hbr-daemon"
+message = "daemon build host failed: {detail}"
+remediation = "re-run the build in-process with the no-daemon flag"
+
+[[diag]]
+code = "HBR-1807"
+name = "daemon_state_invalid"
+crate = "hbr-daemon"
+message = "daemon warm state invalid: {detail}"
+remediation = "re-validate against disk; the state is only a cache"
+
+[[diag]]
+code = "HBR-1808"
+name = "daemon_unavailable"
+crate = "hbr-daemon"
+message = "daemon unavailable: {detail}"
+remediation = "check the runtime directory or run the build in-process"
+
 [[diag]]
 code = "HBR-2801"
 name = "script_denied"
@@ -1834,3 +1893,12 @@ last = "HBR-2899"
 crate = "hbr-import"
 first = "HBR-2901"
 last = "HBR-2999"
+
+# Note (HM-56): the milestone front matter allocates hbr-daemon the
+# "HBR-18xx" block for the resident process diagnostics (ADR-0009: the
+# daemon is a cache that re-validates on every doubt; every refusal is
+# typed). Append-only: nothing renumbered or reused.
+[[block]]
+crate = "hbr-daemon"
+first = "HBR-1801"
+last = "HBR-1899"
