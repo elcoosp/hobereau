@@ -12,6 +12,7 @@ use hbr_fs::{Digest, PathToken, StatCache};
 use hbr_toolchain::ToolchainLayout;
 
 use crate::error::DaemonError;
+use crate::fingerprint::{BuildFingerprint, EnvWhitelist, FastPathVerdict, FingerprintInput};
 
 /// The files whose digests pin a repo's parsed state: the config manifest
 /// first, then the manifest kinds the importers own. Sorted and
@@ -33,6 +34,39 @@ pub struct ProbeOutcome {
     pub detail: Option<String>,
 }
 
+impl ProbeOutcome {
+    /// The O(1) toolchain fingerprint (HM-58 A1): a digest over the probe's
+    /// identity — the `DEVELOPER_DIR`, the ok flag and the layout's paths
+    /// and missing tools. This is NOT the full toolchain-tree hash
+    /// (`hbr_toolchain::fingerprint::fingerprint`, the HM-39 oracle
+    /// territory); it is the cheap identity the fast path compares to catch
+    /// a `DEVELOPER_DIR` or SDK-root change between builds without hashing
+    /// the toolchain tree on every consult.
+    #[must_use]
+    pub fn toolchain_fingerprint(&self) -> String {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(self.developer_dir.as_bytes());
+        bytes.push(b'\n');
+        bytes.push(if self.ok { b'1' } else { b'0' });
+        bytes.push(b'\n');
+        if let Some(layout) = &self.layout {
+            bytes.extend_from_slice(layout.developer_dir.to_string_lossy().as_bytes());
+            bytes.push(b'\n');
+            bytes.extend_from_slice(layout.toolchain_dir.to_string_lossy().as_bytes());
+            bytes.push(b'\n');
+            if let Some(sdk) = &layout.sdk_root {
+                bytes.extend_from_slice(sdk.to_string_lossy().as_bytes());
+            }
+            bytes.push(b'\n');
+            for tool in &layout.missing_tools {
+                bytes.extend_from_slice(tool.as_bytes());
+                bytes.push(b'\n');
+            }
+        }
+        Digest::of_bytes(&bytes).to_hex()
+    }
+}
+
 /// One repo's warm state.
 #[derive(Debug)]
 pub struct RepoState {
@@ -49,6 +83,20 @@ pub struct RepoState {
     pub config: Option<(String, String)>,
     /// LRU stamp: a monotonic counter, never a wall clock (A.6/C.3).
     pub touch: u64,
+    /// The watcher's invalidation counter (HM-58 A1): bumped by every
+    /// [`Invalidation`](crate::watch::Invalidation) and stable while no
+    /// file event has landed. The fast path's fingerprint keys it, so a
+    /// stable generation is the "no watcher events" precondition.
+    pub state_generation: u64,
+    /// The syscall counter seam (HM-58 A1): bumped inside `revalidate` per
+    /// probed tracked file and inside the per-token invalidation path. The
+    /// fast path never touches it, so a no-change consult with a stable
+    /// generation leaves it unchanged.
+    pub stat_probes: u64,
+    /// The last-recorded build fingerprint (HM-58 A1): `None` until the
+    /// first consult records a miss. The fast path compares the current
+    /// fingerprint to this; a match is the up-to-date verdict.
+    pub last_fingerprint: Option<BuildFingerprint>,
 }
 
 impl RepoState {
@@ -82,6 +130,10 @@ impl RepoState {
             if !path.exists() {
                 continue;
             }
+            // The syscall counter seam (HM-58 A1): one probe per tracked
+            // file that exists. The fast path skips this whole loop, so a
+            // no-change consult leaves `stat_probes` unchanged.
+            self.stat_probes += 1;
             let token = PathToken::new(relative).map_err(|error| DaemonError::StateInvalid {
                 detail: format!("{relative} token rejected: {error}"),
             })?;
@@ -95,6 +147,65 @@ impl RepoState {
         }
         self.manifests = manifests;
         Ok(())
+    }
+
+    /// The syscall counter (HM-58 A1): the number of tracked-file probes
+    /// since the entry was created. The fast path never increments it.
+    #[must_use]
+    pub fn stat_probes(&self) -> u64 {
+        self.stat_probes
+    }
+
+    /// The watcher's invalidation counter (HM-58 A1).
+    #[must_use]
+    pub fn state_generation(&self) -> u64 {
+        self.state_generation
+    }
+
+    /// Bumps the state generation — called by every
+    /// [`Invalidation`](crate::watch::Invalidation) so the fast path busts
+    /// on any file event (the watcher→generation seam).
+    pub fn bump_generation(&mut self) {
+        self.state_generation = self.state_generation.saturating_add(1);
+    }
+
+    /// Computes the build fingerprint over the cached state (zero stat
+    /// calls: every field is already warm). The fingerprint keys the state
+    /// generation, the toolchain fingerprint, the manifest digests and the
+    /// env whitelist's digest of the request env.
+    #[must_use]
+    pub fn fingerprint(&self, env_digest: &Digest) -> BuildFingerprint {
+        let toolchain_fp = self.probe.as_ref().map(ProbeOutcome::toolchain_fingerprint);
+        BuildFingerprint::of(&FingerprintInput {
+            state_generation: self.state_generation,
+            toolchain_fingerprint: toolchain_fp.as_deref(),
+            manifest_digests: &self.manifests,
+            env_digest,
+        })
+    }
+
+    /// The warm fast-path consult (HM-58 A1): [`FastPathVerdict::UpToDate`]
+    /// when the fingerprint matches the last-recorded one (no watcher
+    /// events, no env/manifest/probe drift), else [`FastPathVerdict::Miss`]
+    /// carrying the fingerprint to record. The consult touches no file —
+    /// `stat_probes` is unchanged on both arms (a miss records the
+    /// fingerprint; the caller re-validates and runs the real build).
+    pub fn fast_path(
+        &mut self,
+        env: &EnvWhitelist,
+        request_env: &BTreeMap<String, String>,
+    ) -> FastPathVerdict {
+        let env_digest = env.digest_of(request_env);
+        let fingerprint = self.fingerprint(&env_digest);
+        if matches!(
+            self.last_fingerprint.as_ref(),
+            Some(last) if *last == fingerprint
+        ) {
+            FastPathVerdict::UpToDate { fingerprint }
+        } else {
+            self.last_fingerprint = Some(fingerprint.clone());
+            FastPathVerdict::Miss { fingerprint }
+        }
     }
 }
 
@@ -139,10 +250,28 @@ impl StateMap {
             probe: None,
             config: None,
             touch: 0,
+            state_generation: 0,
+            stat_probes: 0,
+            last_fingerprint: None,
         });
         entry.touch = counter;
         entry.revalidate()?;
         Ok(entry)
+    }
+
+    /// The warm entry for `root` WITHOUT re-validating (HM-58 A1): returns
+    /// the existing entry for the fast-path consult, or `None` when the
+    /// repo is cold (the caller falls through to the slow path). Unlike
+    /// [`StateMap::entry`], this never stats — the fast path's zero-stat
+    /// contract rides it. The touch stamp still advances (LRU honesty).
+    #[must_use]
+    pub fn entry_warm(&mut self, root: &Path) -> Option<&mut RepoState> {
+        let key = root.display().to_string();
+        let entry = self.map.get_mut(&key)?;
+        self.counter += 1;
+        let counter = self.counter;
+        entry.touch = counter;
+        Some(entry)
     }
 
     /// The total estimated bytes across all entries.
