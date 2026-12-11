@@ -1173,6 +1173,49 @@ pub const XCCONFIG_XCCONFIG_UNREADABLE: u16 = 1204;
 /// The message template of `HBR-1204` from the registry.
 pub const XCCONFIG_XCCONFIG_UNREADABLE_MESSAGE: &str = "xcconfig file is unreadable: {detail}";
 
+/// `HBR-1801` message template.
+pub const DAEMON_DAEMON_PROTOCOL_MISMATCH: u16 = 1801;
+/// The message template of `HBR-1801` from the registry.
+pub const DAEMON_DAEMON_PROTOCOL_MISMATCH_MESSAGE: &str =
+    "daemon protocol version mismatch: client {client_version}, server {server_version}";
+
+/// `HBR-1802` message template.
+pub const DAEMON_DAEMON_LOCK_HELD: u16 = 1802;
+/// The message template of `HBR-1802` from the registry.
+pub const DAEMON_DAEMON_LOCK_HELD_MESSAGE: &str =
+    "another daemon instance holds the single-instance lock: {detail}";
+
+/// `HBR-1803` message template.
+pub const DAEMON_DAEMON_PEER_REFUSED: u16 = 1803;
+/// The message template of `HBR-1803` from the registry.
+pub const DAEMON_DAEMON_PEER_REFUSED_MESSAGE: &str =
+    "connection refused: peer uid {peer_uid} is not the daemon owner uid {owner_uid}";
+
+/// `HBR-1804` message template.
+pub const DAEMON_DAEMON_FRAME_INVALID: u16 = 1804;
+/// The message template of `HBR-1804` from the registry.
+pub const DAEMON_DAEMON_FRAME_INVALID_MESSAGE: &str = "protocol frame invalid: {detail}";
+
+/// `HBR-1805` message template.
+pub const DAEMON_DAEMON_SPAWN_FAILED: u16 = 1805;
+/// The message template of `HBR-1805` from the registry.
+pub const DAEMON_DAEMON_SPAWN_FAILED_MESSAGE: &str = "daemon spawn failed: {detail}";
+
+/// `HBR-1806` message template.
+pub const DAEMON_DAEMON_BUILD_HOST_FAILED: u16 = 1806;
+/// The message template of `HBR-1806` from the registry.
+pub const DAEMON_DAEMON_BUILD_HOST_FAILED_MESSAGE: &str = "daemon build host failed: {detail}";
+
+/// `HBR-1807` message template.
+pub const DAEMON_DAEMON_STATE_INVALID: u16 = 1807;
+/// The message template of `HBR-1807` from the registry.
+pub const DAEMON_DAEMON_STATE_INVALID_MESSAGE: &str = "daemon warm state invalid: {detail}";
+
+/// `HBR-1808` message template.
+pub const DAEMON_DAEMON_UNAVAILABLE: u16 = 1808;
+/// The message template of `HBR-1808` from the registry.
+pub const DAEMON_DAEMON_UNAVAILABLE_MESSAGE: &str = "daemon unavailable: {detail}";
+
 /// `HBR-2801` message template.
 pub const TRUST_SCRIPT_DENIED: u16 = 2801;
 /// The message template of `HBR-2801` from the registry.
