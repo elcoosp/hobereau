@@ -20,6 +20,7 @@ members = [
   "crates/hbr-import",
   "crates/hbr-cli",
   "crates/hbr-xcconfig",
+  "crates/hbr-daemon",
   "xtask",
 ]
 
@@ -94,6 +95,13 @@ proptest = "1"
 # the v1 `/bin/cp -c` subprocess helper with this in-process call so the
 # reflink path performs zero process spawns (HM-05 A1).
 reflink-copy = "0.1.34"
+# rustix is approved by decision D5 verbatim ("sockets via `rustix`"): the
+# HM-56 daemon reads the peer credentials of every socket connection
+# (SO_PEERCRED, HM-56 A2) and holds the single-instance flock (A3) through
+# it. Audited leaf: rust-lang maintained safe wrappers, MSRV well below the
+# workspace 1.90 claim (ADR-0015), already a transitive dependency of tokio
+# and reflink-copy in the lockfile — no new vendor surface.
+rustix = { version = "1", features = ["fs", "net", "process"] }
 # ignore is named by HM-05 itself ("with ignore rules via the ignore
 # crate"): the streaming walk builds on its gitignore/.ignore matching and
 # its per-directory-sorted and parallel walkers (HM-05 scope).
