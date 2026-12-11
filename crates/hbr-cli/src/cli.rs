@@ -92,6 +92,11 @@ enum Command {
         /// Write the final JSON result object to PATH (atomically).
         #[arg(long, value_name = "PATH")]
         result_json: Option<String>,
+        /// Watch the repo and rebuild on change (HM-57 A4): the build runs
+        /// as a cancellable subprocess; a relevant file change cancels the
+        /// in-flight build and restarts it. Persists until a build fails.
+        #[arg(long)]
+        watch: bool,
     },
     /// Remove `<repo>/build` and `<repo>/.hobereau`.
     Clean,
@@ -365,7 +370,16 @@ pub fn run_argv_with_output(
             selection,
             print_commands: _,
             result_json,
+            watch,
         } => {
+            // HM-57 A4: `build --watch` runs the build as a cancellable
+            // subprocess under a real notify watcher; a relevant file change
+            // cancels the in-flight build and restarts it (the watch loop
+            // owns the rebuild decision). The injected-driver test surface
+            // never takes this path (it owns the in-process build).
+            if *watch && !driver_injected {
+                return Ok(run_build_watch(&pipeline, argv, &serve_env, out, err));
+            }
             // HM-56 A1: a compatible daemon hosts the build; a missing or
             // incompatible one falls back to the identical in-process
             // build below (the consult is skipped for injected drivers —
@@ -518,6 +532,64 @@ fn render_clap_error(
         let _ = writeln!(out, "{rendered}");
     }
     clap_error.exit_code()
+}
+
+/// HM-57 A4: runs `build --watch` — the build runs as a cancellable
+/// subprocess (the `hobereau` binary with the captured argv tail and env,
+/// `HBR_NO_DAEMON` guarded so it never re-consults the daemon), under a
+/// real `notify` watcher over the repo root. A relevant file change
+/// cancels the in-flight build and restarts it; the loop persists until a
+/// build fails (the last exit code propagates).
+fn run_build_watch(
+    pipeline: &Pipeline,
+    argv: &[&str],
+    env: &BTreeMap<String, String>,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    use hbr_daemon::watch::{
+        BuildOutcome, NotifySource, SubprocessBuildRunner, WatchLoop, Watcher,
+    };
+    // The watch root: canonicalized so notify's event paths strip cleanly
+    // and the subprocess cwd is absolute (the child resolves its own repo
+    // root from there).
+    let root = std::fs::canonicalize(&pipeline.root).unwrap_or_else(|_| pipeline.root.clone());
+    // The child argv tail: the build subcommand and its flags, minus
+    // `--watch` (the child must not loop) — the binary itself is resolved
+    // by the runner (`current_exe`).
+    let argv_tail: Vec<String> = argv
+        .iter()
+        .skip(1)
+        .filter(|arg| **arg != "--watch")
+        .map(|arg| (*arg).to_owned())
+        .collect();
+    let runner = SubprocessBuildRunner::new(argv_tail, env.clone());
+    let source = match NotifySource::new(&root) {
+        Ok(source) => source,
+        Err(error) => {
+            let diag = error.diagnostic();
+            let _ = writeln!(err, "{}", diag.message());
+            return 1;
+        }
+    };
+    let watcher = Watcher::default();
+    let mut watch = WatchLoop::new(Box::new(source), watcher, Box::new(runner), root);
+    let outcome = match watch.run_persistent() {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            let diag = error.diagnostic();
+            let _ = writeln!(err, "{}", diag.message());
+            return 1;
+        }
+    };
+    let exit = match outcome.final_outcome {
+        BuildOutcome::Completed(code) => code,
+        // A cancelled build with no restart left is a clean exit (the user
+        // interrupted the watch intentionally).
+        BuildOutcome::Cancelled => 0,
+    };
+    let _ = out;
+    exit
 }
 
 /// The `daemon` subcommand's pre-pipeline dispatch (the A.11 v0.3
