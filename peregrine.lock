@@ -1,0 +1,11 @@
+# hobereau's pinned peregrine contract (HM-59, ADR-0022).
+# The first non-comment line is the pinned release tag (HM-27's pin
+# contract, unchanged). The optional `key = value` lines below carry the
+# resident-daemon contract surface HM-59 adds: the wire PROTO_VERSION the
+# independent codec speaks, and the recorded sha256 of the pinned `pgr`
+# binary the T3 conformance gate targets. A missing file is the unpinned
+# default (probes against the contract minimum only); a malformed file is
+# typed drift (HBR-0712).
+0.22.0
+proto_version = 83
+checksum = 9a0c3e66d947a99a0b5357c946be65c014dd94f0812821b40fb0f3f5e61baf06
