@@ -35,6 +35,14 @@ pub enum BuildOutcome {
         /// The build child's stdout, verbatim.
         stdout: String,
     },
+    /// The warm fast path answered up to date (HM-58 A1): the daemon's
+    /// fingerprint matched and no build child ran. The client treats this
+    /// as a successful no-op build (exit 0, empty stdout) and echoes the
+    /// fingerprint as provenance on stderr when verbose.
+    UpToDate {
+        /// The matching build fingerprint (hex).
+        fingerprint: String,
+    },
     /// The daemon was unusable; the client builds in-process. The reason
     /// is a human line for stderr (never a crash).
     Fallback {
@@ -256,6 +264,10 @@ fn run_build_exchange(
                     on_line(&detail);
                 }
                 return Ok(BuildOutcome::Daemon { exit, stdout });
+            }
+            ServerFrame::UpToDate { fingerprint } => {
+                // HM-58 A1: the warm fast path hit — no build child ran.
+                return Ok(BuildOutcome::UpToDate { fingerprint });
             }
             ServerFrame::Refused {
                 code,
