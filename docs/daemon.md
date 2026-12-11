@@ -59,8 +59,29 @@ start.
 - `HBR_DAEMON_MEMORY_CAP` — warm-state compaction cap in bytes (default
   256 MiB).
 
+## File watching (`build --watch`, HM-57)
+
+`hobereau build --watch` runs the build as a cancellable subprocess under
+a real platform file watcher (`notify`: inotify on Linux, FSEvents on
+macOS, kqueue on the BSDs) and rebuilds on change. The watcher debounces
+and coalesces: an editor atomic save (write temp, rename over) produces
+exactly one invalidation for the target; a burst within the debounce
+window is one rebuild trigger; a flood past the threshold (a branch
+switch) collapses into a single full rescan; and an overflow or
+dropped-event signal forces a full stat revalidation through the real
+stat cache, so a stale build is impossible (`HBR-1809`).
+
+A relevant change during an in-flight build cancels it (the whole process
+group is signalled through the sanctioned `hbr-exec` kill site,
+`HBR-1010`) and restarts it. The loop persists until a build fails (the
+last exit code propagates) — fix the error and re-run. The build child
+carries the `HBR_NO_DAEMON` guard so it never re-consults the daemon (the
+watch loop owns the rebuild decision). A watcher that cannot start (the
+kernel inotify watch limit, a missing root) is the typed `HBR-1810`; run
+the build without `--watch` instead.
+
 ## What comes next
 
-File watching and invalidation (HM-57), then the no-change fast path that
-serves `up to date` from the warm state (HM-58) — the daemon's state map
-and compaction are the foundation both build on.
+The no-change fast path that serves `up to date` from the warm state
+(HM-58) — the daemon's state map and compaction, plus the HM-57 watcher,
+are the foundation it builds on.
