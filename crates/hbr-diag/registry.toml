@@ -1201,6 +1201,41 @@ message = "the backend does not support mergeable libraries: {detail}"
 remediation = "the merged-binary workflow needs a linker capability the pinned backends do not carry (ld64 needs the real-tool probe to pin the mergeable-libraries spelling, peregrine v0.22 does not document one); link without the request or extend the capability table after a real-tool probe (HM-49)"
 
 [[diag]]
+code = "HBR-0729"
+name = "pgrd_proto_mismatch"
+crate = "hbr-link"
+message = "the pgrd proto mismatched the pinned contract: pinned {pinned}, daemon {daemon}"
+remediation = "the resident daemon's PROTO_VERSION does not match the peregrine.lock pin; install the pinned peregrine release or update the pin after checking the changelog; backend=auto falls back to the one-shot pgr then ld64 with this as the reason (HM-59 A1; never guess a foreign proto)"
+
+[[diag]]
+code = "HBR-0730"
+name = "pgrd_frame_malformed"
+crate = "hbr-link"
+message = "the pgrd frame is malformed: {detail}"
+remediation = "the pgrd wire frame is truncated, carries a bad length prefix or trailing bytes, or the transport read failed; check the peregrine version against peregrine.lock and re-run the link; backend=auto falls back (HM-59)"
+
+[[diag]]
+code = "HBR-0731"
+name = "pgrd_tag_unknown"
+crate = "hbr-link"
+message = "the pgrd frame carries an unknown tag: {tag}"
+remediation = "the independent codec received a message tag it does not speak; the daemon may be a newer peregrine than the pinned contract — update peregrine.lock after checking the changelog, or fall back to the one-shot pgr then ld64 (HM-59)"
+
+[[diag]]
+code = "HBR-0732"
+name = "pgrd_image_hash_mismatch"
+crate = "hbr-link"
+message = "the warm-relink image hash does not verify: {detail}"
+remediation = "the resident daemon's warm-relink image hash does not match the SHA-256 of the reassembled image; the client refuses to write an unverifiable image — never a partial output at the final path — and falls back to a cold link (HM-59 A2/A3)"
+
+[[diag]]
+code = "HBR-0733"
+name = "pgrd_daemon_crash"
+crate = "hbr-link"
+message = "the resident daemon closed the connection mid-relink: {detail}"
+remediation = "the resident daemon closed the connection (or the transport errored) after LINK; the previous output is intact — the client wrote nothing to the final path — and falls back to the one-shot pgr then ld64 (HM-59 A3; never a partial output)"
+
+[[diag]]
 code = "HBR-0801"
 name = "plan_invalid"
 crate = "hbr-bundle"
