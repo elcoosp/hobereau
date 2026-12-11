@@ -1,3 +1,127 @@
+# STATUS.md — hobereau handoff (session of 2026-12-11, forty-second session)
+
+> Session forty-two summary: **HM-56 shipped whole in one session (slices
+> a/b/c/d — the resident `hobereaud`: protocol v1 length-prefixed serde
+> frames on a 0700 unix socket with the `PROTO_VERSION` handshake and
+> live `output` event frames, the single-instance flock + `SO_PEERCRED`
+> peer check, the serve loop with idle exit, the warm `StateMap` with LRU
+> compaction under a memory cap, the A4 transparent restart, the CLI
+> auto-spawn + consult with the byte-identical in-process fallback, the
+> `daemon status|stop|logs` surface) — status done.**
+
+**HM-56 `daemon_core`** (`milestones/HM-56.md`, `crates: [hbr-daemon]`,
+`depends_on: [HM-55, HM-15]` — re-verified IN CODE: HM-55 via
+`crates/hbr-cli/src/workspace.rs` (the A3 workspace loader) +
+`crates/hbr-cli/src/pipeline.rs` `pub fn build_selected`; HM-15 via
+`crates/hbr-graph/src/cache.rs` `CacheProvider::output_digest` +
+`manifest_candidates` and `crates/hbr-graph/src/schedule.rs` (early
+cutoff by construction); HM-39/40/42/55 partials hold ONLY hardware-gated
+T3 halves — the blocked-external pattern, macOS CI wired). Spot-checks
+(random done rows): HM-10 via `crates/hbr-cas/src/store.rs:86` `pub
+struct CasStore`; HM-27 via `crates/hbr-link/src/peregrine.rs:66` `pub
+struct PeregrineLinker` — both pass. PHASE 0 was a **no-op**: all 129
+`status:` lines grepped; the ratchet stands through HM-55.
+
+**Slice a — the crate + protocol + runtime** (TDD red-first:
+`crates/hbr-exec/tests/hm56_spawn.rs` captured 7 unresolved-API errors
+before `spawn.rs` existed): the new `crates/hbr-daemon` workspace member
+(`proto.rs` frames + `PROTO_VERSION = 1` + the 64 MiB cap,
+`runtime.rs` — `prepare_runtime_dir` 0700 created-and-tightened, the
+`InstanceLock` exclusive non-blocking flock (`HBR-1802`), `check_peer`
+over real `SO_PEERCRED` (`HBR-1803`), `clean_exit_files`;
+`env.rs` — the `HBR_NO_DAEMON`, `HBR_DAEMON_SOCKET_DIR`,
+`HBR_DAEMON_IDLE_SECS`, `HBR_DAEMON_PROTOCOL_VERSION`,
+`HBR_DAEMON_MEMORY_CAP` knobs, additive A.11), the spawn seams
+`hbr_exec::spawn_streaming` (live stderr lines + `try_line`/`try_wait`/
+`wait`, unchanged capped-capture contract, process group, exact env) and
+`hbr_exec::spawn_detached` (null stdio, own group, background reaper) —
+every `std::process::Command` stays inside hbr-exec (HM-07 A1).
+
+**Slice b — the build in the daemon (A1)**: the CLI consult
+(`crates/hbr-cli/src/daemon.rs::consult_build` — skipped for injected
+drivers) auto-spawns the daemon (exe-relative `hobereaud` sibling, then
+the `hobereau` binary through the `HBR_DAEMON_INTERNAL_SERVE` serve hook
+in `cli.rs::run_argv_with_output`), sends the client's argv tail + exact
+env; the daemon re-validates its warm state, spawns the SAME binary with
+the `HBR_NO_DAEMON` guard, streams the child's stderr as `output` frames
+and returns the child's stdout verbatim. The e2e
+(`crates/hbr-cli/tests/hm56_pins.rs::a1_daemon_hosted_build_is_byte_
+identical_to_in_process`) runs the REAL binary twice with really-executed
+scripted fake tools (base64-encoded `macho_object` blobs): report and
+whole `build/` tree byte-identical modulo the per-run `build_id`/journal
+provenance, `builds_hosted == 1` proves the in-daemon execution; the
+missing-daemon path is the typed in-process fallback
+(`unusable_runtime_dir_falls_back_in_process`).
+
+**Slice c — lifecycle + A2/A3/A4**: A2 over the REAL `hobereaud` binary
+(`crates/hbr-daemon/tests/hm56_pins.rs::a2_socket_dir_is_0700` + the
+peer-refusal decision over real kernel credentials — the cross-uid e2e
+needs two uid accounts, T4, NOT-RUN); A3 stop AND idle exit leave no
+stale socket or lock (`a3_stop_and_idle_leave_no_stale_socket_or_lock`);
+A4 a protocol-0 daemon (the public rollback knob) is stopped and replaced
+transparently (`a4_version_mismatch_restarts_transparently`, the fresh
+daemon hosts the build — `builds_hosted == 1`); the second-instance
+`HBR-1802` refusal; the `daemon status|stop|logs` surface (A.11 v0.3
+additive; `logs` rides the in-memory lifecycle ring); the warm `StateMap`
+(LRU compaction under the cap, digest-pinned `TRACKED_FILES`
+revalidation through `hbr_fs::StatCache`, the probe cache over
+`hbr_toolchain::probe` — the lowered-model cache is HM-58 A3's, not
+duplicated here).
+
+**Slice d — docs/bench/example**: `docs/daemon.md` (the user-facing
+entry), `benches/roundtrip.rs` (`daemon_roundtrip/status` **[1.66 ms
+2.20 ms 2.88 ms]**, sample_size(10) — the milestone's single-digit-ms
+intent), `examples/daemon_roundtrip.rs` (exit 0, clean runtime dir).
+Registry HBR-1801..1808 appended in numeric position (cargo xtask
+codegen, 244 constants); `rustix` added per decision D5 ("sockets via
+`rustix`"), already transitive in the lockfile.
+
+**Drift**: (1) A.5's row `hbr-daemon <- diag, graph, model, events`
+undershoots the milestone's own nouns — the stat cache rides `hbr-fs`,
+the probe rides `hbr-toolchain`, the spawns ride `hbr-exec` (the HM-07
+firewall); the dep set is the milestone's noun set, reported not
+reconciled (C.8); (2) A.11 v0.3 names `daemon profile` (HM-64's command)
+— HM-56 delivers its own scope's `status|stop|logs`; (3) the §6
+constructed `PATH` now leads with the probed toolchain's `usr/bin`
+(pipeline.rs) — the real binary's bare `swiftc` needs it; no pin asserted
+the old constant; (4) `Output` frames carry the child's stderr progress
+lines — journal-entry streaming rides HM-57; (5) the daemon hosts builds
+child-side (same binary/argv/env → byte-identical by construction); the
+in-process engine host is HM-58's no-op-path territory.
+
+**Gates (verified this session)**: `cargo xtask gates` G0–G7 green; the
+allow/expect grep over src/ crates/ tests/ benches/ examples/ = 0
+matches; `cargo clippy --workspace --all-targets --all-features -D
+warnings -W clippy::pedantic` 0 errors (after the fmt+pedantic pass);
+`cargo test --workspace --all-features` all suites 0 failed (772 + the
+HM-56 suites); `cargo bench -p hbr-daemon` records the number; the
+example runs exit 0. Build env: rustup/rustc 1.99.1 (re-installed in
+this recycled sandbox; `rustup toolchain install 1.90` for G7); export
+`PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`.
+
+**Gotchas for the next session**: (1) the daemon's `resolve_build_exe`
+needs a `hobereau` sibling of the daemon binary — `cargo test -p
+hbr-daemon` alone builds `hobereaud` but not `hobereau`, so the
+daemon-level A4 test asserts the exchange, not the child's exit; the
+workspace test run builds both; (2) `HBR_DAEMON_SOCKET_DIR` must be set
+per test (the default rides `.hobereau/daemon` under the repo root);
+(3) status.md blocks are PREPENDED — the newest block is the FIRST one;
+(4) `cargo fmt` after every clippy fix pass — G0 is CI-order first;
+(5) hbr-cli's shared `tests/common/mod.rs` helpers are dead-code-checked
+per test binary — a test file that includes `common` must use every
+helper (HM-56's pins went self-contained instead); (6) the bench's
+socket wait must poll CONNECT, not file existence; (7) `daemon status`
+auto-spawns the daemon when none runs — the surface always answers.
+
+**Where the next session should start**: HM-57 (hbr-daemon II: file
+watching and invalidation; `depends_on: [HM-56]` — done). Read
+`milestones/HM-57.md` fully; the daemon crate's serve loop and the
+`StateMap` are the foundation (the watcher rides `notify` per decision
+D5; A.5's row stays as-is). The HM-56 example, bench and docs are the
+pattern. Registry: hbr-daemon's next codes continue the 18xx block
+(HBR-1809..1899).
+
 # STATUS.md — hobereau handoff (session of 2026-12-11, forty-first session)
 
 > Session forty-one summary: **HM-55 shipped to partial in one session
