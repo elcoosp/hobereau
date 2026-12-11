@@ -916,6 +916,34 @@ pub const LINK_MERGEABLE_UNSUPPORTED: u16 = 728;
 pub const LINK_MERGEABLE_UNSUPPORTED_MESSAGE: &str =
     "the backend does not support mergeable libraries: {detail}";
 
+/// `HBR-0729` message template.
+pub const LINK_PGRD_PROTO_MISMATCH: u16 = 729;
+/// The message template of `HBR-0729` from the registry.
+pub const LINK_PGRD_PROTO_MISMATCH_MESSAGE: &str =
+    "the pgrd proto mismatched the pinned contract: pinned {pinned}, daemon {daemon}";
+
+/// `HBR-0730` message template.
+pub const LINK_PGRD_FRAME_MALFORMED: u16 = 730;
+/// The message template of `HBR-0730` from the registry.
+pub const LINK_PGRD_FRAME_MALFORMED_MESSAGE: &str = "the pgrd frame is malformed: {detail}";
+
+/// `HBR-0731` message template.
+pub const LINK_PGRD_TAG_UNKNOWN: u16 = 731;
+/// The message template of `HBR-0731` from the registry.
+pub const LINK_PGRD_TAG_UNKNOWN_MESSAGE: &str = "the pgrd frame carries an unknown tag: {tag}";
+
+/// `HBR-0732` message template.
+pub const LINK_PGRD_IMAGE_HASH_MISMATCH: u16 = 732;
+/// The message template of `HBR-0732` from the registry.
+pub const LINK_PGRD_IMAGE_HASH_MISMATCH_MESSAGE: &str =
+    "the warm-relink image hash does not verify: {detail}";
+
+/// `HBR-0733` message template.
+pub const LINK_PGRD_DAEMON_CRASH: u16 = 733;
+/// The message template of `HBR-0733` from the registry.
+pub const LINK_PGRD_DAEMON_CRASH_MESSAGE: &str =
+    "the resident daemon closed the connection mid-relink: {detail}";
+
 /// `HBR-0801` message template.
 pub const BUNDLE_PLAN_INVALID: u16 = 801;
 /// The message template of `HBR-0801` from the registry.
