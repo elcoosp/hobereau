@@ -809,6 +809,27 @@ message = "resolve configuration is invalid: {detail}"
 remediation = "check the mirrors.json schema version and the netrc block structure; both parse fail-closed and an unusable file is refused instead of ignored"
 
 [[diag]]
+code = "HBR-0526"
+name = "plugin_api_unsupported"
+crate = "hbr-swiftpm"
+message = "plugin API version {version} is unsupported: this build speaks versions 1..={max}"
+remediation = "rebuild the plugin against the plugin API version this runner supports, or pin the plugin to a release that speaks it; the diagnostic names the version the plugin required"
+
+[[diag]]
+code = "HBR-0527"
+name = "plugin_output_invalid"
+crate = "hbr-swiftpm"
+message = "plugin output does not match the protocol schema: {detail}"
+remediation = "check the plugin emits a well-formed PluginOutput document on stdout; the protocol schema is versioned and every field is required"
+
+[[diag]]
+code = "HBR-0528"
+name = "plugin_run_failed"
+crate = "hbr-swiftpm"
+message = "plugin {plugin} failed with exit {exit}: {detail}"
+remediation = "run the plugin outside the build to see its full output; a plugin that refuses the declared sandbox surface is reported as the trust model's violation diagnostic instead"
+
+[[diag]]
 code = "HBR-0601"
 name = "input_unreadable"
 crate = "hbr-compile"
