@@ -603,6 +603,24 @@ pub const SWIFTPM_RESOLVE_CONFIG_INVALID: u16 = 525;
 pub const SWIFTPM_RESOLVE_CONFIG_INVALID_MESSAGE: &str =
     "resolve configuration is invalid: {detail}";
 
+/// `HBR-0526` message template.
+pub const SWIFTPM_PLUGIN_API_UNSUPPORTED: u16 = 526;
+/// The message template of `HBR-0526` from the registry.
+pub const SWIFTPM_PLUGIN_API_UNSUPPORTED_MESSAGE: &str =
+    "plugin API version {version} is unsupported: this build speaks versions 1..={max}";
+
+/// `HBR-0527` message template.
+pub const SWIFTPM_PLUGIN_OUTPUT_INVALID: u16 = 527;
+/// The message template of `HBR-0527` from the registry.
+pub const SWIFTPM_PLUGIN_OUTPUT_INVALID_MESSAGE: &str =
+    "plugin output does not match the protocol schema: {detail}";
+
+/// `HBR-0528` message template.
+pub const SWIFTPM_PLUGIN_RUN_FAILED: u16 = 528;
+/// The message template of `HBR-0528` from the registry.
+pub const SWIFTPM_PLUGIN_RUN_FAILED_MESSAGE: &str =
+    "plugin {plugin} failed with exit {exit}: {detail}";
+
 /// `HBR-0601` message template.
 pub const COMPILE_INPUT_UNREADABLE: u16 = 601;
 /// The message template of `HBR-0601` from the registry.
