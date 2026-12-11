@@ -26,7 +26,7 @@ use hbr_graph::{
 };
 use hbr_link::{
     BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkKeyConfig, LinkRequest, LinkSession,
-    OutputKind, PeregrineLinker,
+    OutputKind, PeregrineLinker, peregrine_pin_drift_check,
 };
 use hbr_model::{Manifest, Target};
 use hbr_toolchain::{Fingerprints, ToolchainLayout, fingerprint, probe};
@@ -133,15 +133,7 @@ pub fn doctor(pipeline: &Pipeline, settings_coverage: bool) -> CliResult<serde_j
     let checks: Vec<serde_json::Value> = report
         .checks()
         .iter()
-        .map(|check| {
-            serde_json::json!({
-                "name": check.name,
-                "status": check.status.name(),
-                "note": check.note,
-                "code": check.diagnostic.as_ref().map(|d| d.code().to_string()),
-                "remediation": check.diagnostic.as_ref().map(hbr_diag::Diagnostic::remediation),
-            })
-        })
+        .map(|check| doctor_check_json(check, &pipeline.root))
         .collect();
     let coverage = if settings_coverage {
         Some(settings_coverage_report(pipeline, &env))
@@ -154,6 +146,32 @@ pub fn doctor(pipeline: &Pipeline, settings_coverage: bool) -> CliResult<serde_j
         "checks": checks,
         "settings_coverage": coverage,
     }))
+}
+
+/// Renders one doctor check as JSON, applying the HM-59 A4 peregrine.lock
+/// pin-drift warning to the `peregrine` check: when the probed `pgr`
+/// version (the check note's version line) mismatches the pinned tag, the
+/// check is downgraded to `warn` carrying the `HBR-0712` diagnostic and the
+/// fix. Other checks render unchanged.
+fn doctor_check_json(check: &hbr_toolchain::doctor::DoctorCheck, root: &Path) -> serde_json::Value {
+    if check.name == "peregrine"
+        && let Some(diag) = peregrine_pin_drift_check(root, &check.note)
+    {
+        return serde_json::json!({
+            "name": check.name,
+            "status": "warn",
+            "note": format!("{} (peregrine.lock pin drift)", check.note),
+            "code": diag.code().to_string(),
+            "remediation": diag.remediation(),
+        });
+    }
+    serde_json::json!({
+        "name": check.name,
+        "status": check.status.name(),
+        "note": check.note,
+        "code": check.diagnostic.as_ref().map(|d| d.code().to_string()),
+        "remediation": check.diagnostic.as_ref().map(hbr_diag::Diagnostic::remediation),
+    })
 }
 
 /// The `--settings-coverage` report (HM-45): the flags catalog's coverage
