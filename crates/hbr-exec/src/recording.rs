@@ -36,6 +36,32 @@ impl RecordingDriver {
         self.lock().clone()
     }
 
+    /// The `--print-commands` rendering (HM-55): one line per recorded
+    /// invocation, the argv space-joined in record order — the commands
+    /// exactly as they executed, nothing else (durations, env or streams
+    /// never appear).
+    #[must_use]
+    pub fn argv_lines(&self) -> Vec<String> {
+        String::from_utf8_lossy(&self.lock())
+            .lines()
+            .filter_map(|line| {
+                serde_json::from_str::<serde_json::Value>(line)
+                    .ok()
+                    .and_then(|record| {
+                        record
+                            .get("argv")
+                            .and_then(serde_json::Value::as_array)
+                            .map(|argv| {
+                                argv.iter()
+                                    .filter_map(serde_json::Value::as_str)
+                                    .collect::<Vec<&str>>()
+                                    .join(" ")
+                            })
+                    })
+            })
+            .collect()
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Vec<u8>> {
         // The guard is only held for a short in-memory append; a poisoned
         // lock means a panic while holding it, which an append cannot cause

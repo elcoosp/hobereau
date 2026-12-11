@@ -7,12 +7,12 @@
 //! HM-29 cached action. Every tool invocation rides the §5.4 driver seam
 //! and is journalled (`Event::ToolExec`), so the journal proves what ran.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hbr_bundle::{BundleKeyInput, BundlePlan, assemble_cached};
-use hbr_cas::{ActionCache, ActionKey, CasStore, Digest, Get, OutputManifest};
+use hbr_cas::{ActionCache, ActionKey, CasStore, Digest, Get, KeyPreimage, OutputManifest};
 use hbr_compile::{CompileConfig, ModuleProduct, target_compile_plan};
 use hbr_diag::{Code, Diagnostic};
 use hbr_events::{BuildId, CacheTier, Event, EventSink, Journal};
@@ -20,8 +20,9 @@ use hbr_exec::ToolDriver;
 use hbr_fixtures::FixtureSet;
 use hbr_fs::{FileCopy, PathToken, StatCache, write_atomic};
 use hbr_graph::{
-    Action, ActionGraph, CancelToken, CasCache, DiscoveryConfig, ExecCtx, RunReport, Scheduler,
-    StateStore, plan_json,
+    Action, ActionGraph, ActionId, ActionInput, ActionKind, ActionOutput, ActionWeight,
+    CancelToken, CasCache, DiscoveryConfig, ExecCtx, OutputSlot, RunReport, Scheduler, StateStore,
+    plan_json,
 };
 use hbr_link::{
     BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkKeyConfig, LinkRequest, LinkSession,
@@ -97,6 +98,16 @@ pub(crate) struct BuildContext {
     fingerprints: Fingerprints,
     cas: Arc<CasStore>,
     env: BTreeMap<String, String>,
+    /// The settings context the selection carries (HM-55): the tuple the
+    /// compile settings resolve under — per-target clones set
+    /// `target_name` (the builtins are per-configuration/sdk/arch, the
+    /// identity is per-target).
+    settings: hbr_model::SettingsContext,
+    /// The resolved cross-project target edges (HM-55 A3): dependent
+    /// target name -> dependency target names, sorted. Empty outside a
+    /// `--workspace` build; the compile graph turns them into scheduler
+    /// edges so dependencies settle before their dependents.
+    edges: BTreeMap<String, Vec<String>>,
 }
 
 /// `hobereau doctor` (HM-17 at the CLI level): per-check ok|warn|fail
@@ -251,10 +262,111 @@ pub fn plan(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
 /// [`CliError::Failure`] with the workspace crates' diagnostics, or
 /// [`CliError::Orchestration`] (`HBR-0902`) for wiring failures.
 pub fn build(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
-    let context = prepare(pipeline)?;
+    build_selected(pipeline, &crate::query::Selection::default(), None)
+}
+
+/// `hobereau build` over the v0.2 selection (HM-55 slice b): the project
+/// selectors re-root the build at the selected project (`--workspace`/
+/// `--project`/`--package`, exactly one), `--target` filters the build to
+/// the named target, and the tuple (`--configuration`/`--sdk`/`--arch`/
+/// `--scheme`/`--destination`) feeds the settings context the compile
+/// settings resolve under and rides the report. With `--result-json PATH`
+/// the final JSON object writes atomically to PATH.
+///
+/// # Errors
+///
+/// [`CliError::Usage`] for ambiguous selectors, [`CliError::Failure`] with
+/// the workspace crates' diagnostics, or [`CliError::Orchestration`]
+/// The build context the selection produces (HM-55 slices b+c): the
+/// multi-project workspace when `--workspace PATH` selects one (`--workspace
+/// PATH` walks the root for every `Package.swift` — the container shape,
+/// the root need not be a package itself — binds them through the declared
+/// local path dependencies and merges the target graph), otherwise the
+/// single project at the selected root. The `--target` filter narrows to
+/// the named target; the tuple feeds the settings context.
+fn build_context_for(
+    pipeline: &Pipeline,
+    selection: &crate::query::Selection,
+) -> CliResult<(BuildContext, Option<crate::workspace::WorkspaceSummary>)> {
+    let mut context = match &selection.workspace {
+        Some(_) => workspace_context(pipeline)?,
+        None => prepare(pipeline)?,
+    };
+    // The `--target` filter (HM-55 slice b): exactly the named target
+    // builds; an unknown name is the typed failure naming it.
+    if let Some(name) = &selection.target {
+        if !context
+            .loaded
+            .targets
+            .iter()
+            .any(|target| &target.name == name)
+        {
+            return Err(CliError::Orchestration {
+                detail: format!("target {name:?} is not a target of this project"),
+            });
+        }
+        context.loaded.targets.retain(|target| &target.name == name);
+    }
+    selection
+        .configuration()
+        .clone_into(&mut context.settings.configuration);
+    context.settings.sdk = Some(selection.sdk().to_owned());
+    context.settings.arch.clone_from(&selection.arch);
+    let summary = match &selection.workspace {
+        Some(_) => {
+            let env = effective_env(&pipeline.env);
+            Some(crate::workspace::load_workspace(&pipeline.root, &env, &pipeline.driver)?.summary)
+        }
+        None => None,
+    };
+    Ok((context, summary))
+}
+
+/// The workspace build context: probe + fingerprint + CAS, then the
+/// loaded workspace (no single-project load — the root may be a container).
+fn workspace_context(pipeline: &Pipeline) -> CliResult<BuildContext> {
+    let env = effective_env(&pipeline.env);
+    let (layout, fingerprints, cas) = probed(pipeline, &env)?;
+    let crate::workspace::LoadedWorkspace {
+        loaded,
+        edges,
+        summary: _,
+    } = crate::workspace::load_workspace(&pipeline.root, &env, &pipeline.driver)?;
+    let settings = default_settings_context(&loaded);
+    Ok(BuildContext {
+        loaded,
+        layout,
+        fingerprints,
+        cas,
+        env,
+        settings,
+        edges,
+    })
+}
+
+/// `hobereau build` over the v0.2 selection (HM-55 slices b+c): the
+/// project selectors re-root the build at the selected project, `--target`
+/// filters the build to the named target, the tuple feeds the settings
+/// context the compile settings resolve under, and the report carries the
+/// tuple plus the workspace summary; `--result-json PATH` writes the
+/// final JSON object atomically to PATH.
+///
+/// # Errors
+///
+/// [`CliError::Usage`] for ambiguous selectors; [`CliError::Failure`] and
+/// [`CliError::Orchestration`] (`HBR-0902`) ride through from the load,
+/// the settings stack and the build stages, and for an unknown `--target`.
+pub fn build_selected(
+    pipeline: &Pipeline,
+    selection: &crate::query::Selection,
+    result_json: Option<&Path>,
+) -> CliResult<serde_json::Value> {
+    let root = selection.project_root(&pipeline.root)?;
+    let pipeline = pipeline_at(pipeline, &root);
+    let (context, workspace_summary) = build_context_for(&pipeline, selection)?;
     // The journal opens first: every later invocation through the driver
     // seam lands in it as a `tool_exec` event (A2 evidence).
-    let (build_id, journal) = open_journal(pipeline);
+    let (build_id, journal) = open_journal(&pipeline);
     let journalled: Arc<dyn ToolDriver> = Arc::new(JournalDriver::new(
         Arc::clone(&pipeline.driver),
         Arc::clone(&journal),
@@ -262,14 +374,14 @@ pub fn build(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
     journal.emit(Event::Phase {
         phase: "compile".to_owned(),
     });
-    let (graph, objects, actions) = compile_graph(pipeline, &context, Arc::clone(&journalled))?;
+    let (graph, objects, actions) = compile_graph(&pipeline, &context, Arc::clone(&journalled))?;
     progress(
-        pipeline,
+        &pipeline,
         "plan",
         &format!("{} actions", graph.actions().len()),
     );
     let report = run_scheduler(
-        pipeline,
+        &pipeline,
         &context,
         graph,
         Arc::clone(&journal),
@@ -278,7 +390,7 @@ pub fn build(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
         Arc::clone(&journalled),
     )?;
     progress(
-        pipeline,
+        &pipeline,
         "compile",
         &format!("ran {} cached {}", report.ran, report.cached),
     );
@@ -294,7 +406,7 @@ pub fn build(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
     }
     if pipeline.verify_cas {
         verify_cached_compile_actions(
-            pipeline,
+            &pipeline,
             &context,
             &actions,
             build_id.as_str(),
@@ -304,19 +416,229 @@ pub fn build(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
     journal.emit(Event::Phase {
         phase: "link".to_owned(),
     });
-    let linked = link_targets(pipeline, &context, &journal, &objects, &journalled)?;
+    let linked = link_targets(&pipeline, &context, &journal, &objects, &journalled)?;
     journal.emit(Event::Phase {
         phase: "bundle".to_owned(),
     });
-    let bundled = bundle_targets(pipeline, &context, &journal, &linked)?;
-    Ok(serde_json::json!({
+    let bundled = bundle_targets(&pipeline, &context, &journal, &linked)?;
+    let value = serde_json::json!({
         "command": "build",
         "build_id": build_id.as_str(),
         "journal": journal.path().display().to_string(),
         "ran": report.ran,
         "cached": report.cached,
         "targets": target_output_summaries(&bundled),
-    }))
+        "selection": selection_json(selection),
+        "workspace": workspace_summary.map(|summary| {
+            serde_json::json!({
+                "projects": summary.projects,
+                "targets": summary
+                    .targets
+                    .iter()
+                    .map(|target| {
+                        serde_json::json!({
+                            "name": target.name,
+                            "project": target.project,
+                            "product": target.product,
+                        })
+                    })
+                    .collect::<Vec<serde_json::Value>>(),
+                "order": summary.order,
+            })
+        }),
+    });
+    if let Some(path) = result_json {
+        write_atomic(path, value.to_string().as_bytes()).map_err(|error| {
+            CliError::Orchestration {
+                detail: format!(
+                    "the result file is unwritable: {}",
+                    error.diagnostic().message()
+                ),
+            }
+        })?;
+    }
+    Ok(value)
+}
+
+/// The selection tuple the v0.2 build report carries (HM-55 slice b): the
+/// flags exactly as typed — deterministic output never canonicalizes a
+/// path — with the resolved `Debug`/`macosx` defaults filled in.
+fn selection_json(selection: &crate::query::Selection) -> serde_json::Value {
+    serde_json::json!({
+        "workspace": selection.workspace,
+        "project": selection.project,
+        "package": selection.package,
+        "scheme": selection.scheme,
+        "target": selection.target,
+        "configuration": selection.configuration(),
+        "sdk": selection.sdk(),
+        "destination": selection.destination,
+        "arch": selection.arch,
+    })
+}
+
+/// The `hbr_model::Project` view the settings stack composes against: the
+/// manifest's project name with the loaded targets. The phase-1 manifest
+/// carries no project settings section, so the project layer is empty
+/// (the same view `show-settings` resolves through).
+fn project_view(loaded: &LoadedProject) -> hbr_model::Project {
+    hbr_model::Project {
+        name: loaded.manifest.project.name.clone(),
+        targets: loaded.targets.clone(),
+        settings: BTreeMap::new(),
+        provenance: None,
+    }
+}
+
+/// The per-target compile plans in dependency-first order (HM-55 A3): a
+/// target's plan lists after every target its resolved edges name; ties
+/// resolve by target name (deterministic, no insertion-order artifacts).
+fn ordered_plans(
+    planned: &mut Vec<(String, hbr_compile::TargetCompilePlan)>,
+    edges: &BTreeMap<String, Vec<String>>,
+) -> Vec<(String, hbr_compile::TargetCompilePlan)> {
+    let names: BTreeSet<String> = planned.iter().map(|(name, _)| name.clone()).collect();
+    let mut remaining_deps: BTreeMap<String, usize> = names
+        .iter()
+        .map(|name| {
+            let count = edges.get(name).map_or(0, |deps| {
+                deps.iter().filter(|dep| names.contains(*dep)).count()
+            });
+            (name.clone(), count)
+        })
+        .collect();
+    let mut dependents: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (dependent, deps) in edges {
+        for dep in deps {
+            if names.contains(dep) {
+                dependents
+                    .entry(dep.clone())
+                    .or_default()
+                    .push(dependent.clone());
+            }
+        }
+    }
+    let mut ready: BTreeSet<String> = remaining_deps
+        .iter()
+        .filter(|(_, count)| **count == 0)
+        .map(|(name, _)| name.clone())
+        .collect();
+    let mut ordered = Vec::with_capacity(planned.len());
+    while let Some(name) = ready.pop_first() {
+        if let Some(index) = planned.iter().position(|(candidate, _)| candidate == &name) {
+            let (_, plan) = planned.remove(index);
+            ordered.push((name.clone(), plan));
+        }
+        remaining_deps.remove(&name);
+        if let Some(children) = dependents.get(&name) {
+            for dependent in children {
+                if let Some(count) = remaining_deps.get_mut(dependent) {
+                    *count -= 1;
+                    if *count == 0 {
+                        ready.insert(dependent.clone());
+                    }
+                }
+            }
+        }
+    }
+    // The workspace loader refuses cycles before this runs; leftovers
+    // (an edge naming a target outside this build) append by name so the
+    // order stays defined.
+    if !planned.is_empty() {
+        planned.sort_by(|a, b| a.0.cmp(&b.0));
+        ordered.append(planned);
+    }
+    ordered
+}
+
+/// The ordering decorator (HM-55 A3): delegates everything to the inner
+/// compile action and appends the dependency targets' action ids to its
+/// declared deps, so the scheduler settles the dependency's actions
+/// before this one starts. The cache identity (`key`/`preimage`) is
+/// untouched — ordering is not a cache input.
+struct DepOrderedAction {
+    inner: Arc<dyn Action>,
+    extra: Vec<ActionId>,
+    merged_deps: Vec<ActionId>,
+}
+
+impl DepOrderedAction {
+    /// Wraps `inner` with the dependency targets' action ids (deduped).
+    fn new(inner: Arc<dyn Action>, extra: Vec<ActionId>) -> Self {
+        let mut merged_deps = inner.deps().to_vec();
+        for dep in &extra {
+            if !merged_deps.contains(dep) {
+                merged_deps.push(dep.clone());
+            }
+        }
+        Self {
+            inner,
+            extra,
+            merged_deps,
+        }
+    }
+}
+
+impl Action for DepOrderedAction {
+    fn id(&self) -> ActionId {
+        self.inner.id()
+    }
+
+    fn kind(&self) -> ActionKind {
+        self.inner.kind()
+    }
+
+    fn key(&self) -> ActionKey {
+        self.inner.key()
+    }
+
+    fn preimage(&self) -> Option<KeyPreimage> {
+        self.inner.preimage()
+    }
+
+    fn depfile(&self) -> Option<PathToken> {
+        self.inner.depfile()
+    }
+
+    fn deps(&self) -> &[ActionId] {
+        &self.merged_deps
+    }
+
+    fn inputs(&self) -> Vec<ActionInput> {
+        self.inner.inputs()
+    }
+
+    fn outputs(&self) -> Vec<OutputSlot> {
+        self.inner.outputs()
+    }
+
+    fn weight(&self) -> ActionWeight {
+        self.inner.weight()
+    }
+
+    fn cost_hint(&self) -> u64 {
+        self.inner.cost_hint()
+    }
+
+    fn may_expand(&self) -> bool {
+        self.inner.may_expand()
+    }
+
+    fn expand(&self, ctx: &ExecCtx) -> Vec<Arc<dyn Action>> {
+        // The expanded batch re-wraps: the expansion's actions keep the
+        // same cross-target ordering edges.
+        self.inner
+            .expand(ctx)
+            .into_iter()
+            .map(|action| {
+                Arc::new(DepOrderedAction::new(action, self.extra.clone())) as Arc<dyn Action>
+            })
+            .collect()
+    }
+
+    fn run(&self, ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
+        self.inner.run(ctx)
+    }
 }
 
 /// `hobereau clean`: removes `<repo>/build` and `<repo>/.hobereau`; the
@@ -484,18 +806,63 @@ fn manifest_content_digests(pipeline: &Pipeline) -> CliResult<Vec<Digest>> {
 pub(crate) fn prepare(pipeline: &Pipeline) -> CliResult<BuildContext> {
     let env = effective_env(&pipeline.env);
     let loaded = load_project(&pipeline.root, &env, &pipeline.driver)?;
-    let layout = probe(&env, pipeline.driver.as_ref())
-        .map_err(|error| CliError::Failure(error.diagnostic()))?;
-    let fingerprints =
-        fingerprint(&layout).map_err(|error| CliError::Failure(error.diagnostic()))?;
-    let cas = open_cas(pipeline)?;
+    let (layout, fingerprints, cas) = probed(pipeline, &env)?;
+    let settings = default_settings_context(&loaded);
     Ok(BuildContext {
         loaded,
         layout,
         fingerprints,
         cas,
         env,
+        settings,
+        edges: BTreeMap::new(),
     })
+}
+
+/// The probe + fingerprint + CAS stage both prepares share (the
+/// workspace build reuses it without the single-project load).
+fn probed(
+    pipeline: &Pipeline,
+    env: &BTreeMap<String, String>,
+) -> CliResult<(ToolchainLayout, Fingerprints, Arc<CasStore>)> {
+    let layout = probe(env, pipeline.driver.as_ref())
+        .map_err(|error| CliError::Failure(error.diagnostic()))?;
+    let fingerprints =
+        fingerprint(&layout).map_err(|error| CliError::Failure(error.diagnostic()))?;
+    let cas = open_cas(pipeline)?;
+    Ok((layout, fingerprints, cas))
+}
+
+/// The phase-1 settings context (HM-55 slice b): the `Debug`/`macosx`
+/// tuple the selection-less commands resolve under; the v0.2 build
+/// overwrites it from the selection flags.
+fn default_settings_context(loaded: &LoadedProject) -> hbr_model::SettingsContext {
+    hbr_model::SettingsContext {
+        project_name: loaded.manifest.project.name.clone(),
+        target_name: String::new(),
+        configuration: "Debug".to_owned(),
+        platform: hbr_model::Platform::MacOs,
+        sdk: Some("macosx".to_owned()),
+        arch: None,
+    }
+}
+
+/// The pipeline re-rooted at the selection's project root (HM-55 slice b):
+/// every field carries over, the worktree root moves — the build outputs
+/// and the `.hobereau` state land under the selected project, the cache
+/// stays where the config resolved it.
+fn pipeline_at(pipeline: &Pipeline, root: &Path) -> Pipeline {
+    Pipeline {
+        root: root.to_path_buf(),
+        driver: Arc::clone(&pipeline.driver),
+        env: pipeline.env.clone(),
+        jobs: pipeline.jobs,
+        cache_dir: pipeline.cache_dir.clone(),
+        backend: pipeline.backend,
+        verify_cas: pipeline.verify_cas,
+        swift_incremental: pipeline.swift_incremental,
+        progress: pipeline.progress.clone(),
+    }
 }
 
 /// The compiled workspace state: the action graph, the per-target object
@@ -538,10 +905,55 @@ pub(crate) fn compile_graph(
     let mut graph = ActionGraph::default();
     let mut objects = Vec::new();
     let mut actions: Vec<Arc<dyn Action>> = Vec::new();
+    // The canonical settings stack composes per target (HM-55 slice b):
+    // platform defaults, the hermetic builtins of the selection's tuple,
+    // the project and target layers, then the (empty) CLI layer — the
+    // same composition `show-settings` resolves through.
+    let project = project_view(&context.loaded);
+    // Pass one: plan every target, remembering its action ids (the
+    // cross-target edges of HM-55 A3 reference them).
+    let mut planned: Vec<(String, hbr_compile::TargetCompilePlan)> = Vec::new();
     for target in &context.loaded.targets {
+        let mut context_settings = context.settings.clone();
+        context_settings.target_name.clone_from(&target.name);
+        let stack =
+            hbr_model::target_settings_stack(&project, target, &context_settings, &BTreeMap::new());
+        let mut config = config.clone();
+        config.settings_stack = Some(stack);
         let plan = target_compile_plan(&config, target)
             .map_err(|error| CliError::Failure(error.diagnostic()))?;
+        planned.push((target.name.clone(), plan));
+    }
+    // Pass two: add the actions to the graph in dependency-first order
+    // (deterministic), wrapping a dependent target's actions so the
+    // scheduler settles its dependency targets' actions first (HM-55 A3:
+    // the graph carries the cross-project edges, not insertion order).
+    let action_ids: BTreeMap<String, Vec<ActionId>> = planned
+        .iter()
+        .map(|(name, plan)| {
+            (
+                name.clone(),
+                plan.actions.iter().map(|action| action.id()).collect(),
+            )
+        })
+        .collect();
+    for (name, plan) in ordered_plans(&mut planned, &context.edges) {
+        let extra: Vec<ActionId> = context
+            .edges
+            .get(&name)
+            .map(|deps| {
+                deps.iter()
+                    .filter_map(|dep| action_ids.get(dep))
+                    .flat_map(|ids| ids.iter().cloned())
+                    .collect()
+            })
+            .unwrap_or_default();
         for action in plan.actions {
+            let action: Arc<dyn Action> = if extra.is_empty() {
+                action
+            } else {
+                Arc::new(DepOrderedAction::new(action, extra.clone()))
+            };
             actions.push(Arc::clone(&action));
             graph
                 .add(action)
@@ -552,7 +964,7 @@ pub(crate) fn compile_graph(
         // object) and one per clang object.
         for artifact in plan.objects {
             objects.push(ObjectEntry {
-                target_name: target.name.clone(),
+                target_name: name.clone(),
                 out_rel: artifact.path,
                 key: artifact.key,
                 bundle: artifact.module_bundle,

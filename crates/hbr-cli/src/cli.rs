@@ -76,8 +76,23 @@ enum Command {
     },
     /// Emit the deterministic plan dump (compile, link, bundle).
     Plan,
-    /// Compile, link and assemble the project.
-    Build,
+    /// Compile, link and assemble the project (HM-55 slice b: the v0.2
+    /// selection flags re-root the build, `--target` filters it and the
+    /// tuple feeds the settings context; `--print-commands` and
+    /// `--result-json` report the executed argv and the final object).
+    Build {
+        /// The v0.2 project selection flags.
+        #[command(flatten)]
+        selection: SelectionArgs,
+        /// Print every executed tool invocation's argv, one line each, on
+        /// stderr after the run (the `RecordingDriver` log; cached
+        /// actions print nothing).
+        #[arg(long)]
+        print_commands: bool,
+        /// Write the final JSON result object to PATH (atomically).
+        #[arg(long, value_name = "PATH")]
+        result_json: Option<String>,
+    },
     /// Remove `<repo>/build` and `<repo>/.hobereau`.
     Clean,
     /// Inspect and maintain the global content-addressed cache.
@@ -324,8 +339,19 @@ pub fn run_argv_with_output(
     let result = match &cli.command {
         Command::Doctor { settings_coverage } => pipeline::doctor(&pipeline, *settings_coverage),
         Command::Plan => pipeline::plan(&pipeline),
-        Command::Build if cli.dry_run => pipeline::plan(&pipeline),
-        Command::Build => pipeline::build(&pipeline),
+        Command::Build { .. } if cli.dry_run => pipeline::plan(&pipeline),
+        Command::Build {
+            selection,
+            print_commands: _,
+            result_json,
+        } => {
+            let selected = selection.clone().into_selection();
+            pipeline::build_selected(
+                &pipeline,
+                &selected,
+                result_json.as_deref().map(std::path::Path::new),
+            )
+        }
         Command::Clean => pipeline::clean(&pipeline),
         Command::Cache {
             command: CacheCommand::Stats,
@@ -355,20 +381,9 @@ pub fn run_argv_with_output(
             detail: "the onboarding commands dispatch before the pipeline stage".to_owned(),
         }),
     };
-    // The progress buffer drains to stderr first, then --verbose echoes
-    // the RecordingDriver's deterministic log (one NDJSON line per
-    // invocation) — empty on a no-change rebuild.
-    if let Some(buffer) = &pipeline.progress
-        && let Ok(guard) = buffer.lock()
-    {
-        let _ = err.write_all(&guard);
-    }
-    if let Some(recording) = &recording {
-        let log = recording.log_bytes();
-        if !log.is_empty() {
-            let _ = err.write_all(&log);
-        }
-    }
+    // The post-command drains: the progress buffer, the `--verbose` NDJSON
+    // log and the `build --print-commands` argv lines (HM-55 slice b).
+    drain_outputs(&cli, &pipeline, recording.as_ref(), err);
     match result {
         Ok(value) => {
             // The verdict-driven commands keep the one-final-JSON contract
@@ -386,6 +401,42 @@ pub fn run_argv_with_output(
         Err(error) => {
             let _ = writeln!(err, "{}", error.diagnostic().message());
             Ok(error.exit_code())
+        }
+    }
+}
+
+/// The post-command stderr drains: the progress buffer first, then
+/// `--verbose` echoes the `RecordingDriver`'s deterministic NDJSON log (one
+/// line per invocation — empty on a no-change rebuild), and
+/// `build --print-commands` (HM-55 slice b) prints one human argv line
+/// per executed invocation (cached actions print nothing either way).
+fn drain_outputs(
+    cli: &Cli,
+    pipeline: &Pipeline,
+    recording: Option<&Arc<RecordingDriver>>,
+    err: &mut dyn IoWrite,
+) {
+    if let Some(buffer) = &pipeline.progress
+        && let Ok(guard) = buffer.lock()
+    {
+        let _ = err.write_all(&guard);
+    }
+    if cli.verbose
+        && let Some(recording) = recording
+    {
+        let log = recording.log_bytes();
+        if !log.is_empty() {
+            let _ = err.write_all(&log);
+        }
+    }
+    if let Command::Build {
+        print_commands: true,
+        ..
+    } = &cli.command
+        && let Some(recording) = recording
+    {
+        for line in recording.argv_lines() {
+            let _ = writeln!(err, "{line}");
         }
     }
 }
@@ -498,9 +549,18 @@ fn pipeline_from(
     }
     let resolved = config::resolve(&root, &env, &overrides)?;
     let base: Arc<dyn ToolDriver> = driver.unwrap_or_else(|| Arc::new(RealDriver::new()));
-    let recording = cli
-        .verbose
-        .then(|| Arc::new(RecordingDriver::new(Arc::clone(&base))));
+    // `--verbose` records for the NDJSON drain; `build --print-commands`
+    // (HM-55 slice b) records for the argv-line drain — either wraps the
+    // driver in the deterministic `RecordingDriver`.
+    let wants_recording = cli.verbose
+        || matches!(
+            &cli.command,
+            Command::Build {
+                print_commands: true,
+                ..
+            }
+        );
+    let recording = wants_recording.then(|| Arc::new(RecordingDriver::new(Arc::clone(&base))));
     let driver: Arc<dyn ToolDriver> = match &recording {
         Some(recording) => Arc::clone(recording) as Arc<dyn ToolDriver>,
         None => base,

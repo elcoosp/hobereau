@@ -179,7 +179,7 @@ fn default_manifest() -> Manifest {
 
 /// Reads and parses `Package.swift` (declarative subset first, the
 /// HM-08 `dump-package` fallback through the driver otherwise).
-fn load_package_manifest(
+pub(crate) fn load_package_manifest(
     root: &Path,
     raw_env: &BTreeMap<String, String>,
     driver: &Arc<dyn ToolDriver>,

@@ -1,3 +1,114 @@
+# STATUS.md — hobereau handoff (session of 2026-12-11, forty-first session)
+
+> Session forty-one summary: **HM-55 shipped to partial in one session
+> (slices b+c — the v0.2 build command consuming the selection
+> (`--workspace/--project/--package` re-rooting, the `--target` filter,
+> the tuple feeding the real settings stack, `--print-commands` and
+> `--result-json`) and the A3 multi-project workspace: the new
+> `hbr-cli::workspace` loader over the declared `.package(path:)` edges
+> and the cross-project dependency order enforced through the real
+> scheduler)** — status flips to `partial`, A4 stays open (T3 corpus on
+> macOS CI, the blocked-external pattern).
+
+**HM-55 `cli_v02`** (`milestones/HM-55.md`, `crates: [hbr-cli]`,
+`depends_on: [HM-38, HM-39, HM-40, HM-47, HM-45, HM-54, HM-48, HM-49,
+HM-46, HM-44, HM-53]` — re-verified IN CODE: HM-38 via
+`crates/hbr-pbxproj/src/scheme_doc.rs:78` `pub fn import_scheme` +
+`crates/hbr-model/src/workspace.rs:34` `pub struct Workspace`; HM-39 via
+`crates/hbr-model/src/settings/resolved.rs:40` `pub fn
+resolved_settings`; HM-40 via `crates/hbr-exec/src/recording.rs` (the
+argv-conformance recording seam); HM-47 via
+`crates/hbr-bundle/src/embed.rs:116` `pub fn embed`; HM-45 via
+`crates/hbr-compile/src/flags.rs` (the flags catalog the build's settings
+stack feeds); HM-54 via `crates/hbr-import/src/detect.rs:65` `pub fn
+detect`; HM-48 via `crates/hbr-link/src/dsym.rs:36` `DsymRequest`; HM-49
+via `crates/hbr-link/src/autolink.rs:153` `autolink_decision`; HM-46 via
+`crates/hbr-compile/src/actions.rs:510` `incremental_fallback`; HM-44
+via `crates/hbr-compile/src/macros.rs:146` `macro_executable_action`;
+HM-53 via `crates/hbr-swiftpm/src/plugin.rs:298`
+`run_build_tool_plugin` — HM-39/40/42's remaining halves are the
+hardware-gated T3 pattern, nightly macOS CI wired). Spot-checks (random
+done rows): HM-26 via `crates/hbr-link/src/ld64.rs:17` `pub struct
+Ld64Linker`; HM-47 via `crates/hbr-bundle/src/embed.rs:116` `pub fn
+embed` — both pass. PHASE 0 was a no-op: the scoreboard of record is
+ratcheted through HM-54 (all 129 `status:` lines grepped; HM-39/40/42
+stay `partial` hardware-gated with ONLY T3 halves).
+
+**Slice b — the build command consumes the selection** (TDD red-first,
+the 4 `b_*` pins failing on `unexpected argument '--project'` before
+impl): `--workspace/--project/--package` re-root the build at the
+selected project (`pipeline.rs::pipeline_at` — outputs and `.hobereau`
+state land under the PROJECT tree, the cache stays where the config
+resolved it); `--target` filters the build to the named target (an
+unknown name is the typed `HBR-0902` failure naming it); the tuple
+(`--configuration/--sdk/--arch/--scheme/--destination`) feeds the
+settings context `compile_graph` resolves under — the canonical
+`hbr_model::target_settings_stack` composes per target (platform
+defaults, the hermetic builtins of the tuple, project/target layers)
+instead of the bare target layer, and the report carries `selection`
+(the flags as typed + the resolved defaults). `--print-commands` wraps
+the driver in the deterministic `RecordingDriver` and prints one argv
+line per EXECUTED invocation on stderr (`RecordingDriver::argv_lines`,
+new public seam in hbr-exec; cached actions print nothing — the
+no-change rebuild prints zero commands); `--result-json PATH` writes the
+final JSON object atomically (`hbr_fs::write_atomic`). The A.11
+stdout/stderr contract holds (the commands ride stderr; `--json` stdout
+stays the one final object).
+
+**Slice c — A3, the multi-project workspace over the real scheduler**
+(TDD red-first, both A3 pins failing before impl): the new
+`crates/hbr-cli/src/workspace.rs` walks the `--workspace` root for every
+`Package.swift` (`hbr_fs::walk_sorted`, the container shape — the root
+need not be a package), loads each through the real importer seams,
+verifies every declared `.package(path:)` dependency resolves to a
+discovered project (escapes and dangling paths refuse `HBR-0902`
+naming them), prefixes sub-project sources/resources/headers to
+build-root-relative paths (duplicate target names refuse), resolves the
+cross-project `Product` edges and Kahn-orders the targets (a cycle is a
+typed refusal naming the members — the scheduler would deadlock).
+`compile_graph` turns the resolved edges into scheduler edges through
+the `DepOrderedAction` decorator (dependency targets' action ids append
+to `deps`; `key`/`preimage` untouched — ordering is not a cache input;
+HM-41 expansion batches re-wrap): the journal's `action_start` events
+carry the dependency ids and a jobs=1 build executes MathLib before App.
+The report carries `workspace` (projects/targets/order); `list` and
+`show-settings` accept the workspace selection (`hobereau-list-v1` gains
+the additive `project` key per target in workspace mode; the show-settings
+tuple names the target's own project). Pins `tests/hm55_pins.rs` (10
+tests: A1/A2 from slice a, A3 quoted verbatim twice — the ordered build
+and the cycle refusal, and the 4 `b_*` scope pins; RED first). Example
+`crates/hbr-cli/examples/cli_v02.rs` runs the whole surface over the
+fake tools (exit 0): list, show-settings, the workspace build, and the
+selection-driven single-project build with `--print-commands` +
+`--result-json`.
+
+**Drift**: (1) the workspace shape: the milestone's xcodebuild-style
+`-workspace` names an .xcworkspace container; the v0.2 `--workspace PATH`
+selects a directory scanned for every contained `Package.swift` (the
+xcworkspace container format itself is HM-66+ legacy-importer
+territory); (2) `.package(path:)` without an explicit `name:` resolves
+its identity to the empty string in `hbr-swiftpm`'s declarative lowering
+(SwiftPM derives it from the last path component) — the workspace
+fixtures carry the explicit `name:` form; the identity derivation is a
+hbr-swiftpm follow-up, reported not patched (C.8); (3) the workspace's
+build-wide config (link backend, bundle identifier) rides the
+sorted-first project's manifest — a workspace-level manifest section is
+future scope; (4) `--print-commands` prints the EXECUTED argv (the
+RecordingDriver's log), not the plan's hypothetical commands — the plan
+surface already owns the full action dump; (5) the settings-stack wiring
+(`target_settings_stack` composing platform defaults + builtins) changes
+the compile settings resolution for EVERY build (previously the bare
+target layer) — no pin asserted the old shape; the full workspace suite
+passes unchanged.
+
+**Micro-debt cleaned**: HM-54's Status table row (session 40 drift note)
+— HM-55's own table row flips in the same edit as the front matter, so
+the scoreboard stays self-consistent this time.
+
+**Where the next session should start**: HM-56 (the lowest-ID todo row;
+`depends_on` re-verify in code first). hbr-cli's next codes continue the
+09xx block; hbr-swiftpm's continue at HBR-0529.
+
 # STATUS.md — hobereau handoff (session of 2026-12-10, fortieth session)
 
 > Session forty summary: **HM-53 shipped whole in one session (slices

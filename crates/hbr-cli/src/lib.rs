@@ -32,6 +32,7 @@ pub mod style;
 pub mod verify;
 pub mod version;
 pub mod why;
+pub mod workspace;
 
 pub use build_info::resolve_git_sha;
 pub use cli::{CacheCommand, run_argv, run_argv_with_output};

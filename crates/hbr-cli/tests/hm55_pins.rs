@@ -277,3 +277,531 @@ fn show_settings_refuses_an_unknown_target() {
         "the failure names the target: {err}"
     );
 }
+
+// --- slice b: the build command consuming the selection -----------------
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use hbr_exec::{ToolDriver, ToolResponse};
+
+mod common;
+
+use common::{driver, fake_developer_dir, install_demo_app, ld_path};
+
+/// The fake-tool env an argv build runs under: the shared fake developer
+/// dir (the probe's `DEVELOPER_DIR`) and a per-root cache dir (the A.11
+/// env layer), exactly the injection the pipeline tests use.
+fn build_env(root: &Path, developer_dir: &Path) -> BTreeMap<String, String> {
+    BTreeMap::from([
+        (
+            "HBR_DEVELOPER_DIR".to_owned(),
+            developer_dir.display().to_string(),
+        ),
+        (
+            "HBR_CACHE_DIR".to_owned(),
+            root.join("cache").display().to_string(),
+        ),
+    ])
+}
+
+/// Runs one argv slice against the fake tools and returns
+/// `(exit, stdout, stderr)`.
+fn run_fake(
+    argv: &[&str],
+    fake: &Arc<hbr_fixtures::FakeDriver>,
+    env: &BTreeMap<String, String>,
+) -> (i32, String, String) {
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let exit = run_argv_with_output(
+        argv,
+        Some(Arc::clone(fake) as Arc<dyn ToolDriver>),
+        Some(env),
+        &mut out,
+        &mut err,
+    )
+    .expect("argv runs");
+    (
+        exit,
+        String::from_utf8(out).expect("stdout utf8"),
+        String::from_utf8(err).expect("stderr utf8"),
+    )
+}
+
+/// The phase-1 demo app copied under a subdirectory of the fixture root,
+/// so the `--project` selector names it relative to the `--repo` root.
+fn demo_app_at(root: &FixtureGuard, dir: &str) -> PathBuf {
+    let pkg = root.path(dir);
+    std::fs::create_dir_all(&pkg).expect("project dir");
+    install_demo_app(&pkg);
+    pkg
+}
+
+// HM-55 Scope (in), quoted verbatim: "build with -workspace/-project/
+// -package/-scheme/-target/-configuration/-destination/-sdk/-arch; list;
+// show-settings [--json]; --print-commands; --result-json."
+//
+// The build command consumes the selection: `--project` re-roots the
+// build at the selected project (the outputs land under ITS tree), the
+// report carries the tuple, and `--target` filters the build to the
+// named target.
+#[test]
+fn b_build_consumes_the_project_selection_target_and_tuple() {
+    let root = FixtureGuard::new("b-build-selection");
+    let developer_dir = fake_developer_dir("b-build-dev");
+    let pkg = demo_app_at(&root, "AppPkg");
+    let fake = driver(&ld_path(&developer_dir));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = root.path(".").to_str().expect("utf8").to_owned();
+
+    let argv = vec![
+        "hobereau",
+        "--json",
+        "--repo",
+        repo.as_str(),
+        "build",
+        "--project",
+        "AppPkg",
+        "--target",
+        "HelloApp",
+        "--configuration",
+        "Release",
+        "--sdk",
+        "macosx",
+    ];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the selected project builds: {err}");
+    let value: serde_json::Value = serde_json::from_str(out.trim()).expect("one JSON object");
+    assert_eq!(value["command"], "build");
+    // The tuple rides the report exactly as typed (deterministic output
+    // never carries a canonicalized absolute path).
+    assert_eq!(value["selection"]["project"], "AppPkg");
+    assert_eq!(value["selection"]["target"], "HelloApp");
+    assert_eq!(value["selection"]["configuration"], "Release");
+    assert_eq!(value["selection"]["sdk"], "macosx");
+    // The target filter holds: exactly the named target built.
+    assert_eq!(value["targets"].as_array().map(Vec::len), Some(1));
+    assert_eq!(value["targets"][0]["name"], "HelloApp");
+    // The build landed under the SELECTED project's tree, not the repo
+    // root (the re-rooted build the `--project` selector promises).
+    assert!(pkg.join("build/bin/HelloApp").is_file());
+    assert!(pkg.join("build/HelloApp.app/Contents/Info.plist").is_file());
+    assert!(
+        !root.path("build").exists(),
+        "the repo root carries no build tree when a project is selected"
+    );
+
+    // `--configuration` is a real selector: Debug and Release report the
+    // tuple they were given (the same build, the other configuration).
+    let argv = vec![
+        "hobereau",
+        "--json",
+        "--repo",
+        repo.as_str(),
+        "build",
+        "--project",
+        "AppPkg",
+        "--configuration",
+        "Debug",
+    ];
+    let (exit, out, _) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "{out}");
+    let value: serde_json::Value = serde_json::from_str(out.trim()).expect("json");
+    assert_eq!(value["selection"]["configuration"], "Debug");
+}
+
+// HM-55 Scope (in), quoted verbatim: "build with -workspace/-project/
+// -package/-scheme/-target/-configuration/-destination/-sdk/-arch; list;
+// show-settings [--json]; --print-commands; --result-json."
+//
+// An unknown `--target` is a typed failure naming it; two project
+// selectors are the usage error (the query surface's contract).
+#[test]
+fn b_build_refuses_an_unknown_target_and_ambiguous_selectors() {
+    let root = FixtureGuard::new("b-build-usage");
+    let developer_dir = fake_developer_dir("b-build-usage-dev");
+    let _pkg = demo_app_at(&root, "AppPkg");
+    let fake = driver(&ld_path(&developer_dir));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = root.path(".").to_str().expect("utf8").to_owned();
+
+    let argv = vec![
+        "hobereau",
+        "--repo",
+        repo.as_str(),
+        "build",
+        "--project",
+        "AppPkg",
+        "--target",
+        "NoSuchTarget",
+    ];
+    let (exit, _, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 1, "an unknown target fails the build");
+    assert!(err.contains("NoSuchTarget"), "the failure names it: {err}");
+
+    let argv = vec![
+        "hobereau",
+        "--repo",
+        repo.as_str(),
+        "build",
+        "--project",
+        "AppPkg",
+        "--workspace",
+        "Ws",
+    ];
+    let (exit, _, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 2, "two project selectors are a usage error");
+    assert!(
+        err.contains("--project"),
+        "the usage error names them: {err}"
+    );
+}
+
+// HM-55 Scope (in), quoted verbatim: "build with -workspace/-project/
+// -package/-scheme/-target/-configuration/-destination/-sdk/-arch; list;
+// show-settings [--json]; --print-commands; --result-json."
+//
+// `--print-commands` prints one line per EXECUTED tool invocation — the
+// argv exactly as the RecordingDriver recorded it — on stderr, keeping
+// the one-final-JSON-object stdout contract.
+#[test]
+fn b_build_print_commands_lists_the_executed_argv() {
+    let root = FixtureGuard::new("b-print-commands");
+    let developer_dir = fake_developer_dir("b-print-dev");
+    let _pkg = demo_app_at(&root, "AppPkg");
+    let fake = driver(&ld_path(&developer_dir));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = root.path(".").to_str().expect("utf8").to_owned();
+
+    let argv = vec![
+        "hobereau",
+        "--json",
+        "--repo",
+        repo.as_str(),
+        "build",
+        "--project",
+        "AppPkg",
+        "--print-commands",
+    ];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "{err}");
+    // stdout stays the one final JSON object; the commands ride stderr.
+    serde_json::from_str::<serde_json::Value>(out.trim()).expect("one JSON object on stdout");
+
+    // One line per recorded invocation, the argv rendered space-joined:
+    // the fake compiles (swiftc -module-name …) and links (ld -o …).
+    let invocations = fake.invocations();
+    assert!(invocations.len() >= 2, "the build compiles and links");
+    let ld = ld_path(&developer_dir).to_str().expect("utf8").to_owned();
+    let is_command_line = |line: &str| line.starts_with("swiftc ") || line.starts_with(&ld);
+    let mut lines: Vec<String> = err
+        .lines()
+        .filter(|line| is_command_line(line))
+        .map(ToOwned::to_owned)
+        .collect();
+    lines.sort();
+    let mut expected: Vec<String> = invocations
+        .iter()
+        .map(|request| request.argv.join(" "))
+        .collect();
+    expected.sort();
+    assert_eq!(
+        lines, expected,
+        "every executed argv is printed exactly once"
+    );
+
+    // A no-change rebuild prints NOTHING (cached actions invoke no tools;
+    // --print-commands never invents commands).
+    let (exit, _, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "{err}");
+    assert!(
+        !err.lines().any(is_command_line),
+        "a cached rebuild prints no commands: {err}"
+    );
+}
+
+// HM-55 Scope (in), quoted verbatim: "build with -workspace/-project/
+// -package/-scheme/-target/-configuration/-destination/-sdk/-arch; list;
+// show-settings [--json]; --print-commands; --result-json."
+//
+// `--result-json PATH` writes the final JSON result object to PATH
+// atomically — the same object the `--json` contract prints.
+#[test]
+fn b_build_result_json_writes_the_final_object() {
+    let root = FixtureGuard::new("b-result-json");
+    let developer_dir = fake_developer_dir("b-result-dev");
+    let _pkg = demo_app_at(&root, "AppPkg");
+    let fake = driver(&ld_path(&developer_dir));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = root.path(".").to_str().expect("utf8").to_owned();
+
+    let result_path = root.path("result.json");
+    let argv = vec![
+        "hobereau",
+        "--json",
+        "--repo",
+        repo.as_str(),
+        "build",
+        "--project",
+        "AppPkg",
+        "--result-json",
+        result_path.to_str().expect("utf8"),
+    ];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "{err}");
+    let written = std::fs::read_to_string(&result_path).expect("result file written");
+    let file_value: serde_json::Value = serde_json::from_str(written.trim()).expect("json file");
+    let stdout_value: serde_json::Value = serde_json::from_str(out.trim()).expect("stdout json");
+    assert_eq!(file_value, stdout_value, "the file carries the same object");
+    assert_eq!(file_value["command"], "build");
+    assert_eq!(file_value["selection"]["project"], "AppPkg");
+}
+
+// --- slice c: the multi-project workspace (A3) --------------------------
+
+use hbr_fixtures::{FakeDriver, ScriptStep, macho_object};
+
+/// The fake swiftc step for one module: the deterministic object and
+/// module-interface layout hbr-compile declares
+/// (`build/<module>/<source>.o` plus `build/<module>/<module>.swiftmodule`),
+/// relative to the request cwd (= the build root).
+fn fake_module_step(module: &str, source: &str) -> ScriptStep {
+    let object =
+        macho_object(format!("{module} compile product").as_bytes()).expect("fixture fits");
+    ScriptStep::new(
+        &["swiftc", "-module-name", module],
+        ToolResponse::plain(0, Vec::new(), Vec::new()),
+    )
+    .creates(format!("build/{module}/{source}.o"), object)
+    .creates(
+        format!("build/{module}/{module}.swiftmodule"),
+        format!("{module} interface").into_bytes(),
+    )
+}
+
+/// The fake ld step for one executable output.
+fn fake_link_step(ld: &Path, output: &str) -> ScriptStep {
+    let binary = macho_object(output.as_bytes()).expect("fixture fits");
+    ScriptStep::new(
+        &[ld.display().to_string().as_str(), "-o", output],
+        ToolResponse::plain(0, Vec::new(), Vec::new()),
+    )
+    .creates(output, binary)
+}
+
+/// The multi-project workspace fixture: `ws/App` (executable target `App`
+/// consuming the `MathLib` product of the local package `../MathLib`) and
+/// `ws/MathLib` (library target `MathLib`), each with one source file.
+fn workspace_at(root: &FixtureGuard) -> PathBuf {
+    let app = root.path("ws/App");
+    let mathlib = root.path("ws/MathLib");
+    std::fs::create_dir_all(app.join("Sources/App")).expect("app sources");
+    std::fs::create_dir_all(mathlib.join("Sources/MathLib")).expect("lib sources");
+    std::fs::write(
+        app.join("Package.swift"),
+        "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"App\",\n    dependencies: [\n        .package(name: \"MathLib\", path: \
+         \"../MathLib\")\n    ],\n    targets: [\n        .executableTarget(\n            name: \
+         \"App\",\n            dependencies: [\n                .product(name: \"MathLib\", \
+         package: \"MathLib\")\n            ]\n        )\n    ]\n)\n",
+    )
+    .expect("app manifest");
+    std::fs::write(
+        mathlib.join("Package.swift"),
+        "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"MathLib\",\n    targets: [\n        .target(name: \"MathLib\")\n    ]\n)\n",
+    )
+    .expect("lib manifest");
+    std::fs::write(app.join("Sources/App/App.swift"), "// app\n").expect("app source");
+    std::fs::write(mathlib.join("Sources/MathLib/MathLib.swift"), "// lib\n").expect("lib source");
+    // The workspace app's manifest (the phase-1 init shape): the bundle
+    // identifier the HM-29 bundle stage synthesizes the Info.plist from.
+    std::fs::write(
+        app.join("hobereau.toml"),
+        "[project]\nname = \"App\"\nplatforms = [\"macos\"]\nmin_os = \"13.0\"\nbundle_identifier = \"dev.elcoosp.workspace\"\n\n[link]\nbackend = \"auto\"\n",
+    )
+    .expect("app manifest");
+    root.path("ws")
+}
+
+/// The scripted driver for the workspace build: one fake compile per
+/// module and one fake link for the executable.
+fn workspace_driver(ld: &Path) -> Arc<FakeDriver> {
+    Arc::new(FakeDriver::new(vec![
+        fake_module_step("MathLib", "MathLib/Sources/MathLib/MathLib"),
+        fake_module_step("App", "App/Sources/App/App"),
+        fake_link_step(ld, "build/bin/App"),
+    ]))
+}
+
+/// Parses the NDJSON journal into its event objects.
+fn journal_events(path: &str) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(path)
+        .expect("journal readable")
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(|line| serde_json::from_str(line).expect("journal line is JSON"))
+        .collect()
+}
+
+// HM-55 A3, quoted verbatim: "A multi-project workspace builds targets in
+// dependency order across projects (fake)."
+#[test]
+fn a3_a_multi_project_workspace_builds_targets_in_dependency_order_across_projects() {
+    let root = FixtureGuard::new("a3-workspace");
+    let developer_dir = fake_developer_dir("a3-workspace-dev");
+    let ws = workspace_at(&root);
+    let ld = ld_path(&developer_dir);
+    let fake = workspace_driver(&ld);
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = root.path(".").to_str().expect("utf8").to_owned();
+
+    let argv = vec![
+        "hobereau",
+        "--json",
+        "--repo",
+        repo.as_str(),
+        "build",
+        "--workspace",
+        "ws",
+    ];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the workspace builds: {err}");
+    let value: serde_json::Value = serde_json::from_str(out.trim()).expect("one JSON object");
+
+    // The report names the loaded workspace: both projects, every target
+    // with its project, and the dependency order (dependencies first).
+    assert_eq!(
+        value["workspace"]["projects"],
+        serde_json::json!(["App", "MathLib"])
+    );
+    let order: Vec<&str> = value["workspace"]["order"]
+        .as_array()
+        .expect("order array")
+        .iter()
+        .map(|name| name.as_str().expect("name"))
+        .collect();
+    assert_eq!(
+        order,
+        ["MathLib", "App"],
+        "the dependency builds before the dependent"
+    );
+    let workspace_targets = value["workspace"]["targets"]
+        .as_array()
+        .expect("workspace targets");
+    assert_eq!(workspace_targets.len(), 2, "both projects' targets load");
+    assert!(
+        workspace_targets
+            .iter()
+            .any(|target| target["name"] == "MathLib" && target["project"] == "MathLib"),
+        "the library target rides the workspace: {workspace_targets:?}"
+    );
+    assert!(
+        workspace_targets
+            .iter()
+            .any(|target| target["name"] == "App" && target["project"] == "App"),
+        "the application target rides the workspace: {workspace_targets:?}"
+    );
+
+    // The executable built and bundled under the workspace root.
+    assert!(ws.join("build/bin/App").is_file());
+    assert!(ws.join("build/App.app/Contents/Info.plist").is_file());
+
+    // The journal proves the ordering contract: every App action declares
+    // MathLib's actions among its dependencies (the scheduler runs the
+    // graph in dependency order, not insertion order).
+    let events = journal_events(value["journal"].as_str().expect("journal path"));
+    let starts: Vec<&serde_json::Value> = events
+        .iter()
+        .filter(|event| event["kind"] == "action_start")
+        .collect();
+    let mathlib_ids: Vec<&str> = starts
+        .iter()
+        .copied()
+        .filter_map(|event| event["action_id"].as_str())
+        .filter(|id| id.contains("MathLib"))
+        .collect();
+    assert!(!mathlib_ids.is_empty(), "MathLib's actions ran: {starts:?}");
+    let app_starts: Vec<&serde_json::Value> = starts
+        .iter()
+        .copied()
+        .filter(|event| {
+            event["action_id"].as_str().is_some_and(|id| {
+                id.contains("App") && !id.starts_with("link:") && !id.starts_with("bundle:")
+            })
+        })
+        .collect();
+    assert!(!app_starts.is_empty(), "App's actions ran: {starts:?}");
+    for event in &app_starts {
+        let deps = event["deps"].as_array().expect("deps array");
+        assert!(
+            deps.iter()
+                .any(|dep| mathlib_ids.contains(&dep.as_str().expect("dep id"))),
+            "the App action {} declares MathLib's actions: {}",
+            event["action_id"],
+            event["deps"]
+        );
+    }
+
+    // With one worker the fake tools execute in dependency order: the
+    // MathLib invocation completes before the App invocation starts.
+    let invocations = fake.invocations();
+    let mathlib_pos = invocations
+        .iter()
+        .position(|request| request.argv.iter().any(|part| part == "MathLib"))
+        .expect("MathLib compiled");
+    let app_pos = invocations
+        .iter()
+        .position(|request| request.argv.iter().any(|part| part == "App"))
+        .expect("App compiled");
+    assert!(
+        mathlib_pos < app_pos,
+        "dependency order holds at execution: {mathlib_pos} < {app_pos}"
+    );
+}
+
+// HM-55 A3, quoted verbatim: "A multi-project workspace builds targets in
+// dependency order across projects (fake)."
+//
+// A workspace whose target graph is cyclic is refused with a typed
+// failure naming the cycle — the scheduler would deadlock otherwise.
+#[test]
+fn a3_refuses_a_cyclic_workspace_target_graph() {
+    let root = FixtureGuard::new("a3-cycle");
+    let developer_dir = fake_developer_dir("a3-cycle-dev");
+    let ws = root.path("ws");
+    for (dir, depends_on) in [("Alpha", "Beta"), ("Beta", "Alpha")] {
+        let pkg = ws.join(dir);
+        std::fs::create_dir_all(pkg.join(format!("Sources/{dir}"))).expect("sources");
+        std::fs::write(
+            pkg.join("Package.swift"),
+            format!(
+                "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+                 name: \"{dir}\",\n    dependencies: [\n        .package(name: \
+                 \"{depends_on}\", path: \"../{depends_on}\")\n    ],\n    targets: [\n        \
+                 .target(\n            name: \"{dir}\",\n            dependencies: [\n                \
+                 .product(name: \"{depends_on}\", package: \"{depends_on}\")\n            ]\n        \
+                 )\n    ]\n)\n"
+            ),
+        )
+        .expect("manifest");
+        std::fs::write(pkg.join(format!("Sources/{dir}/{dir}.swift")), "// cycle\n")
+            .expect("source");
+    }
+    let fake = Arc::new(FakeDriver::new(Vec::new()));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = root.path(".").to_str().expect("utf8").to_owned();
+
+    let argv = vec![
+        "hobereau",
+        "--repo",
+        repo.as_str(),
+        "build",
+        "--workspace",
+        "ws",
+    ];
+    let (exit, _, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 1, "a cyclic workspace fails the build");
+    assert!(err.contains("cycle"), "the failure names the cycle: {err}");
+}

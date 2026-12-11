@@ -21,6 +21,30 @@ use crate::error::{CliError, CliResult};
 use crate::pipeline::Pipeline;
 use crate::project::{LoadedProject, effective_env, load_project};
 
+/// The loaded selection view: the single selected project, or the merged
+/// multi-project workspace when `--workspace` selects one (HM-55 A3).
+/// The workspace view carries the target -> project-directory map the
+/// reports attribute each target with.
+fn load_selection(
+    pipeline: &Pipeline,
+    selection: &Selection,
+    repo_root: &std::path::Path,
+    env: &BTreeMap<String, String>,
+) -> CliResult<(LoadedProject, Option<BTreeMap<String, String>>)> {
+    if selection.workspace.is_some() {
+        let workspace = crate::workspace::load_workspace(repo_root, env, &pipeline.driver)?;
+        let projects = workspace
+            .summary
+            .targets
+            .into_iter()
+            .map(|target| (target.name, target.project))
+            .collect();
+        Ok((workspace.loaded, Some(projects)))
+    } else {
+        Ok((load_project(repo_root, env, &pipeline.driver)?, None))
+    }
+}
+
 /// The project selection the v0.2 commands share: exactly one project
 /// selector (or none — the `--repo` root), the optional scheme, target,
 /// configuration, destination, SDK and architecture filters.
@@ -115,16 +139,25 @@ impl Selection {
 pub fn list(pipeline: &Pipeline, selection: &Selection) -> CliResult<serde_json::Value> {
     let env = effective_env(&pipeline.env);
     let root = selection.project_root(&pipeline.root)?;
-    let loaded = load_project(&root, &env, &pipeline.driver)?;
+    let (loaded, projects) = load_selection(pipeline, selection, &root, &env)?;
     let targets: Vec<serde_json::Value> = loaded
         .targets
         .iter()
         .map(|target| {
-            serde_json::json!({
+            let mut entry = serde_json::json!({
                 "name": target.name,
                 "product": target.product.as_str(),
                 "sources": target.sources.len(),
-            })
+            });
+            // The workspace shape is additive under the same schema: the
+            // project directory each target lowered from (`""` = the
+            // workspace root's own package).
+            if let Some(projects) = &projects {
+                entry["project"] = serde_json::Value::from(
+                    projects.get(&target.name).cloned().unwrap_or_default(),
+                );
+            }
+            entry
         })
         .collect();
     let scheme = selection
@@ -157,7 +190,7 @@ pub fn list(pipeline: &Pipeline, selection: &Selection) -> CliResult<serde_json:
 pub fn show_settings(pipeline: &Pipeline, selection: &Selection) -> CliResult<serde_json::Value> {
     let env = effective_env(&pipeline.env);
     let root = selection.project_root(&pipeline.root)?;
-    let loaded = load_project(&root, &env, &pipeline.driver)?;
+    let (loaded, projects) = load_selection(pipeline, selection, &root, &env)?;
 
     let target_name = selection.target.as_ref().ok_or_else(|| CliError::Usage {
         detail: "show-settings needs --target".to_owned(),
@@ -196,10 +229,25 @@ pub fn show_settings(pipeline: &Pipeline, selection: &Selection) -> CliResult<se
         .iter()
         .map(|(key, value)| (key.clone(), serde_json::Value::from(value.clone())))
         .collect();
+    // In a workspace the tuple names the target's own project (the
+    // workspace-wide manifest otherwise).
+    let project_name = projects
+        .as_ref()
+        .and_then(|projects| projects.get(&target.name))
+        .map_or_else(
+            || loaded.manifest.project.name.clone(),
+            |dir| {
+                if dir.is_empty() {
+                    loaded.manifest.project.name.clone()
+                } else {
+                    dir.clone()
+                }
+            },
+        );
     let mut report = serde_json::json!({
         "schema": "show-settings-v1",
         "tuple": {
-            "project": project_label(&root, &loaded),
+            "project": project_name,
             "target": target.name,
             "configuration": configuration,
             "sdk": sdk,
