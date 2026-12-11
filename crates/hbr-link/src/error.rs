@@ -72,6 +72,20 @@ mod codes {
     /// `HBR-0728`: mergeable libraries were requested of a backend that
     /// does not support them (HM-49).
     pub const MERGEABLE_UNSUPPORTED: u16 = 728;
+    /// `HBR-0729`: the resident daemon's `PROTO_VERSION` does not match the
+    /// pinned peregrine contract (HM-59 A1: refuse to speak, fall back).
+    pub const PGRD_PROTO_MISMATCH: u16 = 729;
+    /// `HBR-0730`: a pgrd wire frame is malformed (HM-59).
+    pub const PGRD_FRAME_MALFORMED: u16 = 730;
+    /// `HBR-0731`: a pgrd wire frame carries an unknown tag (HM-59).
+    pub const PGRD_TAG_UNKNOWN: u16 = 731;
+    /// `HBR-0732`: the warm-relink image hash does not verify against the
+    /// reassembled image (HM-59 A2/A3: refuse to write an unverifiable
+    /// image, never a partial output).
+    pub const PGRD_IMAGE_HASH_MISMATCH: u16 = 732;
+    /// `HBR-0733`: the resident daemon closed the connection mid-relink
+    /// (HM-59 A3: the previous output is intact, fall back).
+    pub const PGRD_DAEMON_CRASH: u16 = 733;
 }
 
 /// Errors raised by `hbr-link` while locating, probing and driving
@@ -299,6 +313,49 @@ pub enum LinkError {
         /// The backend and the capability it lacks.
         detail: String,
     },
+    /// The resident daemon's `PROTO_VERSION` does not match the pinned
+    /// peregrine contract (HM-59 A1): the client refuses to speak and falls
+    /// back to the one-shot `PeregrineLinker` then `Ld64Linker` with this
+    /// as the journaled reason — the safety net the wire churn demands.
+    #[error("the pgrd proto mismatched the pinned contract: pinned {pinned}, daemon {daemon}")]
+    PgrdProtoMismatch {
+        /// The pinned contract proto.
+        pinned: u32,
+        /// The daemon's announced proto.
+        daemon: u32,
+        /// The daemon's version string.
+        version: String,
+    },
+    /// A pgrd wire frame is malformed (HM-59): a truncated body, a bad
+    /// length prefix, trailing bytes, or an unreadable transport frame.
+    #[error("the pgrd frame is malformed: {detail}")]
+    PgrdFrameMalformed {
+        /// The broken shape and where it was read.
+        detail: String,
+    },
+    /// A pgrd wire frame carries an unknown tag (HM-59): the independent
+    /// codec refuses the tag rather than guessing a foreign message.
+    #[error("the pgrd frame carries an unknown tag: {tag}")]
+    PgrdTagUnknown {
+        /// The unknown raw tag.
+        tag: u32,
+    },
+    /// The warm-relink image hash does not verify against the reassembled
+    /// image (HM-59 A2/A3): the client refuses to write an unverifiable
+    /// image — never a partial output at the final path.
+    #[error("the warm-relink image hash does not verify: {detail}")]
+    PgrdImageHashMismatch {
+        /// The expected and actual hashes.
+        detail: String,
+    },
+    /// The resident daemon closed the connection mid-relink (HM-59 A3): the
+    /// transport returned end-of-file or an I/O error after `LINK`; the
+    /// previous output is intact and the client falls back.
+    #[error("the resident daemon closed the connection mid-relink: {detail}")]
+    PgrdDaemonCrash {
+        /// Where the relink was when the daemon closed.
+        detail: String,
+    },
 }
 
 impl LinkError {
@@ -319,7 +376,10 @@ impl LinkError {
     /// `HBR-0723` link-order cycle, `HBR-0724` invalid link-order edges,
     /// `HBR-0725` missing flag value, `HBR-0726` unlinked propagation
     /// target, `HBR-0727` unsupported autolink entries, `HBR-0728`
-    /// unsupported mergeable libraries.
+    /// unsupported mergeable libraries, `HBR-0729` pgrd proto mismatch,
+    /// `HBR-0730` malformed pgrd frame, `HBR-0731` unknown pgrd tag,
+    /// `HBR-0732` warm-relink image hash mismatch, `HBR-0733` pgrd daemon
+    /// crash.
     ///
     /// # Panics
     ///
@@ -436,6 +496,11 @@ fn milestone_parts(error: &LinkError) -> Option<Diagnostic> {
         | LinkError::PropagationTargetMissing { .. }
         | LinkError::AutolinkUnsupported { .. }
         | LinkError::MergeableUnsupported { .. } => hm49_parts(error),
+        LinkError::PgrdProtoMismatch { .. }
+        | LinkError::PgrdFrameMalformed { .. }
+        | LinkError::PgrdTagUnknown { .. }
+        | LinkError::PgrdImageHashMismatch { .. }
+        | LinkError::PgrdDaemonCrash { .. } => hm59_parts(error),
         _ => return None,
     };
     Some(
@@ -654,6 +719,66 @@ fn hm49_parts(error: &LinkError) -> (u16, String, &'static str, String) {
         // `hm49_parts` is only called on the HM-49 variants (see the
         // diagnostic() match guard); every other variant is unreachable.
         other => unreachable!("hm49_parts is called only on the HM-49 variants: {other:?}"),
+    }
+}
+
+/// The (code, message, remediation, detail) parts of the HM-59 refusals
+/// (the resident `pgrd` codec diagnostics; `HBR-0729`..`HBR-0733`), split
+/// out so every [`LinkError::diagnostic`] stays under the function-size
+/// budget. The proto mismatch is the A1 fallback signal; the image-hash
+/// mismatch and the daemon-crash are the A2/A3 no-partial-output refusals.
+fn hm59_parts(error: &LinkError) -> (u16, String, &'static str, String) {
+    match error {
+        LinkError::PgrdProtoMismatch {
+            pinned,
+            daemon,
+            version,
+        } => (
+            codes::PGRD_PROTO_MISMATCH,
+            format!(
+                "the pgrd proto mismatched the pinned contract: pinned {pinned}, daemon {daemon}"
+            ),
+            "the resident daemon's PROTO_VERSION does not match the peregrine.lock pin; install \
+             the pinned peregrine release or update the pin after checking the changelog; \
+             backend=auto falls back to the one-shot pgr then ld64 with this as the reason \
+             (HM-59 A1; never guess a foreign proto)",
+            format!("pinned {pinned}, daemon {daemon}, version {version}"),
+        ),
+        LinkError::PgrdFrameMalformed { detail } => (
+            codes::PGRD_FRAME_MALFORMED,
+            format!("the pgrd frame is malformed: {detail}"),
+            "the pgrd wire frame is truncated, carries a bad length prefix or trailing bytes, or \
+             the transport read failed; check the peregrine version against peregrine.lock and \
+             re-run the link; backend=auto falls back (HM-59)",
+            detail.clone(),
+        ),
+        LinkError::PgrdTagUnknown { tag } => (
+            codes::PGRD_TAG_UNKNOWN,
+            format!("the pgrd frame carries an unknown tag: {tag}"),
+            "the independent codec received a message tag it does not speak; the daemon may be a \
+             newer peregrine than the pinned contract — update peregrine.lock after checking the \
+             changelog, or fall back to the one-shot pgr then ld64 (HM-59)",
+            format!("tag {tag}"),
+        ),
+        LinkError::PgrdImageHashMismatch { detail } => (
+            codes::PGRD_IMAGE_HASH_MISMATCH,
+            format!("the warm-relink image hash does not verify: {detail}"),
+            "the resident daemon's warm-relink image hash does not match the SHA-256 of the \
+             reassembled image; the client refuses to write an unverifiable image — never a \
+             partial output at the final path — and falls back to a cold link (HM-59 A2/A3)",
+            detail.clone(),
+        ),
+        LinkError::PgrdDaemonCrash { detail } => (
+            codes::PGRD_DAEMON_CRASH,
+            format!("the resident daemon closed the connection mid-relink: {detail}"),
+            "the resident daemon closed the connection (or the transport errored) after LINK; the \
+             previous output is intact — the client wrote nothing to the final path — and falls \
+             back to the one-shot pgr then ld64 (HM-59 A3; never a partial output)",
+            detail.clone(),
+        ),
+        // `hm59_parts` is only called on the HM-59 variants (see the
+        // diagnostic() match guard); every other variant is unreachable.
+        other => unreachable!("hm59_parts is called only on the HM-59 variants: {other:?}"),
     }
 }
 
