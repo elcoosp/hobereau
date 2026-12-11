@@ -1216,6 +1216,17 @@ pub const DAEMON_DAEMON_UNAVAILABLE: u16 = 1808;
 /// The message template of `HBR-1808` from the registry.
 pub const DAEMON_DAEMON_UNAVAILABLE_MESSAGE: &str = "daemon unavailable: {detail}";
 
+/// `HBR-1809` message template.
+pub const DAEMON_DAEMON_WATCH_OVERFLOW: u16 = 1809;
+/// The message template of `HBR-1809` from the registry.
+pub const DAEMON_DAEMON_WATCH_OVERFLOW_MESSAGE: &str =
+    "watcher overflow or dropped events: a full stat revalidation is forced, never a stale build";
+
+/// `HBR-1810` message template.
+pub const DAEMON_DAEMON_WATCH_FAILED: u16 = 1810;
+/// The message template of `HBR-1810` from the registry.
+pub const DAEMON_DAEMON_WATCH_FAILED_MESSAGE: &str = "watcher could not watch the repo: {detail}";
+
 /// `HBR-2801` message template.
 pub const TRUST_SCRIPT_DENIED: u16 = 2801;
 /// The message template of `HBR-2801` from the registry.
