@@ -116,6 +116,14 @@ pub fn consult_build(
             let _ = out.flush();
             Some(exit)
         }
+        BuildOutcome::UpToDate { fingerprint } => {
+            // HM-58 A1: the warm fast path hit — the daemon answered up to
+            // date with zero stat calls and no build child. The CLI treats
+            // it as a successful no-op build (exit 0, empty stdout) and
+            // echoes the fingerprint on stderr for the operator.
+            let _ = writeln!(err, "hobereau: up to date (fingerprint={fingerprint})");
+            Some(0)
+        }
         BuildOutcome::Fallback { reason } => {
             let _ = writeln!(err, "hobereau: building in-process ({reason})");
             None
