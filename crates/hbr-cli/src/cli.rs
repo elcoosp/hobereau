@@ -23,6 +23,7 @@ use crate::graph::{self, GraphFormat};
 use crate::init;
 use crate::pipeline::{self, Pipeline};
 use crate::project;
+use crate::query;
 use crate::verify;
 use crate::version;
 use crate::why;
@@ -149,6 +150,80 @@ enum Command {
         #[arg(value_name = "PATH")]
         path: Option<String>,
     },
+    /// List the selected project's targets, configurations and schemes
+    /// (HM-55 A2): stable and schema-versioned (`hobereau-list-v1`).
+    List {
+        /// The v0.2 project selection flags.
+        #[command(flatten)]
+        selection: SelectionArgs,
+    },
+    /// Show the resolved build settings of one (project, target,
+    /// configuration, sdk) tuple (HM-55 A1) through the real settings
+    /// engine; `--oracle PATH` checks the rendering against a recorded
+    /// capture.
+    ShowSettings {
+        /// The v0.2 project selection flags.
+        #[command(flatten)]
+        selection: SelectionArgs,
+        /// The oracle capture fixture (settings-oracle-capture-v1) to
+        /// check the rendered settings against.
+        #[arg(long, value_name = "PATH")]
+        oracle: Option<String>,
+    },
+}
+
+/// The v0.2 project selection flags (HM-55): the `xcodebuild` shape
+/// rendered as the A.11 long flags — exactly one project selector
+/// (or none: the `--repo` root), then the scheme/target/configuration/
+/// destination/sdk/arch filters.
+#[derive(clap::Args, Debug, Clone, Default)]
+pub struct SelectionArgs {
+    /// The workspace selector (`-workspace PATH`).
+    #[arg(long, value_name = "PATH")]
+    workspace: Option<String>,
+    /// The project selector (`-project PATH`).
+    #[arg(long, value_name = "PATH")]
+    project: Option<String>,
+    /// The package selector (`-package PATH`).
+    #[arg(long, value_name = "PATH")]
+    package: Option<String>,
+    /// The scheme filter (`-scheme SCHEME`).
+    #[arg(long, value_name = "SCHEME")]
+    scheme: Option<String>,
+    /// The target filter (`-target TARGET`).
+    #[arg(long, value_name = "TARGET")]
+    target: Option<String>,
+    /// The configuration filter (`-configuration CONFIG`).
+    #[arg(long, value_name = "CONFIG")]
+    configuration: Option<String>,
+    /// The destination specifier (`-destination SPEC`).
+    #[arg(long, value_name = "SPEC")]
+    destination: Option<String>,
+    /// The SDK selector (`-sdk SDK`).
+    #[arg(long, value_name = "SDK")]
+    sdk: Option<String>,
+    /// The architecture selector (`-arch ARCH`).
+    #[arg(long, value_name = "ARCH")]
+    arch: Option<String>,
+}
+
+impl SelectionArgs {
+    /// Converts the parsed flags into the [`crate::query::Selection`].
+    #[must_use]
+    pub fn into_selection(self) -> crate::query::Selection {
+        crate::query::Selection {
+            workspace: self.workspace,
+            project: self.project,
+            package: self.package,
+            scheme: self.scheme,
+            target: self.target,
+            configuration: self.configuration,
+            destination: self.destination,
+            sdk: self.sdk,
+            arch: self.arch,
+            oracle: None,
+        }
+    }
 }
 
 /// The `cache` subcommands (HM-10's stats/gc/verify APIs at the CLI level).
@@ -267,6 +342,12 @@ pub fn run_argv_with_output(
         Command::Diff { a, b } => diff::diff(&pipeline, a, b),
         Command::Explain { code } => explain::explain(code),
         Command::Resolve { update, offline } => project::resolve(&pipeline, update, *offline),
+        Command::List { selection } => query::list(&pipeline, &selection.clone().into_selection()),
+        Command::ShowSettings { selection, oracle } => {
+            let mut selected = selection.clone().into_selection();
+            selected.oracle.clone_from(oracle);
+            query::show_settings(&pipeline, &selected)
+        }
         // Unreachable in practice: the pre-pipeline dispatch above returned
         // for both onboarding commands; the match stays exhaustive without
         // inventing a panic path.
