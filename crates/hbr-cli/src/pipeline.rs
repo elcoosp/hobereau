@@ -898,7 +898,15 @@ pub(crate) fn compile_graph(
         },
         toolchain_dir: Some(context.layout.toolchain_dir.clone()),
         swift_incremental: pipeline.swift_incremental,
-        env_path: "/usr/bin:/bin".to_owned(),
+        // The §6 constructed PATH leads with the resolved toolchain's
+        // `usr/bin` (the xcodebuild parity: bare `swiftc` resolves to the
+        // probed toolchain, then the system paths) — HM-56: the real
+        // binary's tool children must resolve the probed tools, which a
+        // bare `/usr/bin:/bin` cannot do on a host without Xcode.
+        env_path: format!(
+            "{}:/usr/bin:/bin",
+            context.layout.toolchain_dir.join("usr/bin").display()
+        ),
         platform: "macos".to_owned(),
         min_os: context.loaded.manifest.project.min_os.clone(),
     };
