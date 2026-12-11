@@ -28,11 +28,30 @@ use crate::time_json::{parse_time_json, parse_trace_json};
 /// an upstream-gap refusal (`HBR-0714`), never a silent attempt.
 pub const MIN_CONTRACT_VERSION: &str = "0.22.0";
 
+/// The resident-daemon mode (HM-59 scope: `-resident`,
+/// `-incremental`, `-incremental-verify`): when `resident` is set the link
+/// consults the `pgrd` resident daemon via [`crate::PgrdClient`] before the
+/// one-shot ladder; `incremental` requests a warm tile relink; `incremental_verify`
+/// double-checks the warm image against a cold link (the verify mode A2
+/// names). The session journals a `Fallback` reason and falls back to the
+/// one-shot `PeregrineLinker` then `Ld64Linker` when the daemon refuses
+/// (A1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PgrdMode {
+    /// `-resident`: consult the `pgrd` resident daemon.
+    pub resident: bool,
+    /// `-incremental`: request a warm tile relink (`tiles` on the wire).
+    pub incremental: bool,
+    /// `-incremental-verify`: verify the warm image against a cold link.
+    pub incremental_verify: bool,
+}
+
 /// The pgr-specific link options (HM-27 scope): the content-addressed
 /// cache lane under `<cache>/pgr-cache`, the strict verifier gate, the
 /// machine-readable outputs (`--time-json`, `--trace`), the optional
-/// `pgr-verify --strict` probe face and the `peregrine.lock` pin. Every
-/// path is repo-relative — the argv stays root-independent (HM-26 A3).
+/// `pgr-verify --strict` probe face, the `peregrine.lock` pin, and the
+/// HM-59 resident-daemon mode. Every path is repo-relative — the argv
+/// stays root-independent (HM-26 A3).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PgrLinkOptions {
     /// `-cache <dir>`: the peregrine cache lane (content-addressed
@@ -60,6 +79,10 @@ pub struct PgrLinkOptions {
     /// pin is typed (`HBR-0712`) — forced-peregrine fails closed, `auto`
     /// falls back with the drift as its reason.
     pub pin: Option<PeregrinePin>,
+    /// The HM-59 resident-daemon mode (`-resident`, `-incremental`,
+    /// `-incremental-verify`): consult the `pgrd` resident daemon before
+    /// the one-shot ladder.
+    pub resident: PgrdMode,
 }
 
 /// The peregrine `pgr` subprocess driver.
@@ -263,6 +286,32 @@ impl PeregrineLinker {
                 Some(decode_dependency_info(&bytes).map_err(|e| e.diagnostic())?);
         }
         Ok(())
+    }
+}
+
+/// HM-59 A4: the doctor pin-drift check. Loads the `peregrine.lock` pin
+/// and, when the probed `pgr` version (the release token off the doctor
+/// note's `pgr (Peregrine) <release>` version line) mismatches the pinned
+/// tag, returns the `HBR-0712` drift diagnostic with the fix; `None` when
+/// there is no pin, the note is unparseable, or the pin matches.
+///
+/// # Errors
+///
+/// Returns `None` (never an error): an unreadable pin or an unparseable
+/// version line is not a doctor failure — the check simply does not fire.
+#[must_use]
+pub fn peregrine_pin_drift_check(root: &Path, probed_version_line: &str) -> Option<Diagnostic> {
+    let pin = PeregrinePin::load(root).ok().flatten()?;
+    let probed = parse_pgr_version(probed_version_line).ok()?;
+    if pin.matches(&probed) {
+        None
+    } else {
+        Some(
+            LinkError::PeregrinePinDrift {
+                detail: format!("pin {}, probed {}", pin.version, probed),
+            }
+            .diagnostic(),
+        )
     }
 }
 
