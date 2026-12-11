@@ -1,9 +1,10 @@
 //! The `hbr-swiftpm` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0501`…`HBR-0524`, docs/ARCHITECTURE.md §A.10).
+//! (`HBR-0501`…`HBR-0528`, docs/ARCHITECTURE.md §A.10).
 
 use hbr_diag::{Code, Diagnostic};
 
 use crate::manifest::UnsupportedReason;
+use crate::plugin::PLUGIN_API_VERSION;
 
 /// The 1-based diagnostic codes for this crate, per the append-only registry.
 mod codes {
@@ -82,6 +83,16 @@ mod codes {
     /// mirrors.json or netrc file that does not parse, or an unknown
     /// mirrors schema version (HM-51 A4).
     pub const RESOLVE_CONFIG_INVALID: u16 = 525;
+    /// `HBR-0526`: the plugin requires an API version outside the
+    /// supported `1..=PLUGIN_API_VERSION` range; the diagnostic names
+    /// the version the plugin required (HM-53 A3).
+    pub const PLUGIN_API_UNSUPPORTED: u16 = 526;
+    /// `HBR-0527`: the plugin's `PluginOutput` document does not match
+    /// the protocol schema (HM-53).
+    pub const PLUGIN_OUTPUT_INVALID: u16 = 527;
+    /// `HBR-0528`: a plugin run (or compile) failed with a non-zero
+    /// exit; the detail carries the stderr tail (HM-53).
+    pub const PLUGIN_RUN_FAILED: u16 = 528;
 }
 
 /// Errors raised by `hbr-swiftpm` loading and lowering. Every variant maps
@@ -277,6 +288,53 @@ pub enum SwiftpmError {
         /// The offending file and what is wrong with it.
         detail: String,
     },
+    /// The plugin requires an API version outside the supported range —
+    /// a newer protocol, or version 0 which is not a protocol (HM-53
+    /// A3). The diagnostic names the version the plugin required.
+    #[error("plugin API version {version} is unsupported")]
+    PluginApiUnsupported {
+        /// The API version the plugin required.
+        version: u32,
+    },
+    /// The plugin's `PluginOutput` document does not match the protocol
+    /// schema (HM-53): malformed JSON, a missing required field or a
+    /// wrong-typed member.
+    #[error("plugin output is invalid: {detail}")]
+    PluginOutputInvalid {
+        /// What does not match the schema.
+        detail: String,
+    },
+    /// A plugin run (or compile) failed with a non-zero exit (HM-53):
+    /// the detail carries the stderr tail. A recognizable sandbox
+    /// refusal is [`SwiftpmError::PluginViolation`] instead.
+    #[error("plugin {plugin} failed with exit {exit}: {detail}")]
+    PluginRunFailed {
+        /// The plugin target name.
+        plugin: String,
+        /// The child's exit status (`-1` when it never spawned).
+        exit: i32,
+        /// The stderr tail (or the spawn diagnostic).
+        detail: String,
+    },
+    /// The plugin's declared sandbox surface is not a policy — an
+    /// absolute or escaping path, an unusable work directory (HM-53).
+    /// Reuses the trust model's `HBR-2806` (codes are never minted
+    /// twice).
+    #[error("plugin sandbox profile is refused: {detail}")]
+    PluginProfileRefused {
+        /// What the profile builder refused.
+        detail: String,
+    },
+    /// A sandboxed plugin touched something undeclared and the run
+    /// carries a recognizable sandbox refusal (HM-53). Reuses the trust
+    /// model's `HBR-2802` (codes are never minted twice).
+    #[error("plugin {plugin} violated the sandbox: {detail}")]
+    PluginViolation {
+        /// The plugin target name.
+        plugin: String,
+        /// The violation detail (the denied path where obtainable).
+        detail: String,
+    },
 }
 
 impl SwiftpmError {
@@ -299,9 +357,29 @@ impl SwiftpmError {
     /// missing (HM-50 A2), `HBR-0521` traits declaration invalid (HM-50
     /// A4), `HBR-0522` trait cycle (HM-50 A4), `HBR-0523` resolution
     /// conflict (HM-51 A2), `HBR-0524` requirement invalid (HM-51),
-    /// `HBR-0525` resolve configuration invalid (HM-51 A4).
+    /// `HBR-0525` resolve configuration invalid (HM-51 A4), `HBR-0526`
+    /// plugin API version unsupported (HM-53 A3), `HBR-0527` plugin
+    /// output invalid (HM-53), `HBR-0528` plugin run failed (HM-53);
+    /// the plugin profile/violation arms reuse the trust model's
+    /// `HBR-2806`/`HBR-2802` (codes are never minted twice).
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
+        // A3 (HM-53): the version-only variant carries no detail field;
+        // the message itself names the version the plugin required.
+        if let SwiftpmError::PluginApiUnsupported { version } = self {
+            return Diagnostic::new(
+                Code::new(codes::PLUGIN_API_UNSUPPORTED),
+                format!(
+                    "plugin API version {version} is unsupported: this build speaks versions \
+                     1..={PLUGIN_API_VERSION}"
+                ),
+                "rebuild the plugin against the plugin API version this runner supports, or \
+                 pin the plugin to a release that speaks it; the diagnostic names the version \
+                 the plugin required",
+            )
+            .with_context("origin", "hbr-swiftpm")
+            .with_context("detail", format!("plugin API version {version}"));
+        }
         let (code, message, remediation, detail) = match self {
             SwiftpmError::ManifestUnreadable { detail } => (
                 codes::MANIFEST_UNREADABLE,
@@ -464,6 +542,40 @@ fn hm50_parts(error: &SwiftpmError) -> (u16, String, &'static str, &String) {
             codes::RESOLVE_CONFIG_INVALID,
             format!("resolve configuration is invalid: {detail}"),
             "check the mirrors.json schema version and the netrc block structure; both parse              fail-closed and an unusable file is refused instead of ignored",
+            detail,
+        ),
+        SwiftpmError::PluginOutputInvalid { detail } => (
+            codes::PLUGIN_OUTPUT_INVALID,
+            format!("plugin output does not match the protocol schema: {detail}"),
+            "check the plugin emits a well-formed PluginOutput document on stdout; the \
+             protocol schema is versioned and every field is required",
+            detail,
+        ),
+        SwiftpmError::PluginRunFailed {
+            plugin,
+            exit,
+            detail,
+        } => (
+            codes::PLUGIN_RUN_FAILED,
+            format!("plugin {plugin} failed with exit {exit}: {detail}"),
+            "run the plugin outside the build to see its full output; a plugin that refuses \
+             the declared sandbox surface is reported as the trust model's violation \
+             diagnostic instead",
+            detail,
+        ),
+        SwiftpmError::PluginProfileRefused { detail } => (
+            hbr_diag::codes::TRUST_PROFILE_REFUSED,
+            format!("plugin sandbox profile is refused: {detail}"),
+            "declare the plugin surface with repo-relative paths inside the worktree; the \
+             sandbox policy refuses absolute, escaping or empty entries",
+            detail,
+        ),
+        SwiftpmError::PluginViolation { plugin, detail } => (
+            hbr_diag::codes::TRUST_SCRIPT_VIOLATION,
+            format!("plugin {plugin} violated the sandbox: {detail}"),
+            "the plugin touched something its declared surface does not allow; widen the \
+             declared inputs or fix the plugin — the trust model denies everything else by \
+             default",
             detail,
         ),
         other => hm51_parts(other),
