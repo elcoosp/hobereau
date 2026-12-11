@@ -26,7 +26,12 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
+# tempfile is already in Cargo.lock (the HM-57 watch pins use it).
 tempfile = "3"
+# hbr-graph is a workspace member (HM-58 A3 LoweredModelCache); the noop_demo
+# example demonstrates the cross-crate HM-58 fast paths. First-party path dep,
+# no new transitive crates (its deps already build the daemon).
+hbr-graph = { path = "../hbr-graph" }
 
 [[bin]]
 name = "hobereaud"
@@ -38,4 +43,8 @@ harness = false
 
 [[bench]]
 name = "watch"
+harness = false
+
+[[bench]]
+name = "noop"
 harness = false
