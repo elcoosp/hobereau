@@ -674,6 +674,7 @@ dependencies = [
  "hbr-events",
  "hbr-exec",
  "hbr-fs",
+ "hbr-graph",
  "hbr-model",
  "hbr-toolchain",
  "notify",
@@ -767,6 +768,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror",
  "tokio",
 ]
