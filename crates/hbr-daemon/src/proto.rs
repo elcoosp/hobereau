@@ -97,6 +97,15 @@ pub enum ServerFrame {
         /// Extra provenance when the child died by signal.
         detail: Option<String>,
     },
+    /// The warm fast path answered up to date (HM-58 A1): the daemon's
+    /// state generation was stable (no watcher events since the last
+    /// build) and the build fingerprint matched the last-recorded one, so
+    /// zero stat calls ran and no build child spawned. The fingerprint hex
+    /// is the provenance the client echoes (the consult is a no-op exit 0).
+    UpToDate {
+        /// The matching build fingerprint (hex).
+        fingerprint: String,
+    },
     /// The status document reply (the `daemon-status-v1` JSON object).
     StatusReply {
         /// The status document.
