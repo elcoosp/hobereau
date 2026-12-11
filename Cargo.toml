@@ -106,6 +106,15 @@ rustix = { version = "1", features = ["fs", "net", "process"] }
 # crate"): the streaming walk builds on its gitignore/.ignore matching and
 # its per-directory-sorted and parallel walkers (HM-05 scope).
 ignore = "0.4.35"
+# notify is named by HM-57 itself ("notify (FSEvents/inotify)"): the
+# daemon's file watcher rides the real platform event source (inotify on
+# Linux, FSEvents on macOS, kqueue on the BSDs) through its `RecommendedWatcher`
+# so a stale build is impossible (HM-57 A1 overflow→revalidate). Audited
+# leaf: notify-rs maintained, CC0-1.0 (in deny.toml's approved set), MSRV
+# 1.63 — well below the workspace 1.90 claim (ADR-0015). Its transitive
+# surface (mio, inotify, filetime, crossbeam-channel, libc) is already in
+# the approved-license set; no new vendor surface beyond the event source.
+notify = "6"
 # tracing/tracing-subscriber are named by HM-11 itself ("tracing Layer
 # bridge"): the bridge Layer converts foreign `tracing` events into
 # hbr-events Extension events so any tracing-instrumented code lands in the
