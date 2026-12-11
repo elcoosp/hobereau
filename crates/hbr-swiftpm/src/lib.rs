@@ -18,12 +18,20 @@
 //! their declared SHA-256 checksum before use and cached in
 //! [`hbr_cas::CasStore`], `XCFramework` `Info.plist` slice selection by
 //! platform, arch and simulator/catalyst variant, and the package-traits
-//! activation (SE-0450) that enables and disables dependencies.
+//! activation (SE-0450) that enables and disables dependencies, and the
+//! HM-53 plugin lane: the typed `PluginInput`/`PluginOutput` wire
+//! protocol with its unsupported-API-version gate (A3), the sandboxed
+//! build-tool plugin run under the HM-52 trust model (A2) and the
+//! digest-keyed plugin action cache (A4).
 //!
 //! The DAG (§A.5) gives this crate `hbr-diag`, `hbr-model`,
 //! `hbr-toolchain`, `hbr-cas` and `hbr-exec`; the `ToolDriver` trait
 //! lives in `hbr-exec`, and the toolchain fingerprint that completes the
-//! cache key comes from `hbr-toolchain` (HM-16).
+//! cache key comes from `hbr-toolchain` (HM-16). The HM-53 plugin run
+//! adds `hbr-trust`: the sandbox policy and violation scan are HM-52's
+//! declared-mode machinery, and the edge is reported in the PR drift
+//! section (§A.5 lists no hbr-swiftpm → hbr-trust edge; the docs
+//! milestone is the follow-up).
 
 #![deny(missing_docs)]
 
@@ -36,6 +44,7 @@ mod fetch;
 mod load;
 mod lower;
 mod manifest;
+mod plugin;
 mod resolve;
 mod resolved;
 mod tools_version;
@@ -68,9 +77,15 @@ pub use lower::{
 };
 pub use manifest::{
     BinaryLocation, DependencyCondition, DependencyDecl, DependencyRequirementKind, MANIFEST_FILE,
-    PackageManifest, PlatformDecl, PluginCapability, ProductDecl, ProductKind, ResourceDecl,
-    ResourceRule, SettingEntry, TargetDecl, TargetDependency, TargetKind, TraitDecl,
+    PackageManifest, PlatformDecl, PluginCapability, PluginUsage, ProductDecl, ProductKind,
+    ResourceDecl, ResourceRule, SettingEntry, TargetDecl, TargetDependency, TargetKind, TraitDecl,
     TraitSelection, UnsupportedReason, parse_manifest,
+};
+pub use plugin::{
+    PLUGIN_API_VERSION, PluginBuildCommand, PluginCommandRecord, PluginDiagnostic,
+    PluginDiagnosticSeverity, PluginExecutable, PluginInput, PluginOutput, PluginPhasePlan,
+    PluginRunOutcome, PluginRunRecord, PluginRunSpec, compile_plugin_script, parse_plugin_output,
+    plugin_input_json, plugin_phase, plugin_sandbox_policy, run_build_tool_plugin,
 };
 pub use resolve::{
     ConflictDerivation, ConflictLink, ConstraintSource, DependencyRequest, Interval, PackageIndex,
