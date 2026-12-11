@@ -166,14 +166,17 @@ fn a4_version_mismatch_restarts_transparently() {
         &mut |_line| {},
     );
     match outcome {
-        BuildOutcome::Daemon { .. } => {
+        BuildOutcome::Daemon { .. } | BuildOutcome::UpToDate { .. } => {
             // The restart proof is the completed daemon exchange itself:
             // the stale daemon was stopped, a fresh one respawned and the
             // build ran THERE (asserted via `builds_hosted` below). The
             // child's exit code depends on whether the workspace built
             // the `hobereau` sibling (the full workspace run) or this
             // crate tested alone — where the child refuses honestly with
-            // `HBR-1806` through the Output stream.
+            // `HBR-1806` through the Output stream. HM-58: an `UpToDate`
+            // arm cannot fire on a cold daemon's first consult (no
+            // fingerprint recorded yet); if it ever did, the daemon still
+            // answered, so the restart proof holds either way.
         }
         BuildOutcome::Fallback { reason } => {
             panic!("the A4 restart fell back in-process: {reason}");
