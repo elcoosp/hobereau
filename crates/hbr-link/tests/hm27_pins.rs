@@ -103,8 +103,8 @@ fn pgr_options(root: &std::path::Path, artifacts: bool) -> PgrLinkOptions {
         verify_gate: true,
         time_json: artifacts,
         trace: artifacts.then(|| PathBuf::from("build/pgr/trace.json")),
-        strict_probe: false,
         pin,
+        ..PgrLinkOptions::default()
     }
 }
 
@@ -591,6 +591,8 @@ fn the_strict_probe_gate_fails_closed() {
         strict_probe: true,
         pin: pin.then_some(PeregrinePin {
             version: "0.22.0".to_owned(),
+            proto_version: None,
+            checksum: None,
         }),
         ..PgrLinkOptions::default()
     };
