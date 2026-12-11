@@ -1,3 +1,96 @@
+# STATUS.md — hobereau handoff (session of 2026-12-10, fortieth session)
+
+> Session forty summary: **HM-53 shipped whole in one session (slices
+> a/b/c — the hbr-swiftpm plugin lane: the typed
+> PluginInput/PluginOutput wire protocol with the PLUGIN_API_VERSION
+> gate, the sandboxed build-tool plugin run under the HM-52 declared
+> policy, and the plugin phase whose emitted buildCommand outputs are
+> the owning target's compile inputs ordered before it, cached by
+> plugin binary digest + input digests + tool fingerprints under
+> Domain::Plugin) — status done — plus HM-55 slice a (the v0.2 query
+> surface: `hobereau list` A2 and `hobereau show-settings` A1 with the
+> --oracle capture check over the real resolved_settings engine).**
+
+**HM-53 `spm_plugins`** (`milestones/HM-53.md`, `crates:
+[hbr-swiftpm]`, `depends_on: [HM-52, HM-51, HM-42]` — re-verified IN
+CODE: HM-52 via `crates/hbr-trust/src/decision.rs:52` `pub fn
+decide_phase` and `crates/hbr-trust/src/action.rs:101` `pub fn
+run_declared`; HM-51 via `crates/hbr-swiftpm/src/resolve.rs:262` `pub
+struct DependencyRequest`; HM-42 via `crates/hbr-compile/src/scan.rs`
++ `crates/hbr-compile/src/target.rs:215` `pub fn target_compile_plan`
+(T2 complete, only the hardware-gated A4 T3 trace open — the
+blocked-external pattern, macOS CI wired). Spot-checks (random done
+rows): HM-31 via `crates/hbr-graph/src/action.rs:28` `ActionId::new`;
+HM-49 via `crates/hbr-link/src/autolink.rs:17` `LcLinkerOption`; HM-17
+via `crates/hbr-toolchain/src/probe.rs:46` `pub fn probe` — all pass.
+PHASE 0 was a no-op: the scoreboard of record is ratcheted through
+HM-54; HM-53 is the lowest-ID todo row whose deps are done in code
+(session 39's handoff note called HM-53 blocked-external, but its only
+blocker is HM-42's hardware-only T3 remainder — the same
+blocked-external pattern the protocol says to skip past; recorded in
+the PR Drift section).
+
+**HM-53 slices shipped** (TDD red-first, each green before the next):
+(a) plugin declarations + wire protocol: `TargetDecl.plugins`
+(`.plugin(name:, package:)` attachments, parser + dump lane; the HM-21
+schema golden regenerated additively via HBR_UPDATE_GOLDENS=1),
+`crates/hbr-swiftpm/src/plugin.rs::PluginInput`/`PluginOutput` (typed
+camelCase wire docs, byte-deterministic `plugin_input_json`),
+`PLUGIN_API_VERSION` gate — `HBR-0526` names the required version
+(A3), `HBR-0527` schema refusals; (b) the sandboxed run:
+`compile_plugin_script` (swiftc -emit-executable -parse-as-library
+-enable-experimental-feature PackagePlugin through the ToolDriver
+seam, binary digest returned), `run_build_tool_plugin` (input doc
+written into the work dir, wrapped argv, scrubbed empty env,
+`plugin_sandbox_policy`: reads = target inputs + plugin binary, writes
+= exactly the work dir — A2; violations reuse the trust model's
+HBR-2802, failed runs mint `HBR-0528`, profile refusals reuse
+HBR-2806); (c) the phase: `plugin_phase` consults the Domain::Plugin
+action key first (tool fingerprint + plugin binary digest + sandbox
+profile digest + declared input digests + API version — A4), a hit
+replays the recorded manifest through the real CasStore with ZERO tool
+invocations, a miss executes each emitted buildCommand under its own
+declared surface; `PluginPhasePlan.target_inputs` orders plugin
+outputs BEFORE the target's own sources (A1) and `plugin_keys` rides
+the compile preimage (the HM-44 macro-plugin edge convention). Pins
+`tests/hm53_pins.rs` (15 tests, all four pins quoted verbatim, RED
+first as 8 unresolved-API errors); example
+`crates/hbr-swiftpm/examples/spm_plugin.rs` runs the full chain
+(exit 0). Registry HBR-0526..0528 appended in numeric position
+(cargo xtask codegen, 236 constants).
+
+**HM-55 slice a shipped** (`milestones/HM-55.md` — slice a of a/b/c,
+status stays `todo` per C.7): the v0.2 query surface `hobereau list`
+(A2: hobereau-list-v1, stable + schema-versioned, targets sorted with
+their canonical product) and `hobereau show-settings` (A1: the tuple's
+settings through the real hbr_model::resolved_settings engine over
+every catalogued setting, --oracle PATH checks the rendering against a
+recorded settings-oracle-capture-v1 fixture — every captured key must
+equal the rendered value), with the v0.2 selection flags
+(--workspace/--project/--package/--scheme/--target/--configuration/
+--destination/--sdk/--arch; more than one project selector is a usage
+error). Pins `crates/hbr-cli/tests/hm55_pins.rs` (4 tests, A1/A2
+verbatim, RED first). Open: slice b (build consuming the selection +
+--print-commands/--result-json), slice c (A3 multi-project
+dependency-order build, fake), A4 (T3 corpus, hardware-gated).
+
+**Drift**: (1) DAG edges `hbr-swiftpm -> hbr-trust` and `hbr-swiftpm
+-> hbr-fs` (§A.5 lists neither; the HM-52 sandbox scope requires the
+real policy machinery, the action key requires PathToken) — reported,
+docs milestone is the follow-up; (2) HM-53 eligibility disagreed with
+session 39's blocked-external note (analysis above); (3) the scope's
+xcodebuild-style single-dash flags render as A.11 long flags; (4)
+micro-debt: HM-54's status table row still reads todo while its front
+matter is done (session 39 flipped the front matter only) — left
+untouched per C.1.7.
+
+**Where the next session should start**: HM-55 slice b — the build
+command consuming the selection flags + --print-commands/--result-json
+(quote each pin verbatim first; the query surface is the wiring
+precedent), then slice c (A3 multi-project dependency-order build over
+FakeDriver), then flip HM-55 partial with A4 T3 open. hbr-swiftpm's
+next codes continue the 05xx block at HBR-0529.
+
 # STATUS.md — hobereau handoff (session of 2026-12-10, thirty-ninth session)
 
 > Session thirty-nine summary: **HM-54 shipped whole in one session (slices
