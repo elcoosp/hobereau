@@ -93,6 +93,7 @@ mod libtool;
 mod linker;
 mod order;
 mod peregrine;
+mod pgrd;
 mod pin;
 mod propagate;
 mod request;
@@ -123,7 +124,17 @@ pub use ld64::Ld64Linker;
 pub use libtool::{LibtoolArchiver, libtool_argv};
 pub use linker::{LinkOutput, Linker, LinkerCaps, LinkerId};
 pub use order::{LinkOrderEdge, canonical_input_order};
-pub use peregrine::{MIN_CONTRACT_VERSION, PeregrineLinker, PgrLinkOptions};
+pub use peregrine::{
+    MIN_CONTRACT_VERSION, PeregrineLinker, PgrLinkOptions, PgrdMode, peregrine_pin_drift_check,
+};
+#[cfg(feature = "real-pgrd")]
+pub use pgrd::SocketTransport;
+pub use pgrd::{
+    BlobSource, PGRD_PROTO_VERSION, PgrdArchiveEntry, PgrdClient, PgrdDylib, PgrdFiletype,
+    PgrdFrame, PgrdHandshake, PgrdIcf, PgrdImage, PgrdImageBody, PgrdInputEntry, PgrdLinkConfig,
+    PgrdLinkRequest, PgrdRelinkOutcome, PgrdSymbolPattern, PgrdTag, PgrdTile, PgrdTransport,
+    PgrdUndefinedPolicy, ResidentOutcome, ScriptedTransport, VecBlobSource, content_hash, hex,
+};
 pub use pin::PeregrinePin;
 pub use propagate::{StaticLibDeclarations, propagate_static_lib_declarations};
 pub use request::{
