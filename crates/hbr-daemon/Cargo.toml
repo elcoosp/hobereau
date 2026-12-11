@@ -1,0 +1,36 @@
+[package]
+name = "hbr-daemon"
+description = "The resident hobereaud: warm per-repo state over protocol v1 (length-prefixed serde frames on a 0700 unix socket), auto-spawn, idle exit, single-instance lock and the transparent-restart client"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hbr-diag = { path = "../hbr-diag" }
+hbr-events = { path = "../hbr-events" }
+hbr-exec = { path = "../hbr-exec" }
+hbr-fs = { path = "../hbr-fs" }
+hbr-model = { path = "../hbr-model" }
+hbr-toolchain = { path = "../hbr-toolchain" }
+rustix = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+tempfile = "3"
+
+[[bin]]
+name = "hobereaud"
+path = "src/bin/hobereaud.rs"
+
+[[bench]]
+name = "roundtrip"
+harness = false
