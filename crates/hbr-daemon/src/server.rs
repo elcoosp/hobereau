@@ -14,6 +14,7 @@ use hbr_exec::{RealDriver, ToolRequest, spawn_streaming};
 
 use crate::env::DaemonEnv;
 use crate::error::DaemonError;
+use crate::fingerprint::{EnvWhitelist, FastPathVerdict};
 use crate::proto::{BuildRequest, ClientFrame, ServerFrame};
 use crate::runtime::{InstanceLock, check_peer, clean_exit_files, owner_uid, prepare_runtime_dir};
 use crate::state::{ProbeOutcome, StateMap};
@@ -376,6 +377,54 @@ fn status_document(shared: &DaemonShared, config: &DaemonConfig) -> serde_json::
     })
 }
 
+/// HM-58 A1: the warm fast-path consult. Returns the `UpToDate` frame on a
+/// hit (zero stat calls, zero build child), or `None` on a miss, a cold
+/// entry (no warm state yet) or the `HBR_NO_FAST_PATH` paranoid bypass.
+fn consult_fast_path(
+    root: &Path,
+    request: &BuildRequest,
+    shared: &DaemonShared,
+) -> Option<ServerFrame> {
+    if shared.env.no_fast_path {
+        return None;
+    }
+    let env_whitelist = EnvWhitelist::default_build();
+    let verdict = {
+        let mut map = shared.state.lock().expect("the state mutex holds");
+        map.entry_warm(root)
+            .map(|entry| entry.fast_path(&env_whitelist, &request.env))
+    };
+    let FastPathVerdict::UpToDate { fingerprint } = verdict? else {
+        return None;
+    };
+    shared
+        .logs
+        .lock()
+        .expect("the log mutex holds")
+        .push(format!(
+            "build host: up-to-date fast path hit (fingerprint={})",
+            fingerprint.to_hex()
+        ));
+    Some(ServerFrame::UpToDate {
+        fingerprint: fingerprint.to_hex(),
+    })
+}
+
+/// HM-58 A1: records the post-revalidation fingerprint so the next
+/// no-change consult hits. Runs after `update_warm_state` (the probe may
+/// have just populated). A no-op under the `HBR_NO_FAST_PATH` paranoid
+/// bypass (a stale entry is never trusted).
+fn record_post_build_fingerprint(root: &Path, request: &BuildRequest, shared: &DaemonShared) {
+    if shared.env.no_fast_path {
+        return;
+    }
+    let env_whitelist = EnvWhitelist::default_build();
+    let mut map = shared.state.lock().expect("the state mutex holds");
+    if let Some(entry) = map.entry_warm(root) {
+        let _ = entry.fast_path(&env_whitelist, &request.env);
+    }
+}
+
 /// Hosts one build: re-validates the warm state for the request's cwd,
 /// spawns the build child through the streaming spawn seam, forwards its
 /// stderr lines live as `Output` frames (the protocol v1 event stream) and
@@ -403,7 +452,13 @@ fn host_build(
     // the probe cache rides the client's env; a failure invalidates the
     // entry but never fails the build.
     let root = PathBuf::from(&request.cwd);
+    // HM-58 A1: the warm fast path (zero stat calls, zero build child on a
+    // hit). The paranoid bypass (`HBR_NO_FAST_PATH`) skips it entirely.
+    if let Some(frame) = consult_fast_path(&root, request, shared) {
+        return frame;
+    }
     update_warm_state(&root, request, shared);
+    record_post_build_fingerprint(&root, request, shared);
     // The build child: the same binary the client ran, the client's argv
     // tail, the client's env plus the no-daemon guard, the client's cwd.
     let child_exe = match resolve_build_exe() {
@@ -606,5 +661,116 @@ fn refusal_frame(error: &DaemonError) -> ServerFrame {
         code: diagnostic.code().raw(),
         message: diagnostic.message().to_owned(),
         remediation: diagnostic.remediation().to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fingerprint::{EnvWhitelist, FastPathVerdict};
+    use std::collections::BTreeMap;
+
+    /// HM-58 A1 wiring: `host_build` consults the warm fast path before
+    /// the slow path. A warm entry whose fingerprint is recorded (no
+    /// watcher events since the last build) answers `ServerFrame::UpToDate`
+    /// — zero stat calls during the consult and no build child spawned
+    /// (`counters.last_exit` stays `None`).
+    #[test]
+    fn host_build_consults_the_warm_fast_path() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path();
+        std::fs::write(root.join("hobereau.toml"), "name = \"wire\"\n").expect("config");
+        let shared = DaemonShared::new(DaemonEnv::default(), 1024 * 1024);
+        let env_wl = EnvWhitelist::default_build();
+        let request_env = BTreeMap::new();
+        // Warm + pre-record the fingerprint (Miss then UpToDate) so the
+        // consult below hits the fast path.
+        let warmed = {
+            let mut map = shared.state.lock().expect("the state mutex holds");
+            let entry = map.entry(root).expect("the warm entry revalidates");
+            assert!(
+                matches!(
+                    entry.fast_path(&env_wl, &request_env),
+                    FastPathVerdict::Miss { .. }
+                ),
+                "the first consult is a miss"
+            );
+            assert!(
+                matches!(
+                    entry.fast_path(&env_wl, &request_env),
+                    FastPathVerdict::UpToDate { .. }
+                ),
+                "the fast path settles"
+            );
+            entry.stat_probes()
+        };
+        assert!(warmed > 0, "warming stats the tracked files");
+        let request = BuildRequest {
+            argv_tail: vec!["build".to_owned()],
+            env: request_env.clone(),
+            cwd: root.display().to_string(),
+            timeout_secs: None,
+        };
+        let (mut writer, _reader) = UnixStream::pair().expect("the socket pair");
+        let frame = host_build(&request, &shared, &mut writer);
+        assert!(
+            matches!(frame, ServerFrame::UpToDate { .. }),
+            "host_build returns UpToDate on the warm no-change state"
+        );
+        // A1: zero stat calls during the consult (the fast path touched no
+        // file).
+        let probes = {
+            let mut map = shared.state.lock().expect("the state mutex holds");
+            map.entry_warm(root)
+                .expect("the warm entry exists")
+                .stat_probes()
+        };
+        assert_eq!(
+            probes, warmed,
+            "the fast-path consult performed zero stat calls"
+        );
+        // No build child spawned (the slow path never ran).
+        let counters = shared.counters.lock().expect("the counter mutex holds");
+        assert_eq!(counters.hosted, 1, "the consult counts as hosted");
+        assert!(
+            counters.last_exit.is_none(),
+            "no build child spawned on the fast path"
+        );
+    }
+
+    /// HM-58 A1 risk mitigation: the paranoid bypass (`HBR_NO_FAST_PATH`)
+    /// skips the warm fast path entirely. Even with a recorded fingerprint
+    /// (a warm entry that would otherwise hit), `host_build` does NOT
+    /// return `UpToDate` — it falls through to the slow path (here the
+    /// build-child resolution fails honestly with `HBR-1806` because the
+    /// test binary has no `hobereau` sibling; the point is no fast path).
+    #[test]
+    fn host_build_paranoid_bypass_skips_the_fast_path() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path();
+        std::fs::write(root.join("hobereau.toml"), "name = \"paranoid\"\n").expect("config");
+        let mut shared = DaemonShared::new(DaemonEnv::default(), 1024 * 1024);
+        shared.env.no_fast_path = true;
+        let env_wl = EnvWhitelist::default_build();
+        let request_env = BTreeMap::new();
+        // Pre-record the fingerprint so a non-bypassed consult WOULD hit.
+        {
+            let mut map = shared.state.lock().expect("the state mutex holds");
+            let entry = map.entry(root).expect("the warm entry revalidates");
+            let _ = entry.fast_path(&env_wl, &request_env);
+            let _ = entry.fast_path(&env_wl, &request_env);
+        }
+        let request = BuildRequest {
+            argv_tail: vec!["build".to_owned()],
+            env: request_env.clone(),
+            cwd: root.display().to_string(),
+            timeout_secs: None,
+        };
+        let (mut writer, _reader) = UnixStream::pair().expect("the socket pair");
+        let frame = host_build(&request, &shared, &mut writer);
+        assert!(
+            !matches!(frame, ServerFrame::UpToDate { .. }),
+            "the paranoid bypass never serves an up-to-date fast path"
+        );
     }
 }
