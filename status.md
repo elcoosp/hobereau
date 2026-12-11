@@ -1,4 +1,149 @@
-# STATUS.md — hobereau handoff (session of 2026-12-11, forty-third session)
+# STATUS.md — hobereau handoff (session of 2026-12-11, forty-fourth session)
+
+> Session forty-four summary: **HM-58 (`noop_fastpath`) shipped whole in
+> one session (slices a/b/c — the `BuildFingerprint` + the warm-daemon
+> O(1) fast path (A1: zero stat calls when the watcher has delivered no
+> events, the `stat_probes` syscall counter seam, the `Invalidation`→state
+> generation bump, `host_build`→`ServerFrame::UpToDate`→client→`consult_build`
+> wiring, the `HBR_NO_FAST_PATH` paranoid bypass), the cold-CLI
+> `ColdFastPath` (A2: the parallel stat pass over the tracked files, the
+> `StatCache::rehashes`-delta-==-0 zero-content-hashing proof, the
+> `UpToDate`⇒skip-scheduler⇒zero-tool-invocations contract), the
+> `LoweredModelCache<V>` in hbr-graph (A3: keyed by the real project file
+> digests, invalidated by exactly its deps), `examples/noop_demo.rs`,
+> `benches/noop.rs`, `docs/daemon.md` HM-58 section) — status done.**
+
+**HM-58 `noop_fastpath`** (`milestones/HM-58.md`, `crates: [hbr-daemon,
+hbr-graph]`, `depends_on: [HM-57, HM-15]` — re-verified IN CODE: HM-57 via
+`crates/hbr-daemon/src/watch.rs:107 pub trait EventSource` + `:423 pub
+struct Watcher` and `:300 Invalidation::apply` (the seam the fast path's
+state-generation bump rides); HM-15 via `crates/hbr-graph/src/schedule.rs`
+the `Scheduler` early-cutoff (`:1636 early cutoff holds by`) +
+`crates/hbr-graph/src/cache.rs:133 CacheProvider` (the cold fast path's
+zero-tool-invocations premise). Spot-checks (random done rows): HM-20 via
+`crates/hbr-model/src/config.rs:665 config_json_schema` +
+`manifest.rs:410 config_entries`; HM-30 via `crates/hbr-cli/src/cli.rs:38
+pub struct Cli` + `:293 run_argv` — both pass. PHASE 0 was a **no-op**:
+all 129 `status:` lines grepped; the ratchet stands through HM-57 (the
+prior session's HM-07..38 + HM-39/40/42/55 T2 flips hold; no
+done-in-code/todo-status drift).
+
+**Slice a — the warm-daemon fast path + A1** (TDD red-first: the
+`hm58_pins.rs` acceptance comments quote each pin verbatim): the new
+`crates/hbr-daemon/src/fingerprint.rs` — `EnvWhitelist` (the build-affecting
+env keys: `DEVELOPER_DIR`/`SDKROOT`/`TOOLCHAINS`/`HOME`/`PATH`/`HBR_NO_DAEMON`,
+sorted+deduped, `digest_of` over the request env), `FingerprintInput` +
+`BuildFingerprint::of` (BLAKE3 over the domain tag `hm58-fingerprint-v1` +
+state generation + toolchain fingerprint + manifest digests + env digest),
+`FastPathVerdict::UpToDate`/`Miss`; `RepoState` gains `state_generation` +
+`stat_probes` (the syscall counter, bumped only in `revalidate`/the
+per-token invalidation path) + `last_fingerprint` + `fast_path` (zero-stat,
+compares to the last-recorded fingerprint) + `bump_generation` + a
+`ProbeOutcome::toolchain_fingerprint` (the O(1) layout identity, NOT the
+HM-39 tree hash) + `StateMap::entry_warm` (the non-revalidating warm
+access the fast path needs since `entry()` revalidates every call);
+`Invalidation::apply` bumps the generation (every event busts the fast
+path) + `Invalidation::full_rescan()`/`tokens()` ctors; `host_build`
+consults the fast path → `ServerFrame::UpToDate { fingerprint }` (zero
+stats, zero build child) and records the post-revalidate fingerprint on
+the slow path; `proto.rs` `ServerFrame::UpToDate`, `client.rs`
+`BuildOutcome::UpToDate` (the exchange loop arm), `cli/daemon.rs`
+`consult_build` returns `Some(0)`. Pins: A1
+`a1_warm_daemon_no_change_zero_stat_calls` (the `stat_probes` delta == 0
+on the no-change consult) + `a1_watcher_invalidation_busts_then_settles`
++ `a1_changed_env_whitelist_busts` + `a1_manifest_digest_change_busts`
+(the FENCE equivalence gates) + the `server::tests::
+host_build_consults_the_warm_fast_path` wiring pin (returns UpToDate, no
+child spawned, `last_exit` stays None) + `host_build_paranoid_bypass_
+skips_the_fast_path`.
+
+**Slice b — the cold-CLI fast path + A2 + A3**: `crates/hbr-daemon/src/
+cold_path.rs` — `ColdFastPath` (the parallel stat pass over `TRACKED_FILES`
+via `std::thread::scope`, reusing the same `BuildFingerprint` with
+state_generation pinned 0 — the manifest digests carry the no-change
+signal), `ColdVerdict::UpToDate`/`Miss`, `record`/`consult`; A2 pin
+`a2_cold_no_change_zero_tools_and_zero_hashing` (the `StatCache::rehashes`
+delta == 0 — zero content hashing — and `UpToDate` ⇒ the CLI skips the
+scheduler ⇒ zero `Event::ToolExec` journal entries) + the changed-file
+and changed-env bust corollaries; `crates/hbr-graph/src/model_cache.rs` —
+`ProjectDigests` (keyed by the real `StatCache` digests via `of`) +
+`LoweredModelCache<V>` (generic over the lowered artifact) +
+`CacheVerdict::Hit`/`Miss`; A3 pin
+`a3_lowered_model_cache_invalidated_by_exactly_its_deps` (same key+settings
+→ hit; a dependent file or settings change → miss; a non-keyed file → hit;
+a removed dependent → miss) + the recovery corollary.
+
+**Slice c — example/bench/docs/bypass/A4**: `examples/noop_demo.rs`
+(runnable demo, exit 0 — A1 `stat_probes` delta 0, A2 `rehashes` delta 0,
+A3 cache hit, the shared `BuildFingerprint` hex), `benches/noop.rs`
+(`noop_fastpath/warm_daemon_hit` **[501 ns 504 ns 508 ns]**,
+`noop_fastpath/cold_cli_hit` **[81.9 µs 84.8 µs 87.1 µs]**, sample_size(10)),
+`docs/daemon.md` "No-change fast path (HM-58)" section + the
+`HBR_NO_FAST_PATH` env knob (A.11, the paranoid bypass the milestone's
+risk row names), `env.rs` `no_fast_path` field + parsing + tests. A4
+(`a4_perf_gate_budgets_recorded_and_checked_once_hm65_lands`, `#[ignore]`):
+the budgets ARE recorded in this block (the ledger of record); the perf
+gate that checks them is HM-65, not yet landed.
+
+**Drift**: (1) the status.md forty-three handoff block said HM-58's
+`depends_on` was `[HM-57, HM-39, HM-40]`; the milestone file's authoritative
+`depends_on` is `[HM-57, HM-15]` (C.8: not edited) — HM-39/40 hold only
+hardware-gated T3 halves (blocked-external, skipped); (2) HM-58 adds NO
+new registry diagnostics — the fast paths are success-path optimizations;
+stat failures reuse `HBR-1807` StateInvalid; the fingerprint computation
+is infallible (the prior session's "HBR-1811..1899" was an expectation,
+not a commitment); (3) the cold-CLI fast path is a library noun
+(`ColdFastPath`) exercised by T2 pins over the real `StatCache` + the
+example, NOT yet wired into the CLI build command's persisted
+`StatCache`/last-build record (the deeper pipeline integration that would
+let `cargo build` serve `up to date` from disk is the next-session
+follow-up, reported not done); (4) the macOS `FSEvents` watch path is T3
+(HM-57's territory); the real toolchain probe needs Xcode (absent in the
+sandbox) — the fingerprint uses the `<unprobed>` marker, stable across
+consults, so the fast path is correct without it.
+
+**Gates (verified this session)**: `cargo xtask gates` G0–G7 green; the
+allow/expect grep over `crates/` = 0 matches; `cargo test -p hbr-daemon
+--lib --test hm58_pins --test hm58_cold_path` 32/32 passed (25 lib + 4 A1
++ 3 A2; A4 ignored); `cargo test -p hbr-graph --test hm58_model_cache`
+2/2 passed; `cargo test -p hbr-daemon --test hm57_pins --test
+hm57_watch_loop` 9/9 (no HM-57 regression from the `Invalidation::apply`
+generation bump); `cargo bench -p hbr-daemon --bench noop` records the
+numbers above; `cargo run -p hbr-daemon --example noop_demo` exit 0. Build
+env: rustup/rustc 1.99.1 (re-installed in this recycled sandbox;
+`rustup toolchain install 1.90` for G7), `cargo install cargo-deny
+--locked` for G4; export `PATH="$HOME/.cargo/bin:$PATH"
+CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`.
+
+**Gotchas for the next session**: (1) `StateMap::entry()` revalidates on
+EVERY call (the HM-56 P4 contract, pinned by `state::tests::
+revalidation_tracks_real_bytes`) — the fast path uses the new
+`entry_warm()` to read the warm entry without re-statting, never `entry()`;
+(2) the `StatCache`'s racy-window (1 s default, `is_settled` requires
+`recorded_at - mtime > window`) re-hashes a freshly-written file — the A2
+pin and the bench set the file's mtime 60 s into the past (a persisted
+cache's entry is settled); a real persisted `StatCache` carries that
+settled entry across builds; (3) `BuildFingerprint` lives in hbr-daemon
+(NOT hbr-fs) — hbr-graph does not depend on hbr-daemon, so A3's
+`LoweredModelCache` keys on `ProjectDigests` (hbr-fs `Digest`s) directly,
+without the full fingerprint; the cold path reuses the fingerprint because
+both live in hbr-daemon; (4) the `host_build` bypass test relies on
+`resolve_build_exe` returning `Err(HBR-1806)` for a test binary (no
+`hobereau` sibling) — if the workspace built `hobereau` beside the test
+deps, the spawn path would fire (the test asserts `!UpToDate`, robust
+either way); (5) the `ServerFrame::UpToDate` variant is additive to
+protocol v1 (serde `tag`-based) — the client exchange loop and the CLI
+consult handle it, but a v1 peer built before HM-58 would not send it (the
+restart dance handles a version skew).
+
+**Where the next session should start**: HM-59 (the next todo row after
+HM-58; read `milestones/HM-59.md` fully and re-verify its `depends_on` in
+code). The HM-58 follow-up — wiring the `ColdFastPath` into the CLI build
+command over a persisted `StatCache` + last-build record so `cargo build`
+serves `up to date` from disk — is the natural next increment if HM-59's
+deps are not yet done.
+
+
 
 > Session forty-three summary: **HM-57 shipped whole in one session (slices
 > a/b/c — the `EventSource` trait with the real `NotifySource` (notify 6.1.1,
