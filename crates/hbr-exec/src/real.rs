@@ -201,21 +201,21 @@ type SpawnParts = (
 /// One captured stream: the in-memory prefix, the spill file (when one was
 /// needed and configured) and the capture failure, if any.
 #[derive(Debug, Default)]
-struct CapturedStream {
-    bytes: Vec<u8>,
-    spill: Option<PathBuf>,
-    error: Option<String>,
+pub(crate) struct CapturedStream {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) spill: Option<PathBuf>,
+    pub(crate) error: Option<String>,
 }
 
 /// Computes the time left to `deadline`; a fired deadline waits zero.
-fn remaining(deadline: Instant) -> Duration {
+pub(crate) fn remaining(deadline: Instant) -> Duration {
     deadline
         .checked_duration_since(Instant::now())
         .unwrap_or(Duration::ZERO)
 }
 
 /// Maps a reaping-channel failure to the spawn diagnostic.
-fn reap_disconnected(pid: u32) -> Diagnostic {
+pub(crate) fn reap_disconnected(pid: u32) -> Diagnostic {
     ExecError::Spawn {
         tool: format!("pid {pid}"),
         detail: "the run's waiter thread disappeared before the status was reaped".to_owned(),
@@ -224,7 +224,7 @@ fn reap_disconnected(pid: u32) -> Diagnostic {
 }
 
 /// Maps a waiter-thread IO failure to the spawn diagnostic.
-fn reap_io(pid: u32, error: &std::io::Error) -> Diagnostic {
+pub(crate) fn reap_io(pid: u32, error: &std::io::Error) -> Diagnostic {
     ExecError::Spawn {
         tool: format!("pid {pid}"),
         detail: format!("waiting for the child failed: {error}"),
@@ -233,7 +233,7 @@ fn reap_io(pid: u32, error: &std::io::Error) -> Diagnostic {
 }
 
 /// Sends `SIGKILL` to the whole process group led by `pid`.
-fn kill_group(pid: u32) -> Result<(), Diagnostic> {
+pub(crate) fn kill_group(pid: u32) -> Result<(), Diagnostic> {
     let raw = i32::try_from(pid).map_err(|_error| unreachable_pid(pid))?;
     let target = Pid::from_raw(raw).ok_or_else(|| unreachable_pid(pid))?;
     rustix::process::kill_process_group(target, Signal::KILL).map_err(|error| {
@@ -270,7 +270,7 @@ fn unreachable_pid(pid: u32) -> Diagnostic {
 
 /// Collects one captured stream, killing the group (`pid` leads it) to
 /// close grandchild-held pipes when a deadline is present and fires.
-fn collect_stream(
+pub(crate) fn collect_stream(
     rx: Option<mpsc::Receiver<CapturedStream>>,
     deadline: Option<Instant>,
     pid: u32,
@@ -294,7 +294,7 @@ fn collect_stream(
 }
 
 /// Assembles the response from the reaped status and both streams.
-fn assemble(
+pub(crate) fn assemble(
     status: ExitStatus,
     stdout: CapturedStream,
     stderr: CapturedStream,
@@ -428,7 +428,7 @@ fn drain_stderr(pipe: Option<ChildStderr>, req: &ToolRequest) -> mpsc::Receiver<
 
 /// The generic drain: reads until EOF, keeps the capped prefix, spills the
 /// remainder into `<spill_dir>/<tag>.{stdout|stderr}.spill`.
-fn drain<R: Read + Send + 'static>(
+pub(crate) fn drain<R: Read + Send + 'static>(
     pipe: Option<R>,
     cap: usize,
     tag: &str,
@@ -539,7 +539,7 @@ fn spill(
 
 /// The spill file stem: the request tag with non-alphanumerics flattened,
 /// so the name is stable and filesystem-safe.
-fn spill_stem(tag: &str) -> String {
+pub(crate) fn spill_stem(tag: &str) -> String {
     tag.chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect()
