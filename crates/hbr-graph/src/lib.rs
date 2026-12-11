@@ -37,6 +37,8 @@ mod resources;
 mod schedule;
 mod state;
 
+pub mod model_cache;
+
 pub use action::{
     Action, ActionId, ActionInput, ActionKind, ActionOutput, ActionWeight, ExecCtx, OutputSlot,
 };
@@ -50,6 +52,7 @@ pub use manifest::{
     DEFAULT_MANIFEST_BOUND, DISCOVERED_MANIFEST_SCHEMA_VERSION, DiscoveredManifest, ManifestInput,
     ManifestStore,
 };
+pub use model_cache::{CacheVerdict, LoweredModelCache, ProjectDigests};
 pub use plan::{plan_dot, plan_json};
 pub use resources::ResourcePool;
 pub use schedule::{FailurePolicy, ResolveReport, RunReport, Scheduler};
