@@ -1602,6 +1602,26 @@ crate = "hbr-daemon"
 message = "daemon unavailable: {detail}"
 remediation = "check the runtime directory or run the build in-process"
 
+# HM-57 (hbr-daemon II): the file-watcher diagnostics continue the 18xx
+# block. Overflow is a signal, not a refusal: the watcher forces a full
+# stat revalidation and never serves a stale build (A1). The watch-failed
+# refusal covers a watcher that cannot start (the kernel watch limit, a
+# missing root); the client falls back to the in-process build.
+
+[[diag]]
+code = "HBR-1809"
+name = "daemon_watch_overflow"
+crate = "hbr-daemon"
+message = "watcher overflow or dropped events: a full stat revalidation is forced, never a stale build"
+remediation = "the watcher revalidates against disk automatically; no action needed unless the build is slow"
+
+[[diag]]
+code = "HBR-1810"
+name = "daemon_watch_failed"
+crate = "hbr-daemon"
+message = "watcher could not watch the repo: {detail}"
+remediation = "raise the kernel inotify watch limit, or run the build without --watch"
+
 [[diag]]
 code = "HBR-2801"
 name = "script_denied"
