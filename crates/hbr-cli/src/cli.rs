@@ -185,6 +185,30 @@ enum Command {
         #[arg(long, value_name = "PATH")]
         oracle: Option<String>,
     },
+    /// The resident daemon surface (HM-56, A.11 v0.3): `status` prints the
+    /// `daemon-status-v1` document, `stop` asks the daemon to exit and
+    /// `logs` serves the lifecycle ring.
+    Daemon {
+        /// The daemon operation.
+        #[command(subcommand)]
+        command: DaemonCommand,
+    },
+}
+
+/// The HM-56 daemon operations (A.11 v0.3 surface, additive).
+#[derive(Subcommand)]
+enum DaemonCommand {
+    /// Print the running daemon's `daemon-status-v1` document (auto-spawns
+    /// the daemon when none is running, so the surface always answers).
+    Status,
+    /// Ask the daemon to exit cleanly (no stale socket or lock).
+    Stop,
+    /// Serve the daemon's lifecycle log ring.
+    Logs {
+        /// How many lines to serve.
+        #[arg(long, default_value_t = 50)]
+        tail: usize,
+    },
 }
 
 /// The v0.2 project selection flags (HM-55): the `xcodebuild` shape
@@ -285,28 +309,19 @@ pub fn run_argv_with_output(
     out: &mut dyn IoWrite,
     err: &mut dyn IoWrite,
 ) -> CliResult<i32> {
+    // HM-56: the auto-spawned daemon runs THIS binary with the serve env
+    // hook set — run the serve loop instead of dispatching commands. The
+    // serve process inherits the client's env map, so the knobs (socket
+    // dir, idle budget, protocol version) agree on both halves.
+    let serve_env: BTreeMap<String, String> =
+        env.cloned().unwrap_or_else(|| std::env::vars().collect());
+    if hbr_daemon::DaemonEnv::from_map(&serve_env).serve {
+        return hbr_daemon::serve_from_env(&serve_env)
+            .map_err(|error| CliError::Failure(error.diagnostic()));
+    }
     let cli = match Cli::try_parse_from(argv) {
         Ok(cli) => cli,
-        Err(clap_error) => {
-            // clap maps usage errors to 2 and help/version to 0 (A.11);
-            // help/version render on stdout, usage errors on stderr.
-            // HM-32 A2: with `--json`, `--version` swaps clap's plain
-            // rendering for the release metadata report — still exactly
-            // one JSON object on stdout (the A.11 `--json` contract).
-            if clap_error.kind() == clap::error::ErrorKind::DisplayVersion
-                && argv.contains(&"--json")
-            {
-                let _ = writeln!(out, "{}", version::version_report());
-                return Ok(0);
-            }
-            let rendered = clap_error.render().to_string();
-            if clap_error.use_stderr() {
-                let _ = writeln!(err, "{rendered}");
-            } else {
-                let _ = writeln!(out, "{rendered}");
-            }
-            return Ok(clap_error.exit_code());
-        }
+        Err(clap_error) => return Ok(render_clap_error(argv, &clap_error, out, err)),
     };
     // The --linker flag is usage-level (exit 2) before the config stage
     // resolves: the value must be one of auto | peregrine | ld64. The
@@ -329,6 +344,12 @@ pub fn run_argv_with_output(
     if let Some(code) = run_onboarding(&cli, out, err) {
         return Ok(code);
     }
+    // HM-56: the daemon surface dispatches before the pipeline stage too —
+    // `daemon status` must answer in a directory that carries no manifest.
+    if let Command::Daemon { command } = &cli.command {
+        return Ok(daemon_command_exit(&cli, command, env, out, err));
+    }
+    let driver_injected = driver.is_some();
     let (pipeline, recording) = match pipeline_from(&cli, driver, env) {
         Ok(pair) => pair,
         Err(error) => {
@@ -345,6 +366,26 @@ pub fn run_argv_with_output(
             print_commands: _,
             result_json,
         } => {
+            // HM-56 A1: a compatible daemon hosts the build; a missing or
+            // incompatible one falls back to the identical in-process
+            // build below (the consult is skipped for injected drivers —
+            // the in-process test surface owns those).
+            if !driver_injected
+                && let Some(exit) = crate::daemon::consult_build(
+                    &pipeline,
+                    &argv
+                        .iter()
+                        .skip(1)
+                        .map(|arg| (*arg).to_owned())
+                        .collect::<Vec<_>>(),
+                    out,
+                    err,
+                )
+            {
+                // The daemon-hosted stdout already rode the consult
+                // verbatim; the child mapped its own exit code.
+                return Ok(exit);
+            }
             let selected = selection.clone().into_selection();
             pipeline::build_selected(
                 &pipeline,
@@ -375,32 +416,43 @@ pub fn run_argv_with_output(
             query::show_settings(&pipeline, &selected)
         }
         // Unreachable in practice: the pre-pipeline dispatch above returned
-        // for both onboarding commands; the match stays exhaustive without
-        // inventing a panic path.
-        Command::Init { .. } | Command::ImportReport { .. } => Err(CliError::Orchestration {
-            detail: "the onboarding commands dispatch before the pipeline stage".to_owned(),
-        }),
+        // for both onboarding commands and the daemon surface; the match
+        // stays exhaustive without inventing a panic path.
+        Command::Init { .. } | Command::ImportReport { .. } | Command::Daemon { .. } => {
+            Err(CliError::Orchestration {
+                detail: "the onboarding and daemon commands dispatch before the pipeline stage"
+                    .to_owned(),
+            })
+        }
     };
     // The post-command drains: the progress buffer, the `--verbose` NDJSON
     // log and the `build --print-commands` argv lines (HM-55 slice b).
     drain_outputs(&cli, &pipeline, recording.as_ref(), err);
+    Ok(finish_result(&cli, result, out, err))
+}
+
+/// The command result tail: the verdict-driven exit code mapping (A.11
+/// "failure": verify exits 1 on an R0 regression, diff exits 1 when the
+/// artifacts differ) and the one-final-JSON emission.
+fn finish_result(
+    cli: &Cli,
+    result: CliResult<serde_json::Value>,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
     match result {
         Ok(value) => {
-            // The verdict-driven commands keep the one-final-JSON contract
-            // while their exit code mirrors the verdict (A.11 "failure"):
-            // verify exits 1 on an R0 regression (stop-ship) and diff
-            // exits 1 when the artifacts differ.
             let exit = verdict_exit(&cli.command, &value);
             if cli.json {
                 let _ = writeln!(out, "{value}");
             } else {
                 let _ = writeln!(err, "{value}");
             }
-            Ok(exit)
+            exit
         }
         Err(error) => {
             let _ = writeln!(err, "{}", error.diagnostic().message());
-            Ok(error.exit_code())
+            error.exit_code()
         }
     }
 }
@@ -444,6 +496,55 @@ fn drain_outputs(
 /// The onboarding dispatch (HM-54): `init` and `import-report` run
 /// before the pipeline stage and return their exit code directly;
 /// every other command yields `None` and falls through to the pipeline.
+/// The clap parse-failure rendering (A.11): usage errors exit 2 and
+/// help/version exit 0, help/version render on stdout, usage errors on
+/// stderr. HM-32 A2: with `--json`, `--version` swaps clap's plain
+/// rendering for the release metadata report — still exactly one JSON
+/// object on stdout (the A.11 `--json` contract).
+fn render_clap_error(
+    argv: &[&str],
+    clap_error: &clap::error::Error,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    if clap_error.kind() == clap::error::ErrorKind::DisplayVersion && argv.contains(&"--json") {
+        let _ = writeln!(out, "{}", version::version_report());
+        return 0;
+    }
+    let rendered = clap_error.render().to_string();
+    if clap_error.use_stderr() {
+        let _ = writeln!(err, "{rendered}");
+    } else {
+        let _ = writeln!(out, "{rendered}");
+    }
+    clap_error.exit_code()
+}
+
+/// The `daemon` subcommand's pre-pipeline dispatch (the A.11 v0.3
+/// surface): maps the parsed operation onto the daemon client and prints
+/// the one-final-JSON value.
+fn daemon_command_exit(
+    cli: &Cli,
+    command: &DaemonCommand,
+    env: Option<&BTreeMap<String, String>>,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    let operation = match command {
+        DaemonCommand::Status => crate::daemon::DaemonCommand::Status,
+        DaemonCommand::Stop => crate::daemon::DaemonCommand::Stop,
+        DaemonCommand::Logs { tail } => crate::daemon::DaemonCommand::Logs(*tail),
+    };
+    let env_map = env.cloned().unwrap_or_else(|| std::env::vars().collect());
+    match crate::daemon::run_daemon_command(cli.repo.as_ref(), &env_map, operation) {
+        Ok(value) => finish_value(cli, out, err, &value),
+        Err(error) => {
+            let _ = writeln!(err, "{}", error.diagnostic().message());
+            error.exit_code()
+        }
+    }
+}
+
 fn run_onboarding(cli: &Cli, out: &mut dyn IoWrite, err: &mut dyn IoWrite) -> Option<i32> {
     match &cli.command {
         Command::Init { path, force } => {
