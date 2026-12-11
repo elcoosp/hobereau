@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use hbr_diag::codes::{
     DAEMON_DAEMON_BUILD_HOST_FAILED, DAEMON_DAEMON_FRAME_INVALID, DAEMON_DAEMON_LOCK_HELD,
     DAEMON_DAEMON_PEER_REFUSED, DAEMON_DAEMON_PROTOCOL_MISMATCH, DAEMON_DAEMON_SPAWN_FAILED,
-    DAEMON_DAEMON_STATE_INVALID, DAEMON_DAEMON_UNAVAILABLE,
+    DAEMON_DAEMON_STATE_INVALID, DAEMON_DAEMON_UNAVAILABLE, DAEMON_DAEMON_WATCH_FAILED,
+    DAEMON_DAEMON_WATCH_OVERFLOW,
 };
 use hbr_diag::{Code, Diagnostic};
 
@@ -85,6 +86,13 @@ pub enum DaemonError {
     /// An unexpected IO failure on the socket or files.
     #[error("daemon io failed: {0}")]
     Io(#[from] std::io::Error),
+    /// The file watcher could not start or stalled (`HBR-1810`, HM-57). The
+    /// client falls back to the in-process build; the watch loop stops.
+    #[error("daemon watch failed: {detail}")]
+    WatchFailed {
+        /// What exactly failed.
+        detail: String,
+    },
 }
 
 impl DaemonError {
@@ -156,6 +164,25 @@ impl DaemonError {
                 format!("daemon io failed: {error}"),
                 "check the runtime directory and retry",
             ),
+            Self::WatchFailed { detail } => Diagnostic::new(
+                Code::new(DAEMON_DAEMON_WATCH_FAILED),
+                format!("watcher could not watch the repo: {detail}"),
+                "raise the kernel inotify watch limit, or run the build without --watch",
+            ),
         }
     }
+}
+
+/// The overflow / dropped-event diagnostic (HM-57 A1, `HBR-1809`). This is
+/// a signal, not a refusal: the watcher forces a full stat revalidation
+/// and never serves a stale build. The serve loop logs it through the
+/// lifecycle ring so `daemon logs` shows the rescan.
+#[must_use]
+pub fn watch_overflow_diagnostic() -> Diagnostic {
+    Diagnostic::new(
+        Code::new(DAEMON_DAEMON_WATCH_OVERFLOW),
+        "watcher overflow or dropped events: a full stat revalidation is forced, never a stale build"
+            .to_owned(),
+        "the watcher revalidates against disk automatically; no action needed unless the build is slow",
+    )
 }
