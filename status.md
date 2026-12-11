@@ -1,4 +1,150 @@
-# STATUS.md — hobereau handoff (session of 2026-12-11, forty-fourth session)
+# STATUS.md — hobereau handoff (session of 2026-12-11, forty-fifth session)
+
+> Session forty-five summary: **HM-59 (`pgrd_client`) shipped in one
+> session (slices a/b/c — the S10 spike ADR-0022 + `docs/contracts/peregrine.md`
+> + `fixtures/pgrd/` recorded frames + the `peregrine.lock` pin extension
+> (`proto_version`/`checksum`); the independent frame codec
+> `crates/hbr-link/src/pgrd.rs` (the nine pgrd tags, the `u32 LE len | u32 LE
+> tag | body` framing, SHA-256 `content_hash`, the contracted v1–v18
+> `PgrdLinkConfig`, `PgrdFrame` encode/decode, the `PgrdTransport` trait +
+> `ScriptedTransport` (T2) + the feature-gated `SocketTransport` (T3), the
+> `PgrdClient` `consult`/`relink`/`resident_or_fallback`, `BlobSource`/
+> `VecBlobSource`, `ResidentOutcome`); the registry `HBR-0729`–`HBR-0733` +
+> codegen; A1 (proto-mismatch refusal → fallback ladder, `HBR-0729`), A2
+> (warm relink byte-identical to the one-shot via recorded frames), A3 (no
+> partial output on a daemon-crash fault, atomic-rename write-through,
+> `HBR-0733`), A4 (the `hbr-cli` doctor `peregrine.lock` pin-drift warning
+> `HBR-0712` + fix), the `PgrdMode` (`-resident`/`-incremental`/
+> `-incremental-verify`) option surface, `examples/pgrd_replay.rs`,
+> `benches/pgrd.rs`, `tests/real_pgrd.rs` env-gated) — status partial
+> (T3 real-pgrd warm relink open, ADR-0022).**
+
+**HM-59 `pgrd_client`** (`milestones/HM-59.md`, `crates: [hbr-link]`,
+`depends_on: [HM-56, HM-27]` — re-verified IN CODE: HM-56 via
+`crates/hbr-daemon/src/proto.rs:15 pub const PROTO_VERSION` + `:27
+ClientFrame` + `:72 ServerFrame` + `crates/hbr-daemon/src/server.rs:134
+pub fn serve`; HM-27 via `crates/hbr-link/src/peregrine.rs:66 pub struct
+PeregrineLinker` + `:37 PgrLinkOptions` + `:110 locate` + `:29
+MIN_CONTRACT_VERSION`). Spot-checks (random done rows): HM-20 via
+`crates/hbr-model/src/config.rs:665 pub fn config_json_schema`; HM-30 via
+`crates/hbr-cli/src/cli.rs:38 pub struct Cli` + `:293 run_argv` — both
+pass. PHASE 0 was a **no-op**: all 129 `status:` lines grepped; the
+ratchet holds through HM-58 (54 done / 4 partial / 71 todo from HM-59).
+
+**Slice a — the S10 spike + the independent codec + A1** (TDD red-first:
+the `hm59_pins.rs` acceptance comments quote each pin verbatim): the new
+`docs/adr/0022-s10-pgrd-protocol-contract.md` (the spike decision: GO —
+independent codec for peregrine's stable outer skeleton + the contracted
+v1–v18 `LinkConfig` subset, hard-gated on `PROTO_VERSION = 83` and the
+`peregrine.lock` tag, fallback ladder; the v19–v83 config tail + real-pgrd
+warm relink deferred to T3), `docs/contracts/peregrine.md` (the contracted
+wire), `fixtures/pgrd/` (the recorded frames + a stamped `manifest.toml`:
+`pgr 0.22.0` / `wire v83` / binary sha256 `9a0c3e66…` / commit
+`60f1138…`), the repo-root `peregrine.lock` (`0.22.0` + `proto_version =
+83` + `checksum = 9a0c3e66…`), the `PeregrinePin` extension
+(`proto_version`/`checksum` + `matches_proto`, backwards-compatible
+`load`), the codec module (`PGRD_PROTO_VERSION = 83`, `PgrdTag` (9),
+`PgrdFiletype`/`PgrdUndefinedPolicy`/`PgrdIcf`/`PgrdSymbolPattern`,
+`PgrdInputEntry`/`PgrdArchiveEntry`/`PgrdDylib`, `PgrdLinkConfig`,
+`PgrdLinkRequest` (+ `from_link_request` lowering), `PgrdFrame` (boxed
+`Link`/`Image`), `PgrdImage`/`PgrdImageBody`/`PgrdTile`, `PgrdTransport`,
+`ScriptedTransport`, `PgrdClient::consult`, `content_hash` SHA-256,
+`hex`), the registry `HBR-0729`–`HBR-0733` + the codegen `codes.rs`. Pins:
+the recorded-frame conformance (`recorded_frames_match_the_contract_codec`,
+10 frames round-trip byte-for-byte against `fixtures/pgrd/*.hex`) + A1
+`a1_the_client_refuses_to_speak_on_proto_mismatch` (a foreign proto →
+`HBR-0729`, the client wrote `HELLO{83}` before refusing; a match speaks) +
+`the_nine_tags_round_trip_through_their_wire_u32` +
+`a_crashed_daemon_before_hello_ack_is_the_daemon_crash_fault` (`HBR-0733`).
+
+**Slice b — `relink` + A2 + A3**: `PgrdClient::relink` (handshake → `LINK`
+→ the `NEED`/`BLOB` content fetch → `IMAGE` → SHA-256 hash-verify →
+atomic-rename write-through → crash handling), `BlobSource`/`VecBlobSource`,
+`PgrdRelinkOutcome`, `drive_blob_exchange`, `reassemble` (cold bytes /
+warm tiles into a `final_size` buffer). Pins: A2
+`a2_warm_relink_output_is_byte_identical_to_the_one_shot_link` (the warm
+relink output digest == the one-shot digest, the `image_hash` verifies) +
+A3 `a3_a_daemon_crash_mid_relink_leaves_the_previous_output_intact` (a
+crashed `ScriptedTransport` after `LINK` → `HBR-0733`, the previous output
+intact, no `.pgrd-tmp` orphan).
+
+**Slice c — A4 + options + example/bench/T3 + the A1 completion**:
+`PgrdClient::resident_or_fallback`/`ResidentOutcome` (the A1 fallback API
+— a refusal returns `Fallback { reason }` = the `HBR-07xx` message the
+session journals), `PgrdMode` (`-resident`/`-incremental`/
+`-incremental-verify`) on `PgrLinkOptions`, `peregrine_pin_drift_check`
+(A4), the `hbr-cli` `doctor_check_json` (the `peregrine` doctor check →
+`HBR-0712` warn + fix on pin drift), `examples/pgrd_replay.rs` (runnable,
+fakes on Linux — warm relink byte-identity + the A1 fallback, exit 0),
+`benches/pgrd.rs` (`pgrd/link_encode`, `pgrd/link_decode`,
+`pgrd/warm_relink_handshake_exchange`, `sample_size(10)`), the
+feature-gated `real-pgrd` T3 seam (`SocketTransport` Unix socket +
+`tests/real_pgrd.rs`, env-gated `HBR_PGRD`, the warm-relink pin
+`#[ignore]`d until the contracted `LinkConfig` widens). Pins: A4
+`a4_a_peregrine_lock_mismatch_yields_a_doctor_warning_with_a_fix`
+(`HBR-0712` + the fix; a match / unpinned / unparseable → none) +
+`resident_or_fallback_returns_the_journaled_reason_on_refusal` (proto
+mismatch → `Fallback { reason }`; a match → `Linked`).
+
+**Drift**: (1) the S10 spike found peregrine's `PROTO_VERSION = 83` bumps
+per milestone (v25→v83), the churn confined to the `LinkConfig` body tail,
+and **no standalone protocol spec** under peregrine's `docs/` — the GO
+decision (ADR-0022, an ADR not a plan edit) is an independent codec for
+the stable skeleton + the contracted v1–v18 subset, hard-gated, fallback
+ladder; the T3 real-pgrd warm relink is deferred until the contracted
+subset widens (C.7, recorded not silently reconciled); (2) the contracted
+`IMAGE` body carries a `u8` branch discriminant where peregrine's wire is
+context-selected (no discriminant) — a self-describing independent-codec
+choice the T3 conformance reconciles (ADR-0022 consequence); (3) registry
+drift noted out of scope: `HBR-0725`/`0726` are declared in
+`crates/hbr-link/src/error.rs` but missing from `registry.toml` (the 07xx
+sequence jumps 0724→0727); HM-59 starts at 0729 to avoid collision — a
+future docs milestone should backfill 0725/0726; (4) the
+`LinkSession`→`PgrdClient` session-level wiring (the `auto` backend
+consulting the resident daemon when `PgrdMode.resident` is set, journaling
+`Event::Fallback`, then the one-shot ladder) is the natural next-session
+follow-up — `resident_or_fallback` is the API seam the session will call.
+
+**Gates (verified this session)**: `cargo xtask gates` G0–G7 **all green**
+(G0 `fmt --all --check`, G1 `clippy --workspace --all-targets
+--all-features` pedantic `-D warnings`, G2 `test --workspace
+--all-features`, G3 `test --workspace --benches`, G4 `cargo deny check
+licenses bans`, G5 `test --workspace --all-features r0`, G6 `doc
+--workspace --no-deps` `-D warnings`, G7 `+1.90 check --workspace
+--all-targets`); the allow/expect grep over `crates/` = 0 matches;
+`cargo test -p hbr-link --test hm59_pins` 8/8 passed; `cargo run -p
+hbr-link --example pgrd_replay` exit 0. Build env: rustup/rustc 1.99.1
+(re-installed in this recycled sandbox; `rustup toolchain install 1.90`
+for G7), `cargo install cargo-deny --locked` for G4; export
+`PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+CARGO_PROFILE_BENCH_DEBUG=0`. The 9.9G sandbox rootfs could not fit the
+full gate sequence without a `cargo clean` between heavy gates — the
+gates were re-run from clean with lean debug profiles; the criterion bench
+numbers are reported not-run for the same disk reason.
+
+**Gotchas for the next session**: (1) the `pgrd` codec's outer skeleton
+(framing, 9 tags, handshake, `NEED`/`BLOB`, SHA-256) is peregrine's own
+wire — byte-compatible for the handshake (A1 real-pgrd works); the
+`LinkConfig` body is the contracted v1–v18 subset, so a T3 real-pgrd warm
+relink needs the full v1–v83 tail widened first (ADR-0022 follow-up); (2)
+the `IMAGE` body's `u8` branch discriminant is a contracted-surface
+deviation — T3 conformance must reconcile it against peregrine's
+context-selected branch; (3) the `SocketTransport` (feature-gated
+`real-pgrd`) compiles on Linux under `--all-features` (UnixStream) but the
+test env-gates on `HBR_PGRD` (a `pgrd` Unix socket, macOS only); (4) the
+`PgrdLinkRequest` flag fields are `u8` (the wire byte), not `bool` — wire-
+faithful and clippy-`struct_excessive_bools`-clean; (5) `sha2` is the one
+new third-party dep (workspace-approved, hbr-sign already uses it) —
+justified by peregrine's SHA-256 `content_hash`.
+
+**Where the next session should start**: HM-60 (the next todo row after
+HM-59; read `milestones/HM-60.md` fully and re-verify its `depends_on`
+[HM-58, HM-59, HM-46] in code). The HM-59 follow-up — the
+`LinkSession`→`PgrdClient` session wiring (the `auto` backend consulting
+the resident daemon when `PgrdMode.resident` is set, journaling
+`Event::Fallback`, then the one-shot ladder) over a real `PgrdMode`-aware
+link — is the natural next increment if HM-60's deps are not yet done.
 
 > Session forty-four summary: **HM-58 (`noop_fastpath`) shipped whole in
 > one session (slices a/b/c — the `BuildFingerprint` + the warm-daemon
