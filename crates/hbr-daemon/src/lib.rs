@@ -47,12 +47,17 @@ pub mod proto;
 pub mod runtime;
 pub mod server;
 pub mod state;
+pub mod watch;
 
 pub use client::{BuildOutcome, spawn_binary};
 pub use env::DaemonEnv;
-pub use error::DaemonError;
+pub use error::{DaemonError, watch_overflow_diagnostic};
 pub use proto::{BuildRequest, ClientFrame, PROTO_VERSION, ServerFrame};
 pub use server::{DaemonConfig, serve};
+pub use watch::{
+    Clock, DEFAULT_DEBOUNCE, DEFAULT_FLOOD_THRESHOLD, EventSource, FakeClock, FakeEventSource,
+    Invalidation, RealClock, Watcher,
+};
 
 use std::collections::BTreeMap;
 
