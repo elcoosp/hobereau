@@ -217,6 +217,18 @@ impl PluginCapability {
     }
 }
 
+/// One `.plugin(name:, package:)` entry of a target's `plugins:` argument
+/// (HM-53): the plugin target the declaring target attaches.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PluginUsage {
+    /// The declared plugin target name (resolves within the package
+    /// unless `package` names the providing package).
+    pub name: String,
+    /// The declared `package:` reference (`nil` resolves inside the
+    /// package).
+    pub package: Option<String>,
+}
+
 /// Where a `.binaryTarget` provides its artifact from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum BinaryLocation {
@@ -356,6 +368,9 @@ pub struct TargetDecl {
     pub public_headers_path: Option<String>,
     /// The declared `pkgConfig:` name of a `.systemLibrary` target.
     pub pkg_config: Option<String>,
+    /// The declared `plugins:` attachments (HM-53): the build-tool or
+    /// command plugins the target runs, in declaration order.
+    pub plugins: Vec<PluginUsage>,
     /// The `swiftSettings:` array.
     pub swift_settings: Vec<SettingEntry>,
     /// The `cSettings:` array.
@@ -1679,6 +1694,7 @@ fn parse_target(parser: &mut ArgParser) -> Result<TargetDecl, UnsupportedReason>
         sources: Vec::new(),
         public_headers_path: None,
         pkg_config: None,
+        plugins: Vec::new(),
         swift_settings: Vec::new(),
         c_settings: Vec::new(),
         cxx_settings: Vec::new(),
@@ -1797,6 +1813,9 @@ fn parse_target_label(
         }
         "pkgConfig" => {
             decl.pkg_config = Some(parser.expect_str("the pkg-config name")?);
+        }
+        "plugins" => {
+            decl.plugins = parser.parse_array(parse_plugin_usage)?;
         }
         "swiftSettings" => {
             decl.swift_settings = parser.parse_array(parse_setting_entry)?;
@@ -1991,6 +2010,94 @@ fn parse_product_dependency(parser: &mut ArgParser) -> Result<TargetDependency, 
         )
     })?;
     Ok(TargetDependency::Product { name, package })
+}
+
+/// Parses `.plugin(name:, package:)` — one entry of a target's
+/// `plugins:` argument (HM-53). `package:` is either a string or `nil`
+/// (the in-package resolution).
+fn parse_plugin_usage(parser: &mut ArgParser) -> Result<PluginUsage, UnsupportedReason> {
+    let member = parser.expect_dot_word("a plugin usage")?;
+    if member != "plugin" {
+        return Err(unsupported(
+            current_span(parser),
+            format!("the `.{member}` plugin usage"),
+            format!("unsupported plugin usage `.{member}`"),
+        ));
+    }
+    parser.expect_punct('(', "after `.plugin`")?;
+    let mut name = None;
+    let mut package = None;
+    loop {
+        match parser.peek() {
+            None => {
+                return Err(unsupported(
+                    parser.end_span.clone(),
+                    "the `.plugin` usage",
+                    "unterminated .plugin",
+                ));
+            }
+            Some(Token {
+                kind: TokenKind::Punct(')'),
+                ..
+            }) => {
+                parser.next();
+                break;
+            }
+            Some(Token {
+                kind: TokenKind::Punct(','),
+                ..
+            }) => {
+                parser.next();
+            }
+            Some(Token {
+                kind: TokenKind::Word(label),
+                ..
+            }) => {
+                let label = label.clone();
+                parser.next();
+                parser.expect_punct(':', "after the label")?;
+                match label.as_str() {
+                    "name" => {
+                        name = Some(parser.expect_str("the plugin name")?);
+                    }
+                    "package" => {
+                        package = match parser.peek() {
+                            Some(Token {
+                                kind: TokenKind::Word(word),
+                                ..
+                            }) if word == "nil" => {
+                                parser.next();
+                                None
+                            }
+                            _ => Some(parser.expect_str("the package name")?),
+                        };
+                    }
+                    other => {
+                        return Err(unsupported(
+                            current_span(parser),
+                            format!("the `{other}` .plugin argument"),
+                            format!("unsupported .plugin argument `{other}`"),
+                        ));
+                    }
+                }
+            }
+            Some(token) => {
+                return Err(unsupported(
+                    token.span.clone(),
+                    "the `.plugin` usage",
+                    format!("expected a .plugin label, found {}", token.describe()),
+                ));
+            }
+        }
+    }
+    let name = name.ok_or_else(|| {
+        unsupported(
+            parser.end_span.clone(),
+            "the `.plugin` usage",
+            ".plugin needs name:",
+        )
+    })?;
+    Ok(PluginUsage { name, package })
 }
 
 fn parse_resource(parser: &mut ArgParser) -> Result<ResourceDecl, UnsupportedReason> {
