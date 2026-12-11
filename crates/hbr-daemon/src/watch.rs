@@ -289,6 +289,31 @@ impl Invalidation {
         self.tokens.is_empty() && !self.full_rescan
     }
 
+    /// A full-rescan invalidation (an overflow or flood): the watcher
+    /// forces a complete re-stat of the tracked files. HM-58: applying it
+    /// bumps the state generation so the warm fast path busts (never a
+    /// stale up-to-date after an overflow).
+    #[must_use]
+    pub fn full_rescan() -> Self {
+        Invalidation {
+            tokens: BTreeSet::new(),
+            full_rescan: true,
+        }
+    }
+
+    /// A per-token invalidation over the named repo-relative paths.
+    #[must_use]
+    pub fn tokens<I, S>(tokens: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        Invalidation {
+            tokens: tokens.into_iter().map(Into::into).collect(),
+            full_rescan: false,
+        }
+    }
+
     /// Applies the invalidation to a repo's warm state through the real
     /// [`hbr_fs::StatCache`] (A1: a full rescan re-stats every tracked
     /// file; a per-token invalidation re-stats the named tracked files).
@@ -298,6 +323,9 @@ impl Invalidation {
     ///
     /// [`DaemonError::StateInvalid`] when a tracked file cannot be re-read.
     pub fn apply(&self, state: &mut RepoState) -> Result<(), DaemonError> {
+        // HM-58 A1: every invalidation bumps the state generation so the
+        // warm fast path busts (a file event is never a stale up-to-date).
+        state.bump_generation();
         if self.full_rescan {
             return state.revalidate();
         }
@@ -313,6 +341,9 @@ impl Invalidation {
                 // The file vanished: revalidate drops it (the truth).
                 continue;
             }
+            // The syscall counter seam (HM-58 A1): one probe per re-statted
+            // tracked token.
+            state.stat_probes += 1;
             let token = PathToken::new(relative).map_err(|error| DaemonError::StateInvalid {
                 detail: format!("{relative} token rejected: {error}"),
             })?;
