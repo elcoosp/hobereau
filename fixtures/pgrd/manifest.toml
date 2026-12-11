@@ -1,0 +1,28 @@
+# hobereau pgrd recorded frames (HM-59, ADR-0022).
+#
+# The canonical encoding of the contracted codec's wire frames, stamped
+# with the peregrine target the capture must match. These are the
+# CONTRACTED codec's canonical bytes — authored, not captured from a real
+# pgrd (no pgrd in the Linux sandbox). A real capture is the T3
+# `real-pgrd` follow-up; the stamps below name the target.
+#
+# The conformance test (`crates/hbr-link/tests/hm59_pins.rs`) encodes each
+# contracted frame and asserts the hex matches the recorded file (or
+# rewrites them under `HBR_UPDATE_GOLDENS=1`, the established golden rule).
+
+pgr_version = "0.22.0"
+proto_version = 83
+binary_sha256 = "9a0c3e66d947a99a0b5357c946be65c014dd94f0812821b40fb0f3f5e61baf06"
+source_commit = "60f1138bced2a1e8a5e8719f1513ced013d85cc5"
+
+[frames]
+hello = "hello.hex"
+hello_ack = "hello_ack.hex"
+link = "link.hex"
+need = "need.hex"
+blob = "blob.hex"
+image_cold = "image_cold.hex"
+image_warm = "image_warm.hex"
+error = "error.hex"
+shutdown = "shutdown.hex"
+bye = "bye.hex"
