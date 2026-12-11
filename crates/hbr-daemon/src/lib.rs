@@ -41,8 +41,10 @@
 #![deny(missing_docs)]
 
 pub mod client;
+pub mod cold_path;
 pub mod env;
 pub mod error;
+pub mod fingerprint;
 pub mod proto;
 pub mod runtime;
 pub mod server;
@@ -50,8 +52,10 @@ pub mod state;
 pub mod watch;
 
 pub use client::{BuildOutcome, spawn_binary};
+pub use cold_path::{ColdFastPath, ColdVerdict};
 pub use env::DaemonEnv;
 pub use error::{DaemonError, watch_overflow_diagnostic};
+pub use fingerprint::{BuildFingerprint, EnvWhitelist, FastPathVerdict, FingerprintInput};
 pub use proto::{BuildRequest, ClientFrame, PROTO_VERSION, ServerFrame};
 pub use server::{DaemonConfig, serve};
 pub use watch::{
