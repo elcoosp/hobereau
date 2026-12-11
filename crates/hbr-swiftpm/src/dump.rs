@@ -18,8 +18,8 @@ use serde::Deserialize;
 use crate::error::{SwiftpmError, SwiftpmResult};
 use crate::manifest::{
     BinaryLocation, DependencyDecl, DependencyRequirementKind, PackageManifest, PlatformDecl,
-    PluginCapability, ProductDecl, ProductKind, ResourceDecl, ResourceRule, TargetDecl,
-    TargetDependency, TargetKind,
+    PluginCapability, PluginUsage, ProductDecl, ProductKind, ResourceDecl, ResourceRule,
+    TargetDecl, TargetDependency, TargetKind,
 };
 
 /// The BLAKE3 hex digest of the manifest text — half of the
@@ -264,6 +264,18 @@ pub struct DescriptionTarget {
     /// The `pkgConfig:` name of a system-library target.
     #[serde(rename = "pkgConfig")]
     pub pkg_config: Option<String>,
+    /// The `plugins:` attachments of the dumped target (HM-53).
+    pub plugins: Vec<DescriptionPluginUsage>,
+}
+
+/// One `plugins:` attachment of a dumped target: the plugin target name
+/// and the optional providing package (HM-53).
+#[derive(Clone, Debug, Deserialize)]
+pub struct DescriptionPluginUsage {
+    /// The plugin target name.
+    pub name: String,
+    /// The declared `package:` reference.
+    pub package: Option<String>,
 }
 
 /// One dependency entry of a dumped target (the `dump-package` untagged
@@ -540,6 +552,14 @@ fn target_from_dump(target: DescriptionTarget) -> SwiftpmResult<TargetDecl> {
         sources: target.sources.unwrap_or_default(),
         public_headers_path: target.public_headers_path,
         pkg_config: target.pkg_config,
+        plugins: target
+            .plugins
+            .into_iter()
+            .map(|usage| PluginUsage {
+                name: usage.name,
+                package: usage.package,
+            })
+            .collect(),
         swift_settings: Vec::new(),
         c_settings: Vec::new(),
         cxx_settings: Vec::new(),
