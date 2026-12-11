@@ -58,6 +58,9 @@ start.
 - `HBR_DAEMON_PROTOCOL_VERSION` — pin the protocol version (rollback).
 - `HBR_DAEMON_MEMORY_CAP` — warm-state compaction cap in bytes (default
   256 MiB).
+- `HBR_NO_FAST_PATH` — paranoid bypass: skip the no-change fast path and
+  always re-validate plus re-host the build child (HM-58; audit a suspected
+  stale up-to-date).
 
 ## File watching (`build --watch`, HM-57)
 
@@ -80,8 +83,39 @@ watch loop owns the rebuild decision). A watcher that cannot start (the
 kernel inotify watch limit, a missing root) is the typed `HBR-1810`; run
 the build without `--watch` instead.
 
+## No-change fast path (HM-58)
+
+A no-change rebuild is near-instant. The daemon holds a build fingerprint
+over four inputs the plan names — the watcher's state generation, the
+toolchain fingerprint, the manifest/config digests and the env whitelist —
+and answers `up to date` in O(1) when the fingerprint matches the
+last-recorded one and the watcher has delivered no events since. The
+consult stats nothing and spawns no build child: the client sees a no-op
+exit 0 and the matching fingerprint echoed on stderr.
+
+The fingerprint is the equivalence gate. A watcher invalidation bumps the
+state generation (the `Invalidation` seam), a manifest re-validation that
+sees new bytes changes a digest, and a changed whitelisted env value
+(`DEVELOPER_DIR`, `SDKROOT`, …) changes the env digest — each busts the
+fingerprint and forces a real build, never a stale up-to-date. The
+`HBR_NO_FAST_PATH=1` paranoid bypass skips the fast path entirely (always
+re-validate and re-host the build child) so an operator can audit a
+suspected stale answer.
+
+The cold-CLI path (no daemon) does the same: a parallel stat pass over the
+tracked project files computes the fingerprint and compares it to the
+last-build record; on a match the scheduler is skipped — zero tool
+invocations and zero content hashing (the `StatCache`'s `rehashes` is
+unchanged because the `(mtime, size, inode, dev)` tuples match the cached
+entries). A lowered-model cache keyed by the project file digests skips
+re-parsing `Package.swift` / `project.pbxproj` on a no-change rebuild,
+invalidated by exactly the files and settings the lowered artifact depends
+on.
+
 ## What comes next
 
-The no-change fast path that serves `up to date` from the warm state
-(HM-58) — the daemon's state map and compaction, plus the HM-57 watcher,
-are the foundation it builds on.
+The perf gate that checks the no-op budget against the ledger (HM-65) and
+the deeper cold-CLI pipeline integration (a persisted `StatCache` and
+last-build record so the cold fast path serves `up to date` from disk, not
+just from a warm in-process cache) — the HM-58 fast-path nouns and their
+pins are the foundation those build on.
