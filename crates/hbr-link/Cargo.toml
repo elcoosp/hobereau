@@ -24,6 +24,7 @@ hbr-graph = { path = "../hbr-graph" }
 hbr-toolchain = { path = "../hbr-toolchain" }
 object = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
@@ -42,6 +43,17 @@ corpus = []
 # binary — the cross-host tool evidence lane (no Xcode, Linux CI).
 real-pgr = []
 
+# The REAL pgrd resident-daemon ratchet (HM-59): the integration test that
+# locates a resident `pgrd` via `HBR_PGRD` (macOS only) and runs the
+# handshake + warm relink against the real daemon — the T3 conformance
+# gate for the independent codec (ADR-0022; not-run in the Linux sandbox,
+# wired to macOS CI). `#[ignore]`d and env-gated like `real-pgr`.
+real-pgrd = []
+
 [[bench]]
 name = "link"
+harness = false
+
+[[bench]]
+name = "pgrd"
 harness = false
