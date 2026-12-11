@@ -1,3 +1,128 @@
+# STATUS.md — hobereau handoff (session of 2026-12-11, forty-third session)
+
+> Session forty-three summary: **HM-57 shipped whole in one session (slices
+> a/b/c — the `EventSource` trait with the real `NotifySource` (notify 6.1.1,
+> inotify on Linux) and the `FakeEventSource` (A1/A2/A3 fake source), the
+> debouncing/coalescing `Watcher` (A1 overflow→full-rescan through the real
+> `RepoState::revalidate`, A2 atomic-save one-invalidation, A3 burst
+> coalesce, branch-switch flood threshold→rescan), the `WatchLoop` +
+> `BuildRunner` trait + `FakeBuildRunner` (A4 cancel+restart) + the real
+> `SubprocessBuildRunner` (the `hobereau` child via `hbr-exec::spawn_streaming`,
+> cancelled via `hbr_exec::kill_process_group`), the CLI `build --watch`
+> wiring, `examples/watch_fake.rs`, `benches/watch.rs`, `docs/daemon.md`
+> watch section, registry HBR-1809/1810) — status done.**
+
+**HM-57 `watch`** (`milestones/HM-57.md`, `crates: [hbr-daemon]`,
+`depends_on: [HM-56, HM-04]` — re-verified IN CODE: HM-56 via
+`crates/hbr-daemon/src/server.rs::serve` (the serve loop + `StateMap` the
+watcher rides) and `crates/hbr-daemon/src/state.rs:273 pub struct StatCache`
+re-export through `RepoState`; HM-04 via `crates/hbr-fs/src/stat_cache.rs`
+`pub struct StatCache` + `digest(root, token)`. Spot-checks (random done
+rows): HM-11 via `crates/hbr-events/src/journal.rs:178 pub struct Journal`
++ `:195 pub fn open`; HM-05 via `crates/hbr-fs/src/walk.rs:16 use
+ignore::WalkBuilder` + `:26 pub struct WalkOptions` — both pass. PHASE 0
+was a **no-op**: all `status:` lines grepped; the ratchet stands through
+HM-57 (no done-in-code/todo-status drift).
+
+**Slice a — the watcher core + A1/A2/A3** (TDD red-first: the
+`hm57_pins.rs` acceptance comments quote each pin verbatim): the new
+`crates/hbr-daemon/src/watch.rs` module — `EventSource` trait (the daemon's
+own seam, not a `notify` mirror: `notify` is consumed inside
+`NotifySource`), `RawEvent`/`RawEventKind`/`SourceEvent` (overflow is a
+signal, never an error), the production `NotifySource` over
+`notify::RecommendedWatcher` (real `inotify_add_watch` on Linux, `FSEvents`
+on macOS), the scripted `FakeEventSource` (A1/A2/A3 "fake event source"),
+`IgnoreRule` + `default_ignore` (editor temps `.tmp/.swp/.swo/.swn/~`,
+`build/`, `.hobereau/`, `target/`, `.git/`), `Invalidation::apply` over the
+real `StatCache` (full_rescan → `RepoState::revalidate`; per-token →
+re-stat the tracked file), the `Watcher` (trailing debounce, flood
+threshold→full rescan, overflow emits immediately — never a stale build).
+Pins: A1 `a1_overflow_forces_full_revalidation_never_stale` (overflow →
+full rescan → the changed digest is caught, never the stale one); A2
+`a2_atomic_save_produces_one_invalidation_for_target` (temp ignored,
+rename-over → exactly one invalidation for `foo.swift`); A3
+`a3_burst_coalesces_into_one_rebuild_trigger` (10 events → one trigger);
+plus the real-inotify T2 `notify_source_surfaces_real_inotify_event` +
+`notify_source_plus_watcher_coalesces_real_burst` (real kernel events on
+Linux) and the `flood_past_threshold_collapses_to_full_rescan` unit pin.
+
+**Slice b — the watch loop + A4 + CLI `--watch`**: the `WatchLoop`
+(`run(max_restarts)` for the A4 pin, `run_persistent` for the CLI noun:
+build → watch-during-build → on a relevant invalidation cancel+restart →
+idle-watch → rebuild, until a build fails), the `BuildRunner`/`BuildHandle`
+traits, the `FakeBuildRunner`/`FakeBuildStep` (T2 — first build in-flight
+and cancellable, second completes), the real `SubprocessBuildRunner`
+(spawns `hobereau <argv tail>` with `HBR_NO_DAEMON=1` through
+`hbr_exec::spawn_streaming`, cancels via `hbr_exec::kill_process_group` —
+the sanctioned HM-07 kill site). Pin A4
+`a4_watch_cancels_in_flight_build_and_restarts` (2 starts, 1 cancel, final
+completed) + `watch_loop_without_change_settles_without_restart` (negative)
++ `watch_loop_overflow_cancels_and_restarts` (A1 carried into the loop).
+The CLI `build --watch` flag (`cli.rs::Command::Build { watch, .. }`) wires
+to `run_build_watch` → `NotifySource` + `SubprocessBuildRunner` +
+`run_persistent` over the canonicalized repo root.
+
+**Slice c — example/bench/docs/registry**: `examples/watch_fake.rs`
+(runnable demo, fakes on Linux — exit 0, 2 starts/1 cancel/final
+completed), `benches/watch.rs` (`watch_coalesce/burst_1000` **[524 µs 528
+µs 535 µs]** sample_size(20); `watch_coalesce/overflow_immediate` **[304 ns
+307 ns 310 ns]** — the overflow emits immediately), `docs/daemon.md` "File
+watching (`build --watch`, HM-57)" section. Registry HBR-1809
+(`daemon_watch_overflow`) + HBR-1810 (`daemon_watch_failed`) appended in
+the 18xx block, `cargo xtask codegen` regenerated `codes.rs` (246
+constants). `notify = "6"` added to `[workspace.dependencies]` (named by
+HM-57 scope "notify (FSEvents/inotify)"; CC0-1.0 in deny's allow set; MSRV
+1.63 below the workspace 1.90 claim — G7 green).
+
+**Drift**: (1) the ARCHITECTURE A.5 row `hbr-daemon <- diag, graph, model,
+events` still undershoots — the watcher rides `notify` (a third-party
+crate, not a first-party DAG edge) and the kill rides `hbr-exec`'s
+`kill_process_group` (the HM-07 firewall); the dep set is the milestone's
+noun set, reported not reconciled (C.8); (2) `build --watch`'s
+`SubprocessBuildRunner` re-executes the `hobereau` binary as the build
+child (the daemon-hosted-child pattern from HM-56) rather than the
+in-process pipeline — cooperative mid-flight cancellation of the in-process
+scheduler is HM-13's territory; the subprocess kill is real and complete;
+(3) Ctrl-C does not yet tear down the watch child (the child leads its own
+process group via `spawn_streaming`, so SIGINT to the foreground group
+orphanizes it); a SIGINT handler that kills the live handle is a follow-up,
+not a correctness gap (the build result is never corrupted); (4) the
+macOS `FSEvents` path is T3 (nightly CI on macOS, the blocked-external
+pattern); the Linux `inotify` path is T2 and pinned.
+
+**Gates (verified this session)**: `cargo xtask gates` G0–G7 green; the
+allow/expect grep over `crates/`/`tests/`/`benches/`/`examples/`/
+`build.rs` = 0 matches (the only `level = "allow"` is the
+`result_large_err` rationale block in `[workspace.lints.clippy]`);
+`cargo test -p hbr-daemon --test hm57_pins --test hm57_watch_loop` 9/9
+passed (6 watcher + 3 watch-loop); `cargo bench -p hbr-daemon --bench
+watch` records the numbers above; the `watch_fake` example runs exit 0.
+Build env: rustup/rustc 1.99.1 (re-installed in this recycled sandbox;
+`rustup toolchain install 1.90` for G7), `cargo install cargo-deny
+--locked` for G4; export `PATH="$HOME/.cargo/bin:$PATH"
+CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`.
+
+**Gotchas for the next session**: (1) `cargo fmt --all` after every clippy
+fix pass — G0 is CI-order first and the import-line width flips a clean
+grep to a G0 fail; (2) clippy pedantic wants `impl Default` over an
+inherent `default()` method, `std::hint::black_box` over the deprecated
+`criterion::black_box`, and `?` over `match { None => return None }`; (3)
+the `Clock` trait must be in scope to call `clock.now()` even on
+`RealClock` (a `use` the dead-import check nearly stripped); (4) the
+`SubprocessBuildRunner` resolves the build child as `std::env::current_exe()`
+— a test binary is NOT `hobereau`, so the real runner is exercised only at
+runtime (the fake runner owns A4); (5) `notify::Event::paths` empty or a
+notify `Err` both map to `SourceEvent::Overflow` (never a stale build); (6)
+status.md blocks are PREPENDED — the newest block is the FIRST one.
+
+**Where the next session should start**: HM-58 (the no-change fast path;
+`depends_on: [HM-57, HM-39, HM-40]` — HM-57 done now, HM-39/40 hold only
+hardware-gated T3 halves, the blocked-external pattern; the warm `StateMap`
++ the HM-57 watcher are the foundation). Read `milestones/HM-58.md` fully;
+the `RepoState::revalidate` the watcher forces on overflow is the same
+revalidation the no-change path serves `up to date` from. Registry:
+hbr-daemon's next codes continue the 18xx block (HBR-1811..1899).
+
 # STATUS.md — hobereau handoff (session of 2026-12-11, forty-second session)
 
 > Session forty-two summary: **HM-56 shipped whole in one session (slices
