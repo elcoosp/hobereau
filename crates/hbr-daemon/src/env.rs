@@ -31,6 +31,12 @@ pub struct DaemonEnv {
     /// `HBR_DAEMON_MEMORY_CAP`: the warm-state compaction budget in bytes.
     /// Default 256 MiB.
     pub memory_cap_bytes: u64,
+    /// `HBR_NO_FAST_PATH=1`: the paranoid bypass (HM-58 A1 risk
+    /// mitigation) — the daemon skips the warm no-change fast path and
+    /// always re-validates plus re-hosts the build child, the cold-CLI
+    /// equivalent of `HBR_NO_DAEMON`. An operator pins this to audit a
+    /// suspected stale up-to-date; the fingerprint is never trusted.
+    pub no_fast_path: bool,
 }
 
 impl Default for DaemonEnv {
@@ -42,6 +48,7 @@ impl Default for DaemonEnv {
             no_daemon: false,
             serve: false,
             memory_cap_bytes: 256 * 1024 * 1024,
+            no_fast_path: false,
         }
     }
 }
@@ -79,6 +86,9 @@ impl DaemonEnv {
         knobs.serve = env
             .get("HBR_DAEMON_INTERNAL_SERVE")
             .is_some_and(|value| value == "1");
+        knobs.no_fast_path = env
+            .get("HBR_NO_FAST_PATH")
+            .is_some_and(|value| value == "1" || value == "true");
         knobs
     }
 
@@ -114,6 +124,7 @@ mod tests {
         assert!(env.socket_dir.is_none());
         assert!(!env.no_daemon);
         assert!(!env.serve);
+        assert!(!env.no_fast_path);
         assert_eq!(env.memory_cap_bytes, 256 * 1024 * 1024);
     }
 
@@ -130,6 +141,7 @@ mod tests {
             ("HBR_DAEMON_MEMORY_CAP".to_owned(), "1024".to_owned()),
             ("HBR_NO_DAEMON".to_owned(), "1".to_owned()),
             ("HBR_DAEMON_INTERNAL_SERVE".to_owned(), "1".to_owned()),
+            ("HBR_NO_FAST_PATH".to_owned(), "1".to_owned()),
         ]));
         assert_eq!(env.socket_dir, Some(PathBuf::from("/tmp/daemon-test")));
         assert_eq!(env.idle_secs, 7);
@@ -137,6 +149,7 @@ mod tests {
         assert_eq!(env.memory_cap_bytes, 1024);
         assert!(env.no_daemon);
         assert!(env.serve);
+        assert!(env.no_fast_path);
     }
 
     /// An unparsable knob falls back to the default instead of failing.
