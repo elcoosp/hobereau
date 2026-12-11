@@ -32,6 +32,9 @@ tokio = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
+# tempfile is already in Cargo.lock (hbr-daemon uses it); the HM-58
+# model-cache unit test builds a real project tree through the StatCache.
+tempfile = "3"
 # proptest is named by HM-14 itself ("Depfile parsing is total: malformed
 # input is a diagnostic, never a panic (proptest)" - acceptance pin A4).
 proptest = { workspace = true }
