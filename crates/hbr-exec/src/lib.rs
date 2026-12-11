@@ -32,6 +32,7 @@ pub mod real;
 pub mod recording;
 pub mod request;
 pub mod response;
+pub mod spawn;
 pub mod token;
 
 pub use driver::ToolDriver;
@@ -42,4 +43,5 @@ pub use real::{RealDriver, RunHandle, kill_process_group};
 pub use recording::RecordingDriver;
 pub use request::{Limits, ToolRequest};
 pub use response::ToolResponse;
+pub use spawn::{StreamingChild, spawn_detached, spawn_streaming};
 pub use token::{NoTokens, TokenSource};
