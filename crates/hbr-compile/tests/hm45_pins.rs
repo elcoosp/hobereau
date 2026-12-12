@@ -410,6 +410,7 @@ const FIXTURES: &[Fixture] = &[
 fn swift_plan(settings: &BTreeMap<String, String>) -> SwiftCompilePlan<'_> {
     SwiftCompilePlan {
         module_name: "App",
+        triple: "arm64-apple-macos13.0",
         sources: &[],
         min_os: "13.0",
         settings,
@@ -433,6 +434,8 @@ fn clang_plan<'a>(
         source: "src/a.c",
         output: "build/App/a.o",
         dep_file: "build/App/a.d",
+        triple: "arm64-apple-macos13.0",
+        arch: "arm64",
         min_os: "13.0",
         settings,
         pch: None,
