@@ -101,7 +101,12 @@ fn escape_mermaid(text: &str) -> String {
 /// graph cannot be built; [`CliError::Failure`] rides the render errors.
 pub fn graph(pipeline: &Pipeline, format: GraphFormat) -> CliResult<serde_json::Value> {
     let context = pipeline::prepare(pipeline)?;
-    let (graph, _, _) = pipeline::compile_graph(pipeline, &context, Arc::clone(&pipeline.driver))?;
+    let (graph, _, _) = pipeline::compile_graph(
+        pipeline,
+        &context,
+        Arc::clone(&pipeline.driver),
+        &BTreeMap::new(),
+    )?;
     let rendered = match format {
         GraphFormat::Json => {
             let dump = plan_json(&graph).map_err(|error| CliError::Failure(error.diagnostic()))?;
