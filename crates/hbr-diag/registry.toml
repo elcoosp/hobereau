@@ -1054,6 +1054,13 @@ message = "the compile-cache output store failed: {detail}"
 remediation = "the cache write/read seam plumbed through the action (HM-61 A2) reads and writes one file per compile-cache key under <cas_path>/outputs/<key> through the real atomic-write seam; a non-hex key or an IO failure fails closed rather than trusting a poisoned or unreadable cached output"
 
 [[diag]]
+code = "HBR-0632"
+name = "backdeploy_target_invalid"
+crate = "hbr-compile"
+message = "the back-deployment consult is invalid: {detail}"
+remediation = "the deployment target must be a dotted numeric version (the Xcode spelling, e.g. \"14.0\"); the Swift back-deployment library table refuses unparsable targets instead of guessing which libraries the OS ships (HM-67)"
+
+[[diag]]
 code = "HBR-0701"
 name = "request_invalid"
 crate = "hbr-link"
@@ -1271,6 +1278,13 @@ message = "the resident daemon closed the connection mid-relink: {detail}"
 remediation = "the resident daemon closed the connection (or the transport errored) after LINK; the previous output is intact — the client wrote nothing to the final path — and falls back to the one-shot pgr then ld64 (HM-59 A3; never a partial output)"
 
 [[diag]]
+code = "HBR-0734"
+name = "platform_flags_refused"
+crate = "hbr-link"
+message = "the per-platform link policy refused the request: {detail}"
+remediation = "the platform must be a canonical linker platform name (macos, ios, tvos, watchos, xros and the -simulator forms); Mac Catalyst's link policy is a later milestone (HM-71) and every unknown name is refused, never guessed (HM-67)"
+
+[[diag]]
 code = "HBR-0801"
 name = "plan_invalid"
 crate = "hbr-bundle"
@@ -1381,6 +1395,27 @@ name = "resource_bundle_invalid"
 crate = "hbr-bundle"
 message = "the SwiftPM resource bundle is invalid: {detail}"
 remediation = "a resource bundle must be a repo-relative directory ending in .bundle (the <Pkg>_<Target>.bundle SwiftPM record); assemble it before bundling so the whole directory installs into Contents/Resources"
+
+[[diag]]
+code = "HBR-0817"
+name = "companion_invalid"
+crate = "hbr-bundle"
+message = "the watch companion bundle is invalid: {detail}"
+remediation = "a watch companion embeds only into an iOS application host, as an Application-shaped watchOS bundle with no companion of its own; assemble the watch app as a flat watchOS bundle first (HM-67)"
+
+[[diag]]
+code = "HBR-0818"
+name = "device_family_invalid"
+crate = "hbr-bundle"
+message = "TARGETED_DEVICE_FAMILY is invalid: {detail}"
+remediation = "TARGETED_DEVICE_FAMILY must be a comma-separated list of integers (the Xcode spelling, e.g. \"1,2\"; 1 iPhone, 2 iPad, 3 Apple TV, 4 Apple Watch, 6 Apple Vision Pro); fix the setting or drop it to use the platform default"
+
+[[diag]]
+code = "HBR-0819"
+name = "backdeploy_dylib_invalid"
+crate = "hbr-bundle"
+message = "the back-deployment dylib is invalid: {detail}"
+remediation = "a back-deployment Swift library must be a repo-relative .dylib token (the staged toolchain dylib, e.g. build/libswift_Concurrency.dylib); stage the dylib into the worktree before planning the bundle (HM-67)"
 
 [[diag]]
 code = "HBR-0901"
@@ -2042,9 +2077,19 @@ crate = "hbr-bundle"
 first = "HBR-0811"
 last = "HBR-0816"
 
+# Note (HM-67): the HM-29 bundle block filled 0811..0816; the platform
+# bundle policy (companion/device-family/back-deploy refusals) continues
+# the bundle allocation at 0817..0819 and hbr-sign resumes above 0819.
+# No code was renumbered or reused — the same boundary-amendment
+# precedent (HM-07, HM-29).
+[[block]]
+crate = "hbr-bundle"
+first = "HBR-0817"
+last = "HBR-0819"
+
 [[block]]
 crate = "hbr-sign"
-first = "HBR-0817"
+first = "HBR-0820"
 last = "HBR-0899"
 
 [[block]]
