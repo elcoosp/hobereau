@@ -1,3 +1,128 @@
+# STATUS.md — hobereau handoff (session of 2026-12-12, forty-seventh session)
+
+> Session forty-seven summary: **HM-61 (`llvm_cas`) shipped the spike S1
+> ADR (GO) + slice a (A1 the capability-probe decision noun) + slice b (A3
+> the `-Rcache-compile-job` remark parser) — status partial.** The gates
+> `cargo xtask gates` G0–G7 are GREEN end-to-end this session (the first
+> full green run since HM-60; four pre-existing HM-55/56/60 test failures
+> surfaced by the workspace `--all-features` gate were fixed as micro-debt).
+
+**HM-61 `llvm_cas`** (`milestones/HM-61.md`, `crates: [hbr-compile]`,
+`depends_on: [HM-42, HM-45]` — re-verified IN CODE: HM-42 via
+`crates/hbr-compile/src/actions.rs:379 pub struct ClangPcmAction` +
+`:1379 pub fn module_actions` + `:1480 pub fn target_module_inputs` +
+`:174 pub struct TuModuleInput` + `swift.rs:65 pub explicit_modules: bool`;
+HM-45 via `crates/hbr-compile/src/actions.rs:37 pub struct CompileConfig`
++ `:46 pub sdk_fingerprint`). Spot-checks (random done rows): HM-25 via
+`crates/hbr-compile/src/swift.rs:44 pub struct SwiftCompilePlan` +
+`actions.rs:1059 pub fn swiftc_action` — pass; HM-46 via
+`crates/hbr-compile/src/incremental.rs:37 pub enum SwiftIncremental` —
+pass. PHASE 0 was a **no-op**: the ratchet holds (HM-39/40/42/55/59 stay
+`partial` — all five are blocked-external: HM-39/40 oracle T3 halves,
+HM-42 the A4 macOS-only FS trace, HM-59 the T3 real-pgrd warm relink,
+HM-55 blocked on HM-39/40). Now 55 done / 6 partial / 68 todo.
+
+**Eligibility**: HM-61 is the lowest-ID row not done whose depends_on are
+done in code (the five `partial` rows below it are all blocked-external or
+blocked-on-deps). It is `kind: research` with spike S1 — C.6 mandates
+spike-first; the spike returned GO and slice a/b landed the first real
+nouns the rest of HM-61 (and HM-62 `hbr-casproxy`) build on.
+
+**Slice 0 (spike S1)**: `docs/adr/0023-llvm-cas-compile-caching.md` (GO —
+caching rides the explicit-module graph; the capability probe gates on
+toolchain support AND explicit modules; the action cache stays
+authoritative; macro keys inherit ADR-0019) + `fixtures/llvmcas/`
+(`PROVENANCE.md` + `remarks.yaml` the representative `--- !<Passed>`/
+`--- !<Missed>` over `Pass: cache-compile-job` shape). Secondary research
+over the SE-0547 pitch + PR #10246 (reviewer `cachemeifyoucan`: "set
+explicit module by default in caching"; requires prefix-mapping for
+cross-root sharing) + the LLVM CAS plugin API; primary on-toolchain
+flag-confirmation deferred to the T3 `corpus`-feature-gated seam (C.7).
+
+**Slice a (A1)** — the capability-probe decision noun
+`crates/hbr-compile/src/compile_cache.rs` (`CompileCacheCaps` +
+`CompileCacheProbeFn` the injectable `hbr-fs::ProbeFn`-style closure +
+`default_probe` honest default-off + `cas_path` `<cache>/llvmcas/<fp>` +
+`CompileCacheProbeInput`/`CompileCacheVerdict`/`CompileCacheReason` +
+`as_reason` the lowercase-verb no-absolute-path `Event::Fallback` string +
+`compile_cache_probe` the pure decision fn + `compile_cache_fallback_event`
+the `backend: "llvm-cas"` lowering + `require_compile_cache` the `HBR-0629`
+hard refusal); registry `HBR-0629`/`HBR-0630` (codegen 256 constants);
+`CompileError::CompileCacheUnavailable`/`CompileCacheRemarkInvalid` +
+`hm61_diagnostic`. Pins `tests/hm61_pins.rs` (11 tests, A1 quoted verbatim:
+the disable verdict lowers to a real `Event::Fallback` written to a real
+`hbr_events::Journal` and read back with `JournalReader`).
+
+**Slice b (A3)** — the `-Rcache-compile-job` remark parser
+(`parse_compile_cache_remarks` the `--- !<Passed>`/`--- !<Missed>` records
+→ per-file `CacheRemark` hit/miss; `cache_remark_counts` the sorted
+aggregation; `emit_cache_remarks` journals the existing
+`Event::CacheHit`/`Event::CacheMiss` tier `local`, one per file, sorted;
+`HBR-0630` fail-closed on a remark without a File). Pins `tests/hm61_pins.rs`
+A3 (the fixture parses to `App.swift` 2 hit/1 miss + `Other.swift` 1 miss;
+the counts journal per file through a real `Journal` and read back).
+`examples/llvm_cas.rs` (runnable, exit 0 — A1 probe scenarios + A3 counts
+over a real journal).
+
+**Gates (verified this session)**: `cargo xtask gates` G0–G7 **all green**
+end-to-end (G0 fmt, G1 clippy workspace `--all-targets --all-features
+-D warnings`, G2 `test --workspace --all-features`, G3 `test --benches`,
+G4 `cargo deny`, G5 r0 tests, G6 `doc --workspace --no-deps -D warnings`,
+G7 `+1.90 check --workspace --all-targets`). The allow/expect grep over
+`crates/ xtask/ examples/` = 0 matches (the only sanctioned allow is
+`result_large_err` in `[workspace.lints.clippy]`). `cargo test -p
+hbr-compile --test hm61_pins` 11/11; `cargo run -p hbr-compile --example
+llvm_cas` exit 0. Build env: rustup/rustc 1.99.1 (re-installed in the
+recycled sandbox; `rustup toolchain install 1.90` for G7; `cargo install
+cargo-deny --locked` for G4); `export PATH="$HOME/.cargo/bin:$PATH"
+CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`.
+
+**Drift / micro-debt cleaned**: the workspace `--all-features` test gate
+(G2) had not been run green since HM-60; this session surfaced and fixed
+four pre-existing failures, all HM-60 regressions on HM-55/56 tests (none
+touched by HM-61): (1) `crates/hbr-cli/examples/timing_demo.rs:41` unused
+`ld_path` → `_ld_path`; (2) `crates/hbr-cli/src/timing.rs` lib test
+`render_lists_every_phase_and_total` had stale compact-spacing assertions
+that did not match the wide `{:<8} {:>8}` `render_breakdown` table the
+`--timing` CLI and the `hm60_pins` integration pin use — rewritten to pin
+the per-line structure (every phase + duration + total); (3)
+`crates/hbr-cli/src/pipeline.rs` `build_selected` wrote the `--result-json`
+file BEFORE `attach_timing` added the `timing` key, so the file and the
+`--json` stdout diverged (HM-55 `b_build_result_json_writes_the_final_object`
+pin) — `attach_timing` now runs before the file write so both carry the
+identical object; (4) `crates/hbr-cli/tests/hm55_pins.rs`
+`a3_a_multi_project_workspace...` did not exclude the HM-60 `sign:App`
+action from the "App actions that must declare MathLib" filter (the sign
+action depends on the bundle, not MathLib) — `sign:` added to the filter;
+and `crates/hbr-cli/tests/hm56_pins.rs`
+`a1_daemon_hosted_build_is_byte_identical_to_in_process` normalize did not
+null the HM-60 `timing` object whose `dur_ms` are wall-clock deltas
+(per-run provenance alongside `build_id`/`journal`) — `timing` nulled in
+normalize. HM-61 drift: the spike is secondary-research-only (no macOS
+toolchain in the sandbox); the A2 sampled byte-identical verify (needs the
+cache write/read plumbed through the action) and A4 cross-root sharing
+(macOS-only T3) are the open pins — recorded, not silently reconciled.
+
+**Gotchas for the next session**: (1) the `compile_cache_probe` decision is
+a pure library noun in `hbr-compile` — the compile pipeline does NOT yet
+consult it (the probe-closure wiring that consults the real toolchain, and
+the `-cache-compile-job`/`-cas-path` argv injection into `swift_compile_argv`
+when the verdict is `Enable`, is the natural next-session follow-up); (2)
+`default_probe` is honest default-off — a real toolchain probe (the T3
+`corpus`-feature-gated seam) must override it before caching can ever
+`Enable` in production; (3) the remark parser handles the `--- !<Passed>`/
+`--- !<Missed>` YAML shape; the real `-Rcache-compile-job` remark stream
+should be recorded as a primary fixture when a macOS corpus run lands; (4)
+A2's sampled verify needs the CAS write/read plumbed through the action —
+the probe + parser are the seams A2 will call.
+
+**Where the next session should start**: HM-61 slice c (A2 the sampled
+byte-identical verify — the CAS write/read through the action, T2 with
+fakes) is the natural next increment on this row; if A2's plumbing is
+larger than one session, HM-63 (`hbr-cas III: pack files, compression,
+chunking`, depends on HM-10 done) or HM-64 (`hobereau profile`, M,
+depends on HM-11/HM-15/HM-25 done) are the next fully-eligible rows.
+
 # STATUS.md — hobereau handoff (session of 2026-12-11, forty-sixth session)
 
 > Session forty-six summary: **HM-60 (`debug_loop`) shipped whole in one
