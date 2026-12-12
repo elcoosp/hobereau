@@ -1686,6 +1686,27 @@ message = "watcher could not watch the repo: {detail}"
 remediation = "raise the kernel inotify watch limit, or run the build without --watch"
 
 [[diag]]
+code = "HBR-2001"
+name = "casproxy_version_unknown"
+crate = "hbr-casproxy"
+message = "the proxy rejected an unknown protocol version: {version}"
+remediation = "the proxy speaks the LLVM RemoteCacheProto v1 (ADR-0024); ensure the client and the proxy agree on the protocol version before retrying"
+
+[[diag]]
+code = "HBR-2002"
+name = "casproxy_frame_malformed"
+crate = "hbr-casproxy"
+message = "the proxy received a malformed frame: {detail}"
+remediation = "the frame must match a recorded KeyValueDB / CASDBService / SetSession shape (fixtures/casproxy/protocol-frames.yaml); re-record the fixture against the pinned toolchain at the T3 seam"
+
+[[diag]]
+code = "HBR-2003"
+name = "casproxy_store_failed"
+crate = "hbr-casproxy"
+message = "the proxy's backing store failed: {detail}"
+remediation = "the proxy fronts the real hbr-cas store (HM-10); check the cache directory permissions and free space, then re-issue the request"
+
+[[diag]]
 code = "HBR-2801"
 name = "script_denied"
 crate = "hbr-trust"
@@ -1985,3 +2006,14 @@ last = "HBR-2999"
 crate = "hbr-daemon"
 first = "HBR-1801"
 last = "HBR-1899"
+
+# Note (HM-62): the milestone front matter allocates hbr-casproxy the
+# "HBR-20xx" block for the LLVM RemoteCacheProto proxy diagnostics
+# (ADR-0024: the proxy speaks the gRPC RemoteCacheProto over a Unix
+# socket, backed by hbr-cas; every protocol refusal — unknown version,
+# malformed frame, store failure — is typed, never a silent drop).
+# Append-only: nothing renumbered or reused.
+[[block]]
+crate = "hbr-casproxy"
+first = "HBR-2001"
+last = "HBR-2099"
