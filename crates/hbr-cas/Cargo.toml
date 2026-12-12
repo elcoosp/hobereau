@@ -17,6 +17,7 @@ hbr-diag = { path = "../hbr-diag" }
 hbr-fs = { path = "../hbr-fs" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+zstd = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
@@ -24,4 +25,8 @@ criterion = { workspace = true }
 
 [[bench]]
 name = "cas"
+harness = false
+
+[[bench]]
+name = "pack"
 harness = false
