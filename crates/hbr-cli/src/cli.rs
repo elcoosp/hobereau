@@ -92,6 +92,16 @@ enum Command {
         /// Write the final JSON result object to PATH (atomically).
         #[arg(long, value_name = "PATH")]
         result_json: Option<String>,
+        /// The build profile (HM-60 A2): `default` or `dev-loop`. The
+        /// `dev-loop` preset injects `Onone` + batch-mode incremental
+        /// compilation + no dSYM + only the active arch into the settings
+        /// stack's CLI layer — the inner-loop single-file fast path.
+        #[arg(long, value_name = "PROFILE", default_value = "default")]
+        profile: String,
+        /// Render the per-phase timing breakdown (scan, compile, link,
+        /// bundle, sign) from the journal after the build (HM-60 A3).
+        #[arg(long)]
+        timing: bool,
         /// Watch the repo and rebuild on change (HM-57 A4): the build runs
         /// as a cancellable subprocess; a relevant file change cancels the
         /// in-flight build and restarts it. Persists until a build fails.
@@ -370,6 +380,8 @@ pub fn run_argv_with_output(
             selection,
             print_commands: _,
             result_json,
+            profile,
+            timing,
             watch,
         } => {
             // HM-57 A4: `build --watch` runs the build as a cancellable
@@ -384,27 +396,24 @@ pub fn run_argv_with_output(
             // incompatible one falls back to the identical in-process
             // build below (the consult is skipped for injected drivers —
             // the in-process test surface owns those).
-            if !driver_injected
-                && let Some(exit) = crate::daemon::consult_build(
-                    &pipeline,
-                    &argv
-                        .iter()
-                        .skip(1)
-                        .map(|arg| (*arg).to_owned())
-                        .collect::<Vec<_>>(),
-                    out,
-                    err,
-                )
-            {
-                // The daemon-hosted stdout already rode the consult
-                // verbatim; the child mapped its own exit code.
+            if let Some(exit) = consult_daemon_build(&pipeline, argv, driver_injected, out, err) {
                 return Ok(exit);
             }
             let selected = selection.clone().into_selection();
+            // HM-60 A2: the `--profile` value is usage-level (exit 2)
+            // before the pipeline runs: an unknown profile rejects the
+            // build at the surface, never a silent default.
+            let profile = match parse_profile(profile, err) {
+                Ok(profile) => profile,
+                Err(exit) => return Ok(exit),
+            };
             pipeline::build_selected(
                 &pipeline,
                 &selected,
                 result_json.as_deref().map(std::path::Path::new),
+                profile,
+                *timing,
+                err,
             )
         }
         Command::Clean => pipeline::clean(&pipeline),
@@ -443,6 +452,49 @@ pub fn run_argv_with_output(
     // log and the `build --print-commands` argv lines (HM-55 slice b).
     drain_outputs(&cli, &pipeline, recording.as_ref(), err);
     Ok(finish_result(&cli, result, out, err))
+}
+
+/// HM-56 A1: a compatible daemon hosts the build; a missing or
+/// incompatible one falls back (returns `None`) to the identical in-process
+/// build. The consult is skipped for injected drivers (the in-process test
+/// surface owns those). Extracted from `run_argv_with_output` to keep the
+/// build dispatch under the clippy line budget.
+fn consult_daemon_build(
+    pipeline: &Pipeline,
+    argv: &[&str],
+    driver_injected: bool,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> Option<i32> {
+    if driver_injected {
+        return None;
+    }
+    crate::daemon::consult_build(
+        pipeline,
+        &argv
+            .iter()
+            .skip(1)
+            .map(|arg| (*arg).to_owned())
+            .collect::<Vec<_>>(),
+        out,
+        err,
+    )
+}
+
+/// HM-60 A2: parses the `--profile` value (usage-level, exit 2 on an
+/// unknown value). On a parse failure the diagnostic message is written
+/// to `err` and the usage exit code is returned; on success the parsed
+/// [`hbr_compile::Profile`] is returned. Extracted from
+/// `run_argv_with_output` to keep the build dispatch under the clippy
+/// line budget.
+fn parse_profile(value: &str, err: &mut dyn IoWrite) -> Result<hbr_compile::Profile, i32> {
+    hbr_compile::Profile::parse(value).map_err(|error| {
+        let usage = CliError::Usage {
+            detail: error.diagnostic().message().to_string(),
+        };
+        let _ = writeln!(err, "{}", usage.diagnostic().message());
+        usage.exit_code()
+    })
 }
 
 /// The command result tail: the verdict-driven exit code mapping (A.11
