@@ -8,6 +8,7 @@
 //! and is journalled (`Event::ToolExec`), so the journal proves what ran.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as IoWrite;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -252,7 +253,12 @@ fn settings_coverage_report(
 /// diagnostics (compile plan, link keys, bundle plans).
 pub fn plan(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
     let context = prepare(pipeline)?;
-    let (graph, objects, _) = compile_graph(pipeline, &context, Arc::clone(&pipeline.driver))?;
+    let (graph, objects, _) = compile_graph(
+        pipeline,
+        &context,
+        Arc::clone(&pipeline.driver),
+        &BTreeMap::new(),
+    )?;
     let dump = plan_json(&graph).map_err(|error| CliError::Failure(error.diagnostic()))?;
     let link = link_shapes(pipeline, &context, &objects)?;
     let bundle = bundle_shapes(pipeline, &context)?;
@@ -280,7 +286,15 @@ pub fn plan(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
 /// [`CliError::Failure`] with the workspace crates' diagnostics, or
 /// [`CliError::Orchestration`] (`HBR-0902`) for wiring failures.
 pub fn build(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
-    build_selected(pipeline, &crate::query::Selection::default(), None)
+    let mut sink = std::io::sink();
+    build_selected(
+        pipeline,
+        &crate::query::Selection::default(),
+        None,
+        hbr_compile::Profile::Default,
+        false,
+        &mut sink,
+    )
 }
 
 /// `hobereau build` over the v0.2 selection (HM-55 slice b): the project
@@ -378,21 +392,35 @@ pub fn build_selected(
     pipeline: &Pipeline,
     selection: &crate::query::Selection,
     result_json: Option<&Path>,
+    profile: hbr_compile::Profile,
+    timing: bool,
+    err: &mut dyn IoWrite,
 ) -> CliResult<serde_json::Value> {
     let root = selection.project_root(&pipeline.root)?;
     let pipeline = pipeline_at(pipeline, &root);
-    let (context, workspace_summary) = build_context_for(&pipeline, selection)?;
-    // The journal opens first: every later invocation through the driver
-    // seam lands in it as a `tool_exec` event (A2 evidence).
+    // HM-60 A3: the journal opens BEFORE the scan so the `scan` phase's
+    // `ts_ms` measures the workspace load. The profile overrides ride the
+    // settings stack's CLI layer (HM-60 A2) — composed per target inside
+    // `compile_graph` via the real `target_settings_stack`.
     let (build_id, journal) = open_journal(&pipeline);
     let journalled: Arc<dyn ToolDriver> = Arc::new(JournalDriver::new(
         Arc::clone(&pipeline.driver),
         Arc::clone(&journal),
     ));
     journal.emit(Event::Phase {
+        phase: "scan".to_owned(),
+    });
+    let profile_overrides = profile.overrides();
+    let (context, workspace_summary) = build_context_for(&pipeline, selection)?;
+    journal.emit(Event::Phase {
         phase: "compile".to_owned(),
     });
-    let (graph, objects, actions) = compile_graph(&pipeline, &context, Arc::clone(&journalled))?;
+    let (graph, objects, actions) = compile_graph(
+        &pipeline,
+        &context,
+        Arc::clone(&journalled),
+        &profile_overrides,
+    )?;
     progress(
         &pipeline,
         "plan",
@@ -439,14 +467,65 @@ pub fn build_selected(
         phase: "bundle".to_owned(),
     });
     let bundled = bundle_targets(&pipeline, &context, &journal, &linked)?;
-    let value = serde_json::json!({
+    // HM-60 A3: the `sign` phase brackets the code-signing stage. Phase-1
+    // bundles carry no ad-hoc signing on Linux (the macOS-only codesign
+    // action is HM-69's T3 territory); the phase boundary still emits so
+    // `build --timing` reports the five documented phases.
+    journal.emit(Event::Phase {
+        phase: "sign".to_owned(),
+    });
+    let signed = sign_targets(&pipeline, &context, &journal, bundled)?;
+    let mut value = build_result_json(
+        &build_id,
+        journal.path(),
+        &report,
+        &signed,
+        selection,
+        profile,
+        workspace_summary,
+    );
+    if let Some(path) = result_json {
+        write_atomic(path, value.to_string().as_bytes()).map_err(|error| {
+            CliError::Orchestration {
+                detail: format!(
+                    "the result file is unwritable: {}",
+                    error.diagnostic().message()
+                ),
+            }
+        })?;
+    }
+    // HM-60 A3: `build --timing` reads the journal and renders the
+    // per-phase breakdown. The breakdown is also attached to the build
+    // JSON under the `timing` key (machine-readable) and rendered to
+    // stderr (human). The journal is read from disk after the last emit
+    // so the `ts_ms` stamps are settled.
+    attach_timing(&journal, timing, &mut value, err);
+    Ok(value)
+}
+
+/// The `build` command's result JSON (HM-55 slice b + HM-60 A2 `profile`):
+/// the build id, journal path, run/cache counts, per-target output
+/// summaries, the selection tuple, the profile name, and the workspace
+/// summary. Extracted from `build_selected` to keep the build path under
+/// the clippy line budget.
+fn build_result_json(
+    build_id: &BuildId,
+    journal_path: &Path,
+    report: &hbr_graph::RunReport,
+    signed: &[TargetOutputs],
+    selection: &crate::query::Selection,
+    profile: hbr_compile::Profile,
+    workspace_summary: Option<crate::workspace::WorkspaceSummary>,
+) -> serde_json::Value {
+    serde_json::json!({
         "command": "build",
         "build_id": build_id.as_str(),
-        "journal": journal.path().display().to_string(),
+        "journal": journal_path.display().to_string(),
         "ran": report.ran,
         "cached": report.cached,
-        "targets": target_output_summaries(&bundled),
+        "targets": target_output_summaries(signed),
         "selection": selection_json(selection),
+        "profile": profile.as_str(),
         "workspace": workspace_summary.map(|summary| {
             serde_json::json!({
                 "projects": summary.projects,
@@ -464,18 +543,34 @@ pub fn build_selected(
                 "order": summary.order,
             })
         }),
-    });
-    if let Some(path) = result_json {
-        write_atomic(path, value.to_string().as_bytes()).map_err(|error| {
-            CliError::Orchestration {
-                detail: format!(
-                    "the result file is unwritable: {}",
-                    error.diagnostic().message()
-                ),
-            }
-        })?;
+    })
+}
+
+/// The HM-60 A3 timing tail: reads the journal, renders the breakdown to
+/// stderr when `--timing` is set, and attaches the `timing` object to the
+/// build JSON. Extracted from `build_selected` to keep the build path
+/// under the clippy line budget.
+fn attach_timing(
+    journal: &Journal,
+    timing: bool,
+    value: &mut serde_json::Value,
+    err: &mut dyn IoWrite,
+) {
+    let breakdown = crate::timing::read_breakdown(journal.path()).unwrap_or_default();
+    if timing {
+        let rendered = crate::timing::render_breakdown(&breakdown);
+        if !rendered.is_empty() {
+            let _ = writeln!(err, "{rendered}");
+        }
     }
-    Ok(value)
+    if !breakdown.is_empty()
+        && let Some(obj) = value.as_object_mut()
+    {
+        obj.insert(
+            "timing".to_owned(),
+            crate::timing::breakdown_json(&breakdown),
+        );
+    }
 }
 
 /// The selection tuple the v0.2 build report carries (HM-55 slice b): the
@@ -891,10 +986,14 @@ type CompiledWorkspace = (ActionGraph, Vec<ObjectEntry>, Vec<Arc<dyn Action>>);
 /// Builds the compile-action graph for every target (HM-25) over `driver`
 /// — the journalled wrapper during a build, the pipeline driver for plan
 /// — and returns it with the per-target object entries and the actions.
+/// `cli_overrides` is the settings stack's CLI layer (HM-60 A2: the
+/// `--profile dev-loop` preset rides here; the `plan`/`graph` callers pass
+/// an empty map).
 pub(crate) fn compile_graph(
     pipeline: &Pipeline,
     context: &BuildContext,
     driver: Arc<dyn ToolDriver>,
+    cli_overrides: &BTreeMap<String, String>,
 ) -> CliResult<CompiledWorkspace> {
     let config = CompileConfig {
         root: pipeline.root.clone(),
@@ -943,7 +1042,7 @@ pub(crate) fn compile_graph(
         let mut context_settings = context.settings.clone();
         context_settings.target_name.clone_from(&target.name);
         let stack =
-            hbr_model::target_settings_stack(&project, target, &context_settings, &BTreeMap::new());
+            hbr_model::target_settings_stack(&project, target, &context_settings, cli_overrides);
         let mut config = config.clone();
         config.settings_stack = Some(stack);
         let plan = target_compile_plan(&config, target)
@@ -1495,6 +1594,51 @@ fn bundle_targets(
         });
     }
     Ok(outputs)
+}
+
+/// The code-signing stage (HM-60 A3 phase boundary): phase-1 bundles carry
+/// no ad-hoc signing on Linux — the macOS-only `codesign` action is HM-69's
+/// T3 territory (blocked-external, nightly CI only). The stage journals an
+/// `ActionStart`/`ActionEnd` pair per target so `build --timing` reports
+/// the `sign` phase's presence, and passes the bundled outputs through
+/// unchanged (the phase boundary is the observable noun; the real signing
+/// lands when the toolchain gate opens).
+fn sign_targets(
+    pipeline: &Pipeline,
+    context: &BuildContext,
+    journal: &Journal,
+    bundled: Vec<TargetOutputs>,
+) -> CliResult<Vec<TargetOutputs>> {
+    for output in &bundled {
+        let target = context
+            .loaded
+            .targets
+            .iter()
+            .find(|target| target.name == output.name)
+            .ok_or_else(|| CliError::Orchestration {
+                detail: format!("bundled target {} vanished from the model", output.name),
+            })?;
+        let _ = target;
+        journal.emit(Event::ActionStart {
+            action_id: format!("sign:{}", output.name),
+            domain: "sign".to_owned(),
+            key: String::new(),
+            deps: Vec::new(),
+        });
+        // HM-60: the phase-1 sign action is a no-op boundary (the real
+        // codesign lands with HM-69 under the macOS gate). The action
+        // journals its boundary so the `sign` phase appears in
+        // `build --timing`; no signing key, no entitlement, no notarization
+        // is touched here.
+        journal.emit(Event::ActionEnd {
+            action_id: format!("sign:{}", output.name),
+            domain: "sign".to_owned(),
+            key: String::new(),
+            dur_ms: 0,
+        });
+    }
+    let _ = pipeline;
+    Ok(bundled)
 }
 
 /// The bundle key input for one target: the fingerprints, the executable
