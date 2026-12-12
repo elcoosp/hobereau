@@ -39,6 +39,7 @@ fn main() {
     .collect();
     let swift_plan = SwiftCompilePlan {
         module_name: "HelloApp",
+        triple: "arm64-apple-macos13.0",
         sources: &[],
         min_os: "13.0",
         settings: &debug,
@@ -55,6 +56,8 @@ fn main() {
         source: "src/main.c",
         output: "build/HelloApp/main.o",
         dep_file: "build/HelloApp/main.d",
+        triple: &format!("arm64-apple-macos{}", "13.0"),
+        arch: "arm64",
         min_os: "13.0",
         settings: &debug,
         pch: None,
