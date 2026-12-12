@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::product::Platform;
+use crate::platform::Platform;
 
 /// The context one target's settings are evaluated under: the identity
 /// the builtin settings are computed from, plus the `sdk`/`arch` values
