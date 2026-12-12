@@ -220,6 +220,27 @@ enum Command {
         #[command(subcommand)]
         command: CasCommand,
     },
+    /// Turn a recorded journal into answers (HM-64, A.11 v0.3): the
+    /// `profile-report-v1` document — the critical path (A1), the cache
+    /// savings (A2) and the what-if replay (A4) — plus the
+    /// self-contained `--html` report and the `profile-diff-v1`
+    /// comparison (`--diff BEFORE`).
+    Profile {
+        /// The NDJSON journal a build wrote (any path the journal
+        /// reader parses).
+        #[arg(value_name = "JOURNAL")]
+        journal: String,
+        /// The what-if job count (the default is 1 — the serial replay
+        /// the pin names).
+        #[arg(long, default_value_t = 1)]
+        jobs: usize,
+        /// Write the self-contained HTML report to PATH.
+        #[arg(long, value_name = "PATH")]
+        html: Option<String>,
+        /// Diff against the BEFORE journal (A = BEFORE, B = JOURNAL).
+        #[arg(long, value_name = "JOURNAL", conflicts_with = "html")]
+        diff: Option<String>,
+    },
     /// Print the `COMPILATION_CACHE_*` build settings that route xcodebuild
     /// at the compilation-cache proxy socket (HM-62, ADR-0024 §"Decision"
     /// 4: the FENCE holds — no Xcode project modification, only build
@@ -486,10 +507,14 @@ pub fn run_argv_with_output(
         }
         // HM-62: the cas proxy and xcode-env surfaces dispatch before the
         // pipeline stage too (the global cache, not the repo's pipeline).
-        Command::Cas { .. } | Command::XcodeEnv => Err(CliError::Orchestration {
-            detail: "the cas proxy and xcode-env commands dispatch before the pipeline stage"
-                .to_owned(),
-        }),
+        // HM-64: the profile surface likewise (the journal path comes
+        // from argv, the pipeline never runs).
+        Command::Cas { .. } | Command::XcodeEnv | Command::Profile { .. } => {
+            Err(CliError::Orchestration {
+                detail: "the cas, xcode-env and profile commands dispatch before the pipeline                          stage"
+                    .to_owned(),
+            })
+        }
     };
     // The post-command drains: the progress buffer, the `--verbose` NDJSON
     // log and the `build --print-commands` argv lines (HM-55 slice b).
@@ -707,7 +732,46 @@ fn pre_pipeline_dispatch(
     if let Command::XcodeEnv = &cli.command {
         return Some(xcode_env_exit(cli, serve_env, out, err));
     }
+    if let Command::Profile {
+        journal,
+        jobs,
+        html,
+        diff,
+    } = &cli.command
+    {
+        return Some(profile_command_exit(
+            cli,
+            journal,
+            *jobs,
+            html.as_deref(),
+            diff.as_deref(),
+            out,
+            err,
+        ));
+    }
     None
+}
+
+/// The `profile` command's pre-pipeline dispatch (HM-64, A.11 v0.3): the
+/// journal path comes from argv and the command answers in a directory
+/// that carries no manifest — the analysis layer reads the recorded
+/// journal, the pipeline never runs.
+fn profile_command_exit(
+    cli: &Cli,
+    journal: &str,
+    jobs: usize,
+    html: Option<&str>,
+    diff: Option<&str>,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    match crate::profile::profile_command(journal, jobs, html, diff) {
+        Ok(value) => finish_value(cli, out, err, &value),
+        Err(error) => {
+            let _ = writeln!(err, "{}", error.diagnostic().message());
+            error.exit_code()
+        }
+    }
 }
 
 /// The `daemon` subcommand's pre-pipeline dispatch (the A.11 v0.3
