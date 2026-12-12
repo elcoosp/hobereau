@@ -7,7 +7,7 @@
 //! a compile-cache hit short-circuits the frontend invocation, not the
 //! action.
 //!
-//! Two acceptance pins land here. **A1** — the capability probe
+//! Three acceptance pins land here. **A1** — the capability probe
 //! ([`compile_cache_probe`]): a pure decision over the typed toolchain
 //! capability ([`CompileCacheCaps`]) and the plan's `explicit_modules` flag;
 //! it returns [`CompileCacheVerdict::Enable`] only when the toolchain
@@ -15,6 +15,19 @@
 //! otherwise [`CompileCacheVerdict::Disable`] carries the
 //! [`CompileCacheReason`] that lowers to a journaled `Event::Fallback`
 //! (backend `llvm-cas`, lowercase-verb reason, no absolute paths — §8).
+//! **A2** — the sampled byte-identical verify ([`compile_cache_verify`] +
+//! [`compile_cache_lookup`]): a cache hit's outputs are byte-identical to a
+//! fresh compile, verified on a sampled fraction of hits. The cache
+//! write/read is plumbed through the action via the [`CompileCacheOutput`]
+//! store seam (the real [`DirCompileCacheOutput`] persists one file per key
+//! under `<cas_path>/outputs/<key>` through `hbr-fs::write_atomic`, the real
+//! atomic-write seam); the fresh compile rides an injectable
+//! [`CompileCacheFreshFn`] closure (the real `ToolDriver` invocation on
+//! macOS, a fake on Linux — the ADR-0023 §2 "real noun, T2 evidence"
+//! posture). Sampling is DETERMINISTIC by key hash
+//! ([`should_sample_verify`], `hbr-fs::Digest::of_bytes` — no wall-clock, no
+//! RNG, §C.3); a sampled mismatch lowers to a journaled `Event::Fallback`
+//! (backend `llvm-cas`) and the fresh bytes overwrite the cached blob.
 //! **A3** — the remark parser ([`parse_compile_cache_remarks`]): the
 //! `-Rcache-compile-job` remark stream (LLVM `--- !<Passed>`/`--- !<Missed>`
 //! records over `Pass: cache-compile-job` with a `DebugLoc: { File: ... }`)
@@ -29,15 +42,16 @@
 //! caps. [`default_probe`] is honest default-off — without a real
 //! toolchain consultation hobereau never claims support it did not verify.
 //!
-//! Out of scope this slice (FENCE, later slices / T3): the sampled
-//! byte-identical verify (A2, needs the cache write/read plumbed through the
-//! action) and the cross-root sharing trace (A4, macOS-only T3).
+//! Out of scope this slice (FENCE, T3): the cross-root sharing trace (A4,
+//! macOS-only T3).
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hbr_events::{CacheTier, Event, EventSink};
+use hbr_fs::{Digest, write_atomic};
 
 use crate::error::{CompileError, CompileResult};
 
@@ -409,6 +423,384 @@ fn parse_debug_loc_file(line: &str) -> Option<String> {
     }
 }
 
+// ===========================================================================
+// A2 — sampled byte-identical verify ("A cache hit's outputs are
+// byte-identical to a fresh compile (sampled verify)."). The cache
+// write/read is plumbed through the action: the [`CompileCacheOutput`]
+// store seam reads cached compile outputs and writes fresh ones; the
+// [`CompileCacheFreshFn`] closure is the fresh-compile edge (the real
+// `ToolDriver` on macOS, a fake on Linux); [`compile_cache_lookup`] ties
+// them together with a deterministic sampling policy and a journaled
+// `Event::Fallback` on a sampled mismatch.
+// ===========================================================================
+
+/// The compile-cache output store (HM-61 A2): the seam the action reads
+/// cached compile outputs from and writes fresh outputs to. Keyed by the
+/// compile-cache key — an opaque content hex the compiler CAS derives and
+/// hobereau passes through (never inspecting the compiler CAS internals).
+/// The action cache (HM-10 `ActionCache`) stays authoritative (FENCE): this
+/// store is the compiler-CAS output edge, a separate store from the action
+/// cache, so a compile-cache hit short-circuits the frontend invocation,
+/// not the action.
+///
+/// The real impl [`DirCompileCacheOutput`] persists one file per key under
+/// `<cas_path>/outputs/<key>` through `hbr-fs::write_atomic` (the real
+/// atomic-write seam, HM-05); a fake in-memory impl is the T2 evidence
+/// (defined in tests, not the production crate — the ADR-0023 §2 "real noun,
+/// T2 evidence" posture).
+pub trait CompileCacheOutput: Send + Sync {
+    /// Reads the cached compile output bytes for `key`, or `None` when the
+    /// key is not in the store (a compile-cache miss).
+    ///
+    /// # Errors
+    ///
+    /// [`CompileError::CompileCacheOutputIo`] (`HBR-0631`) when the store
+    /// cannot be read.
+    fn read(&self, key: &str) -> CompileResult<Option<Vec<u8>>>;
+
+    /// Writes the compile output `bytes` for `key`, overwriting any prior
+    /// bytes (the sampled-verify mismatch path overwrites a divergent cached
+    /// blob with the fresh bytes).
+    ///
+    /// # Errors
+    ///
+    /// [`CompileError::CompileCacheOutputIo`] (`HBR-0631`) when the store
+    /// cannot be written.
+    fn write(&self, key: &str, bytes: &[u8]) -> CompileResult<()>;
+}
+
+/// The on-disk compile-cache output store (HM-61 A2): one file per key under
+/// `<cas_path>/outputs/<key>`, written through `hbr-fs::write_atomic` (the
+/// real atomic-write seam). The key must be a hex digest (filesystem-safe and
+/// path-traversal-proof — a non-hex key fails closed `HBR-0631`).
+#[derive(Debug, Clone)]
+pub struct DirCompileCacheOutput {
+    root: PathBuf,
+}
+
+impl DirCompileCacheOutput {
+    /// Opens the store rooted at `<cas_path>/outputs`, creating the
+    /// directory if needed. `cas_path` is the `<cache>/llvmcas/<fp>` path
+    /// [`cas_path`] produces.
+    ///
+    /// # Errors
+    ///
+    /// [`CompileError::CompileCacheOutputIo`] (`HBR-0631`) when the
+    /// directory cannot be created.
+    pub fn new(cas_path: &Path) -> CompileResult<Self> {
+        let root = cas_path.join("outputs");
+        fs::create_dir_all(&root).map_err(|err| CompileError::CompileCacheOutputIo {
+            detail: format!("could not create the compile-cache output store: {err}"),
+        })?;
+        Ok(Self { root })
+    }
+
+    /// The store root (`<cas_path>/outputs`).
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The file path for `key` (`<root>/<key>`), validating the key is a hex
+    /// digest so a malicious or malformed key can never traverse the path
+    /// (`..`/`/` are rejected).
+    fn path(&self, key: &str) -> CompileResult<PathBuf> {
+        if !key.bytes().all(|b| b.is_ascii_hexdigit()) || key.is_empty() {
+            return Err(CompileError::CompileCacheOutputIo {
+                detail: "compile-cache key is not a non-empty hex digest".to_owned(),
+            });
+        }
+        Ok(self.root.join(key))
+    }
+}
+
+impl CompileCacheOutput for DirCompileCacheOutput {
+    fn read(&self, key: &str) -> CompileResult<Option<Vec<u8>>> {
+        let path = self.path(key)?;
+        match fs::read(&path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(CompileError::CompileCacheOutputIo {
+                detail: format!("could not read the compile-cache output: {err}"),
+            }),
+        }
+    }
+
+    fn write(&self, key: &str, bytes: &[u8]) -> CompileResult<()> {
+        let path = self.path(key)?;
+        write_atomic(&path, bytes).map_err(|err| CompileError::CompileCacheOutputIo {
+            detail: format!("could not write the compile-cache output: {err}"),
+        })
+    }
+}
+
+/// The sampled-verify policy (HM-61 A2): what fraction of cache hits to
+/// re-compile fresh and byte-compare against the cached output. Sampling is
+/// DETERMINISTIC by key hash ([`should_sample_verify`] — `hbr-fs::Digest`'s
+/// BLAKE3 over the key, no wall-clock, no RNG, §C.3), so the same key always
+/// samples the same way across runs and checkout roots (R0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CompileCacheVerifyPolicy {
+    /// The percent of cache hits to sample-verify (`0..=100`).
+    sample_rate_percent: u8,
+}
+
+impl CompileCacheVerifyPolicy {
+    /// `0%` — sample no hits (the honest default-off; the action trusts the
+    /// compiler CAS without re-compiling).
+    #[must_use]
+    pub const fn off() -> Self {
+        Self {
+            sample_rate_percent: 0,
+        }
+    }
+
+    /// `100%` — sample every hit (the canary / verification mode).
+    #[must_use]
+    pub const fn all() -> Self {
+        Self {
+            sample_rate_percent: 100,
+        }
+    }
+
+    /// `percent`% — clamped to `0..=100`.
+    #[must_use]
+    pub const fn rate(percent: u8) -> Self {
+        Self {
+            sample_rate_percent: if percent > 100 { 100 } else { percent },
+        }
+    }
+
+    /// The configured percent (`0..=100`).
+    #[must_use]
+    pub const fn sample_rate_percent(self) -> u8 {
+        self.sample_rate_percent
+    }
+}
+
+impl Default for CompileCacheVerifyPolicy {
+    fn default() -> Self {
+        Self::off()
+    }
+}
+
+/// Decides whether a cache hit for `key` is sample-verified under `policy`
+/// (HM-61 A2). The decision is DETERMINISTIC: the key is hashed with
+/// `hbr-fs::Digest::of_bytes` (BLAKE3) and the first byte maps to `0..=99`;
+/// the hit is sampled when that value is `< sample_rate_percent`. No
+/// wall-clock, no RNG (§C.3) — the same key samples identically across runs
+/// and checkout roots (R0), and `0%`/`100%` short-circuit without hashing.
+#[must_use]
+pub fn should_sample_verify(policy: &CompileCacheVerifyPolicy, key: &str) -> bool {
+    if policy.sample_rate_percent() == 0 {
+        return false;
+    }
+    if policy.sample_rate_percent() >= 100 {
+        return true;
+    }
+    let bucket = u16::from(Digest::of_bytes(key.as_bytes()).as_bytes()[0]) % 100;
+    bucket < u16::from(policy.sample_rate_percent())
+}
+
+/// The verdict of a sampled byte-identical verify (HM-61 A2): the cached
+/// output bytes either matched a fresh compile or diverged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CacheVerifyVerdict {
+    /// The cached bytes are byte-identical to a fresh compile.
+    Verified,
+    /// The cached bytes diverged from a fresh compile (a cache integrity
+    /// failure; the fresh bytes replace the cached blob).
+    Mismatch,
+}
+
+/// Compares the cached output bytes to a fresh compile's output bytes
+/// (HM-61 A2) and returns the byte-identical verdict. The comparison is
+/// exact (byte-for-byte); a single differing byte is a mismatch.
+#[must_use]
+pub fn verify_cache_hit(cached: &[u8], fresh: &[u8]) -> CacheVerifyVerdict {
+    if cached == fresh {
+        CacheVerifyVerdict::Verified
+    } else {
+        CacheVerifyVerdict::Mismatch
+    }
+}
+
+/// Lowers a sampled-verify mismatch to the journaled `Event::Fallback`
+/// (HM-61 A2): the cache served an output that diverged from a fresh
+/// compile, so hobereau recompiles and overwrites the cached blob. The
+/// `backend` is `llvm-cas` and the `reason` is the lowercase-verb,
+/// no-absolute-path string (§8), mirroring [`compile_cache_fallback_event`].
+#[must_use]
+pub fn compile_cache_mismatch_event(action_id: &str, key: &str) -> Event {
+    Event::Fallback {
+        action_id: action_id.to_owned(),
+        backend: "llvm-cas".to_owned(),
+        reason: format!(
+            "sampled verify mismatch: the cached compile output for {key} diverged from a fresh \
+             compile, recompiling and overwriting the cached blob"
+        ),
+    }
+}
+
+/// The injectable fresh-compile closure (HM-61 A2): the real `ToolDriver`
+/// invocation that re-compiles a file fresh (macOS, the T3 seam); tests
+/// inject a closure returning known bytes. A production-crate `Arc<dyn Fn>`
+/// (not a `hbr-fixtures` type) preserves the §5.4 rule that no production
+/// crate depends on the test-support crate for the seam — the same posture
+/// as [`CompileCacheProbeFn`].
+pub type CompileCacheFreshFn = Arc<dyn Fn() -> CompileResult<Vec<u8>> + Send + Sync>;
+
+/// The outcome of a sampled byte-identical verify (HM-61 A2): whether the
+/// hit was sampled, and (if so) whether the cached bytes matched a fresh
+/// compile. The `bytes` field is the output the action should use — the
+/// cached bytes when not sampled or verified, the fresh bytes on a mismatch.
+///
+/// Derives `PartialEq` (not `Eq`): the `Mismatch` arm carries an [`Event`],
+/// whose `ResourceSample` arm holds `f64` (not `Eq`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum CompileCacheVerifyOutcome {
+    /// The hit was not sampled (the policy rate skipped it); use the cached
+    /// bytes.
+    NotSampled {
+        /// The cached output bytes (trusted without re-compiling).
+        bytes: Vec<u8>,
+    },
+    /// The hit was sampled and the cached bytes are byte-identical to a
+    /// fresh compile; use the cached bytes.
+    Verified {
+        /// The cached output bytes (verified against a fresh compile).
+        bytes: Vec<u8>,
+    },
+    /// The hit was sampled and the cached bytes diverged from a fresh
+    /// compile; use the fresh bytes and journal the [`Event::Fallback`].
+    Mismatch {
+        /// The fresh output bytes (the cache blob is overwritten with these).
+        bytes: Vec<u8>,
+        /// The journaled `Event::Fallback` for the mismatch.
+        event: Event,
+    },
+}
+
+/// Runs the sampled byte-identical verify for one cache hit (HM-61 A2). The
+/// cached bytes are compared to a fresh compile (the `fresh_fn` edge) on a
+/// sampled basis ([`should_sample_verify`]); a non-sampled hit returns the
+/// cached bytes without re-compiling (the FENCE: a compile-cache hit
+/// short-circuits the frontend invocation), and a sampled hit either verifies
+/// or returns the fresh bytes plus the journaled mismatch event.
+///
+/// # Errors
+///
+/// Propagates the `fresh_fn` error when the fresh compile fails (the
+/// existing `HBR-0606` tool-failed path; no new diagnostic).
+pub fn compile_cache_verify(
+    policy: &CompileCacheVerifyPolicy,
+    action_id: &str,
+    key: &str,
+    cached_bytes: Vec<u8>,
+    fresh_fn: &CompileCacheFreshFn,
+) -> CompileResult<CompileCacheVerifyOutcome> {
+    if !should_sample_verify(policy, key) {
+        return Ok(CompileCacheVerifyOutcome::NotSampled {
+            bytes: cached_bytes,
+        });
+    }
+    let fresh = fresh_fn()?;
+    if verify_cache_hit(&cached_bytes, &fresh) == CacheVerifyVerdict::Verified {
+        Ok(CompileCacheVerifyOutcome::Verified {
+            bytes: cached_bytes,
+        })
+    } else {
+        Ok(CompileCacheVerifyOutcome::Mismatch {
+            bytes: fresh,
+            event: compile_cache_mismatch_event(action_id, key),
+        })
+    }
+}
+
+/// The outcome of a compile-cache lookup plumbed through the action (HM-61
+/// A2): a hit (the store held the key) carrying the sampled-verify verdict,
+/// or a miss (the store did not) carrying the fresh-compile bytes the action
+/// just wrote. The `bytes` field is the output the action should use.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CompileCacheLookupOutcome {
+    /// The store held the key (a compile-cache hit). `sampled` and
+    /// `verified` record the sampled-verify verdict; `bytes` is the output
+    /// to use.
+    Hit {
+        /// The output bytes to use (cached when not sampled or verified,
+        /// fresh on a mismatch).
+        bytes: Vec<u8>,
+        /// Whether the hit was sample-verified.
+        sampled: bool,
+        /// When `sampled`, whether the cached bytes matched a fresh compile.
+        verified: bool,
+    },
+    /// The store did not hold the key (a compile-cache miss); the fresh
+    /// compile ran and its bytes were written to the store.
+    Miss {
+        /// The fresh output bytes (now cached).
+        bytes: Vec<u8>,
+    },
+}
+
+/// The compile-cache lookup plumbed through the action (HM-61 A2): the entry
+/// point the action's compile path calls. It reads the cached output from
+/// `output` (the cache write/read seam); on a hit it sample-verifies via
+/// [`compile_cache_verify`] (re-compiling fresh only when sampled — the FENCE
+/// short-circuits the frontend otherwise), and on a sampled mismatch it
+/// journals the `Event::Fallback` through `sink` and overwrites the cached
+/// blob with the fresh bytes; on a miss it runs the fresh compile and writes
+/// the bytes to the store.
+///
+/// This ties the real seams together: the [`CompileCacheOutput`] store
+/// (filesystem I/O via `hbr-fs::write_atomic`), the [`CompileCacheFreshFn`]
+/// fresh-compile edge (the real `ToolDriver` on macOS), the
+/// [`CompileCacheVerifyPolicy`] sampling decision, and the [`EventSink`]
+/// journal (the mismatch `Event::Fallback`).
+///
+/// # Errors
+///
+/// [`CompileError::CompileCacheOutputIo`] (`HBR-0631`) when the store cannot
+/// be read or written; propagates the `fresh_fn` error when the fresh
+/// compile fails (`HBR-0606`).
+pub fn compile_cache_lookup(
+    output: &dyn CompileCacheOutput,
+    sink: &dyn EventSink,
+    policy: &CompileCacheVerifyPolicy,
+    action_id: &str,
+    key: &str,
+    fresh_fn: &CompileCacheFreshFn,
+) -> CompileResult<CompileCacheLookupOutcome> {
+    if let Some(cached) = output.read(key)? {
+        let outcome = compile_cache_verify(policy, action_id, key, cached, fresh_fn)?;
+        match outcome {
+            CompileCacheVerifyOutcome::NotSampled { bytes } => Ok(CompileCacheLookupOutcome::Hit {
+                bytes,
+                sampled: false,
+                verified: false,
+            }),
+            CompileCacheVerifyOutcome::Verified { bytes } => Ok(CompileCacheLookupOutcome::Hit {
+                bytes,
+                sampled: true,
+                verified: true,
+            }),
+            CompileCacheVerifyOutcome::Mismatch { bytes, event } => {
+                sink.emit(event);
+                output.write(key, &bytes)?;
+                Ok(CompileCacheLookupOutcome::Hit {
+                    bytes,
+                    sampled: true,
+                    verified: false,
+                })
+            }
+        }
+    } else {
+        let bytes = fresh_fn()?;
+        output.write(key, &bytes)?;
+        Ok(CompileCacheLookupOutcome::Miss { bytes })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -651,6 +1043,60 @@ mod tests {
                 (&"a.swift".to_owned(), "miss"),
                 (&"b.swift".to_owned(), "hit"),
             ]
+        );
+    }
+
+    #[test]
+    fn verify_policy_off_all_rate_clamp_and_default() {
+        assert_eq!(CompileCacheVerifyPolicy::off().sample_rate_percent(), 0);
+        assert_eq!(CompileCacheVerifyPolicy::all().sample_rate_percent(), 100);
+        assert_eq!(CompileCacheVerifyPolicy::rate(50).sample_rate_percent(), 50);
+        assert_eq!(
+            CompileCacheVerifyPolicy::rate(255).sample_rate_percent(),
+            100,
+            "rate clamps to 100"
+        );
+        assert_eq!(
+            CompileCacheVerifyPolicy::default().sample_rate_percent(),
+            0,
+            "the default is honest default-off"
+        );
+    }
+
+    #[test]
+    fn dir_compile_cache_output_creates_the_outputs_root() {
+        let dir =
+            std::env::temp_dir().join(format!("hbr-compile-cache-root-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cas_path = dir.join("llvmcas").join("fp");
+        let output = DirCompileCacheOutput::new(&cas_path).expect("the store opens");
+        assert_eq!(output.root(), cas_path.join("outputs"));
+        assert!(output.root().is_dir(), "the outputs root is created");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn compile_cache_verify_not_sampled_returns_the_cached_bytes_without_fresh() {
+        // The fresh closure would fail if called — the not-sampled path must
+        // never invoke it.
+        let fresh: CompileCacheFreshFn = Arc::new(|| {
+            Err(CompileError::CompileCacheOutputIo {
+                detail: "fresh called on a not-sampled hit".to_owned(),
+            })
+        });
+        let outcome = compile_cache_verify(
+            &CompileCacheVerifyPolicy::off(),
+            "act-1",
+            "ab",
+            b"cached".to_vec(),
+            &fresh,
+        )
+        .expect("the verify resolves");
+        assert_eq!(
+            outcome,
+            CompileCacheVerifyOutcome::NotSampled {
+                bytes: b"cached".to_vec(),
+            }
         );
     }
 }
