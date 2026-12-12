@@ -66,6 +66,7 @@ fn every_event() -> Vec<Event> {
             action_id: "clang:App/main.o".to_owned(),
             key: "hbr:v1:clang:bb".to_owned(),
             tier: CacheTier::Local,
+            cost_ms: None,
         },
         Event::CacheMiss {
             action_id: "swiftc:App/Foo.swift".to_owned(),
