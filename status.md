@@ -1,3 +1,110 @@
+# STATUS.md — hobereau handoff (session of 2026-12-12, fifty-third session)
+
+> Session fifty-three summary: **ONE row finished COMPLETELY. HM-66
+> (`platform_model`): the first-class platform model — `crates/hbr-model/
+> src/platform.rs` carries the widened `Platform` set (macos, ios, tvos,
+> watchos, visionos, catalyst; `Platform::ALL`), `Environment`
+> (device/simulator/macabi), `Arch` (arm64/arm64e/x86_64/arm64_32) and
+> `Destination` (platform x environment + generic flag) with the A1
+> derivation table (triple, SDK name, ld64 `-platform_version` name,
+> deployment-target setting per one value), per-destination arch sets,
+> `SUPPORTED_PLATFORMS`, the SDK platform directories, `from_spec`
+> resolution of parsed `DestinationSpec` records, `select_archs`/`plan`
+> universal planning (per-arch `ArchAction` records + exactly one
+> `LipoAction`; `ONLY_ACTIVE_ARCH` collapses to one) and the A4 typed
+> refusals (`HBR-3201` unsupported platform/arch at planning time,
+> `HBR-3202` unadmitted environment, `HBR-3203` unknown arch); `Dependency`
+> gained the per-edge platform filter (`platforms`, `platform_filter`
+> lowering door, `applies_to` include/exclude, A3) proven over the
+> checked-in fixture `fixtures/platform-filters/platform-filters-v1.json`;
+> the toolchain half: `crates/hbr-toolchain/src/sdk.rs::resolve_sdk_auto`
+> (SDKROOT=auto through the real HM-17 `discover_sdks` seam, refusing
+> typed with `HBR-0314`) and `Sdk::default_deployment_target` (minimum
+> versions from SDK `DefaultDeploymentTarget`, fail closed). HM-66 →
+> `done` (tiers T1/T2 only — no T3 pins; fully closed on Linux).**
+> PHASE 0: HM-65's frontmatter was left `todo` at the session-52 handoff
+> while its body table, progress log and the status block said done —
+> flipped to `done` with one C.1.7 ratchet line (evidence cited);
+> HM-42/HM-59's stale body-table `Status | todo` rows corrected to
+> `partial` (frontmatter + logs already said partial). **Gates: all of
+> G0–G7 verified green on this host** (with two pre-existing defects
+> repaired on the way, both reported in the PR Drift section: the
+> registry's ascending-order invariant was broken by the session-52
+> insertion of the bench entries after HBR-2801 — CI would have caught
+> it; and the codegen's rustfmt-compat rule wrapped unbreakable strings
+> rustfmt leaves on one line). The deps re-verified in code (HM-17
+> `sdk.rs:395 Sdk`, HM-55 blocked-external via the macos.yml corpus job)
+> and two random done rows spot-checked (HM-31, HM-47 — pass).
+
+**HM-66 `platform_model`** slices a/b/c in one session
+(`milestones/HM-66.md`, `crates: [hbr-model, hbr-toolchain]`,
+`depends_on: [HM-55, HM-17]` — re-verified IN CODE: HM-17 via
+`crates/hbr-toolchain/src/sdk.rs:395 pub struct Sdk` + `:128 pub struct
+SdkSettings` (fail-closed SDKSettings.json/plist parse); HM-55 via its
+progress log ("every T2-provable slice landed") + the wired
+`.github/workflows/macos.yml` `macos-corpus` job — the open A4 T3 pin is
+hardware-gated, the blocked-external pattern). Spot-checks: HM-31 via
+`crates/hbr-cli/src/verify.rs:137 verify` + `diff.rs:502 diff` +
+`graph.rs:102 graph` — pass; HM-47 via
+`crates/hbr-bundle/src/framework.rs:269 assemble_framework` — pass.
+
+**Slice a (model/derivation)** — `crates/hbr-model/src/platform.rs`:
+`Platform` (moved out of `product.rs`, six variants, `from_name` /
+`from_sdkroot` / `from_destination_name` / `environments` /
+`supported_platforms` / `sdk_platform_dir`), `Environment`, `Arch`,
+`Destination::new`/`generic`/`from_spec`, the derivation methods
+(`sdk_name`, `triple_os`, `triple_env_suffix`, `triple`,
+`linker_platform_name`, `deployment_target_setting`, `archs`) — the A1
+table pinned across all ten admitted destinations.
+
+**Slice b (planning/refusals)** — `Destination::select_archs` /
+`Destination::plan` → `ArchAction`/`LipoAction`/`DestinationPlan`
+(A2: per-arch actions + one lipo; ONLY_ACTIVE_ARCH selects one; empty
+ARCHS lowers to the destination's standard set) + the A4 diagnostics
+(`ModelError::PlatformArchUnsupported` → `HBR-3201`,
+`DestinationEnvironmentUnsupported` → `HBR-3202`, `UnknownArch` →
+`HBR-3203`; registry block 3201..3299 allocated per the HM-35/HM-44
+second-block precedent, `cargo xtask codegen` 273 constants).
+
+**Slice c (filters/toolchain/example)** — `Dependency.platforms` +
+`Dependency::platform_filter` + `applies_to` (A3) +
+`DependencyKind::from_name`; fixture
+`fixtures/platform-filters/platform-filters-v1.json` (five
+include/exclude cases incl. the catalyst-only and watchOS
+environment-independence cases); toolchain `resolve_sdk_auto` (the
+newest installed SDK of the destination's platform dir, `HBR-0314
+SdkUnresolved` refusal naming platform + developer dir) +
+`Sdk::default_deployment_target`; example
+`crates/hbr-model/examples/platform_matrix.rs` (runnable, exit 0). Pins
+`crates/hbr-model/tests/hm66_pins.rs` (10 tests) +
+`crates/hbr-toolchain/tests/hm66_pins.rs` (2 tests, fake developer dir);
+RED captured per slice (slice a: 13 unresolved-API errors; slice b: 2
+unresolved methods; slice c: unresolved imports). Two phase-1-fence
+tests were updated to the widened set (their pinned refusal moved to
+genuinely unknown values: `tests/manifest.rs::unknown_platform_value_
+fails_with_hbr_0404`, `tests/product.rs::platform_parses_...`).
+
+**Gates.** `cargo xtask gates` G0–G7 verified green this session on the
+pinned 1.99.1 toolchain (the sandbox lacks a preinstalled toolchain —
+installed per `rust-toolchain.toml`; `CARGO_INCREMENTAL=0` +
+`CARGO_PROFILE_DEV_DEBUG=0` env only, to fit the disk quota — no gate
+command changed). G4 needed `cargo-deny 0.22.3` installed; G7 ran
+`+1.90` check (MSRV toolchain installed). Allow-grep zero hits;
+docs-check ok (129 milestones, 129 index rows, claims 8). The two
+pre-existing defects repaired en route (registry ascending order; the
+codegen wrap rule) are Drift items, not plan edits. One flaky daemon
+test (`hm56_pins::a3_stop_and_idle_leave_no_stale_socket_or_lock`)
+failed once under full-suite parallel load and passed 5/5 on rerun and
+in every later full run — pre-existing timing sensitivity, no daemon
+code touched by this session.
+
+**NOT-RUN in this sandbox**: nothing for HM-66 (T1/T2 only, all run);
+the Apple-side ground truth (real xcodebuild SDK names / ld64 platform
+names over the corpus) remains the macOS oracle rows' (HM-39/40) — the
+table's spellings are verified against rustc's published Apple target
+specs this session.
+
+
 # STATUS.md — hobereau handoff (session of 2026-12-12, fifty-second session)
 
 > Session fifty-two summary: **ONE row finished COMPLETELY. HM-65
