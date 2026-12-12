@@ -33,10 +33,6 @@ use hbr_model::Product;
 use crate::clang::words;
 use crate::error::{CompileError, CompileResult};
 
-/// The phase-1 deployment triplet stem (§1: macOS arm64 only; shared with
-/// the clang synthesis through the same `ARCH` constant).
-use crate::clang::ARCH;
-
 /// One swiftc compile plan: the inputs the argv synthesis needs beyond the
 /// worktree root and the probed SDK root. Pure data — see
 /// [`swift_compile_argv`].
@@ -47,6 +43,9 @@ pub struct SwiftCompilePlan<'a> {
     /// Every source of the module (the output-file-map and the argv's
     /// inputs), repo-relative.
     pub sources: &'a [String],
+    /// The deployment triple (`-target`; HM-67 A1: the destination
+    /// derivation; the legacy stem when no destination rides).
+    pub triple: &'a str,
     /// The minimum deployment OS (`"13.0"`).
     pub min_os: &'a str,
     /// The expanded key-affecting build settings for this compile.
@@ -273,7 +272,7 @@ pub fn swift_compile_argv(
         plan.module_name,
     )?);
     argv.push("-target".to_owned());
-    argv.push(format!("{ARCH}-apple-macos{}", plan.min_os));
+    argv.push(plan.triple.to_owned());
     if let Some(sdk) = sdk_root {
         argv.push("-sdk".to_owned());
         argv.push(sdk.display().to_string());
