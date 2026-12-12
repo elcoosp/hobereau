@@ -1,3 +1,133 @@
+# STATUS.md — hobereau handoff (session of 2026-12-12, forty-eighth session)
+
+> Session forty-eight summary: **HM-61 (`llvm_cas`) slice c (A2 the sampled
+> byte-identical verify, plumbed through the action) — status stays
+> `partial` (A4 cross-root T3 macOS-only is the sole open pin); plus HM-62
+> (`hbr-casproxy`) spike S1b (ADR-0024 GO + protocol fixtures, no production
+> code).** The gates `cargo xtask gates` G0–G7 are GREEN end-to-end this
+> session (two L slices — HM-61's last T2 pin + HM-62's spike-first).
+
+**HM-61 `llvm_cas`** slice c (A2) (`milestones/HM-61.md`, `crates:
+[hbr-compile]`, `depends_on: [HM-42, HM-45]` — re-verified IN CODE: HM-42 via
+`crates/hbr-compile/src/actions.rs:174 pub struct TuModuleInput` +
+`:1379 pub fn module_actions` + `:1480 pub fn target_module_inputs` +
+`:379 pub struct ClangPcmAction` + `swift.rs:65 pub explicit_modules: bool`;
+HM-45 via `crates/hbr-compile/src/actions.rs:37 pub struct CompileConfig` +
+`:46 pub sdk_fingerprint`). Spot-checks (random done rows): HM-25 via
+`crates/hbr-compile/src/swift.rs:44 pub struct SwiftCompilePlan` +
+`actions.rs:1059 pub fn swiftc_action` — pass; HM-46 via
+`crates/hbr-compile/src/incremental.rs:37 pub enum SwiftIncremental` — pass.
+PHASE 0 was a **no-op**: the ratchet holds (HM-39/40/42/55/59 stay
+`partial` — all five blocked-external; HM-61 stays `partial` with A4 the
+sole T3-open pin). Now 55 done / 6 partial / 68 todo.
+
+**Eligibility**: HM-61 is the lowest-ID row not done whose depends_on are
+done in code. Slice c lands its last T2-provable pin (A2); A4 (cross-root
+sharing) is the macOS-only T3 pin C.7 defers — its remaining noun is ALL
+hardware-gated (`.github/workflows/macos.yml`), so HM-61 is as done as the
+Linux sandbox allows. After slice c, HM-61's T2 work is exhausted.
+
+**Slice c (A2)** — the sampled byte-identical verify, plumbed through the
+action (`crates/hbr-compile/src/compile_cache.rs`: the `CompileCacheOutput`
+store seam + the real `DirCompileCacheOutput` persisting one file per key
+under `<cas_path>/outputs/<key>` through `hbr_fs::write_atomic`, hex-key-
+validated and path-traversal-proof; the `CompileCacheVerifyPolicy`
+`off`/`all`/`rate` + `should_sample_verify` the DETERMINISTIC
+`hbr_fs::Digest::of_bytes`-over-key BLAKE3 sampler — no wall-clock/RNG,
+§C.3, same key samples identically across runs and roots (R0); the
+`verify_cache_hit` byte-identical compare + `CacheVerifyVerdict`; the
+injectable `CompileCacheFreshFn = Arc<dyn Fn() -> CompileResult<Vec<u8>> +
+Send + Sync>` fresh-compile closure, the real `ToolDriver` on macOS and a
+fake on Linux — ADR-0023 §2 "real noun, T2 evidence" posture, mirroring
+`CompileCacheProbeFn`; `compile_cache_verify` the decision core +
+`compile_cache_lookup` the plumbed-through-the-action entry tying the store
++ policy + fresh edge + `EventSink` journal together — a hit sample-verifies
+(re-compiling only when sampled, the FENCE short-circuiting the frontend
+otherwise), a sampled mismatch lowers to a journaled `Event::Fallback`
+backend `llvm-cas` (lowercase-verb, no-absolute-path reason) and overwrites
+the cached blob, a miss runs the fresh compile and writes it;
+`compile_cache_mismatch_event`; `CompileCacheVerifyOutcome`/
+`CompileCacheLookupOutcome`). Registry `HBR-0631`
+(`COMPILE_CACHE_OUTPUT_IO`, codegen now 257 constants —
+`crates/hbr-diag/registry.toml` + regenerated `crates/hbr-diag/src/codes.rs`)
++ `CompileError::CompileCacheOutputIo` + the `hm61_diagnostic` arm
+(`crates/hbr-compile/src/error.rs`). Pins `tests/hm61_pins.rs` A2 (8 tests,
+A2 quoted verbatim: the verified hit / sampled mismatch journaled through a
+real `hbr_events::Journal` and read back with `JournalReader` / not-sampled
+short-circuit / miss written through the real `DirCompileCacheOutput` store /
+deterministic sampling / byte-identical compare / non-hex key fails closed
+`HBR-0631` / mismatch event). `examples/llvm_cas.rs` A2 demo (runnable,
+exit 0 — three scenarios over a real store + real journal).
+
+**Gates (verified this session)**: `cargo xtask gates` G0–G7 **all green**
+end-to-end (G0 fmt, G1 clippy workspace `--all-targets --all-features
+-D warnings`, G2 `test --workspace --all-features`, G3 `test --benches`,
+G4 `cargo deny`, G5 r0 tests, G6 `doc --workspace --no-deps -D warnings`,
+G7 `+1.90 check --workspace --all-targets`). The allow/expect grep over
+`crates/ xtask/ examples/ tests/ benches/ src/ build.rs` = 0 matches (the
+only sanctioned allow is `result_large_err` in `[workspace.lints.clippy]`).
+`cargo test -p hbr-compile --test hm61_pins` 19/19 (11 prior + 8 A2);
+`cargo run -p hbr-compile --example llvm_cas` exit 0. Build env:
+rustup/rustc 1.99.1 (re-installed in the recycled sandbox; `rustup toolchain
+install 1.90` for G7; `cargo install cargo-deny --locked` for G4); `export
+PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
+CARGO_PROFILE_TEST_DEBUG=0`.
+
+**Drift / micro-debt cleaned**: none this session (the A2 slice is net-new
+production code + registry entry + tests + example; no pre-existing failures
+surfaced — G2 was green entering and green leaving). The action-cache FENCE
+holds: a compile-cache hit short-circuits the frontend invocation, not the
+action (the `CompileCacheOutput` store is the compiler-CAS output edge, a
+separate store from the HM-10 `ActionCache`).
+
+**HM-62 `hbr-casproxy`** spike S1b (`milestones/HM-62.md`, `crates:
+[hbr-casproxy]`, `depends_on: [HM-61, HM-10]` — re-verified IN CODE: HM-61
+via the now-landed `crates/hbr-compile/src/compile_cache.rs` compile-cache
+nouns (A1 probe + A2 verify/store + A3 remarks); HM-10 via
+`crates/hbr-cas/src/store.rs:86 pub struct CasStore` + `:96 open` +
+`:305 put_content` + `:326 get_content` + `crates/hbr-cas/src/cache.rs:223
+pub struct ActionCache` + `:262 put` + `:281 get`). HM-62 is `kind: feature`,
+size L — C.6 mandates spike-first; spike S1b landed this session (no
+production code). HM-62 stays `todo` until the first acceptance pin lands.
+
+**Slice 0 (spike S1b)** — `docs/adr/0024-casproxy-remote-protocol.md` (GO:
+`hbr-casproxy` speaks the LLVM `RemoteCacheProto` gRPC — the `KeyValueDB`
+service `GetValue`/`PutValue` backed by `hbr_cas::ActionCache` (the action
+cache) and the `CASDBService` `Get`/`Put`/`Load`/`Save` backed by
+`hbr_cas::CasStore` (the content-addressed blob store), over a Unix socket,
+the shape Tuist and Bitrise both use; `hobereau xcode-env` prints the
+`COMPILATION_CACHE_*` build settings routing xcodebuild at the proxy socket
+— the FENCE holds, no Xcode project modification; cross-root sharing rides
+R0 prefix-mapping per ADR-0019/0023; the action cache stays authoritative;
+NOT the Bazel REAPI methods) + `fixtures/casproxy/` (`PROVENANCE.md` + the
+representative `protocol-frames.yaml` KeyValueDB / CASDBService / SetSession
+frame shapes, secondary-source, honest "not a primary recording" note per
+C.7). Secondary research over four converging sources: the Bitrise blog
+("Lifting the hood on Build Cache for Xcode", 2025-11-11 — names the proto
+file `llvm/lib/RemoteCachingService/RemoteCacheProto/compilation_caching_cas.proto`,
+the KV + CAS + session layers, the local Unix-socket proxy, the
+`COMPILATION_CACHE_*` build settings), the Tuist blog ("Speed up your
+builds with the remote Tuist cache for Xcode", 2025-10-22 — confirms gRPC,
+the socket-proxy daemon, the build settings, content-addressed cross-root
+sharing), the open `Timing-GmbH/CASBuildCache` server (names the
+`KeyValueDB` `GetValue`/`PutValue` and `CASDBService` `Get`/`Put`/`Load`/
+`Save` RPCs, the two proto files, the BLAKE3 domain-separated blob/object
+hashing), and the SE-0547 thread ("an implementation of the gRPC remote
+caching protocol"). Primary on-toolchain confirmation deferred to the T3
+`corpus`-feature-gated seam (C.7).
+
+**Next**: HM-62 slice a — the protocol seam (a sans-IO gRPC request/response
+decoder for the `KeyValueDB` + `CASDBService` frames, backed by the real
+`hbr-cas` store; A1 "The proxy answers the recorded request/response frames
+from the protocol fixtures (T2) and rejects unknown protocol versions with a
+typed diagnostic"). HM-61 A4 (cross-root sharing T3 macOS-only) stays
+blocked-external. Drift (reported not edited per C.8): the `milestones/HM-62.md`
+"Research spike S1" section is a copy-paste of HM-61's (about LLVM CAS compile
+caching) — the real HM-62 spike is the "S1b" ADR-0024 records; the stray
+section is template drift for a human to reconcile via a docs milestone.
+
+---
+
 # STATUS.md — hobereau handoff (session of 2026-12-12, forty-seventh session)
 
 > Session forty-seven summary: **HM-61 (`llvm_cas`) shipped the spike S1
