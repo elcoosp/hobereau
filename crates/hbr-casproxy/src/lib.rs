@@ -23,14 +23,15 @@
 //! `CASDBService` keys on (the `CASBuildCache` server's domain separation,
 //! ADR-0024 §"Method and evidence").
 //!
-//! Plan pins carried by this crate (slice a lands A1):
+//! Plan pins carried by this crate:
 //! - HM-62 A1: "The proxy answers the recorded request/response frames
 //!   from the protocol fixtures (T2) and rejects unknown protocol versions
 //!   with a typed diagnostic."
+//! - HM-62 A4: "Proxy storage is the hbr-cas store; GC and quota apply."
 //!
-//! The `hobereau cas proxy` and `hobereau xcode-env` CLI surfaces live in
-//! `hbr-cli` (the additive A.11 surface); this crate owns the protocol
-//! noun the CLI drives.
+//! The `hobereau cas proxy`, `hobereau cas gc` and `hobereau xcode-env` CLI
+//! surfaces live in `hbr-cli` (the additive A.11 surface); this crate owns
+//! the protocol noun the CLI drives.
 
 #![deny(missing_docs)]
 
@@ -39,10 +40,13 @@ mod proto;
 mod store;
 
 pub use error::{CasproxyError, CasproxyResult};
+/// The mark-sweep report the proxy's [`Casproxy::gc`] returns, re-exported
+/// from `hbr-cas` (HM-10) so the casproxy public API is self-contained.
+pub use hbr_cas::SweepReport;
 pub use proto::{
     BLOB_PREFIX, CasDigestKind, CasRequest, GetResponse, GetValueResponse, KeyValueRequest,
     OBJECT_PREFIX, PROTO_VERSION, PutResponse, PutValueResponse, Request, Response,
     SetSessionRequest, SetSessionResponse, accept_version, decode_hex, methods,
     validate_action_key, validate_cas_digest,
 };
-pub use store::Casproxy;
+pub use store::{Casproxy, Quota};
