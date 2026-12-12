@@ -1683,10 +1683,17 @@ async fn execute(
             // (HM-97+).
             match env.cache.materialize(&concrete, &env.scratch_dir) {
                 Ok(()) => {
+                    // HM-64 A2: the recorded cost of the last real run
+                    // rides the hit, so the profile's cache-savings sum
+                    // has its data ("the cache hit proves the work is
+                    // identical" — the previous cost carries forward).
                     env.journal.emit(Event::CacheHit {
                         action_id: id.to_string(),
                         key: concrete.to_string(),
                         tier: CacheTier::Local,
+                        cost_ms: previous
+                            .as_ref()
+                            .and_then(|record| (record.cost_ms > 0).then_some(record.cost_ms)),
                     });
                     // The cached output is as good as a fresh one: the
                     // record it leaves names the current inputs and the
