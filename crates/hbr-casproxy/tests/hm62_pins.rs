@@ -2,11 +2,12 @@
 //! verbatim in the test that encodes it (ARCHITECTURE testing-tier
 //! convention).
 //!
-//! Plan pin (milestones/HM-62.md):
+//! Plan pins (milestones/HM-62.md):
 //!
 //! - **A1** "The proxy answers the recorded request/response frames from
 //!   the protocol fixtures (T2) and rejects unknown protocol versions with
 //!   a typed diagnostic."
+//! - **A4** "Proxy storage is the hbr-cas store; GC and quota apply."
 //!
 //! The proxy (`crates/hbr-casproxy/src/store.rs`) fronts the real
 //! `hbr-cas` store — `ActionCache` (the `KeyValueDB` action cache) and
@@ -14,14 +15,18 @@
 //! `Casproxy` over a temp `hbr-cas` store, replay the recorded fixture
 //! frames (`fixtures/casproxy/protocol-frames.yaml`), and assert the
 //! responses. The unknown-version rejection is asserted through the typed
-//! `CasproxyError::VersionUnknown` diagnostic (`HBR-2001`).
+//! `CasproxyError::VersionUnknown` diagnostic (`HBR-2001`). The A4 pins
+//! exercise the proxy's mark-sweep GC and its byte-budget quota over the
+//! real `CasStore` (HM-10's `mark_sweep_content` + `stats`).
 
 use std::path::PathBuf;
 
+use hbr_cas::{Get, SweepReport};
 use hbr_casproxy::{
     BLOB_PREFIX, CasRequest, Casproxy, CasproxyError, KeyValueRequest, OBJECT_PREFIX,
-    PROTO_VERSION, Request, Response, SetSessionRequest,
+    PROTO_VERSION, Quota, Request, Response, SetSessionRequest,
 };
+use hbr_fs::Digest;
 
 /// HM-62 A1 (quoted verbatim from `milestones/HM-62.md`):
 ///
@@ -240,4 +245,280 @@ fn cas_request(digest: &str, blob_hex: Option<&str>, references: &[&str]) -> Cas
         blob_hex: blob_hex.map(str::to_owned),
         references: references.iter().copied().map(str::to_owned).collect(),
     }
+}
+
+// ===== HM-62 A4: "Proxy storage is the hbr-cas store; GC and quota apply." =====
+
+/// A second domain-separated blob digest, distinct from `BLOB_DIGEST`, for
+/// the quota pin (a second, larger blob that cannot be admitted).
+const BLOB2_DIGEST: &str =
+    "cas-build-cache:blob:v1:7c8d9e0f1a2b3c4d5e6f7081929394959697989990a1b2c3d4e5f60718293a4b";
+
+/// HM-62 A4 (quoted verbatim from `milestones/HM-62.md`):
+///
+/// > "Proxy storage is the hbr-cas store; GC and quota apply."
+///
+/// The GC clause: the proxy's mark-sweep runs over the real `hbr-cas`
+/// content store. A `Save` records an index manifest pointing at the live
+/// blob; an orphan blob planted directly via `CasStore::put_content`
+/// (simulating a `Put` that crashed after `put_content` but before the
+/// index manifest landed) has no manifest. `proxy.gc()` walks the action
+/// cache, marks the live blob's digest, and sweeps the orphan through the
+/// real `CasStore::mark_sweep_content` (HM-10's advisory-locked GC).
+#[test]
+fn a4_gc_sweeps_orphan_keeps_live_over_real_store() {
+    let dir = cache_dir("a4-gc");
+    let proxy = Casproxy::open(&dir).expect("open proxy over real hbr-cas store");
+
+    // A live blob: `Save` writes the content blob AND its index manifest.
+    let live_hex = hex_of_pattern(b'L', 32);
+    let resp = proxy
+        .handle(&Request::Save(cas_request(
+            BLOB_DIGEST,
+            Some(&live_hex),
+            &[],
+        )))
+        .expect("Save answers");
+    let Response::Put(put) = resp else {
+        panic!("Save response shape: {resp:?}");
+    };
+    assert!(put.stored, "Save stores the live blob");
+    let live_digest = Digest::of_bytes(&bytes_of_pattern(b'L', 32));
+
+    // An orphan: a content blob written directly to the real store with no
+    // index manifest — exactly the state a crashed `Put` leaves behind.
+    let orphan_bytes = bytes_of_pattern(b'O', 48);
+    let orphan_digest = proxy
+        .cas_store()
+        .put_content(&orphan_bytes)
+        .expect("plant orphan content blob directly in the real store");
+    assert!(
+        matches!(
+            proxy
+                .cas_store()
+                .get_content(&orphan_digest)
+                .expect("orphan read"),
+            Get::Hit(_)
+        ),
+        "the orphan is present before gc"
+    );
+
+    // GC over the real store: the live blob is marked (its manifest is in
+    // the action cache), the orphan is not.
+    let report: SweepReport = proxy.gc().expect("gc runs over the real store");
+    assert!(
+        report.removed_blobs >= 1,
+        "gc removed the orphan: {report:?}"
+    );
+    assert!(report.kept_blobs >= 1, "gc kept the live blob: {report:?}");
+    assert!(
+        matches!(
+            proxy
+                .cas_store()
+                .get_content(&orphan_digest)
+                .expect("orphan re-read"),
+            Get::Miss
+        ),
+        "the orphan is gone after gc"
+    );
+    assert!(
+        matches!(
+            proxy
+                .cas_store()
+                .get_content(&live_digest)
+                .expect("live re-read"),
+            Get::Hit(_)
+        ),
+        "the live blob survives gc"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// HM-62 A4 (quoted verbatim from `milestones/HM-62.md`):
+///
+/// > "Proxy storage is the hbr-cas store; GC and quota apply."
+///
+/// The quota clause: a `Casproxy` opened with a byte-budget [`Quota`]
+/// admits a `Save` that fits the ceiling, then refuses a second `Save`
+/// that would push the store over it — first reclaiming via `gc`, then —
+/// still over — rejecting with the typed
+/// `CasproxyError::QuotaExceeded` (`HBR-2004`). The rejected blob is never
+/// stored, and the store stays under the ceiling.
+#[test]
+fn a4_quota_rejects_put_over_ceiling_after_gc() {
+    let dir = cache_dir("a4-quota-reject");
+    // A ceiling that fits the small blob (32 bytes) but not the small blob
+    // plus the large blob (32 + 200 = 232 bytes).
+    let ceiling: u64 = 64;
+    let proxy =
+        Casproxy::open_with_quota(&dir, Quota::bytes(ceiling)).expect("open proxy with quota");
+
+    // A small blob fits the ceiling and is admitted.
+    let small_hex = hex_of_pattern(b'S', 32);
+    let resp = proxy
+        .handle(&Request::Save(cas_request(
+            BLOB_DIGEST,
+            Some(&small_hex),
+            &[],
+        )))
+        .expect("Save answers");
+    let Response::Put(put) = resp else {
+        panic!("Save response shape: {resp:?}");
+    };
+    assert!(put.stored, "the under-ceiling blob is admitted");
+    let stats = proxy.cas_store().stats().expect("stats");
+    assert!(
+        stats.bytes <= ceiling,
+        "store stays under the ceiling after the admitted put: {stats:?}"
+    );
+
+    // A large, distinct blob would push the store over the ceiling. The
+    // admission gate runs gc (which keeps the small blob — it is live),
+    // then refuses with QuotaExceeded.
+    let large_hex = hex_of_pattern(b'X', 200);
+    let err = proxy
+        .handle(&Request::Save(cas_request(
+            BLOB2_DIGEST,
+            Some(&large_hex),
+            &[],
+        )))
+        .expect_err("the over-ceiling put is refused");
+    assert!(
+        matches!(err, CasproxyError::QuotaExceeded { max_bytes, projected_bytes }
+            if max_bytes == ceiling && projected_bytes > ceiling),
+        "over-ceiling put surfaces QuotaExceeded: {err:?}"
+    );
+    let diag = err.diagnostic();
+    assert!(
+        diag.message().contains("quota"),
+        "the typed diagnostic names the quota refusal: {}",
+        diag.message()
+    );
+    assert_eq!(
+        diag.context().get("max_bytes").map(String::as_str),
+        Some("64"),
+        "the diagnostic carries the ceiling as context"
+    );
+
+    // The rejected blob was never stored.
+    let large_digest = Digest::of_bytes(&bytes_of_pattern(b'X', 200));
+    assert!(
+        matches!(
+            proxy
+                .cas_store()
+                .get_content(&large_digest)
+                .expect("large re-read"),
+            Get::Miss
+        ),
+        "the rejected blob is not stored"
+    );
+    let stats = proxy.cas_store().stats().expect("stats after reject");
+    assert!(
+        stats.bytes <= ceiling,
+        "store stays under the ceiling after the refused put: {stats:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// HM-62 A4 (quoted verbatim from `milestones/HM-62.md`):
+///
+/// > "Proxy storage is the hbr-cas store; GC and quota apply."
+///
+/// The composition clause: under a generous quota a `Save` is admitted, and
+/// a subsequent `gc` keeps the live blob (the manifest marks it reachable)
+/// — GC and quota apply together over the real store, neither evicting a
+/// still-referenced blob nor admitting past the ceiling.
+#[test]
+fn a4_quota_admits_and_gc_keeps_live_under_real_store() {
+    let dir = cache_dir("a4-quota-admit");
+    let ceiling: u64 = 4096;
+    let proxy =
+        Casproxy::open_with_quota(&dir, Quota::bytes(ceiling)).expect("open proxy with quota");
+    assert_eq!(proxy.quota(), Quota::bytes(ceiling));
+
+    let blob_hex = hex_of_pattern(b'V', 64);
+    let resp = proxy
+        .handle(&Request::Save(cas_request(
+            BLOB_DIGEST,
+            Some(&blob_hex),
+            &[],
+        )))
+        .expect("Save answers");
+    let Response::Put(put) = resp else {
+        panic!("Save response shape: {resp:?}");
+    };
+    assert!(put.stored, "the under-ceiling blob is admitted");
+    let live_digest = Digest::of_bytes(&bytes_of_pattern(b'V', 64));
+
+    // GC over the real store keeps the live blob (its manifest marks it).
+    let report = proxy.gc().expect("gc runs");
+    assert!(report.kept_blobs >= 1, "gc kept the live blob: {report:?}");
+    assert_eq!(
+        report.removed_blobs, 0,
+        "nothing to sweep — the only blob is live: {report:?}"
+    );
+    assert!(
+        matches!(
+            proxy
+                .cas_store()
+                .get_content(&live_digest)
+                .expect("live re-read"),
+            Get::Hit(_)
+        ),
+        "the live blob survives gc"
+    );
+    let stats = proxy.cas_store().stats().expect("stats");
+    assert!(
+        stats.bytes <= ceiling,
+        "store stays under the ceiling: {stats:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The A1 default (unlimited quota) admits every put — the A4 quota gate
+/// is a no-op when no ceiling is set, preserving A1 behavior bit-for-bit.
+#[test]
+fn a4_unlimited_quota_is_the_a1_default() {
+    assert!(Quota::unlimited().is_unlimited());
+    assert!(Quota::default().is_unlimited());
+    assert_eq!(Quota::bytes(128).max_bytes, 128);
+
+    let dir = cache_dir("a4-unlimited");
+    let proxy = Casproxy::open(&dir).expect("open proxy");
+    assert!(
+        proxy.quota().is_unlimited(),
+        "open() sets an unlimited quota"
+    );
+    // A blob well over any reasonable ceiling is admitted under unlimited.
+    let big_hex = hex_of_pattern(b'Z', 512);
+    let resp = proxy
+        .handle(&Request::Save(cas_request(
+            BLOB_DIGEST,
+            Some(&big_hex),
+            &[],
+        )))
+        .expect("Save answers under unlimited quota");
+    let Response::Put(put) = resp else {
+        panic!("Save response shape: {resp:?}");
+    };
+    assert!(put.stored, "unlimited quota admits a large blob");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `n` bytes of a single repeated `byte`, for distinct blob payloads.
+fn bytes_of_pattern(byte: u8, n: usize) -> Vec<u8> {
+    vec![byte; n]
+}
+
+/// Lowercase-hex encodes `n` bytes of a single repeated `byte`.
+fn hex_of_pattern(byte: u8, n: usize) -> String {
+    const HEX: [char; 16] = [
+        '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
+    ];
+    let mut s = String::with_capacity(n * 2);
+    for _ in 0..n {
+        s.push(HEX[(byte >> 4) as usize]);
+        s.push(HEX[(byte & 0x0F) as usize]);
+    }
+    s
 }
