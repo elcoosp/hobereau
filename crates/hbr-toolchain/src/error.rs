@@ -1,5 +1,5 @@
 //! The `hbr-toolchain` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0305`…`HBR-0313`, docs/ARCHITECTURE.md A.10).
+//! (`HBR-0305`…`HBR-0314`, docs/ARCHITECTURE.md A.10).
 
 use std::path::PathBuf;
 
@@ -25,6 +25,9 @@ pub(crate) mod codes {
     pub const DISK_SPACE_LOW: u16 = 312;
     /// `HBR-0313`: the cache directory is not writable.
     pub const CACHE_DIR_UNWRITABLE: u16 = 313;
+    /// `HBR-0314`: `SDKROOT=auto` resolved no SDK for the requested
+    /// platform (HM-66).
+    pub const SDK_UNRESOLVED: u16 = 314;
 }
 
 /// Errors raised by `hbr-toolchain` operations. Every variant maps to a
@@ -98,6 +101,17 @@ pub enum ToolchainError {
         path: PathBuf,
         /// What exactly failed.
         detail: String,
+    },
+    /// `SDKROOT=auto` resolved no SDK for the requested platform under
+    /// the developer dir (HM-66: a typed refusal naming the platform,
+    /// never a silent fall-through).
+    #[error("SDKROOT=auto resolved no SDK for {platform} under {developer_dir}")]
+    SdkUnresolved {
+        /// The SDK platform directory that was requested (`"MacOSX"`,
+        /// `"iPhoneOS"`, …).
+        platform: String,
+        /// The developer dir that was searched.
+        developer_dir: PathBuf,
     },
 }
 
@@ -183,6 +197,22 @@ impl ToolchainError {
                 vec![
                     ("path", path.display().to_string()),
                     ("detail", detail.clone()),
+                ],
+            ),
+            ToolchainError::SdkUnresolved {
+                platform,
+                developer_dir,
+            } => (
+                codes::SDK_UNRESOLVED,
+                "install the platform's SDK (Xcode carries every Apple platform) or pin the \
+                 SDK root explicitly instead of SDKROOT=auto",
+                format!(
+                    "SDKROOT=auto resolved no SDK for {platform} under {}",
+                    developer_dir.display()
+                ),
+                vec![
+                    ("platform", platform.clone()),
+                    ("developer_dir", developer_dir.display().to_string()),
                 ],
             ),
         };
