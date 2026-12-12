@@ -105,6 +105,7 @@
 #![deny(missing_docs)]
 
 mod actions;
+mod backdeploy;
 mod clang;
 mod compile_cache;
 mod depfile;
@@ -129,6 +130,7 @@ pub use actions::{
     pch_action, sanitizer_embed_action, scan_action, swift_module_actions, swiftc_action,
     target_module_inputs,
 };
+pub use backdeploy::backdeploy_swift_libraries;
 pub use clang::{ClangCompilePlan, CompileCommandFragment, clang_compile_argv, source_language};
 pub use compile_cache::{
     CacheRemark, CacheRemarkKind, CacheVerifyVerdict, CompileCacheCaps, CompileCacheFreshFn,
