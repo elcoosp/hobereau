@@ -418,6 +418,14 @@ pub struct LinkRequest {
     pub output: PathBuf,
     /// The validated typed flags.
     pub flags: LinkFlags,
+    /// The per-platform link flags the policy derived (HM-67:
+    /// [`crate::platform_flags`]): the canonical ld64 elements
+    /// (`-fixup_chains` at-or-above the platform's chained-fixups floor
+    /// or for `arm64e`), emitted after the typed flags and before
+    /// `-install_name`. Content-derived (platform, `min_os`, arch) — never
+    /// a path — so the argv stays root-independent (A3) and the key
+    /// preimage carries them.
+    pub platform_flags: Vec<String>,
     /// Mergeable libraries were requested for this link (HM-49: the
     /// merged-binary workflow). Phase 1's backend capability table does
     /// not carry the capability — both backends refuse the request typed
@@ -462,6 +470,7 @@ impl LinkRequest {
 ///    none);
 /// 7. the typed flags in the fixed order `-dead_strip`, `-ObjC`,
 ///    `-all_load`;
+/// (7.5) the per-platform policy flags (HM-67, `crate::platform_flags`), request order;
 /// 8. `-install_name <name>` when set;
 /// 9. one `-rpath <path>` per rpath, request order;
 /// 10. `-L<dir>` for every library search path, then `-F<dir>` for every
@@ -506,6 +515,9 @@ pub fn build_ld64_argv(tool: &Path, req: &LinkRequest) -> LinkResult<Vec<String>
         argv.push(kind.to_owned());
     }
     argv.extend(req.flags.argv_elements().iter().map(ToString::to_string));
+    // The HM-67 per-platform policy flags (element 7.5): derived by the
+    // caller's platform_flags consult, content-only, request order.
+    argv.extend(req.platform_flags.iter().cloned());
     if let Some(install_name) = &req.install_name {
         argv.push("-install_name".to_owned());
         argv.push(install_name.clone());
@@ -654,6 +666,7 @@ mod tests {
             dependency_info: None,
             output: PathBuf::from("build/liba.dylib"),
             flags: LinkFlags::parse(&["-dead_strip".to_owned()]).expect("known flag"),
+            platform_flags: Vec::new(),
             mergeable_libraries: false,
         }
     }
