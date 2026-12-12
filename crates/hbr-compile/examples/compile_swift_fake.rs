@@ -73,6 +73,8 @@ fn demo_config(root: &Path, driver: Arc<dyn hbr_exec::ToolDriver>) -> CompileCon
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
+        destination: None,
+        arch: None,
     }
 }
 
@@ -99,6 +101,7 @@ fn fake_script(root: &Path, targets: &[Target]) -> FakeDriver {
             None,
             SwiftCompilePlan {
                 module_name: &target.name,
+                triple: &format!("arm64-apple-macos{}", target.min_os),
                 sources: &sources,
                 min_os: &target.min_os,
                 settings: &target.settings,
