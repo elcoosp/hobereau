@@ -94,6 +94,8 @@ pub(crate) mod codes {
     /// written (HM-61 A2; the cache write/read seam plumbed through the
     /// action — a non-hex key or an IO failure fails closed).
     pub const COMPILE_CACHE_OUTPUT_IO: u16 = 631;
+    /// `HBR-0632`: the Swift back-deployment consult is invalid (HM-67).
+    pub const BACKDEPLOY_TARGET_INVALID: u16 = 632;
     /// `HBR-3101`: a macro target's package is not listed in the `[macros]`
     /// `trusted` manifest setting (HM-44 A3; A.13/D11 deny-by-default —
     /// the plan refuses before any action exists).
@@ -340,6 +342,14 @@ pub enum CompileError {
         /// Why the store read or write failed.
         detail: String,
     },
+    /// `HBR-0632`: the Swift back-deployment consult is invalid — an
+    /// unparsable deployment target or a platform outside the table (Mac
+    /// Catalyst included, HM-71) (HM-67).
+    #[error("the back-deployment consult is invalid: {detail}")]
+    BackdeployTargetInvalid {
+        /// What the consult rejected.
+        detail: String,
+    },
 }
 
 impl CompileError {
@@ -383,6 +393,7 @@ impl CompileError {
             CompileError::CompileCacheUnavailable { .. }
             | CompileError::CompileCacheRemarkInvalid { .. }
             | CompileError::CompileCacheOutputIo { .. } => hm61_diagnostic(self),
+            CompileError::BackdeployTargetInvalid { .. } => hm67_diagnostic(self),
             CompileError::KeyInvalid { .. }
             | CompileError::SourceUnsupported { .. }
             | CompileError::SettingUnresolved { .. }
@@ -690,6 +701,23 @@ fn hm60_diagnostic(error: &CompileError) -> (u16, String, String, String) {
 
 /// The HM-61 compile-cache diagnostic arm (`HBR-0629` unavailable,
 /// `HBR-0630` malformed remark, `HBR-0631` output store IO).
+/// The HM-67 back-deployment diagnostic arm (`HBR-0632`): the consult
+/// refuses an unparsable deployment target or an unowned platform.
+fn hm67_diagnostic(error: &CompileError) -> (u16, String, String, String) {
+    match error {
+        CompileError::BackdeployTargetInvalid { detail } => (
+            codes::BACKDEPLOY_TARGET_INVALID,
+            format!("the back-deployment consult is invalid: {detail}"),
+            "the deployment target must be a dotted numeric version (the Xcode spelling, e.g. \
+             \"14.0\"); the Swift back-deployment library table refuses unparsable targets \
+             instead of guessing which libraries the OS ships (HM-67)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        other => unreachable!("hm67_diagnostic is called only on the HM-67 variants: {other:?}"),
+    }
+}
+
 fn hm61_diagnostic(error: &CompileError) -> (u16, String, String, String) {
     match error {
         CompileError::CompileCacheUnavailable { reason } => (
