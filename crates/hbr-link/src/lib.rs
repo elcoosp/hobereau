@@ -95,6 +95,7 @@ mod order;
 mod peregrine;
 mod pgrd;
 mod pin;
+mod platform;
 mod propagate;
 mod request;
 mod session;
@@ -136,6 +137,10 @@ pub use pgrd::{
     PgrdUndefinedPolicy, ResidentOutcome, ScriptedTransport, VecBlobSource, content_hash, hex,
 };
 pub use pin::PeregrinePin;
+pub use platform::{
+    KNOWN_PLATFORMS, RPATH_FRAMEWORKS_CONTENTS, RPATH_FRAMEWORKS_FLAT, app_frameworks_rpath,
+    platform_flags,
+};
 pub use propagate::{StaticLibDeclarations, propagate_static_lib_declarations};
 pub use request::{
     LinkFlags, LinkInput, LinkLibrary, LinkRequest, OutputKind, SearchPath, SearchPathKind,
