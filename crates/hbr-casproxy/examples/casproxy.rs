@@ -1,17 +1,22 @@
-//! HM-62 slice a demo: the casproxy protocol seam over the real hbr-cas
-//! store. The demo opens a proxy over a temp cache, replays the recorded
-//! fixture frames (a `SetSession`, a `GetValue` miss, a `PutValue`, a
-//! `GetValue` hit, a `Save`/`Load` blob round-trip), and prints the
-//! responses. No macOS toolchain is consulted — the store is the real
-//! `hbr-cas` store on Linux (the T3 real gRPC server + the real xcodebuild
-//! exchange are the `corpus`-feature-gated seam, ADR-0024).
+//! HM-62 slice a + slice b (A4) demo: the casproxy protocol seam over the
+//! real `hbr-cas` store, plus the GC and quota the proxy applies to that
+//! store (HM-62 A4: "GC and quota apply"). The demo opens a proxy over a
+//! temp cache, replays the recorded fixture frames (a `SetSession`, a
+//! `GetValue` miss, a `PutValue`, a `GetValue` hit, a `Save`/`Load` blob
+//! round-trip), then runs the proxy's mark-sweep GC over the real store,
+//! then opens a second proxy under a tight byte-budget quota and shows a
+//! `Save` refused with `QuotaExceeded`. No macOS toolchain is consulted;
+//! the store is the real `hbr-cas` store on Linux, and the T3 real gRPC
+//! server plus the real `xcodebuild` exchange are the
+//! `corpus`-feature-gated seam (ADR-0024).
 //!
 //! Run: `cargo run -p hbr-casproxy --example casproxy`
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use hbr_casproxy::{
-    CasRequest, Casproxy, KeyValueRequest, PROTO_VERSION, Request, Response, SetSessionRequest,
+    CasRequest, Casproxy, KeyValueRequest, PROTO_VERSION, Quota, Request, Response,
+    SetSessionRequest,
 };
 
 /// A scratch cache dir for the demo (fresh per run).
@@ -32,11 +37,11 @@ const BLOB_DIGEST: &str =
 /// The placeholder blob bytes the fixture carries ("OBJECT-BYTES-V1").
 const BLOB_HEX: &str = "4f424a4543542d42595445532d5631";
 
-fn main() {
-    let dir = cache_dir();
-    let proxy = Casproxy::open(&dir).expect("open proxy over real hbr-cas store");
-
-    let scenario: &[(&str, Request)] = &[
+/// The recorded fixture frames (slice a's protocol seam): a `SetSession`,
+/// a `GetValue` miss, a `PutValue`, a `GetValue` hit, a `Save`/`Load` blob
+/// round-trip, and an unknown-version `GetValue` the proxy rejects.
+fn recorded_scenario() -> Vec<(&'static str, Request)> {
+    vec![
         (
             "SetSession",
             Request::SetSession(SetSessionRequest {
@@ -96,24 +101,70 @@ fn main() {
                 value_digest: None,
             }),
         ),
-    ];
+    ]
+}
 
-    println!("hbr-casproxy slice a demo — the protocol seam over the real hbr-cas store\n");
-    for (label, request) in scenario {
-        print!("- {label}: ");
-        match proxy.handle(request) {
-            Ok(Response::SetSession(r)) => println!("ok={}", r.ok),
-            Ok(Response::GetValue(r)) => {
-                println!("found={} value_digest={:?}", r.found, r.value_digest);
-            }
-            Ok(Response::PutValue(r)) => println!("stored={}", r.stored),
-            Ok(Response::Get(r)) => println!("found={} blob_hex={:?}", r.found, r.blob_hex),
-            Ok(Response::Put(r)) => println!("stored={}", r.stored),
-            Err(error) => println!("REJECTED: {}", error.diagnostic().message()),
+/// Prints one recorded frame's response (the slice a protocol seam).
+fn print_response(label: &str, response: Result<Response, hbr_casproxy::CasproxyError>) {
+    print!("- {label}: ");
+    match response {
+        Ok(Response::SetSession(r)) => println!("ok={}", r.ok),
+        Ok(Response::GetValue(r)) => {
+            println!("found={} value_digest={:?}", r.found, r.value_digest);
         }
+        Ok(Response::PutValue(r)) => println!("stored={}", r.stored),
+        Ok(Response::Get(r)) => println!("found={} blob_hex={:?}", r.found, r.blob_hex),
+        Ok(Response::Put(r)) => println!("stored={}", r.stored),
+        Err(error) => println!("REJECTED: {}", error.diagnostic().message()),
     }
+}
+
+/// HM-62 A4 — GC applies: the proxy's mark-sweep runs over the real
+/// content store, keeping every blob an action-cache manifest marks and
+/// sweeping the rest. Prints the sweep report and the store totals.
+fn gc_demo(proxy: &Casproxy) {
+    let gc = proxy.gc().expect("gc runs over the real store");
+    println!(
+        "- gc: removed_blobs={} removed_meta={} kept_blobs={}",
+        gc.removed_blobs, gc.removed_meta, gc.kept_blobs
+    );
+    let stats = proxy.cas_store().stats().expect("store stats");
+    println!("- store stats: blobs={} bytes={}", stats.blobs, stats.bytes);
+}
+
+/// HM-62 A4 — quota applies: a second proxy over the same store under a
+/// tight byte budget refuses a `Save` that would push the store over the
+/// ceiling (after reclaiming via gc), surfacing `QuotaExceeded`.
+fn quota_demo(dir: &Path) {
+    let budget =
+        Casproxy::open_with_quota(dir, Quota::bytes(32)).expect("open proxy with a 32-byte quota");
+    let over_hex = "ab".repeat(128); // 128 bytes — well over the 32-byte ceiling
+    let over_save = Request::Save(CasRequest {
+        version: PROTO_VERSION.to_owned(),
+        digest: BLOB_DIGEST.to_owned(),
+        blob_hex: Some(over_hex),
+        references: Vec::new(),
+    });
+    print!("- Save over a 32-byte quota: ");
+    match budget.handle(&over_save) {
+        Ok(_) => println!("UNEXPECTEDLY stored"),
+        Err(error) => println!("REFUSED: {}", error.diagnostic().message()),
+    }
+}
+
+fn main() {
+    let dir = cache_dir();
+    let proxy = Casproxy::open(&dir).expect("open proxy over real hbr-cas store");
+    println!(
+        "hbr-casproxy slice a + b (A4) demo — the protocol seam, GC and quota over the real hbr-cas store\n"
+    );
+    for (label, request) in recorded_scenario() {
+        print_response(label, proxy.handle(&request));
+    }
+    gc_demo(&proxy);
+    quota_demo(&dir);
     let _ = std::fs::remove_dir_all(&dir);
     println!(
-        "\ndemo complete: the proxy answered every recorded frame shape and rejected the unknown version with a typed diagnostic."
+        "\ndemo complete: the proxy answered every recorded frame shape, rejected the unknown version, ran GC over the real store, and refused the over-quota Save with a typed diagnostic."
     );
 }
