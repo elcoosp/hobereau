@@ -1,0 +1,97 @@
+# Representative LLVM compilation-cache remote-protocol frames (HM-62 spike S1b).
+# See PROVENANCE.md: these are frame SHAPES, not a primary recording — the
+# digests/keys are 64-char hex placeholders (BLAKE3-sized), and the real proto
+# schema confirmation is the deferred T3 macOS corpus recording (ADR-0024).
+#
+# Two gRPC services (ADR-0024 §"Method and evidence"):
+#   - KeyValueDB  (action cache):   GetValue / PutValue
+#   - CASDBService (content store): Get / Put (blob + references), Load / Save (blob only)
+# Plus a SetSession frame carrying the invocation id.
+#
+# The `version` field is the protocol version the proxy rejects when unknown
+# (HM-62 A1: "rejects unknown protocol versions with a typed diagnostic").
+
+protocol:
+  name: "LLVM RemoteCacheProto (compilation caching)"
+  proto_files:
+    - "llvm/lib/RemoteCachingService/RemoteCacheProto/compilation_caching_cas.proto"
+    - "proto/compilation_caching_kv.proto"   # KeyValueDB (action cache)
+    - "proto/compilation_caching_cas.proto"  # CASDBService (content store)
+  known_versions: ["v1"]
+  transport: "gRPC over a Unix domain socket (COMPILATION_CACHE_REMOTE_SERVICE_PATH)"
+
+session:
+  - method: "SetSession"
+    request:
+      invocation_id: "01a269c47b2d00000e18"
+    response:
+      ok: true
+
+key_value_db: # the action cache (hbr_cas::ActionCache: ActionKey -> OutputManifest)
+  - method: "GetValue"
+    request:
+      version: "v1"
+      key: "xcelerate-kv-a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
+    response:
+      found: true
+      value_digest: "cas-build-cache:object:v1:0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+  - method: "GetValue"
+    request:
+      version: "v1"
+      key: "xcelerate-kv-0000000000000000000000000000000000000000000000000000000000000000"
+    response:
+      found: false
+  - method: "PutValue"
+    request:
+      version: "v1"
+      key: "xcelerate-kv-a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
+      value_digest: "cas-build-cache:object:v1:0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+    response:
+      stored: true
+  - method: "GetValue"
+    request:
+      version: "v9" # an unknown protocol version — the proxy rejects this (HM-62 A1)
+      key: "xcelerate-kv-a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
+    response:
+      rejected: true
+      reason: "unknown protocol version: v9"
+
+cas_db_service: # the content store (hbr_cas::CasStore: content-addressed blobs)
+  - method: "Put" # blob + references
+    request:
+      version: "v1"
+      digest: "cas-build-cache:object:v1:0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+      blob_hex: "4f424a4543542d42595445532d5631" # "OBJECT-BYTES-V1" placeholder, not a real artifact
+      references:
+        - "cas-build-cache:object:v1:1a2b3c4d5e6f7081929394959697989990a1b2c3d4e5f60718293a4b5c6d7e8f9"
+    response:
+      stored: true
+  - method: "Get" # blob + references
+    request:
+      version: "v1"
+      digest: "cas-build-cache:object:v1:0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+    response:
+      found: true
+      blob_hex: "4f424a4543542d42595445532d5631"
+      references:
+        - "cas-build-cache:object:v1:1a2b3c4d5e6f7081929394959697989990a1b2c3d4e5f60718293a4b5c6d7e8f9"
+  - method: "Get"
+    request:
+      version: "v1"
+      digest: "cas-build-cache:object:v1:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    response:
+      found: false
+  - method: "Load" # blob, no references
+    request:
+      version: "v1"
+      digest: "cas-build-cache:blob:v1:2b3c4d5e6f7081929394959697989990a1b2c3d4e5f60718293a4b5c6d7e8f90"
+    response:
+      found: true
+      blob_hex: "4f424a4543542d42595445532d5631"
+  - method: "Save" # blob, no references
+    request:
+      version: "v1"
+      digest: "cas-build-cache:blob:v1:2b3c4d5e6f7081929394959697989990a1b2c3d4e5f60718293a4b5c6d7e8f90"
+      blob_hex: "4f424a4543542d42595445532d5631"
+    response:
+      stored: true
