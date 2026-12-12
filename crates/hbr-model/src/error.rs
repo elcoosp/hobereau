@@ -1,5 +1,6 @@
 //! The `hbr-model` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0401`…`HBR-0418`, docs/ARCHITECTURE.md A.10).
+//! (`HBR-0401`…`HBR-0419` and the model's second block `HBR-3201`…,
+//! docs/ARCHITECTURE.md A.10).
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -39,6 +40,15 @@ pub(crate) mod codes {
     /// its execution is refused (HM-37; the trust model arrives with
     /// HM-52).
     pub const SCRIPT_UNTRUSTED: u16 = 419;
+    /// `HBR-3201`: a (platform, arch) combination no destination admits
+    /// (HM-66 A4; the second model block, allocated 3201..3299 per the
+    /// HM-35/HM-44 second-block precedent).
+    pub const PLATFORM_ARCH_UNSUPPORTED: u16 = 3201;
+    /// `HBR-3202`: a destination environment the platform does not admit
+    /// (a macOS simulator, a Catalyst device — HM-66).
+    pub const DESTINATION_ENVIRONMENT_UNSUPPORTED: u16 = 3202;
+    /// `HBR-3203`: an architecture outside the four-arch set (HM-66).
+    pub const UNKNOWN_ARCH: u16 = 3203;
 }
 
 /// Errors raised by `hbr-model` lowering and expansion. Every variant maps
@@ -100,10 +110,35 @@ pub enum ModelError {
         /// The offending product name.
         detail: String,
     },
-    /// A platform outside the phase-1 set (macOS only until HM-66).
+    /// A platform outside the platform set (HM-66 widened the set from
+    /// the phase-1 macOS-only fence; unknown names still fail closed).
     #[error("unknown platform: {detail}")]
     UnknownPlatform {
         /// The offending platform name.
+        detail: String,
+    },
+    /// An architecture outside the four-arch set (HM-66).
+    #[error("unknown architecture: {detail}")]
+    UnknownArch {
+        /// The offending architecture name.
+        detail: String,
+    },
+    /// A (platform, arch) combination no destination admits (HM-66 A4:
+    /// a typed diagnostic, never a late link failure).
+    #[error("the {arch} architecture is not supported on {platform}: {detail}")]
+    PlatformArchUnsupported {
+        /// The platform of the refused combination.
+        platform: String,
+        /// The refused architecture.
+        arch: String,
+        /// The detail (which destination refused and why).
+        detail: String,
+    },
+    /// A destination environment the platform does not admit — a macOS
+    /// simulator, a Catalyst device (HM-66).
+    #[error("destination environment is unsupported: {detail}")]
+    DestinationEnvironmentUnsupported {
+        /// The refused pair and the admitted environments.
         detail: String,
     },
     /// A target dependency cycle, reported with its path (HM-18 A4).
@@ -177,7 +212,35 @@ impl ModelError {
             ModelError::UnknownPlatform { detail } => (
                 codes::UNKNOWN_PLATFORM,
                 format!("unknown platform: {detail}"),
-                "phase 1 targets macOS only; the platform fence lifts with HM-66".to_owned(),
+                "use one of macos, ios, tvos, watchos, visionos or catalyst; unknown \
+                 platforms fail closed"
+                    .to_owned(),
+            ),
+            ModelError::UnknownArch { detail } => (
+                codes::UNKNOWN_ARCH,
+                format!("unknown architecture: {detail}"),
+                "use one of arm64, arm64e, x86_64 or arm64_32; unknown architectures fail \
+                 closed, never a silent skip"
+                    .to_owned(),
+            ),
+            ModelError::PlatformArchUnsupported {
+                platform,
+                arch,
+                detail,
+            } => (
+                codes::PLATFORM_ARCH_UNSUPPORTED,
+                format!("the {arch} architecture is not supported on {platform}: {detail}"),
+                "pick an architecture the destination admits (see SUPPORTED archs per \
+                 platform) or drop the arch from ARCHS; unsupported combinations refuse \
+                 typed, never as a late link failure"
+                    .to_owned(),
+            ),
+            ModelError::DestinationEnvironmentUnsupported { detail } => (
+                codes::DESTINATION_ENVIRONMENT_UNSUPPORTED,
+                format!("destination environment is unsupported: {detail}"),
+                "use an environment the platform admits (macOS and Catalyst have no \
+                 simulator; watchOS/visionOS/iOS/tvOS carry device and simulator)"
+                    .to_owned(),
             ),
             ModelError::DependencyCycle { path } => (
                 codes::DEPENDENCY_CYCLE,
