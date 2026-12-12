@@ -98,6 +98,7 @@ fn e2e_request() -> LinkRequest {
         dependency_info: Some(PathBuf::from("build/bin/app.depend-info")),
         output: PathBuf::from("build/bin/app"),
         flags: hbr_link::LinkFlags::empty(),
+        platform_flags: Vec::new(),
         mergeable_libraries: false,
     }
 }
