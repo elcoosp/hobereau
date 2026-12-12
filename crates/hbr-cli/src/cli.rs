@@ -208,6 +208,21 @@ enum Command {
         #[command(subcommand)]
         command: DaemonCommand,
     },
+    /// The compilation-cache proxy surface (HM-62, A.11 v0.3): `cas proxy`
+    /// prints the proxy's backing-store status over the real `hbr-cas`
+    /// store; `xcode-env` prints the `COMPILATION_CACHE_*` build settings
+    /// that route xcodebuild at the proxy socket (the FENCE holds: no
+    /// Xcode project modification, ADR-0024).
+    Cas {
+        /// The proxy operation.
+        #[command(subcommand)]
+        command: CasCommand,
+    },
+    /// Print the `COMPILATION_CACHE_*` build settings that route xcodebuild
+    /// at the compilation-cache proxy socket (HM-62, ADR-0024 §"Decision"
+    /// 4: the FENCE holds — no Xcode project modification, only build
+    /// settings; the user wires them).
+    XcodeEnv,
 }
 
 /// The HM-56 daemon operations (A.11 v0.3 surface, additive).
@@ -224,6 +239,17 @@ enum DaemonCommand {
         #[arg(long, default_value_t = 50)]
         tail: usize,
     },
+}
+
+/// The HM-62 compilation-cache proxy operations (A.11 v0.3 surface,
+/// additive). Slice a lands `proxy status`: the backing-store status over
+/// the real `hbr-cas` store. The real gRPC server over a Unix socket is
+/// the T3 macOS-only seam (ADR-0024 §"Consequences").
+#[derive(Subcommand)]
+enum CasCommand {
+    /// Print the proxy's backing-store status (the real `hbr-cas` action
+    /// cache and content store the proxy fronts, ADR-0024 §2).
+    Proxy,
 }
 
 /// The v0.2 project selection flags (HM-55): the `xcodebuild` shape
@@ -359,10 +385,12 @@ pub fn run_argv_with_output(
     if let Some(code) = run_onboarding(&cli, out, err) {
         return Ok(code);
     }
-    // HM-56: the daemon surface dispatches before the pipeline stage too —
-    // `daemon status` must answer in a directory that carries no manifest.
-    if let Command::Daemon { command } = &cli.command {
-        return Ok(daemon_command_exit(&cli, command, env, out, err));
+    // HM-56/HM-62: the daemon, cas-proxy and xcode-env surfaces dispatch
+    // before the pipeline stage — they answer in a directory that carries
+    // no manifest (the daemon fronts the resident process; the proxy fronts
+    // the global cache, not the repo's pipeline; ADR-0024 §"Decision" 4).
+    if let Some(code) = pre_pipeline_dispatch(&cli, &serve_env, env, out, err) {
+        return Ok(code);
     }
     let driver_injected = driver.is_some();
     let (pipeline, recording) = match pipeline_from(&cli, driver, env) {
@@ -447,6 +475,12 @@ pub fn run_argv_with_output(
                     .to_owned(),
             })
         }
+        // HM-62: the cas proxy and xcode-env surfaces dispatch before the
+        // pipeline stage too (the global cache, not the repo's pipeline).
+        Command::Cas { .. } | Command::XcodeEnv => Err(CliError::Orchestration {
+            detail: "the cas proxy and xcode-env commands dispatch before the pipeline stage"
+                .to_owned(),
+        }),
     };
     // The post-command drains: the progress buffer, the `--verbose` NDJSON
     // log and the `build --print-commands` argv lines (HM-55 slice b).
@@ -644,6 +678,29 @@ fn run_build_watch(
     exit
 }
 
+/// The pre-pipeline dispatch for the daemon, cas-proxy and xcode-env
+/// surfaces (HM-56/HM-62): these answer in a directory that carries no
+/// manifest, so they run before the pipeline stage. Returns `Some(exit)`
+/// when the command was handled, `None` to fall through to the pipeline.
+fn pre_pipeline_dispatch(
+    cli: &Cli,
+    serve_env: &BTreeMap<String, String>,
+    env: Option<&BTreeMap<String, String>>,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> Option<i32> {
+    if let Command::Daemon { command } = &cli.command {
+        return Some(daemon_command_exit(cli, command, env, out, err));
+    }
+    if let Command::Cas { command } = &cli.command {
+        return Some(cas_command_exit(cli, command, serve_env, out, err));
+    }
+    if let Command::XcodeEnv = &cli.command {
+        return Some(xcode_env_exit(cli, serve_env, out, err));
+    }
+    None
+}
+
 /// The `daemon` subcommand's pre-pipeline dispatch (the A.11 v0.3
 /// surface): maps the parsed operation onto the daemon client and prints
 /// the one-final-JSON value.
@@ -662,6 +719,53 @@ fn daemon_command_exit(
     let env_map = env.cloned().unwrap_or_else(|| std::env::vars().collect());
     match crate::daemon::run_daemon_command(cli.repo.as_ref(), &env_map, operation) {
         Ok(value) => finish_value(cli, out, err, &value),
+        Err(error) => {
+            let _ = writeln!(err, "{}", error.diagnostic().message());
+            error.exit_code()
+        }
+    }
+}
+
+/// The `cas proxy` subcommand's pre-pipeline dispatch (HM-62, A.11 v0.3):
+/// prints the proxy's backing-store status over the real `hbr-cas` store
+/// (ADR-0024 §2). The status document is schema-versioned
+/// `casproxy-status-v1`.
+fn cas_command_exit(
+    cli: &Cli,
+    command: &CasCommand,
+    env: &BTreeMap<String, String>,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    match command {
+        CasCommand::Proxy => match crate::casproxy::proxy_status(env) {
+            Ok(value) => finish_value(cli, out, err, &value),
+            Err(error) => {
+                let _ = writeln!(err, "{}", error.diagnostic().message());
+                error.exit_code()
+            }
+        },
+    }
+}
+
+/// The `xcode-env` subcommand's pre-pipeline dispatch (HM-62, A.11 v0.3):
+/// prints the `COMPILATION_CACHE_*` build settings that route xcodebuild
+/// at the proxy socket (ADR-0024 §"Decision" 4: the FENCE holds). The
+/// human line rides stderr; the machine value rides the one-final-JSON
+/// contract.
+fn xcode_env_exit(
+    cli: &Cli,
+    env: &BTreeMap<String, String>,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    match crate::casproxy::xcode_env(env) {
+        Ok(value) => {
+            if !cli.json {
+                let _ = writeln!(err, "{}", crate::casproxy::render_xcode_env_human(&value));
+            }
+            finish_value(cli, out, err, &value)
+        }
         Err(error) => {
             let _ = writeln!(err, "{}", error.diagnostic().message());
             error.exit_code()
