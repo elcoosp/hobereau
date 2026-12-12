@@ -90,6 +90,10 @@ pub(crate) mod codes {
     /// (HM-61 A3; fail closed — a cache-compile-job remark without a File
     /// is never silently dropped).
     pub const COMPILE_CACHE_REMARK_INVALID: u16 = 630;
+    /// `HBR-0631`: the compile-cache output store could not be read or
+    /// written (HM-61 A2; the cache write/read seam plumbed through the
+    /// action — a non-hex key or an IO failure fails closed).
+    pub const COMPILE_CACHE_OUTPUT_IO: u16 = 631;
     /// `HBR-3101`: a macro target's package is not listed in the `[macros]`
     /// `trusted` manifest setting (HM-44 A3; A.13/D11 deny-by-default —
     /// the plan refuses before any action exists).
@@ -328,6 +332,14 @@ pub enum CompileError {
         /// Why the remark is malformed.
         detail: String,
     },
+    /// `HBR-0631`: the compile-cache output store could not be read or
+    /// written (HM-61 A2; the cache write/read seam plumbed through the
+    /// action — a non-hex key or an IO failure fails closed).
+    #[error("the compile-cache output store failed: {detail}")]
+    CompileCacheOutputIo {
+        /// Why the store read or write failed.
+        detail: String,
+    },
 }
 
 impl CompileError {
@@ -347,7 +359,8 @@ impl CompileError {
     /// primary-files refusal, `HBR-0625` unreadable prior swiftdeps state,
     /// `HBR-0626` the whole-module conflict, `HBR-0627` an unknown
     /// incremental mode, `HBR-0629` the compile-cache refusal, `HBR-0630` a
-    /// malformed compile-cache remark (HM-61), `HBR-3101` a
+    /// malformed compile-cache remark (HM-61), `HBR-0631` a compile-cache
+    /// output store read/write failure (HM-61 A2), `HBR-3101` a
     /// macro package outside the `[macros]` `trusted` list.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
@@ -368,7 +381,8 @@ impl CompileError {
             | CompileError::IncrementalModeUnknown { .. } => hm46_diagnostic(self),
             CompileError::ProfileUnknown { .. } => hm60_diagnostic(self),
             CompileError::CompileCacheUnavailable { .. }
-            | CompileError::CompileCacheRemarkInvalid { .. } => hm61_diagnostic(self),
+            | CompileError::CompileCacheRemarkInvalid { .. }
+            | CompileError::CompileCacheOutputIo { .. } => hm61_diagnostic(self),
             CompileError::KeyInvalid { .. }
             | CompileError::SourceUnsupported { .. }
             | CompileError::SettingUnresolved { .. }
@@ -675,7 +689,7 @@ fn hm60_diagnostic(error: &CompileError) -> (u16, String, String, String) {
 }
 
 /// The HM-61 compile-cache diagnostic arm (`HBR-0629` unavailable,
-/// `HBR-0630` malformed remark).
+/// `HBR-0630` malformed remark, `HBR-0631` output store IO).
 fn hm61_diagnostic(error: &CompileError) -> (u16, String, String, String) {
     match error {
         CompileError::CompileCacheUnavailable { reason } => (
@@ -693,6 +707,16 @@ fn hm61_diagnostic(error: &CompileError) -> (u16, String, String, String) {
             "the -Rcache-compile-job remark stream must carry a DebugLoc File on every \
              cache-compile-job record; hobereau never silently drops a per-file hit or miss \
              (HM-61 A3)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        CompileError::CompileCacheOutputIo { detail } => (
+            codes::COMPILE_CACHE_OUTPUT_IO,
+            format!("the compile-cache output store failed: {detail}"),
+            "the cache write/read seam plumbed through the action (HM-61 A2) reads and writes \
+             one file per compile-cache key under <cas_path>/outputs/<key> through the real \
+             atomic-write seam; a non-hex key or an IO failure fails closed rather than \
+             trusting a poisoned or unreadable cached output"
                 .to_owned(),
             detail.clone(),
         ),
@@ -797,6 +821,12 @@ mod tests {
                     detail: "no DebugLoc File".to_owned(),
                 },
                 "HBR-0630",
+            ),
+            (
+                CompileError::CompileCacheOutputIo {
+                    detail: "non-hex key".to_owned(),
+                },
+                "HBR-0631",
             ),
         ];
         for (error, code) in cases {
