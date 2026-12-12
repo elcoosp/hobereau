@@ -43,6 +43,8 @@ fn clang_script(root: &std::path::Path, tus: &[(&str, &str, &str)]) -> FakeDrive
                 source: &format!("src/{source}"),
                 output: &format!("build/app/{stem}.o"),
                 dep_file: &format!("build/app/{stem}.d"),
+                triple: &format!("arm64-apple-macos{}", "13.0"),
+                arch: "arm64",
                 min_os: "13.0",
                 settings: &BTreeMap::new(),
                 pch: None,
