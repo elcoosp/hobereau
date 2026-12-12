@@ -104,14 +104,21 @@ fn unknown_backend_value_fails_with_hbr_0401() {
 
 #[test]
 fn unknown_platform_value_fails_with_hbr_0404() {
+    // HM-66 widened the set (ios, tvos, watchos, visionos, catalyst join
+    // macos); a name outside the set still fails closed with the
+    // registered model code.
     let error = Manifest::from_toml_str(
-        "[project]\nname = \"X\"\nplatforms = [\"ios\"]\nmin_os = \"13.0\"\n",
+        "[project]\nname = \"X\"\nplatforms = [\"windowsce\"]\nmin_os = \"13.0\"\n",
     )
     .expect_err("unknown platform fails");
     assert_eq!(
         error.diagnostic().code().to_string(),
         "HBR-0404",
         "platform violations use the registered model code"
+    );
+    assert!(
+        error.diagnostic().message().contains("windowsce"),
+        "the offending value is named: {error}"
     );
 }
 
