@@ -30,6 +30,7 @@ use hbr_fs::{Digest, FileCopy, PathToken, walk_sorted, write_atomic};
 
 use crate::error::{BundleError, BundleResult};
 use crate::plan::BundlePlan;
+use crate::platform::BundleLayout;
 
 /// The assembled bundle: its `Contents` tree root and the state digest.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,11 +81,15 @@ const FILE_MODE: u32 = 0o644;
 const DIR_MODE: u32 = 0o755;
 
 /// Assembles `plan` under `root` (HM-29): rebuilds
-/// `<root>/build/<Name>.app/Contents` from scratch (idempotent: stale
-/// outputs cannot leak into the digest), copies the executable to
-/// `Contents/MacOS/<Name>` and every resource to `Contents/Resources/<rel>`
+/// `<root>/build/<Name>.app` from scratch (idempotent: stale outputs
+/// cannot leak into the digest), copies the executable to its
+/// layout-dependent destination — `Contents/MacOS/<Name>` in the macOS
+/// tree, `<Name>` at the bundle root in the iOS-family flat layout
+/// (HM-67 A4) — and every resource to the layout's resources directory
 /// via the reflink-preferred [`FileCopy`], writes the canonical Info.plist
-/// and the `PkgInfo` product signature atomically, normalizes every mode
+/// and the `PkgInfo` product signature atomically, installs the
+/// back-deployment dylibs into the frameworks directory and any watch
+/// companion at `Watch/<companion.app>` (HM-67), normalizes every mode
 /// and mtime (A4), and returns the tree digest (A1).
 ///
 /// # Errors
@@ -96,18 +101,55 @@ const DIR_MODE: u32 = 0o755;
 /// fails, [`BundleError::TreeUnreadable`] (`HBR-0805`) when the assembled
 /// tree cannot be re-read for digesting.
 pub fn assemble(plan: &BundlePlan, root: &Path, copy: &FileCopy) -> BundleResult<BundleOutput> {
-    plan.validate()?;
     let app_dir = root.join("build").join(plan.app_dir_name());
-    clean_tree(&app_dir)?;
-    create_contents_dirs(&app_dir)?;
+    assemble_at(plan, &app_dir, root, copy)?;
+    let digest = bundle_digest(&app_dir)?;
+    Ok(BundleOutput { app_dir, digest })
+}
 
-    let exe_destination = app_dir.join("Contents/MacOS").join(&plan.name);
+/// The layout-shared assembly core: builds the full bundle tree at
+/// `app_dir` (already the final bundle directory, not the `build/`
+/// parent) and normalizes it. Shared by [`assemble`] and the companion
+/// recursion (HM-67).
+fn assemble_at(
+    plan: &BundlePlan,
+    app_dir: &Path,
+    root: &Path,
+    copy: &FileCopy,
+) -> BundleResult<()> {
+    plan.validate()?;
+    clean_tree(app_dir)?;
+    // The bundle root itself (flat layout has no mandatory subdirs).
+    std::fs::create_dir_all(app_dir).map_err(|e| BundleError::AssembleFailed {
+        path: app_dir.display().to_string(),
+        detail: e.to_string(),
+    })?;
+    match plan.layout {
+        BundleLayout::ContentsTree => create_contents_dirs(app_dir)?,
+        BundleLayout::Flat => create_flat_dirs(app_dir, plan)?,
+    }
+    let (resources_dir, plist_relative, exe_relative) = match plan.layout {
+        BundleLayout::ContentsTree => (
+            "Contents/Resources",
+            "Contents/Info.plist",
+            format!("Contents/MacOS/{}", plan.name),
+        ),
+        // Flat (HM-67 A4): the executable, plist, PkgInfo and resources
+        // sit at the bundle root; no Contents anywhere.
+        BundleLayout::Flat => ("", "Info.plist", plan.name.clone()),
+    };
+
+    let exe_destination = app_dir.join(&exe_relative);
     copy_file(root, &plan.executable_source, &exe_destination, copy)?;
 
     // Resources sort at plan construction; the copy order is the sorted
     // order, so assembly is byte-deterministic (A1).
     for resource in &plan.resources {
-        let destination = app_dir.join("Contents/Resources").join(resource);
+        let destination = if resources_dir.is_empty() {
+            app_dir.join(resource)
+        } else {
+            app_dir.join(resources_dir).join(resource)
+        };
         let parent = destination
             .parent()
             .ok_or_else(|| BundleError::PlanInvalid {
@@ -120,12 +162,16 @@ pub fn assemble(plan: &BundlePlan, root: &Path, copy: &FileCopy) -> BundleResult
         copy_file(root, resource, &destination, copy)?;
     }
 
-    // SwiftPM resource bundles (HM-47) install whole into
-    // Contents/Resources (never flattened).
+    // SwiftPM resource bundles (HM-47) install whole into the resources
+    // directory (never flattened).
     for bundle in &plan.resource_bundles {
         let source = root.join(bundle);
         let basename = bundle.rsplit('/').next().unwrap_or(bundle);
-        let destination = app_dir.join("Contents/Resources").join(basename);
+        let destination = if resources_dir.is_empty() {
+            app_dir.join(basename)
+        } else {
+            app_dir.join(resources_dir).join(basename)
+        };
         let parent = destination
             .parent()
             .ok_or_else(|| BundleError::PlanInvalid {
@@ -138,7 +184,41 @@ pub fn assemble(plan: &BundlePlan, root: &Path, copy: &FileCopy) -> BundleResult
         crate::embed::copy_tree(&source, &destination, copy)?;
     }
 
-    let plist_path = app_dir.join("Contents/Info.plist");
+    // Back-deployment Swift libraries (HM-67) install by basename into
+    // the layout's frameworks directory; the directory is created only
+    // when something installs into it.
+    if !plan.backdeploy_dylibs.is_empty() {
+        let frameworks = app_dir.join(frameworks_dir(plan));
+        std::fs::create_dir_all(&frameworks).map_err(|e| BundleError::AssembleFailed {
+            path: frameworks.display().to_string(),
+            detail: e.to_string(),
+        })?;
+        for dylib in &plan.backdeploy_dylibs {
+            let basename = dylib.rsplit('/').next().unwrap_or(dylib);
+            let destination = frameworks.join(basename);
+            copy_file(root, dylib, &destination, copy)?;
+        }
+    }
+
+    // The watchOS companion (HM-67) assembles whole at `Watch/<c>.app` —
+    // a flat watchOS bundle inside the flat iOS bundle.
+    if let Some(companion) = &plan.companion {
+        let dir = crate::platform::companion_install_dir(&plan.platform)
+            .expect("with_companion validates the iOS host");
+        let companion_dir = app_dir.join(dir);
+        std::fs::create_dir_all(&companion_dir).map_err(|e| BundleError::AssembleFailed {
+            path: companion_dir.display().to_string(),
+            detail: e.to_string(),
+        })?;
+        assemble_at(
+            companion,
+            &companion_dir.join(companion.app_dir_name()),
+            root,
+            copy,
+        )?;
+    }
+
+    let plist_path = app_dir.join(plist_relative);
     write_atomic(&plist_path, plan.info_plist.to_xml()?.as_bytes()).map_err(|e| {
         BundleError::AssembleFailed {
             path: plist_path.display().to_string(),
@@ -146,7 +226,10 @@ pub fn assemble(plan: &BundlePlan, root: &Path, copy: &FileCopy) -> BundleResult
         }
     })?;
 
-    let pkg_info_path = app_dir.join("Contents/PkgInfo");
+    let pkg_info_path = app_dir.join(match plan.layout {
+        BundleLayout::ContentsTree => "Contents/PkgInfo",
+        BundleLayout::Flat => "PkgInfo",
+    });
     write_atomic(&pkg_info_path, plan.pkg_info().as_bytes()).map_err(|e| {
         BundleError::AssembleFailed {
             path: pkg_info_path.display().to_string(),
@@ -154,9 +237,24 @@ pub fn assemble(plan: &BundlePlan, root: &Path, copy: &FileCopy) -> BundleResult
         }
     })?;
 
-    normalize_tree(&app_dir, &[format!("Contents/MacOS/{}", plan.name)])?;
-    let digest = bundle_digest(&app_dir)?;
-    Ok(BundleOutput { app_dir, digest })
+    normalize_tree(app_dir, &plan.executable_tokens())?;
+    Ok(())
+}
+
+/// The bundle-relative frameworks directory for one plan's layout
+/// (`"Contents/Frameworks"` in the tree, `"Frameworks"` flat).
+fn frameworks_dir(plan: &BundlePlan) -> &'static str {
+    match plan.layout {
+        BundleLayout::ContentsTree => "Contents/Frameworks",
+        BundleLayout::Flat => "Frameworks",
+    }
+}
+
+/// Creates the flat layout's directories: nothing is mandatory at the
+/// bundle root — the resources, frameworks and companion directories are
+/// created on demand by their installers.
+fn create_flat_dirs(_app_dir: &Path, _plan: &BundlePlan) -> BundleResult<()> {
+    Ok(())
 }
 
 /// The bundle-tree digest (A1: "Identical inputs produce an identical
@@ -247,6 +345,33 @@ pub struct BundleKeyInput {
     pub platform: String,
     /// The minimum deployment OS (`"13.0"`).
     pub min_os: String,
+    /// The watchOS companion's key inputs (HM-67): a companion edit (its
+    /// executable, resources or plist) must invalidate the outer bundle
+    /// key — the companion rides the outer cached action, so its
+    /// key-affecting digests ride the outer preimage. `None` for bundles
+    /// without a companion.
+    pub companion: Option<CompanionKeyInput>,
+}
+
+/// The key inputs of one embedded watchOS companion (HM-67): the digests
+/// that must invalidate the outer bundle state key when the companion
+/// changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompanionKeyInput {
+    /// The companion's linked executable: `(PathToken, content digest
+    /// hex)` — the token is the companion tree-relative position
+    /// (`Watch/WatchApp/WatchApp`).
+    pub executable: (PathToken, String),
+    /// The companion's resources: sorted `(PathToken, content digest hex)`
+    /// pairs (companion tree-relative).
+    pub resources: BTreeMap<PathToken, String>,
+    /// The BLAKE3 digest of the companion's canonical Info.plist.
+    pub info_plist_digest: String,
+    /// The companion's product name (for product-shaped keying; a
+    /// companion is always an `Application`).
+    pub product: String,
+    /// The companion's canonical platform name (`"watchos"`).
+    pub platform: String,
 }
 
 /// Builds the bundle state key (`hbr:v1:bundle:<blake3-hex>`, A.6): the
@@ -279,6 +404,19 @@ pub fn state_key(input: &BundleKeyInput) -> BundleResult<ActionKey> {
     }
     for (token, hex) in &input.resource_bundles {
         builder = builder.input(token.clone(), digest_of(hex)?);
+    }
+    if let Some(companion) = &input.companion {
+        builder = builder.input(
+            companion.executable.0.clone(),
+            digest_of(&companion.executable.1)?,
+        );
+        for (token, hex) in &companion.resources {
+            builder = builder.input(token.clone(), digest_of(hex)?);
+        }
+        builder = builder
+            .setting("companion_product", companion.product.clone())
+            .setting("companion_platform", companion.platform.clone())
+            .setting("companion_plist", companion.info_plist_digest.clone());
     }
     builder = builder
         .setting("product", input.product.clone())
@@ -331,7 +469,7 @@ pub fn assemble_cached(
             .map_err(|e| BundleError::CacheUnusable {
                 detail: e.to_string(),
             })?;
-        normalize_tree(&app_dir, &[format!("Contents/MacOS/{}", plan.name)])?;
+        normalize_tree(&app_dir, &plan.executable_tokens())?;
         let digest = bundle_digest(&app_dir)?;
         return Ok(CachedBundle {
             output: BundleOutput { app_dir, digest },
