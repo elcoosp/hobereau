@@ -84,6 +84,8 @@ fn bench_clang_key_build(c: &mut Criterion) {
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
+        destination: None,
+        arch: None,
     };
     let unit = ClangUnit {
         module_name: "app".to_owned(),
@@ -151,6 +153,8 @@ fn bench_clang_argv_synthesis(c: &mut Criterion) {
                     source: "Sources/App/main.c",
                     output: "build/app/main.o",
                     dep_file: "build/app/main.d",
+                    triple: &format!("arm64-apple-macos{}", "13.0"),
+                    arch: "arm64",
                     min_os: "13.0",
                     settings: black_box(&settings),
                     pch: None,
@@ -196,6 +200,8 @@ fn bench_swift_key_build(c: &mut Criterion) {
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
+        destination: None,
+        arch: None,
     };
     let unit = SwiftUnit {
         module_name: "App".to_owned(),
