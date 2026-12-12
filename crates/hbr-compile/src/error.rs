@@ -79,6 +79,9 @@ pub(crate) mod codes {
     /// `HBR-0627`: the `compile.swift.incremental` value is outside the
     /// documented set (HM-46; fail closed).
     pub const SWIFT_INCREMENTAL_MODE_UNKNOWN: u16 = 627;
+    /// `HBR-0628`: the `--profile` value is outside the documented set
+    /// (HM-60 A2; the two profiles are `default` and `dev-loop`).
+    pub const PROFILE_UNKNOWN: u16 = 628;
     /// `HBR-3101`: a macro target's package is not listed in the `[macros]`
     /// `trusted` manifest setting (HM-44 A3; A.13/D11 deny-by-default —
     /// the plan refuses before any action exists).
@@ -292,6 +295,14 @@ pub enum CompileError {
         /// The rejected value.
         detail: String,
     },
+    /// `HBR-0628`: the `--profile` value is outside the documented set
+    /// (HM-60 A2; the two profiles are `default` and `dev-loop` — unknown
+    /// values are rejected before the settings stack resolves).
+    #[error("build profile is unknown: {value}")]
+    ProfileUnknown {
+        /// The rejected `--profile` value.
+        value: String,
+    },
 }
 
 impl CompileError {
@@ -329,6 +340,7 @@ impl CompileError {
             | CompileError::IncrementalStateUnreadable { .. }
             | CompileError::IncrementalWmoConflict { .. }
             | CompileError::IncrementalModeUnknown { .. } => hm46_diagnostic(self),
+            CompileError::ProfileUnknown { .. } => hm60_diagnostic(self),
             CompileError::KeyInvalid { .. }
             | CompileError::SourceUnsupported { .. }
             | CompileError::SettingUnresolved { .. }
@@ -616,6 +628,21 @@ fn hm46_diagnostic(error: &CompileError) -> (u16, String, String, String) {
             detail.clone(),
         ),
         _ => unreachable!("the pre-HM-46 variants map through their own diagnostic arms"),
+    }
+}
+
+/// The HM-60 inner-loop profile diagnostic arm (`HBR-0628`).
+fn hm60_diagnostic(error: &CompileError) -> (u16, String, String, String) {
+    match error {
+        CompileError::ProfileUnknown { value } => (
+            codes::PROFILE_UNKNOWN,
+            format!("build profile is unknown: {value}"),
+            "use one of the documented profiles (default, dev-loop); the --profile value \
+             drives the settings stack's CLI layer (HM-60 A2)"
+                .to_owned(),
+            value.clone(),
+        ),
+        _ => unreachable!("the pre-HM-60 variants map through their own diagnostic arms"),
     }
 }
 
