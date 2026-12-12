@@ -1,16 +1,21 @@
 //! The canonical build IR for `hobereau` (HM-18; A.5 row `hbr-model`):
 //! the [`Workspace`] → [`Project`] → [`Target`] tree with typed
-//! [`Dependency`] edges and ordered build phases, the `non_exhaustive`
-//! nine-kind [`Product`] set, [`ImportProvenance`] with spans for
-//! diagnostics, validation (dependency cycles with their path, duplicate
-//! names, missing sources) and the schema-versioned deterministic dump
-//! (`Workspace::dump_json`).
+//! [`Dependency`] edges (HM-66 adds the per-edge platform filter) and
+//! ordered build phases, the `non_exhaustive` nine-kind [`Product`] set,
+//! [`ImportProvenance`] with spans for diagnostics, validation
+//! (dependency cycles with their path, duplicate names, missing sources)
+//! and the schema-versioned deterministic dump (`Workspace::dump_json`).
 //!
 //! Importers lower INTO this model; the graph, compile, link and bundle
 //! crates consume ONLY it, so no importer types leak past `hbr-model`
 //! (HM-18 A1, enforced by a dependency-DAG test). Unknown product types
 //! and platforms fail closed with registered HBR diagnostics (HM-18 A2),
-//! never a silent skip. The layered build settings (HM-19) — the
+//! never a silent skip. HM-66 lifts the phase-1 macOS-arm64 fence into
+//! the first-class platform model ([`Platform`], [`Environment`],
+//! [`Arch`], [`Destination`]): the triple, the SDK name, the linker
+//! `-platform_version` name and the deployment-target setting derive
+//! from one value (ADR-0008 — the model is data; the non-macOS build
+//! paths stay release-fenced per release train). The layered build settings (HM-19) — the
 //! [`SettingsStack`] with full macro expansion and modifiers, conditional
 //! settings, the hermetic builtins under `.hobereau/build` and the
 //! attributed [`SettingsCatalog`] — compose [`Project::settings`] /
@@ -33,6 +38,7 @@ mod error;
 mod linkflags;
 mod manifest;
 mod phase;
+mod platform;
 mod product;
 mod project;
 mod provenance;
@@ -59,7 +65,8 @@ pub use phase::{
     CopyDestination, CopyToken, FileSettings, HeaderVisibility, Linkage, PhasePayload, ScriptPhase,
     ScriptRule,
 };
-pub use product::{Platform, Product};
+pub use platform::{Arch, Destination, Environment, Platform};
+pub use product::Product;
 pub use project::Project;
 pub use provenance::{ImportProvenance, Importer, Span};
 pub use scheme::{
