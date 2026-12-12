@@ -25,6 +25,7 @@ blake3 = { workspace = true }
 clap = { workspace = true }
 hbr-bundle = { path = "../hbr-bundle" }
 hbr-cas = { path = "../hbr-cas" }
+hbr-casproxy = { path = "../hbr-casproxy" }
 hbr-compile = { path = "../hbr-compile" }
 hbr-diag = { path = "../hbr-diag" }
 hbr-events = { path = "../hbr-events" }
