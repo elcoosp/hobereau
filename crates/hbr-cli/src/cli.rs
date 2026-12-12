@@ -210,9 +210,11 @@ enum Command {
     },
     /// The compilation-cache proxy surface (HM-62, A.11 v0.3): `cas proxy`
     /// prints the proxy's backing-store status over the real `hbr-cas`
-    /// store; `xcode-env` prints the `COMPILATION_CACHE_*` build settings
-    /// that route xcodebuild at the proxy socket (the FENCE holds: no
-    /// Xcode project modification, ADR-0024).
+    /// store; `cas gc` runs the proxy's mark-sweep GC over that store
+    /// (HM-62 A4: "GC ... apply"); `xcode-env` prints the
+    /// `COMPILATION_CACHE_*` build settings that route xcodebuild at the
+    /// proxy socket (the FENCE holds: no Xcode project modification,
+    /// ADR-0024).
     Cas {
         /// The proxy operation.
         #[command(subcommand)]
@@ -242,14 +244,21 @@ enum DaemonCommand {
 }
 
 /// The HM-62 compilation-cache proxy operations (A.11 v0.3 surface,
-/// additive). Slice a lands `proxy status`: the backing-store status over
-/// the real `hbr-cas` store. The real gRPC server over a Unix socket is
-/// the T3 macOS-only seam (ADR-0024 §"Consequences").
+/// additive). Slice a lands `proxy` (status): the backing-store status over
+/// the real `hbr-cas` store. Slice b (A4) lands `gc`: the mark-sweep GC
+/// over that store ("GC ... apply"). The real gRPC server over a Unix
+/// socket is the T3 macOS-only seam (ADR-0024 §"Consequences").
 #[derive(Subcommand)]
 enum CasCommand {
     /// Print the proxy's backing-store status (the real `hbr-cas` action
     /// cache and content store the proxy fronts, ADR-0024 §2).
     Proxy,
+    /// Run the proxy's mark-sweep GC over the real `hbr-cas` content store
+    /// and print the `casproxy-gc-v1` sweep report (HM-62 A4: "GC ...
+    /// apply"). Marks every content blob referenced by an action-cache
+    /// manifest, sweeps the rest through the real `CasStore::
+    /// mark_sweep_content` (HM-10).
+    Gc,
 }
 
 /// The v0.2 project selection flags (HM-55): the `xcodebuild` shape
@@ -726,10 +735,11 @@ fn daemon_command_exit(
     }
 }
 
-/// The `cas proxy` subcommand's pre-pipeline dispatch (HM-62, A.11 v0.3):
-/// prints the proxy's backing-store status over the real `hbr-cas` store
-/// (ADR-0024 §2). The status document is schema-versioned
-/// `casproxy-status-v1`.
+/// The `cas proxy` / `cas gc` subcommand's pre-pipeline dispatch (HM-62,
+/// A.11 v0.3): `cas proxy` prints the proxy's backing-store status over
+/// the real `hbr-cas` store (ADR-0024 §2); `cas gc` runs the proxy's
+/// mark-sweep GC over that store and prints the `casproxy-gc-v1` report
+/// (HM-62 A4: "GC ... apply").
 fn cas_command_exit(
     cli: &Cli,
     command: &CasCommand,
@@ -739,6 +749,13 @@ fn cas_command_exit(
 ) -> i32 {
     match command {
         CasCommand::Proxy => match crate::casproxy::proxy_status(env) {
+            Ok(value) => finish_value(cli, out, err, &value),
+            Err(error) => {
+                let _ = writeln!(err, "{}", error.diagnostic().message());
+                error.exit_code()
+            }
+        },
+        CasCommand::Gc => match crate::casproxy::proxy_gc(env) {
             Ok(value) => finish_value(cli, out, err, &value),
             Err(error) => {
                 let _ = writeln!(err, "{}", error.diagnostic().message());
