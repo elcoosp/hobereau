@@ -115,6 +115,7 @@ fn full_request() -> LinkRequest {
         output: PathBuf::from("build/bin/app"),
         flags: LinkFlags::parse(&["-dead_strip".to_owned(), "-ObjC".to_owned()])
             .expect("known flags"),
+        platform_flags: Vec::new(),
         mergeable_libraries: false,
     }
 }
@@ -420,6 +421,7 @@ fn session_journals_the_link_key() {
         dependency_info: None,
         output: PathBuf::from("build/bin/app"),
         flags: LinkFlags::empty(),
+        platform_flags: Vec::new(),
         mergeable_libraries: false,
     };
     let expected = link_key(&request, &key_config(&common.root)).expect("the request keys");
