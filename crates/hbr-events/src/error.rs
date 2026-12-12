@@ -1,5 +1,5 @@
 //! The `hbr-events` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-1101`…`HBR-1107`, docs/ARCHITECTURE.md A.10).
+//! (`HBR-1101`…`HBR-1109`, docs/ARCHITECTURE.md A.10).
 
 use std::io;
 use std::path::PathBuf;
@@ -22,6 +22,10 @@ mod codes {
     pub const REDACTOR_INVALID: u16 = 1106;
     /// `HBR-1107`: trace document failed Trace Event Format validation.
     pub const TRACE_INVALID: u16 = 1107;
+    /// `HBR-1108`: the journal cannot yield a coherent profile.
+    pub const PROFILE_INVALID: u16 = 1108;
+    /// `HBR-1109`: a compiler timing artifact is structurally broken.
+    pub const ATTRIBUTION_INVALID: u16 = 1109;
 }
 
 /// Remediation hints for the registry codes this crate emits, kept in
@@ -48,6 +52,13 @@ mod remediations {
     /// `HBR-1107`
     pub const TRACE_INVALID: &str = "export traces through the hbr-events Perfetto exporter so \
                                     every event carries name, cat, ph, ts, pid and tid";
+    pub const PROFILE_INVALID: &str = "check the journal's action events: the recorded graph \
+                                       must be acyclic and every action must belong to one \
+                                       build";
+    pub const ATTRIBUTION_INVALID: &str = "pass the raw compiler artifact: clang -ftime-trace JSON \
+                                           (trace events) or a swiftc -stats-output-dir JSON \
+                                           file; the readers are tolerant of unknown records \
+                                           but not of malformed JSON";
 }
 
 /// Errors raised by `hbr-events` operations. Every variant maps to a
@@ -95,6 +106,21 @@ pub enum EventsError {
     #[error("redactor registration is invalid: {detail}")]
     RedactorInvalid {
         /// What is wrong with the registration.
+        detail: String,
+    },
+    /// A journal cannot yield a coherent profile: a cycle in the
+    /// recorded graph, or a journal with no build events (`HBR-1108`).
+    #[error("the journal cannot yield a coherent profile: {detail}")]
+    ProfileInvalid {
+        /// What is structurally wrong with the recorded graph.
+        detail: String,
+    },
+    /// A compiler timing artifact is structurally broken (not JSON, or
+    /// not the documented envelope) — `HBR-1109`; unknown records are
+    /// skipped and counted, never fatal.
+    #[error("compiler timing artifact cannot be ingested: {detail}")]
+    AttributionInvalid {
+        /// What is wrong with the artifact's structure.
         detail: String,
     },
     /// A trace document failed Trace Event Format validation: a trace event
@@ -164,6 +190,18 @@ impl EventsError {
                     codes::TRACE_INVALID,
                     remediations::TRACE_INVALID,
                     format!("trace document is not a valid Trace Event Format document: {detail}"),
+                    vec![("detail", detail.clone())],
+                ),
+                EventsError::ProfileInvalid { detail } => (
+                    codes::PROFILE_INVALID,
+                    remediations::PROFILE_INVALID,
+                    format!("the journal cannot yield a coherent profile: {detail}"),
+                    vec![("detail", detail.clone())],
+                ),
+                EventsError::AttributionInvalid { detail } => (
+                    codes::ATTRIBUTION_INVALID,
+                    remediations::ATTRIBUTION_INVALID,
+                    format!("compiler timing artifact cannot be ingested: {detail}"),
                     vec![("detail", detail.clone())],
                 ),
             };
