@@ -75,6 +75,7 @@ fn hello_key_input(
             .expect("the fixture target carries a platform")
             .as_str()
             .to_owned(),
+        companion: None,
         min_os: target.min_os.clone(),
     }
 }
@@ -424,19 +425,19 @@ fn a2_missing_required_keys_survive_the_merge_as_one_diagnostic() {
 }
 
 /// HM-29 scope: "`INFOPLIST_FILE`" — a malformed or unsupported plist file
-/// fails closed with the registered diagnostic (nested dicts and unknown
-/// value shapes are the phase-1 reader's refusals), and a target whose
-/// settings name `INFOPLIST_FILE` cannot lower through the root-free path.
+/// fails closed with the registered diagnostic (unknown value shapes are
+/// the reader's refusals; the nested-dict and integer-array shapes the
+/// phase-1 reader originally refused are the HM-67 extension — the
+/// platform plist keys carry them — so the pinned refusal moved to the
+/// genuinely unknown `<date>` shape, the HM-66 fence-test precedent), and
+/// a target whose settings name `INFOPLIST_FILE` cannot lower through the
+/// root-free path.
 #[test]
 fn info_plist_file_fails_closed_on_unsupported_shapes() {
-    // A nested dict is outside the phase-1 subset.
+    // The HM-67 extension admits nested dicts: they parse now.
     let nested = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleIconFiles</key>\n  <dict><key>Bad</key><string>shape</string></dict>\n</dict>\n</plist>\n";
-    let error = parse_info_plist_xml(nested).expect_err("nested dicts are refused");
-    assert_eq!(
-        error.diagnostic().code().to_string(),
-        "HBR-0811",
-        "the unsupported-shape refusal carries the registered code"
-    );
+    let parsed = parse_info_plist_xml(nested).expect("nested dicts parse (the HM-67 subset)");
+    assert_eq!(parsed.len(), 1, "the nested dict is the icon entry's value");
 
     // An unknown element is refused with the position named.
     let unknown = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n  <key>Stamp</key>\n  <date>2026-12-08T00:00:00Z</date>\n</dict>\n</plist>\n";
