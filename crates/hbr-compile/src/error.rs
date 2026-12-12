@@ -82,6 +82,14 @@ pub(crate) mod codes {
     /// `HBR-0628`: the `--profile` value is outside the documented set
     /// (HM-60 A2; the two profiles are `default` and `dev-loop`).
     pub const PROFILE_UNKNOWN: u16 = 628;
+    /// `HBR-0629`: compile caching is requested but the capability probe
+    /// refused (HM-61 A1; the hard refusal when `--compile-cache required`
+    /// — the soft disable path is the journaled `Event::Fallback` reason).
+    pub const COMPILE_CACHE_UNAVAILABLE: u16 = 629;
+    /// `HBR-0630`: a `-Rcache-compile-job` remark record is malformed
+    /// (HM-61 A3; fail closed — a cache-compile-job remark without a File
+    /// is never silently dropped).
+    pub const COMPILE_CACHE_REMARK_INVALID: u16 = 630;
     /// `HBR-3101`: a macro target's package is not listed in the `[macros]`
     /// `trusted` manifest setting (HM-44 A3; A.13/D11 deny-by-default —
     /// the plan refuses before any action exists).
@@ -303,6 +311,23 @@ pub enum CompileError {
         /// The rejected `--profile` value.
         value: String,
     },
+    /// `HBR-0629`: compile caching is requested but the capability probe
+    /// refused (HM-61 A1; the hard refusal when the pipeline demands
+    /// caching — the normal disable path is the soft `Event::Fallback`
+    /// reason, this surfaces only for a required-caching demand).
+    #[error("compiler compile caching is unavailable: {reason}")]
+    CompileCacheUnavailable {
+        /// The journaled reason the probe refused (lowercase verb, no paths).
+        reason: String,
+    },
+    /// `HBR-0630`: a `-Rcache-compile-job` remark record is malformed
+    /// (HM-61 A3; fail closed — a cache-compile-job remark without a File
+    /// is never silently dropped from the per-file hit/miss counts).
+    #[error("a cache-compile-job remark is malformed: {detail}")]
+    CompileCacheRemarkInvalid {
+        /// Why the remark is malformed.
+        detail: String,
+    },
 }
 
 impl CompileError {
@@ -321,7 +346,8 @@ impl CompileError {
     /// external, `HBR-0619` an unplannable mixed target, `HBR-0624` the
     /// primary-files refusal, `HBR-0625` unreadable prior swiftdeps state,
     /// `HBR-0626` the whole-module conflict, `HBR-0627` an unknown
-    /// incremental mode, `HBR-3101` a
+    /// incremental mode, `HBR-0629` the compile-cache refusal, `HBR-0630` a
+    /// malformed compile-cache remark (HM-61), `HBR-3101` a
     /// macro package outside the `[macros]` `trusted` list.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
@@ -341,6 +367,8 @@ impl CompileError {
             | CompileError::IncrementalWmoConflict { .. }
             | CompileError::IncrementalModeUnknown { .. } => hm46_diagnostic(self),
             CompileError::ProfileUnknown { .. } => hm60_diagnostic(self),
+            CompileError::CompileCacheUnavailable { .. }
+            | CompileError::CompileCacheRemarkInvalid { .. } => hm61_diagnostic(self),
             CompileError::KeyInvalid { .. }
             | CompileError::SourceUnsupported { .. }
             | CompileError::SettingUnresolved { .. }
@@ -646,6 +674,32 @@ fn hm60_diagnostic(error: &CompileError) -> (u16, String, String, String) {
     }
 }
 
+/// The HM-61 compile-cache diagnostic arm (`HBR-0629` unavailable,
+/// `HBR-0630` malformed remark).
+fn hm61_diagnostic(error: &CompileError) -> (u16, String, String, String) {
+    match error {
+        CompileError::CompileCacheUnavailable { reason } => (
+            codes::COMPILE_CACHE_UNAVAILABLE,
+            format!("compiler compile caching is unavailable: {reason}"),
+            "the capability probe refused caching (the toolchain lacks the cache-compile-job \
+             flags or explicit modules are off); the normal disable path is a journaled \
+             fallback, this surfaces only when caching is required (HM-61 A1)"
+                .to_owned(),
+            reason.clone(),
+        ),
+        CompileError::CompileCacheRemarkInvalid { detail } => (
+            codes::COMPILE_CACHE_REMARK_INVALID,
+            format!("a cache-compile-job remark is malformed: {detail}"),
+            "the -Rcache-compile-job remark stream must carry a DebugLoc File on every \
+             cache-compile-job record; hobereau never silently drops a per-file hit or miss \
+             (HM-61 A3)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        _ => unreachable!("the pre-HM-61 variants map through their own diagnostic arms"),
+    }
+}
+
 /// Convenience alias for `hbr-compile` results.
 pub type CompileResult<T> = Result<T, CompileError>;
 
@@ -731,6 +785,18 @@ mod tests {
                     detail: "truncated".to_owned(),
                 },
                 "HBR-0613",
+            ),
+            (
+                CompileError::CompileCacheUnavailable {
+                    reason: "toolchain lacks compile-cache support".to_owned(),
+                },
+                "HBR-0629",
+            ),
+            (
+                CompileError::CompileCacheRemarkInvalid {
+                    detail: "no DebugLoc File".to_owned(),
+                },
+                "HBR-0630",
             ),
         ];
         for (error, code) in cases {
