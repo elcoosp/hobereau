@@ -617,6 +617,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbr-casproxy"
+version = "0.1.0"
+dependencies = [
+ "hbr-cas",
+ "hbr-diag",
+ "hbr-fixtures",
+ "hbr-fs",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "hbr-cli"
 version = "0.1.0"
 dependencies = [
@@ -625,6 +638,7 @@ dependencies = [
  "criterion",
  "hbr-bundle",
  "hbr-cas",
+ "hbr-casproxy",
  "hbr-compile",
  "hbr-daemon",
  "hbr-diag",
