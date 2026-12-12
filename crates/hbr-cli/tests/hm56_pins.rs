@@ -298,6 +298,12 @@ fn a1_daemon_hosted_build_is_byte_identical_to_in_process() {
             serde_json::from_slice(bytes).expect("the build stdout is one JSON object");
         report["build_id"] = serde_json::Value::Null;
         report["journal"] = serde_json::Value::Null;
+        // HM-60 A3 attaches the per-phase `timing` object to every build
+        // JSON (machine-readable); the `dur_ms` values are wall-clock
+        // deltas (Entry `ts_ms` is observational, never keyed), so they are
+        // per-run provenance alongside `build_id`/`journal` and normalized
+        // out of the byte-identity comparison.
+        report["timing"] = serde_json::Value::Null;
         serde_json::to_vec(&report).expect("re-serialize")
     };
     assert_eq!(
