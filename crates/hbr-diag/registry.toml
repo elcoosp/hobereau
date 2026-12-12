@@ -1026,6 +1026,20 @@ message = "build profile is unknown: {value}"
 remediation = "use one of the documented profiles (default, dev-loop); the --profile value drives the settings stack's cli layer (HM-60 A2)"
 
 [[diag]]
+code = "HBR-0629"
+name = "compile_cache_unavailable"
+crate = "hbr-compile"
+message = "compiler compile caching is unavailable: {reason}"
+remediation = "the capability probe refused caching (the toolchain lacks the cache-compile-job flags or explicit modules are off); the normal disable path is a journaled fallback, this surfaces only when caching is required (HM-61 A1)"
+
+[[diag]]
+code = "HBR-0630"
+name = "compile_cache_remark_invalid"
+crate = "hbr-compile"
+message = "a cache-compile-job remark is malformed: {detail}"
+remediation = "the -Rcache-compile-job remark stream must carry a DebugLoc File on every cache-compile-job record; hobereau never silently drops a per-file hit or miss (HM-61 A3)"
+
+[[diag]]
 code = "HBR-0701"
 name = "request_invalid"
 crate = "hbr-link"
