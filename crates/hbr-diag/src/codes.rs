@@ -1104,6 +1104,12 @@ pub const CLI_INIT_REFUSES_OVERWRITE: u16 = 910;
 pub const CLI_INIT_REFUSES_OVERWRITE_MESSAGE: &str =
     "hobereau.toml exists at {root}; pass --force to overwrite it";
 
+/// `HBR-0911` message template.
+pub const CLI_PROFILE_JOURNAL_INVALID: u16 = 911;
+/// The message template of `HBR-0911` from the registry.
+pub const CLI_PROFILE_JOURNAL_INVALID_MESSAGE: &str =
+    "the profile command cannot read the journal at {path}: {detail}";
+
 /// `HBR-1001` message template.
 pub const XTASK_FRONT_MATTER_INVALID: u16 = 1001;
 /// The message template of `HBR-1001` from the registry.
@@ -1202,6 +1208,18 @@ pub const EVENTS_TRACE_INVALID: u16 = 1107;
 /// The message template of `HBR-1107` from the registry.
 pub const EVENTS_TRACE_INVALID_MESSAGE: &str =
     "trace document is not a valid Trace Event Format document: {detail}";
+
+/// `HBR-1108` message template.
+pub const EVENTS_EVENTS_PROFILE_INVALID: u16 = 1108;
+/// The message template of `HBR-1108` from the registry.
+pub const EVENTS_EVENTS_PROFILE_INVALID_MESSAGE: &str =
+    "the journal cannot yield a coherent profile: {detail}";
+
+/// `HBR-1109` message template.
+pub const EVENTS_EVENTS_ATTRIBUTION_INVALID: u16 = 1109;
+/// The message template of `HBR-1109` from the registry.
+pub const EVENTS_EVENTS_ATTRIBUTION_INVALID_MESSAGE: &str =
+    "compiler timing artifact cannot be ingested: {detail}";
 
 /// `HBR-1201` message template.
 pub const XCCONFIG_XCCONFIG_SYNTAX: u16 = 1201;
