@@ -107,6 +107,7 @@
 mod actions;
 mod clang;
 mod depfile;
+mod dev_loop;
 mod diagnostics;
 mod error;
 mod filemap;
@@ -129,6 +130,10 @@ pub use actions::{
 };
 pub use clang::{ClangCompilePlan, CompileCommandFragment, clang_compile_argv, source_language};
 pub use depfile::normalize_depfile;
+pub use dev_loop::{
+    DevLoopFastPathInput, DevLoopVerdict, FastPathReason, Profile, dev_loop_fast_path,
+    dev_loop_pairs,
+};
 pub use diagnostics::parse_tool_diagnostics;
 pub use error::{CompileError, CompileResult};
 pub use filemap::{module_map_file, output_file_map};
