@@ -1,0 +1,33 @@
+[package]
+name = "hbr-casproxy"
+description = "The LLVM RemoteCacheProto compile-cache proxy for hobereau: a sans-IO request/response decoder for the KeyValueDB (action cache) and CASDBService (content store) frames backed by the real hbr-cas store, rejecting unknown protocol versions with a typed diagnostic"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hbr-cas = { path = "../hbr-cas" }
+hbr-diag = { path = "../hbr-diag" }
+hbr-fs = { path = "../hbr-fs" }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+hbr-fixtures = { path = "../hbr-fixtures" }
+serde_json = { workspace = true }
+tempfile = "3"
+
+[features]
+# The real-toolchain (T3) tier: feature-gated, `#[ignore]`d tests that run
+# a real xcodebuild against the proxy over a Unix socket
+# (docs/ARCHITECTURE.md A.12; HM-62 A2/A3; never a session gate — the
+# sandbox has no macOS toolchain, the tests ride .github/workflows/macos.yml).
+corpus = []
+
+[[example]]
+name = "casproxy"
