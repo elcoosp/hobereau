@@ -803,6 +803,12 @@ pub const COMPILE_COMPILE_CACHE_OUTPUT_IO: u16 = 631;
 pub const COMPILE_COMPILE_CACHE_OUTPUT_IO_MESSAGE: &str =
     "the compile-cache output store failed: {detail}";
 
+/// `HBR-0632` message template.
+pub const COMPILE_BACKDEPLOY_TARGET_INVALID: u16 = 632;
+/// The message template of `HBR-0632` from the registry.
+pub const COMPILE_BACKDEPLOY_TARGET_INVALID_MESSAGE: &str =
+    "the back-deployment consult is invalid: {detail}";
+
 /// `HBR-0701` message template.
 pub const LINK_REQUEST_INVALID: u16 = 701;
 /// The message template of `HBR-0701` from the registry.
@@ -973,6 +979,12 @@ pub const LINK_PGRD_DAEMON_CRASH: u16 = 733;
 pub const LINK_PGRD_DAEMON_CRASH_MESSAGE: &str =
     "the resident daemon closed the connection mid-relink: {detail}";
 
+/// `HBR-0734` message template.
+pub const LINK_PLATFORM_FLAGS_REFUSED: u16 = 734;
+/// The message template of `HBR-0734` from the registry.
+pub const LINK_PLATFORM_FLAGS_REFUSED_MESSAGE: &str =
+    "the per-platform link policy refused the request: {detail}";
+
 /// `HBR-0801` message template.
 pub const BUNDLE_PLAN_INVALID: u16 = 801;
 /// The message template of `HBR-0801` from the registry.
@@ -1058,6 +1070,24 @@ pub const BUNDLE_RESOURCE_BUNDLE_INVALID: u16 = 816;
 /// The message template of `HBR-0816` from the registry.
 pub const BUNDLE_RESOURCE_BUNDLE_INVALID_MESSAGE: &str =
     "the SwiftPM resource bundle is invalid: {detail}";
+
+/// `HBR-0817` message template.
+pub const BUNDLE_COMPANION_INVALID: u16 = 817;
+/// The message template of `HBR-0817` from the registry.
+pub const BUNDLE_COMPANION_INVALID_MESSAGE: &str =
+    "the watch companion bundle is invalid: {detail}";
+
+/// `HBR-0818` message template.
+pub const BUNDLE_DEVICE_FAMILY_INVALID: u16 = 818;
+/// The message template of `HBR-0818` from the registry.
+pub const BUNDLE_DEVICE_FAMILY_INVALID_MESSAGE: &str =
+    "TARGETED_DEVICE_FAMILY is invalid: {detail}";
+
+/// `HBR-0819` message template.
+pub const BUNDLE_BACKDEPLOY_DYLIB_INVALID: u16 = 819;
+/// The message template of `HBR-0819` from the registry.
+pub const BUNDLE_BACKDEPLOY_DYLIB_INVALID_MESSAGE: &str =
+    "the back-deployment dylib is invalid: {detail}";
 
 /// `HBR-0901` message template.
 pub const CLI_MANIFEST_INVALID: u16 = 901;
