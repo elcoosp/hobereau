@@ -84,6 +84,62 @@ pub struct CompileConfig {
     pub platform: String,
     /// The minimum deployment OS (`"13.0"`).
     pub min_os: String,
+    /// The destination the compile plans for (HM-67): when present, the
+    /// clang/swift argv `-target` derives from the destination (platform
+    /// os + environment suffix + min OS) instead of the legacy macOS
+    /// stem. `None` keeps the phase-1 macOS argv byte-for-byte.
+    pub destination: Option<hbr_model::Destination>,
+    /// The arch the compile plans for (HM-67, the simulator arm64 and
+    /// `x86_64` slices): `None` lowers the phase-1 `arm64` constant.
+    pub arch: Option<hbr_model::Arch>,
+}
+
+impl CompileConfig {
+    /// Sets the destination (HM-67) — the builder the destination-aware
+    /// callers compose.
+    #[must_use]
+    pub fn destination(mut self, destination: Option<hbr_model::Destination>) -> Self {
+        self.destination = destination;
+        self
+    }
+
+    /// Sets the arch (HM-67) — the builder the per-slice callers compose.
+    #[must_use]
+    pub fn arch(mut self, arch: Option<hbr_model::Arch>) -> Self {
+        self.arch = arch;
+        self
+    }
+
+    /// Sets the canonical platform name (the builder the
+    /// destination-aware callers compose).
+    #[must_use]
+    pub fn platform(mut self, platform: impl Into<String>) -> Self {
+        self.platform = platform.into();
+        self
+    }
+
+    /// Sets the minimum deployment OS (the builder the destination-aware
+    /// callers compose).
+    #[must_use]
+    pub fn min_os(mut self, min_os: impl Into<String>) -> Self {
+        self.min_os = min_os.into();
+        self
+    }
+
+    /// The deployment triple the argv synthesizes for `min_os` (HM-67
+    /// A1): the destination-driven derivation
+    /// (`hbr_model::Destination::triple`) when a destination rides the
+    /// config, the legacy `{arch}-apple-macos{min_os}` stem otherwise —
+    /// which is exactly the macOS-device derivation, so both paths agree
+    /// on macOS.
+    #[must_use]
+    pub fn triple_for(&self, min_os: &str) -> String {
+        let arch = self.arch.unwrap_or(hbr_model::Arch::Arm64);
+        match self.destination {
+            Some(destination) => destination.triple(arch, min_os),
+            None => format!("{arch}-apple-macos{min_os}"),
+        }
+    }
 }
 
 /// One clang translation unit: its module, source, discovered header
@@ -827,6 +883,13 @@ pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<C
         Some(overlay) => (vec![overlay.dir()], Some(overlay.path.as_str())),
         None => (Vec::new(), None),
     };
+    // HM-67: the triple derives from the config's destination.
+    let triple = config.triple_for(&unit.min_os);
+    let arch = config
+        .arch
+        .unwrap_or(hbr_model::Arch::Arm64)
+        .as_str()
+        .to_owned();
     let argv = clang_compile_argv(
         root,
         config.sdk_root.as_deref(),
@@ -835,6 +898,8 @@ pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<C
             source: &unit.source,
             output: &unit.out_object,
             dep_file: &unit.dep_file,
+            triple: &triple,
+            arch: &arch,
             min_os: &unit.min_os,
             settings: &unit.settings,
             pch: unit.pch.as_ref().map(|pch| pch.path.as_str()),
@@ -849,9 +914,7 @@ pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<C
     if let Some(pch) = &unit.pch {
         settings.insert("pch".to_owned(), pch.key.to_string());
     }
-    // HM-42 slice 3 (A1's TU half): the TU's key carries every consumed
-    // module action's key, so a dependency PCM/interface change propagates
-    // to exactly the dependent TUs.
+    // HM-42 slice 3: dependency PCM changes propagate to the TU key.
     for module in &unit.modules {
         settings.insert(format!("dep:{}", module.name), module.key.to_string());
     }
@@ -930,6 +993,12 @@ pub fn pch_action(config: &CompileConfig, unit: &PchUnit) -> CompileResult<PchAc
         .as_ref()
         .map(|overlay| vec![overlay.dir()])
         .unwrap_or_default();
+    let pch_triple = config.triple_for(&unit.min_os);
+    let pch_arch = config
+        .arch
+        .unwrap_or(hbr_model::Arch::Arm64)
+        .as_str()
+        .to_owned();
     let argv = clang_compile_argv(
         root,
         config.sdk_root.as_deref(),
@@ -940,6 +1009,8 @@ pub fn pch_action(config: &CompileConfig, unit: &PchUnit) -> CompileResult<PchAc
             source: &unit.prefix_header,
             output: &unit.out_pch,
             dep_file: &unit.dep_file,
+            triple: &pch_triple,
+            arch: &pch_arch,
             min_os: &unit.min_os,
             settings: &unit.settings,
             pch: None,
@@ -1080,13 +1151,13 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
         unit.module_name, unit.module_name
     );
     let map_content = output_file_map(&unit.module_name, &unit.sources, Some(&unit.module_name));
-
     let mut argv = swift_compile_argv(
         root,
         config.sdk_root.as_deref(),
         SwiftCompilePlan {
             module_name: &unit.module_name,
             sources: &unit.sources,
+            triple: &config.triple_for(&unit.min_os),
             min_os: &unit.min_os,
             settings: &unit.settings,
             toolchain_fingerprint: &config.toolchain_fingerprint,
@@ -1098,11 +1169,8 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
             toolchain_plugins: &config.toolchain_plugins,
         },
     )?;
-    // HM-46: the incremental-mode decision rides the REAL policy (see
-    // [`incremental_module_pieces`]).
+    // HM-46: the incremental decision rides the REAL policy.
     let (swiftdeps, fallback) = incremental_module_pieces(config, unit, &mut argv)?;
-    // HM-43 A2: the VFS overlay's framework root lives under the overlay
-    // directory — the directory is the framework search path and the
     // overlay rides `-vfsoverlay`.
     if let Some(overlay) = &unit.overlay {
         argv.push(format!("-F{}", overlay.dir()));
@@ -2170,6 +2238,8 @@ mod tests {
             env_path: "/usr/bin:/bin".to_owned(),
             platform: "macos".to_owned(),
             min_os: "13.0".to_owned(),
+            destination: None,
+            arch: None,
         };
         let action = swiftc_action(
             &config,
