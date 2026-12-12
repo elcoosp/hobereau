@@ -86,6 +86,10 @@ mod codes {
     /// `HBR-0733`: the resident daemon closed the connection mid-relink
     /// (HM-59 A3: the previous output is intact, fall back).
     pub const PGRD_DAEMON_CRASH: u16 = 733;
+    /// `HBR-0734`: the per-platform link policy refused the request — a
+    /// platform outside the policy table (Mac Catalyst included) or an
+    /// unparsable deployment target (HM-67).
+    pub const PLATFORM_FLAGS_REFUSED: u16 = 734;
 }
 
 /// Errors raised by `hbr-link` while locating, probing and driving
@@ -356,6 +360,14 @@ pub enum LinkError {
         /// Where the relink was when the daemon closed.
         detail: String,
     },
+    /// The per-platform link policy refused the request: the platform is
+    /// outside the policy table (Mac Catalyst included — HM-71 owns it) or
+    /// the deployment target is unparsable (HM-67, fail-closed).
+    #[error("the per-platform link policy refused the request: {detail}")]
+    PlatformFlagsRefused {
+        /// What the policy rejected.
+        detail: String,
+    },
 }
 
 impl LinkError {
@@ -501,6 +513,7 @@ fn milestone_parts(error: &LinkError) -> Option<Diagnostic> {
         | LinkError::PgrdTagUnknown { .. }
         | LinkError::PgrdImageHashMismatch { .. }
         | LinkError::PgrdDaemonCrash { .. } => hm59_parts(error),
+        LinkError::PlatformFlagsRefused { .. } => hm67_parts(error),
         _ => return None,
     };
     Some(
@@ -779,6 +792,23 @@ fn hm59_parts(error: &LinkError) -> (u16, String, &'static str, String) {
         // `hm59_parts` is only called on the HM-59 variants (see the
         // diagnostic() match guard); every other variant is unreachable.
         other => unreachable!("hm59_parts is called only on the HM-59 variants: {other:?}"),
+    }
+}
+
+/// The (code, message, remediation, detail) parts of the HM-67 refusal
+/// (the per-platform link policy; `HBR-0734`), split out so every
+/// [`LinkError::diagnostic`] stays under the function-size budget.
+fn hm67_parts(error: &LinkError) -> (u16, String, &'static str, String) {
+    match error {
+        LinkError::PlatformFlagsRefused { detail } => (
+            codes::PLATFORM_FLAGS_REFUSED,
+            format!("the per-platform link policy refused the request: {detail}"),
+            "the platform must be a canonical linker platform name (macos, ios, tvos, watchos, \
+             xros and the -simulator forms); Mac Catalyst's link policy is a later milestone \
+             (HM-71) and every unknown name is refused, never guessed (HM-67)",
+            detail.clone(),
+        ),
+        other => unreachable!("hm67_parts is called only on the HM-67 variants: {other:?}"),
     }
 }
 
