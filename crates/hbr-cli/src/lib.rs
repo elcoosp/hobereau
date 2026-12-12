@@ -28,6 +28,7 @@ pub mod graph;
 pub mod init;
 pub mod journal;
 pub mod pipeline;
+pub mod profile;
 pub mod project;
 pub mod query;
 pub mod style;
