@@ -1,187 +1,205 @@
-# STATUS.md — hobereau handoff (session of 2026-12-12, fiftieth session)
+# STATUS.md — hobereau handoff (session of 2026-12-12, fifty-first session)
 
-> Session fifty summary: **two L slices shipped. HM-62 (`hbr-casproxy`)
-> slice b (A4) — the last sandbox-doable pin lands: "Proxy storage is the
-> hbr-cas store; GC and quota apply." The proxy's mark-sweep GC runs over
-> the real `CasStore` (marking every content blob an action-cache manifest
-> references, sweeping the rest through HM-10's advisory-locked
-> `mark_sweep_content`), and a byte-budget `Quota` enforces admission on
-> every `Put`/`Save` — reclaiming via GC first, then refusing with the
-> typed `QuotaExceeded` (`HBR-2004`) when the projected store still exceeds
-> the ceiling. A4 done; A2/A3 remain macOS-gated T3, so HM-62's remaining
-> nouns are ALL hardware-gated — HM-62 stays `partial` (blocked-external on
-> A2/A3). HM-63 (`hbr-cas` III) slice a (A1) — the next eligible row: a
-> crash-safe `PackStore` whose append writes through a `pack.pack.tmp`
-> stage + atomic rename, so reads after a crash observe the old or the new
-> pack, never a torn object (fault-injection pinned). A1 done; A2–A4 open.
-> HM-63 → `partial`.** The gates `cargo xtask gates` G0–G7 are GREEN
-> end-to-end this session.
+> Session fifty-one summary: **TWO rows finished. HM-63 (`hbr-cas` III)
+> — slices b/c/d (A2/A3/A4): the pack store grew into append-only segments
+> (`pack-NNNNNN.pack`) of CRC-32-verified records
+> (`[1B flags][32B digest][u32 BE stored_len][payload][4B CRC]`,
+> zstd-compressed above 1024 bytes) committed through the `pack.manifest`
+> fence, with torn-tail truncation and unreferenced-roll recovery (A1
+> re-mechanized for the segments, pin verbatim); the v1 loose store
+> migrates into the packs with digest-verified equivalence keyed by the
+> file-name digest, the two blob families distinguished by the `.meta`
+> sidecar's presence (A2); large blobs chunk at Gear-hash content-defined
+> boundaries (`FastCDC`, two-region normalized masks, the Gear table
+> derived by carry-less multiplication) and reassemble through per-blob
+> chunk manifests (A3); GC reclaims unreferenced pack entries via
+> atomic-swap compaction (A4). The milestone's Performance bench lands:
+> 100k small blobs append in 268 ms vs the loose store's 30.3 s (~113×).
+> HM-63 → `done`. HM-64 (`hobereau profile`) — slices a/b/c (A1/A2/A3/A4):
+> the profile layer in `hbr-events` turns real journals into answers — the
+> critical path is the topological-DP longest dependency-weighted path,
+> property-tested against an exhaustive DFS reference over 256 random
+> DAGs (A1); cache savings sum the additive `CacheHit::cost_ms` the
+> scheduler now stamps from its recorded history (A2); clang
+> `-ftime-trace` and swiftc `-stats-output-dir` ingest into per-file
+> attributions against checked-in goldens (A3); the what-if replay is a
+> deterministic event-driven list-scheduling simulation whose jobs=1
+> reproduces the serial sum (A4) — plus `hobereau profile` (the
+> `profile-report-v1` / `profile-diff-v1` documents, `--jobs/--html/
+> --diff`) and the self-contained HTML report. HM-64 → `done`.** The gates
+> `cargo xtask gates` G0–G7 are GREEN end-to-end this session.
 
-**HM-62 `hbr-casproxy`** slice b (A4) (`milestones/HM-62.md`, `crates:
-[hbr-casproxy]`, `depends_on: [HM-61, HM-10]` — re-verified IN CODE: HM-61
-via `crates/hbr-compile/src/compile_cache.rs` (`CompileCacheCaps`/
-`CompileCacheVerdict`/`CompileCacheOutput`/`DirCompileCacheOutput` — the
-llvm_cas seam); HM-10 via `crates/hbr-cas/src/store.rs:86 pub struct
-CasStore` + `:96 open` + `:305 put_content` + `:326 get_content` + the
-`:234 mark_sweep` / `:255 mark_sweep_content` / `:282 mark_sweep_all` GC
-family + `:389 stats`, and `crates/hbr-cas/src/cache.rs:223 pub struct
-ActionCache` + `:262 put` + `:281 get`). Spot-checks (random done rows):
-HM-25 via `crates/hbr-compile/src/swift.rs:44 pub struct SwiftCompilePlan`
-— pass; HM-46 via `crates/hbr-compile/src/incremental.rs:37 pub enum
-SwiftIncremental` — pass. PHASE 0 was a **no-op** again: HM-64+ all carry
-empty progress logs (no production code landed); HM-63 was genuinely
-`todo` (no code), so its flip this session is real A1 work, not a ratchet.
-The two eligible rows this session were HM-62 (slice b, A4 — the last
-non-hardware-gated pin) then HM-63 (slice a, A1). Now 55 done / 8 partial /
-66 todo (HM-62 stays partial; HM-63 todo→partial).
+**HM-63 `hbr-cas` III** slices b/c/d (`milestones/HM-63.md`, `crates:
+[hbr-cas]`, `depends_on: [HM-10]` — re-verified IN CODE:
+`crates/hbr-cas/src/store.rs:86 pub struct CasStore` + `:96 open` +
+`:305 put_content` + `:326 get_content` + `:389 stats`). Spot-checks (random
+done rows): HM-25 via `crates/hbr-compile/src/swift.rs:44 pub struct
+SwiftCompilePlan` — pass; HM-46 via
+`crates/hbr-compile/src/incremental.rs:37 pub enum SwiftIncremental` — pass.
+PHASE 0 was a **no-op**: HM-65+ all carry empty progress logs (HM-64's was
+verified empty before this session's work; HM-64 is now done below).
 
-**Eligibility**: HM-62 is the lowest-ID row not done whose depends_on are
-done in code. Slice a (A1) landed session 49; slice b (A4) is the last
-sandbox-doable pin — A2 (real xcodebuild T3 compile-cache hits) and A3
-(cross-root sharing measurement) are macOS-gated, their remaining nouns
-ALL hardware-gated with nightly CI already wired
-(`.github/workflows/macos.yml`, the `corpus`-feature-gated `#[ignore]`d
-seam). A4 (GC + quota) is pure Linux over the real `hbr-cas` store, so it
-is the row's last real progress in this sandbox.
+**Slice b (A2)** — the segment format + migration (`crates/hbr-cas/src/
+pack.rs`: `PackStore` over `<cache>/pack/v1` — segments `pack-NNNNNN.pack` of
+records `[1B flags][32B digest][u32 BE stored_len][payload][4B CRC-32]` (the
+CRC makes a torn record decidable at scan time), flag bit 0 = zstd payload,
+≥1024-byte payloads compress with a raw fallback (compression is an
+optimization, never a correctness dependency), `pack.manifest` as the
+per-batch commit fence (temp + atomic rename), in-place tail appends (one
+`write_all` per record, batch-end fsync), 64 MiB roll; `open` recovery:
+manifest-derived (or directory-derived when missing) scan, torn-tail
+truncation at the last whole record, unreferenced-segment removal, legacy
+slice-a staging cleanup; `tail_path`/`manifest_path`/`segment_paths`/
+`on_disk_bytes` replace slice a's `pack_path`/`tmp_path`) +
+`crates/hbr-cas/src/migrate.rs` (`migrate_loose_to_packs(cache_dir) ->
+MigrateReport { scanned, migrated, verified, corrupt, left_in_place,
+bytes_reclaimed }`: the v1 loose store migrates with digest-verified
+equivalence — pack entries keyed by the file-name digest, content blobs
+(no `.meta` sidecar, named by their content digest) checked name-vs-content
+hash and reported `corrupt` without migrating on mismatch, action-key blobs
+(`.meta` sidecar present, named by the key-preimage digest) verified through
+the pack read-back, verify-then-remove with an idempotent re-run; quarantined
+blobs skipped) + `crates/hbr-cas/benches/pack.rs` (the milestone Performance
+section) + `zstd` workspace dep (approved by D5 "compression via `zstd`";
+justification comment in `Cargo.toml`) + regenerated `Cargo.lock`.
 
-**Slice b (A4)** — GC and quota apply (`crates/hbr-casproxy/src/store.rs`:
-the `Quota` byte-budget config (`Quota::unlimited`/`Quota::bytes`/
-`is_unlimited`, `0` = unlimited = the A1 default) + `Casproxy::open_with_
-quota(cache_dir, quota)` / `with_quota(quota)` / `quota()` accessor + the
-`Casproxy::gc() -> CasproxyResult<SweepReport>` mark-sweep over the real
-`CasStore`: `reachable_content_digests` walks the real `ActionCache` root
-(`<cache>/ac/v1/<2-hex>/<64-hex>` manifests), deserializes each
-`OutputManifest`, and collects every entry's content `Digest` — the
-reachability root; over-marking is safe (a blob referenced by ANY
-action-cache manifest, proxy or pipeline, is kept), under-marking orphans
-data, so the walk reads every manifest; `CasStore::mark_sweep_content`
-sweeps the unmarked content blobs through HM-10's advisory-locked GC; the
-orphan this reclaims is a `Put` that crashed after `put_content` but
-before its index manifest landed. The `admit_under_quota(incoming_bytes)`
-gate: unlimited → admit; else `stats().bytes + incoming <= ceiling` →
-admit, else `gc()` then re-check, else `QuotaExceeded { max_bytes,
-projected_bytes }`; `blob_already_stored(bytes)` bypasses the gate for an
-idempotent re-put (the blob adds zero bytes). Quota wired into
-`handle_put` + `handle_save` (the two blob-writing requests);
-`handle_put_value` (manifest-only) and `handle_get`/`load` (read-only) are
-not quota-gated. The unlimited default reproduces A1 bit-for-bit.)
-+ `crates/hbr-casproxy/src/error.rs` (`CasproxyError::QuotaExceeded` →
-`HBR-2004`, the remediation never names an absolute path) +
-`crates/hbr-diag/registry.toml` (`HBR-2004` `casproxy_quota_exceeded`,
-message `the proxy refused a put over the quota: {projected_bytes}/
-{max_bytes} bytes`) + regenerated `crates/hbr-diag/src/codes.rs` (259
-constants, was 258; codegen + `cargo fmt` agree byte-for-byte) +
-`crates/hbr-casproxy/Cargo.toml` (`serde_json` moved dev→dep, to
-deserialize action-cache manifests for the GC reachability walk —
-justified: the walk reads the real `ActionCache` layout the proxy fronts;
-no new external crate, `serde_json` is already a workspace dep) + the
-additive CLI surface (`crates/hbr-cli/src/casproxy.rs`: `proxy_gc(env)`
-runs `proxy.gc()` and prints `casproxy-gc-v1` {schema, cache_dir,
-cas_store_root, sweep{removed_blobs,removed_meta,kept_blobs},
-store_stats{blobs,bytes}}; `parse_quota(raw)` parses `--quota
-<N>[B|KB|MB|GB]` for the daemon's T3 `--quota` wiring, surfaced T2-provable
-here; `crates/hbr-cli/src/cli.rs`: the `CasCommand::Gc` variant + the
-`cas_command_exit` dispatch arm + the `Cas` command doc). Pins
-`crates/hbr-casproxy/tests/hm62_pins.rs` A4 (4 tests over the real store:
-`a4_gc_sweeps_orphan_keeps_live_over_real_store` plants an orphan via the
-real `CasStore::put_content` then asserts gc removes it and keeps the live
-Save's blob; `a4_quota_rejects_put_over_ceiling_after_gc` asserts a second
-`Save` over a 64-byte ceiling is refused with `QuotaExceeded` carrying
-`max_bytes`/`projected_bytes`, the blob never stored, store ≤ ceiling;
-`a4_quota_admits_and_gc_keeps_live_under_real_store` asserts an
-under-ceiling `Save` is admitted and survives gc; `a4_unlimited_quota_is_
-the_a1_default` asserts `open()` is unlimited and admits a large blob —
-A4 quoted verbatim) + `crates/hbr-cli/tests/hm62_pins.rs` A4 (2 tests:
-`a4_cli_cas_gc_runs_over_real_store` runs `hobereau --json cas gc` and
-asserts the `casproxy-gc-v1` schema + sweep/store_stats fields;
-`a4_cli_parse_quota_scales_and_rejects_bad_values` pins the parser — A4
-quoted verbatim). `examples/casproxy.rs` extended with `gc_demo` +
-`quota_demo` (runnable, exit 0 — the over-quota Save is refused with the
-typed diagnostic).
+**Slice c (A3)** — chunking (`crates/hbr-cas/src/chunker.rs`: `FastCDC`
+Gear-hash CDC — the cut decision sees only the last `bits` bytes, so
+boundaries are content-defined; two-region normalized masks derived from
+the average; the Gear table derived by carry-less multiplication with the
+FastCDC polynomial — no hand-transcribed 256-entry block; powers-of-two
+min/avg/max validated, defaults 2 KiB/4 KiB/16 KiB) +
+`crates/hbr-cas/src/chunks.rs` (`ChunkStore`: chunks stored in the pack
+under their own digests — the pack's idempotent re-append makes shared
+chunks free; per-blob `hbr-chunk-manifest-v1` manifests under
+`<cache>/chunks/v1` via `write_atomic`; `put_blob`/`reassemble`/`manifest`/
+`stored_bytes`; the chunk-length cross-check on reassembly) +
+`fixtures/chunks/binary-a.bin` + `binary-b.bin` (the A3 similar-binary
+pair — B is A with 96 bytes patched at offset 30,820; deterministic
+construction documented in `fixtures/chunks/README.md`).
 
-**HM-63 `hbr-cas` III** slice a (A1) (`milestones/HM-63.md`, `crates:
-[hbr-cas]`, `depends_on: [HM-10]` — re-verified IN CODE: HM-10 via
-`crates/hbr-cas/src/store.rs:86 pub struct CasStore` + the GC/stats family
-the pack store rides; HM-63 is the lowest-ID eligible row after HM-62 went
-blocked-external). The crash-safe pack store
-(`crates/hbr-cas/src/pack.rs`: `pub struct PackStore` rooted at
-`<cache>/pack/v1`, holding the digest→data-offset index rebuilt from the
-committed pack on open; `open` removes a stale `pack.pack.tmp` left by a
-crashed append before scanning; `append(&mut self, entries)` reads the
-current pack, appends new records (`[32-byte digest][u32 BE length][data]`,
-idempotent on a re-appended digest), stages to `pack.pack.tmp`, fsyncs,
-atomically renames to `pack.pack`, rebuilds the index; `get`/`contains`/
-`len`/`is_empty`/`root`/`pack_path`/`tmp_path` over the real on-disk pack;
-`scan_pack` stops at the last whole record so a torn trailing record —
-which only the uncommitted temp can ever hold — never indexes) +
-`crates/hbr-cas/src/lib.rs` (`mod pack` + `pub use pack::PackStore` + the
-crate doc names it). A1: "Reads after a crash during append observe either
-the old or the new pack, never a torn object (fault injection)." The
-crash safety is the temp-stage + atomic rename: the committed `pack.pack`
-only ever appears via a rename of a fully-written temp, so a crash leaves
-the old pack (rename did not happen) or the new one (it did), never a
-torn `pack.pack`; the torn file is `pack.pack.tmp`, removed on open. Pins
-`crates/hbr-cas/tests/hm63_pins.rs` A1 (2 tests: the "old pack" half —
-append A, write a TORN `pack.pack.tmp` directly (A's record + B's header +
-half of B's data) simulating a crash mid-append of B, reopen, assert
-get(A)=Hit / get(B)=Miss / no torn read / the stale temp removed; the
-"new pack" half — a clean append of B commits, a complete-but-uncommitted
-temp is invisible, idempotent re-append does not duplicate — A1 quoted
-verbatim) + `crates/hbr-cas/examples/cas_packs.rs` (runnable, exit 0 —
-appends two blobs, simulates a crash with a torn temp, reopens, shows the
-old committed pack survives). No new registry code (pack IO reuses
-`CasError::Write`/`Read`, HBR-0103/HBR-0104); no new dependency (zstd is a
-later slice — A1 is crash safety only). The perf bench (100k small blobs
-vs loose) is deferred to the append-only-segments slice: the slice-a
-full-rewrite append is O(n) per append and does not represent the final
-perf. A2 (loose→pack migration), A3 (`FastCDC` chunking), A4 (compaction
-GC) remain. HM-63 → `partial`.
+**Slice d (A4)** — compaction (`PackStore::compact(&reachable) ->
+CompactionReport`: the reachable entries are read back (decompressed), kept
+in sorted digest order, appended into fresh segments past every seq ever on
+disk, the manifest is atomically swapped onto the new set, and the old
+segments are removed; an empty kept set still swaps the manifest).
 
-**Gates (verified this session)**: `cargo xtask gates` G0–G7 **all green**
-end-to-end (G0 fmt `--check`, G1 clippy workspace `--all-targets
---all-features -D warnings -W clippy::pedantic`, G2 `test --workspace
---all-features`, G3 `test --benches`, G4 `cargo deny check licenses bans`,
-G5 r0 tests, G6 `doc --workspace --no-deps -D warnings`, G7
-`+1.90 check --workspace --all-targets`). The allow/expect grep over
-`src/ crates/ xtask/ examples/ tests/ benches/ build.rs` = 0 matches (the
-only sanctioned allow is `result_large_err` in `[workspace.lints.clippy]`).
-`cargo test -p hbr-casproxy --test hm62_pins` 7/7;
-`cargo test -p hbr-cli --test hm62_pins` 3/3;
-`cargo test -p hbr-cas --test hm63_pins` 2/2;
-`cargo test -p hbr-diag --test diag a1_generated_codes_match_the_registry`
-(the codes.rs ↔ registry drift pin) green;
-`cargo run -p hbr-casproxy --example casproxy` exit 0;
-`cargo run -p hbr-cas --example cas_packs` exit 0. Build env:
-rustup/rustc 1.99.1 + the `1.90` toolchain for G7 (re-installed in the
-recycled sandbox); `cargo install cargo-deny --locked` for G4; `export
-PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
-CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`. One disk-full
-interlude (the recycled sandbox's 10G device filled from accumulated
-`target/` across repeated full-gates recompiles + the 1.90 toolchain
-artifact set); `cargo clean` recovered 6.9GiB and the clean re-run was
-green — not a code defect, reported for the next operator.
+**HM-64 `hobereau profile`** slices a/b/c (`milestones/HM-64.md`, `crates:
+[hbr-events, hbr-cli]`, `depends_on: [HM-11, HM-15, HM-25]` — re-verified IN
+CODE: HM-11 via `crates/hbr-events/src/journal.rs:34 pub struct Entry` +
+`:366 JournalReader::read_all` + the `Event` model
+(`crates/hbr-events/src/event.rs:79 pub enum Event`); HM-15 via
+`crates/hbr-events/src/event.rs` `Event::ActionReason` ("HM-15 A3") and the
+scheduler's reason machinery in `crates/hbr-graph/src/schedule.rs`; HM-25
+via `crates/hbr-compile/src/swift.rs:44 pub struct SwiftCompilePlan`).
 
-**Drift / micro-debt cleaned**: the codegen ↔ `cargo fmt` agreement on
-long message templates is load-bearing for the `hbr-diag` drift pin
-(`crates/hbr-diag/src/codegen.rs:43` — a `_MESSAGE` const whose
-continuation line would exceed `max_width` is the one shape rustfmt
-collapses, so the registry message for `HBR-2004` was kept ≤93 chars to
-stay byte-identical to the codegen output); no other pre-existing
-failures surfaced (G2 was green entering and green leaving). The HM-62
-FENCE holds (unchanged from slice a): the proxy fronts the global
-`hbr-cas` store; `xcode-env` prints build settings only, never modifying
-the Xcode project (ADR-0024 §"Decision" 4). The action-cache FENCE
-(HM-61) holds: the proxy's `KeyValueDB` fronts the `ActionCache` as a
-sidecar; the constructive-trace root stays authoritative, and the GC
-walk's over-marking never evicts a still-referenced blob.
+**Slice a (A1/A2/A4)** — the analysis layer (`crates/hbr-events/src/
+profile.rs`: `ProfileReport::from_entries(&[Entry])` — journal-wide
+aggregates (cache savings, hit rates per domain, slowest actions, ran/hits/
+counts) plus the LAST build's recorded graph; the critical path is the
+topological-DP longest dependency-weighted path with the realizing chain
+(weights are the recorded `ActionEnd.dur_ms`; a hit weighs zero — its
+recorded cost is the savings number, not a path weight); the what-if replay
+is a deterministic event-driven list-scheduling simulation (sorted ready
+queue, the clock jumps to the earliest completion; a hit finishes
+instantly); `export_html` (self-contained, inline styles, responsive) and
+`diff_profile` (the `profile-diff-v1` comparison)) + the additive
+`CacheHit::cost_ms` field (HM-11's schema evolves additively only; the
+scheduler stamps the recorded cost of the last real run through its
+`merged_history` overlay — `crates/hbr-graph/src/schedule.rs:1686`; the
+link/bundle/compile-cache hits carry `None`) + registry block continues
+inside 11xx: `HBR-1108` `events_profile_invalid` + `HBR-1109`
+`events_attribution_invalid` (`EventsError::ProfileInvalid`/
+`AttributionInvalid`) + regenerated `crates/hbr-diag/src/codes.rs`
+(262 constants, was 259).
 
-**Next**: HM-62 is blocked-external (A2/A3 ALL hardware-gated, nightly CI
-wired — as done as the Linux sandbox allows). HM-63 slice a (A1) landed
-this session; HM-63 is `partial` with A2–A4 open and is NOT hardware-gated
-(T1/T2 only, `depends_on: [HM-10]` done), so the next session continues
-HM-63 slice b (A2 — the v1 loose store → packs migration with
-digest-verified equivalence), then A3 (`FastCDC` chunking) and A4
-(compaction GC). HM-64+ remain `todo` with empty progress logs.
+**Slice b (A3)** — the attribution readers (`crates/hbr-events/src/
+attributions.rs`: `ingest_clang_time_trace` (Chrome Trace Event JSON; the
+per-file attribution comes from the `Source` X-events' `args.detail` — the
+events clang derives its own per-file slices from; µs→ms; everything else
+is skipped and counted) and `ingest_swiftc_stats` (the tolerant
+`-stats-output-dir` envelope: timing metrics end `_us`/`_ms` or contain
+`time`, records name a file via `Filename`/`File`/`Source`; unknown metrics
+are counted and skipped — the milestone's risk table: "tolerant readers,
+fixtures per version")) + `fixtures/profile/` (the pair
+`clang-time-trace.json`/`swiftc-stats.json` with their goldens —
+format-derived synthetic samples, no tool run claimed; the recorded-sample
+capture needs macOS, the argv-oracle pattern).
+
+**Slice c (CLI)** — `crates/hbr-cli/src/profile.rs` (the `hobereau profile`
+command: the `profile-report-v1` document — critical path, savings,
+what-if, hit rates, slowest — plus `--jobs N`, `--html PATH` (the
+self-contained report) and `--diff BEFORE` (the `profile-diff-v1`
+comparison); pre-pipeline dispatch like `cas` — it answers any journal
+path) + the additive A.11 surface `Command::Profile` + the CLI's `HBR-0911`
+`profile_journal_invalid` (`CliError::ProfileJournalInvalid`) +
+`crates/hbr-cli/examples/profile_report.rs` (runnable, exit 0).
+
+Pins `crates/hbr-cas/tests/hm63_pins.rs` (6 tests, every pin quoted
+verbatim): A1 torn-tail + unreferenced-roll; A2 both families +
+corrupt-source; A3 round-trip + stored-byte reduction + shared chunks; A4
+compaction. T1 `crates/hbr-cas/tests/chunks.rs` (bounds, determinism,
+realignment, validation). Pins `crates/hbr-events/tests/hm64_pins.rs` (6
+tests): A1 deterministic DAGs + the proptest property (256 random DAGs
+against the exhaustive DFS reference — total equality, real dependency
+edges, chain weight == total); A2 recorded and unrecorded hit costs across
+two builds; A4 the diamond (jobs=1 = 500, jobs=2 = 350); T1 hit rates/
+slowest/cycle. `crates/hbr-events/tests/hm64_attributions.rs` (A3 goldens +
+tolerant errors). `crates/hbr-cli/tests/hm64_pins.rs` (the CLI half over
+the real `hobereau` surface: the pinned report numbers, `--jobs`, `--html`,
+`--diff`).
+
+**Gates (verified this session)**: `cargo xtask gates` G0–G7 all green
+end-to-end (G0 fmt, G1 clippy `--all-targets --all-features -D warnings -W
+clippy::pedantic`, G2 workspace tests, G3 benches, G4 `cargo deny check
+licenses bans` with the zstd addition, G5 r0 tests, G6 `doc -D warnings`,
+G7 `+1.90 check --workspace --all-targets`; the 1.90 toolchain and
+rustup/rustc 1.99.1 re-installed in the recycled sandbox;
+`cargo install cargo-deny --locked`). The allow/expect grep over `src/
+crates/ xtask/ examples/ tests/ benches/ build.rs` = 0 matches. One
+disk-full interlude (the recycled sandbox's 10G device filled from
+accumulated `target/` + the second full-gates recompile); `cargo clean`
+recovered ~6 GiB and the clean re-run was green — not a code defect.
+`cargo xtask docs-check` 129/129; `cargo run -p hbr-cas --example
+cas_packs` and `cargo run -p hbr-cli --example profile_report` exit 0;
+`cargo bench -p hbr-cas --bench pack` exit 0.
+
+**Bench record (HM-63 Performance: "Compare against loose objects for 100k
+small blobs; record")** — `cargo bench -p hbr-cas --bench pack`,
+sample_size(10), 100,000 × 64-byte blobs, fresh scratch cache per iteration
+(median of 10; criterion bracket [low median high]):
+- `loose_put_100k_small` (v1 `CasStore::put_content` per blob): **30.3 s**
+  (24.9 / 30.3 / 35.7 s).
+- `pack_append_100k_small` (`PackStore::append`, batches of 1,000): **268 ms**
+  (267.5 / 268.3 / 268.9 ms) — **~113× faster than the loose put**.
+- `pack_get_100k_small`: **235 ms** (231.1 / 234.8 / 239.6 ms).
+- `loose_get_100k_small`: **525 ms** (515.2 / 525.2 / 537.3 ms) — the pack's
+  random-access read is ~2.2× faster than the per-blob file read.
+
+**Drift / micro-debt cleaned**: (1) slice-a's A1 fault-injection tests were
+re-mechanized for the segment format — the pin is unchanged and still
+quoted verbatim; the old `pack.pack` single-file format is superseded,
+`open` removes its stale staging file and leaves a legacy pack unindexed
+(no cache in the wild ships v0.2); (2) the session-50-deferred bench lands
+with the segments; (3) the A3 fixture pairs are generated deterministically
+and checked in (the READMEs document the algorithms); the swiftc/clang
+goldens are format-derived synthetic samples — no tool run is claimed
+(the recorded-sample capture is macOS work, the argv-oracle pattern) —
+flagged in the fixtures' `provenance` fields and the PR Drift section;
+(4) the schema change `CacheHit::cost_ms` is additive (optional field,
+absent in old journals); (5) ~20 clippy-pedantic findings fixed across the
+new code; (6) the HM-63 FENCE holds (no remote protocol); the HM-64 FENCE
+holds (no telemetry upload); the HM-61/62 action-cache/proxy FENCEs are
+untouched.
+
+**Next**: HM-63 and HM-64 are `done`. The lowest-ID rows not done are the
+hardware-gated partials (HM-39/40 T3 halves — blocked-external) and HM-65
+("hbr-bench: benchmark matrix, claims ledger, regression gates", `depends_on:
+[HM-64, HM-58, HM-63]` — ALL THREE now done in code, this session closed
+HM-64 and HM-63): read `milestones/HM-65.md` fully, re-verify HM-58's seam
+in code, and start with a red pins test. HM-66+ follow.
+
+---
 
 ---
 
