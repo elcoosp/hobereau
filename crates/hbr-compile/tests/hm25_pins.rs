@@ -80,6 +80,7 @@ fn swift_script(root: &Path, units: &[SwiftUnit]) -> FakeDriver {
             SwiftCompilePlan {
                 module_name: &swift_unit.module_name,
                 sources: &swift_unit.sources,
+                triple: &format!("arm64-apple-macos{}", swift_unit.min_os),
                 min_os: &swift_unit.min_os,
                 settings: &swift_unit.settings,
                 toolchain_fingerprint: "compile-test-toolchain",
@@ -342,6 +343,7 @@ fn a4_swift_6_language_mode_and_strict_concurrency_flags_derive_from_the_model()
             None,
             SwiftCompilePlan {
                 module_name: "App",
+                triple: "arm64-apple-macos13.0",
                 sources: &["Sources/App/main.swift".to_owned()],
                 min_os: "13.0",
                 settings: &settings_of(settings),
@@ -413,6 +415,7 @@ fn a4_swift_6_language_mode_and_strict_concurrency_flags_derive_from_the_model()
             None,
             SwiftCompilePlan {
                 module_name: "App",
+                triple: "arm64-apple-macos13.0",
                 sources: &["Sources/App/main.swift".to_owned()],
                 min_os: "13.0",
                 settings: &BTreeMap::from([(setting.to_owned(), value.to_owned())]),
@@ -452,6 +455,7 @@ fn scope_driver_mode_policy_and_num_threads() {
             None,
             SwiftCompilePlan {
                 module_name: "App",
+                triple: "arm64-apple-macos13.0",
                 sources: &["Sources/App/main.swift".to_owned()],
                 min_os: "13.0",
                 settings: &settings_of(settings),
