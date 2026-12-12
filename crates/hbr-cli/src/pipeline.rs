@@ -1379,6 +1379,7 @@ fn link_targets(
                 action_id: format!("link:{}", target.name),
                 key: key.to_string(),
                 tier: CacheTier::Local,
+                cost_ms: None,
             });
             progress(
                 pipeline,
@@ -1569,6 +1570,7 @@ fn bundle_targets(
                 action_id: format!("bundle:{name}"),
                 key: cached.key.to_string(),
                 tier: CacheTier::Local,
+                cost_ms: None,
             });
         }
         progress(
