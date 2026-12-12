@@ -57,7 +57,8 @@ pub fn resolved_settings(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::product::{Platform, Product};
+    use crate::platform::Platform;
+    use crate::product::Product;
 
     #[test]
     fn the_builtin_chain_fully_expands() {
