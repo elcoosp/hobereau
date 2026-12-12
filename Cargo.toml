@@ -124,3 +124,11 @@ notify = "6"
 # needed.
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
+# zstd is approved by decision D5 verbatim ("compression via `zstd`"): the
+# HM-63 pack store's record compression (pack segments store zstd frames
+# above a payload threshold; a compression failure falls back to raw, so
+# compression is an optimization, never a correctness dependency). Audited
+# leaf: the zstd-rs maintainers' binding over the reference C
+# implementation, MIT OR Apache-2.0 (in deny.toml's approved set), MSRV
+# well below the workspace 1.90 claim (ADR-0015).
+zstd = "0.13"
