@@ -34,12 +34,13 @@ mod embed;
 mod error;
 mod framework;
 mod plan;
+mod platform;
 mod plist;
 mod stdlib;
 
 pub use assemble::{
-    BUNDLE_MTIME_UNIX, BundleKeyInput, BundleOutput, CachedBundle, assemble, assemble_cached,
-    bundle_digest, fixed_mtime, state_key,
+    BUNDLE_MTIME_UNIX, BundleKeyInput, BundleOutput, CachedBundle, CompanionKeyInput, assemble,
+    assemble_cached, bundle_digest, fixed_mtime, state_key,
 };
 pub use embed::{
     CachedEmbed, EmbedDestination, EmbedKeyInput, EmbedOutput, EmbedPlan, StdlibEmbedOutput,
@@ -48,5 +49,9 @@ pub use embed::{
 pub use error::{BundleError, BundleResult};
 pub use framework::{FrameworkLayout, FrameworkOutput, FrameworkPlan, assemble_framework};
 pub use plan::{BundleIdentity, BundlePlan, InfoPlist, REQUIRED_INFO_PLIST_KEYS};
+pub use platform::{
+    BundleLayout, PlatformBundlePolicy, companion_install_dir, default_targeted_device_family,
+    device_capabilities_arch, dt_platform_name, parse_device_family, supported_platforms_key,
+};
 pub use plist::{PlistEntry, parse_info_plist_xml};
 pub use stdlib::{StdlibDecision, stdlib_decision};
