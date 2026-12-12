@@ -1,0 +1,30 @@
+{
+  "provenance": "format-derived synthetic sample for the tolerant reader: a -stats-output-dir JSON envelope (metric name -> records); timing metrics end in _us/_ms and records name a file. No recorded tool output \u2014 see milestones/HM-64.md Progress log.",
+  "swift.num_parses": [
+    12,
+    30
+  ],
+  "swift.parse_time_us": [
+    {
+      "Filename": "src/main.swift",
+      "Value": 8000
+    },
+    {
+      "Filename": "src/util.swift",
+      "Value": 3000
+    }
+  ],
+  "swift.typecheck_time_us": [
+    {
+      "Filename": "src/main.swift",
+      "Value": 5000
+    },
+    {
+      "Filename": "src/util.swift",
+      "Value": 2000
+    }
+  ],
+  "swift.module_name": [
+    "Main"
+  ]
+}
