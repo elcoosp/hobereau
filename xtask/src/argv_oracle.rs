@@ -610,6 +610,9 @@ pub fn planned_invocations(
     let plan = SwiftCompilePlan {
         module_name: target.name.as_str(),
         sources: &target.sources,
+        // The oracle replays the recorded macOS captures (HM-40): the
+        // legacy stem is the recorded triple shape.
+        triple: &format!("arm64-apple-macos{}", target.min_os.as_str()),
         min_os: target.min_os.as_str(),
         settings: &settings,
         toolchain_fingerprint,
