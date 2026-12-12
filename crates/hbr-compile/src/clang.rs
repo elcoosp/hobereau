@@ -57,6 +57,13 @@ pub struct ClangCompilePlan<'a> {
     pub output: &'a str,
     /// The `.d` dependency-file output path, repo-relative.
     pub dep_file: &'a str,
+    /// The deployment triple (`-target`; HM-67 A1: the destination
+    /// derivation — `arm64-apple-ios18.0-simulator` and friends; the
+    /// legacy stem `arm64-apple-macos13.0` when no destination rides).
+    pub triple: &'a str,
+    /// The target arch (`-arch`; HM-67: the simulator slices plan
+    /// `x86_64` too — the phase-1 constant was `arm64` only).
+    pub arch: &'a str,
     /// The minimum deployment OS (`"13.0"`).
     pub min_os: &'a str,
     /// The expanded key-affecting build settings for this compile.
@@ -170,14 +177,15 @@ pub fn clang_compile_argv(
     sdk_root: Option<&Path>,
     plan: ClangCompilePlan<'_>,
 ) -> CompileResult<Vec<String>> {
+    let _ = ARCH; // the phase-1 macOS constant; the triple carries it
     let mut argv = vec![
         "clang".to_owned(),
         "-x".to_owned(),
         plan.language.to_owned(),
         "-target".to_owned(),
-        format!("{ARCH}-apple-macos{}", plan.min_os),
+        plan.triple.to_owned(),
         "-arch".to_owned(),
-        ARCH.to_owned(),
+        plan.arch.to_owned(),
     ];
     if let Some(sdk) = sdk_root {
         argv.push("-isysroot".to_owned());
@@ -268,6 +276,8 @@ mod tests {
                 source: "src/a.c",
                 output: "build/a.o",
                 dep_file: "build/a.d",
+                triple: &format!("arm64-apple-macos{}", "13.0"),
+                arch: "arm64",
                 min_os: "13.0",
                 settings: &BTreeMap::new(),
                 pch: None,
@@ -297,6 +307,8 @@ mod tests {
                 source: "src/a.m",
                 output: "build/a.o",
                 dep_file: "build/a.d",
+                triple: &format!("arm64-apple-macos{}", "13.0"),
+                arch: "arm64",
                 min_os: "13.0",
                 settings: &BTreeMap::new(),
                 pch: None,
