@@ -1278,6 +1278,24 @@ pub const DAEMON_DAEMON_WATCH_FAILED: u16 = 1810;
 /// The message template of `HBR-1810` from the registry.
 pub const DAEMON_DAEMON_WATCH_FAILED_MESSAGE: &str = "watcher could not watch the repo: {detail}";
 
+/// `HBR-2001` message template.
+pub const CASPROXY_CASPROXY_VERSION_UNKNOWN: u16 = 2001;
+/// The message template of `HBR-2001` from the registry.
+pub const CASPROXY_CASPROXY_VERSION_UNKNOWN_MESSAGE: &str =
+    "the proxy rejected an unknown protocol version: {version}";
+
+/// `HBR-2002` message template.
+pub const CASPROXY_CASPROXY_FRAME_MALFORMED: u16 = 2002;
+/// The message template of `HBR-2002` from the registry.
+pub const CASPROXY_CASPROXY_FRAME_MALFORMED_MESSAGE: &str =
+    "the proxy received a malformed frame: {detail}";
+
+/// `HBR-2003` message template.
+pub const CASPROXY_CASPROXY_STORE_FAILED: u16 = 2003;
+/// The message template of `HBR-2003` from the registry.
+pub const CASPROXY_CASPROXY_STORE_FAILED_MESSAGE: &str =
+    "the proxy's backing store failed: {detail}";
+
 /// `HBR-2801` message template.
 pub const TRUST_SCRIPT_DENIED: u16 = 2801;
 /// The message template of `HBR-2801` from the registry.
