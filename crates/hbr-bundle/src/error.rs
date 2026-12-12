@@ -37,6 +37,15 @@ mod codes {
     /// `HBR-0816`: a `SwiftPM` resource-bundle directory is not a
     /// repo-relative `.bundle` token (HM-47).
     pub const RESOURCE_BUNDLE_INVALID: u16 = 816;
+    /// `HBR-0817`: a watch companion bundle is invalid — the wrong host
+    /// platform, product or nesting (HM-67).
+    pub const COMPANION_INVALID: u16 = 817;
+    /// `HBR-0818`: a `TARGETED_DEVICE_FAMILY` value is not a
+    /// comma-separated integer list (HM-67).
+    pub const DEVICE_FAMILY_INVALID: u16 = 818;
+    /// `HBR-0819`: a back-deployment dylib path is not a repo-relative
+    /// `.dylib` token (HM-67).
+    pub const BACKDEPLOY_DYLIB_INVALID: u16 = 819;
 }
 
 /// Errors raised by `hbr-bundle` while planning and assembling bundles.
@@ -132,6 +141,28 @@ pub enum BundleError {
         /// What is wrong with the bundle directory.
         detail: String,
     },
+    /// A watch companion bundle is invalid: the wrong host platform, the
+    /// wrong companion platform/product, or a nested companion (HM-67,
+    /// fail-closed).
+    #[error("the watch companion bundle is invalid: {detail}")]
+    CompanionInvalid {
+        /// What is wrong with the companion plan.
+        detail: String,
+    },
+    /// A `TARGETED_DEVICE_FAMILY` value is not a comma-separated integer
+    /// list (HM-67, fail-closed).
+    #[error("TARGETED_DEVICE_FAMILY is invalid: {detail}")]
+    DeviceFamilyInvalid {
+        /// What is wrong with the setting value.
+        detail: String,
+    },
+    /// A back-deployment dylib path is not a repo-relative `.dylib`
+    /// token (HM-67, fail-closed).
+    #[error("the back-deployment dylib is invalid: {detail}")]
+    BackdeployDylibInvalid {
+        /// What is wrong with the dylib path.
+        detail: String,
+    },
 }
 
 impl BundleError {
@@ -200,9 +231,9 @@ impl BundleError {
                 codes::PLIST_FILE_INVALID,
                 format!("the Info.plist input is invalid: {detail}"),
                 "INFOPLIST_FILE must be a repo-relative plist carrying the phase-1 subset (a \
-                 top-level dict of string, integer, boolean and string-array values); nested \
-                 dicts, data, dates and reals are refused until their owning milestone teaches \
-                 the reader; check the file exists at the workspace root",
+                 top-level dict of string, integer, boolean, string-array, integer-array and \
+                 dict values); data, dates and reals are refused until their owning milestone \
+                 teaches the reader; check the file exists at the workspace root",
                 format!("{path}: {detail}"),
             ),
             BundleError::CacheUnusable { detail } => (
@@ -214,14 +245,16 @@ impl BundleError {
                 detail.clone(),
             ),
             other => {
-                return Self::hm47_diagnostic(other).map_or_else(
-                    || unreachable!("every variant maps to a registered code"),
-                    |(code, message, remediation, detail)| {
-                        Diagnostic::new(Code::new(code), message, remediation)
-                            .with_context("origin", "hbr-bundle")
-                            .with_context("detail", detail)
-                    },
-                );
+                return Self::hm47_diagnostic(other)
+                    .or_else(|| Self::hm67_diagnostic(other))
+                    .map_or_else(
+                        || unreachable!("every variant maps to a registered code"),
+                        |(code, message, remediation, detail)| {
+                            Diagnostic::new(Code::new(code), message, remediation)
+                                .with_context("origin", "hbr-bundle")
+                                .with_context("detail", detail)
+                        },
+                    );
             }
         };
         Diagnostic::new(Code::new(code), message, remediation)
@@ -266,6 +299,42 @@ impl BundleError {
                 "a resource bundle must be a repo-relative directory ending in .bundle (the \
                  <Pkg>_<Target>.bundle SwiftPM record); assemble it before bundling so the \
                  whole directory installs into Contents/Resources",
+                detail.clone(),
+            ),
+            _ => return None,
+        };
+        Some((code, message, remediation, detail))
+    }
+
+    /// The HM-67 platform-policy arms of the diagnostic mapping (the
+    /// companion, device-family and back-deploy refusals; the registry
+    /// block amendment continues the bundle allocation at 0817..0819 —
+    /// the HM-07/HM-29 boundary-amendment precedent).
+    fn hm67_diagnostic(error: &BundleError) -> Option<(u16, String, &'static str, String)> {
+        let (code, message, remediation, detail) = match error {
+            BundleError::CompanionInvalid { detail } => (
+                codes::COMPANION_INVALID,
+                format!("the watch companion bundle is invalid: {detail}"),
+                "a watch companion embeds only into an iOS application host, as an \
+                 Application-shaped watchOS bundle with no companion of its own; assemble \
+                 the watch app as a flat watchOS bundle first (HM-67)",
+                detail.clone(),
+            ),
+            BundleError::DeviceFamilyInvalid { detail } => (
+                codes::DEVICE_FAMILY_INVALID,
+                format!("TARGETED_DEVICE_FAMILY is invalid: {detail}"),
+                "TARGETED_DEVICE_FAMILY must be a comma-separated list of integers (the \
+                 Xcode spelling, e.g. \"1,2\"; 1 iPhone, 2 iPad, 3 Apple TV, 4 Apple \
+                 Watch, 6 Apple Vision Pro); fix the setting or drop it to use the \
+                 platform default",
+                detail.clone(),
+            ),
+            BundleError::BackdeployDylibInvalid { detail } => (
+                codes::BACKDEPLOY_DYLIB_INVALID,
+                format!("the back-deployment dylib is invalid: {detail}"),
+                "a back-deployment Swift library must be a repo-relative .dylib token (the \
+                 staged toolchain dylib, e.g. build/libswift_Concurrency.dylib); stage the \
+                 dylib into the worktree before planning the bundle (HM-67)",
                 detail.clone(),
             ),
             _ => return None,
@@ -359,6 +428,24 @@ mod tests {
                     detail: "not a .bundle dir".to_owned(),
                 },
                 "HBR-0816",
+            ),
+            (
+                BundleError::CompanionInvalid {
+                    detail: "wrong host".to_owned(),
+                },
+                "HBR-0817",
+            ),
+            (
+                BundleError::DeviceFamilyInvalid {
+                    detail: "not a list".to_owned(),
+                },
+                "HBR-0818",
+            ),
+            (
+                BundleError::BackdeployDylibInvalid {
+                    detail: "absolute".to_owned(),
+                },
+                "HBR-0819",
             ),
         ];
         for (error, code) in cases {
