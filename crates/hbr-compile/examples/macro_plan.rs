@@ -104,6 +104,8 @@ fn demo_config(root: &Path, driver: Arc<dyn ToolDriver>) -> CompileConfig {
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
+        destination: None,
+        arch: None,
     }
 }
 
