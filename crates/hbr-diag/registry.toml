@@ -1019,6 +1019,13 @@ message = "compile.swift.incremental carries an unknown value: {detail}"
 remediation = "set compile.swift.incremental to one of driver | primary-files; primary-files is refused per adr-0020, driver is the shipped delegate mode (HM-46)"
 
 [[diag]]
+code = "HBR-0628"
+name = "profile_unknown"
+crate = "hbr-compile"
+message = "build profile is unknown: {value}"
+remediation = "use one of the documented profiles (default, dev-loop); the --profile value drives the settings stack's cli layer (HM-60 A2)"
+
+[[diag]]
 code = "HBR-0701"
 name = "request_invalid"
 crate = "hbr-link"
