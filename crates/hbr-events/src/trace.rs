@@ -262,6 +262,7 @@ fn args_for(event: &Event) -> Map<String, Value> {
             action_id,
             key,
             tier,
+            cost_ms: _,
         }
         | Event::CacheMiss {
             action_id,
