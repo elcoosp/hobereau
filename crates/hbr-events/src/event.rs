@@ -116,6 +116,13 @@ pub enum Event {
         key: String,
         /// Which cache tier served the output.
         tier: CacheTier,
+        /// The recorded cost of this action's last real run (HM-64 A2:
+        /// "Time saved by cache equals the sum of recorded `cost_ms`
+        /// of hit actions"), stamped by the producer when it knows the
+        /// history. `None` when the producer has no recorded cost — the
+        /// schema change is additive (HM-11's journal schema evolves
+        /// additively only); readers of older journals see `None`.
+        cost_ms: Option<u64>,
     },
     /// The action's key is not in the cache; it will run.
     CacheMiss {
@@ -221,6 +228,16 @@ pub enum Event {
     },
 }
 
+/// The shared `action_id`/`key`/`tier` map the cache events serialize
+/// under (extracted to keep each match arm within the line budget).
+fn cache_map(action_id: &str, key: &str, tier: CacheTier) -> Map<String, Value> {
+    let mut map = Map::new();
+    map.insert("action_id".to_owned(), Value::from(action_id.to_owned()));
+    map.insert("key".to_owned(), Value::from(key.to_owned()));
+    map.insert("tier".to_owned(), Value::from(tier.as_str()));
+    map
+}
+
 impl Event {
     /// The kind tag this event serializes under.
     #[must_use]
@@ -271,18 +288,21 @@ impl Event {
                 action_id,
                 key,
                 tier,
+                cost_ms,
+            } => {
+                let mut map = cache_map(action_id, key, *tier);
+                // Additive field (HM-64 A2): the recorded cost of the
+                // hit's last real run, when the producer knows it.
+                if let Some(cost_ms) = cost_ms {
+                    map.insert("cost_ms".to_owned(), Value::from(*cost_ms));
+                }
+                map
             }
-            | Event::CacheMiss {
+            Event::CacheMiss {
                 action_id,
                 key,
                 tier,
-            } => {
-                let mut map = Map::new();
-                map.insert("action_id".to_owned(), Value::from(action_id.clone()));
-                map.insert("key".to_owned(), Value::from(key.clone()));
-                map.insert("tier".to_owned(), Value::from(tier.as_str()));
-                map
-            }
+            } => cache_map(action_id, key, *tier),
             Event::Fallback {
                 action_id,
                 backend,
@@ -384,6 +404,8 @@ impl Event {
                 action_id: get_str(map, "action_id")?,
                 key: get_str(map, "key")?,
                 tier: get_tier(map)?,
+                // Additive field (HM-64 A2): absent in older journals.
+                cost_ms: map.get("cost_ms").and_then(serde_json::Value::as_u64),
             }),
             "cache_miss" => Ok(Event::CacheMiss {
                 action_id: get_str(map, "action_id")?,
