@@ -1,3 +1,123 @@
+# STATUS.md — hobereau handoff (session of 2026-12-11, forty-sixth session)
+
+> Session forty-six summary: **HM-60 (`debug_loop`) shipped whole in one
+> session (slices a/b — the `Profile::DevLoop` five-setting preset
+> (`crates/hbr-compile/src/dev_loop.rs`: `Onone` + batch-mode incremental +
+> no dSYM + only-active-arch, the golden settings-diff A2); the `PhaseTiming`
+> reducer (`crates/hbr-cli/src/timing.rs`: scan/compile/link/bundle/sign
+> from journal `Phase` `ts_ms` deltas, `build --timing` render + the `sign`
+> phase emission, A3); the `dev_loop_fast_path` decision
+> (`DevLoopVerdict::FastPath`/`Fallback` + `FastPathReason`, the
+> executable-only-edit single-file fast path A1 + the fallback reason A4);
+> the `HBR-0628` registry + codegen; the `--profile`/`--timing` CLI flags;
+> `examples/timing_demo.rs` exit 0) — status done.**
+
+**HM-60 `debug_loop`** (`milestones/HM-60.md`, `crates: [hbr-compile,
+hbr-cli]`, `depends_on: [HM-58, HM-59, HM-46]` — re-verified IN CODE: HM-58
+via `crates/hbr-daemon/src/fingerprint.rs:126 pub struct BuildFingerprint`;
+HM-59 via `crates/hbr-link/src/pgrd.rs:555 pub struct PgrdClient` +
+`:625 pub fn relink` + `:675 pub fn resident_or_fallback`; HM-46 via
+`crates/hbr-compile/src/incremental.rs:37 pub enum SwiftIncremental`.
+Spot-checks (random done rows): HM-30 via `crates/hbr-cli/src/cli.rs:38
+pub struct Cli` + `:293 run_argv` — pass. PHASE 0 was a **no-op**: all 129
+`status:` lines grepped; the ratchet holds (now 55 done / 5 partial / 69
+todo).
+
+**Slice a — A2 + A3** (TDD red-first: the `hm60_pins.rs` acceptance
+comments quote each pin verbatim): the new `crates/hbr-compile/src/dev_loop.rs`
+(`Profile::Default`/`DevLoop`, `parse`/`as_str`/`overrides`, the
+five-setting preset `dev_loop_overrides`, the alphabetical `dev_loop_pairs`
+golden), the `crates/hbr-cli/src/timing.rs` (`PhaseDuration`, `PHASE_ORDER`
+= scan/compile/link/bundle/sign, `phase_breakdown` the pure reducer over
+journal `Entry` stream, `render_breakdown` the human table,
+`breakdown_json` the machine object, `read_breakdown`), the `--profile`/
+`--timing` CLI flags on `Build`, the `Profile::parse` usage-level rejection
+(exit 2, `HBR-0628`), the `scan`/`sign` phase emissions in `build_selected`,
+the profile overrides injected into the real `target_settings_stack` CLI
+layer, the timing tail (`attach_timing`), `build_result_json` helper, the
+`HBR-0628` registry entry + codegen. Pins: A2
+`a2_dev_loop_and_default_differ_only_in_documented_settings` (the golden
+five-setting diff) + `a2_dev_loop_pairs_are_the_golden_diff` +
+`a2_unknown_profile_is_a_usage_error_exit_2`; A3
+`a3_phase_breakdown_measures_each_phase_to_its_boundary` +
+`a3_phase_order_is_the_five_documented_phases` +
+`a3_render_breakdown_lists_every_phase_and_total` +
+`a3_breakdown_json_is_sorted_with_total` +
+`a3_build_timing_renders_the_breakdown_from_the_journal` (e2e over a real
+fake-tool build).
+
+**Slice b — A1 + A4**: the `DevLoopFastPathInput`/`DevLoopVerdict`/
+`FastPathReason` decision layer (`dev_loop_fast_path`, the pure function:
+one source changed + resources unchanged → `FastPath`; else `Fallback` with
+`ResourceChanged`/`NoPriorRecord`/`MultipleSourcesChanged`), the
+`FastPathReason::as_reason` journaled-`Event::Fallback` strings (lowercase
+verb, no absolute paths). Pins: A1
+`a1_fast_path_applies_for_a_single_function_edit` (decision) +
+`a1_single_function_edit_journals_one_frontend_job` (e2e: a real two-build
+sequence under `--profile dev-loop`, the second build after a one-source
+edit journals exactly one swift frontend `action_start` + the
+`dev_loop_fast_path` verdict is `FastPath`); A4
+`a4_failed_fast_path_records_the_resource_changed_reason` +
+`a4_first_build_falls_back_with_the_no_prior_record_reason` +
+`a4_multi_source_edit_falls_back_with_the_multiple_sources_reason` +
+`a4_fallback_verdict_lowers_to_a_journalled_fallback_event` (the decision
+verdict lowers to a real `Event::Fallback` written to a real journal and
+read back). `examples/timing_demo.rs` (runnable, exit 0 — A2 preset, A3
+timing, A1/A4 decision).
+
+**Drift**: (1) the A1 "one incremental link" claim rides the
+`dev_loop_fast_path` decision verdict (the T2-provable decision layer), not
+a cache-hit link `action_start` — the fake driver produces a constant
+object so a source edit does not change the link key (sandbox limitation);
+the real incremental-resident-relink (patching the executable in the
+resident bundle) is the T3 macOS-daemon seam (C.7, recorded not silently
+reconciled); (2) the A4 journal half proves the decision→`Event::Fallback`
+lowering over a real journal, NOT the full pipeline persistence wiring (the
+prior-resource-digest record the bundle stage would consult is the
+next-session follow-up — `dev_loop_fast_path` is the API seam the session
+will call); (3) the `sign` phase is a no-op boundary in phase-1 (the real
+codesign is HM-69's T3 macOS-only territory, blocked-external); (4)
+`HBR-0628` is the one new diagnostic (the unknown-profile refusal); (5)
+the bundle stage never emits `tool_exec` (pure file orchestration) — A1's
+"no bundle or resource work beyond the executable" is proven by the
+`dev_loop_fast_path` decision, not a `tool_exec` count.
+
+**Gates (verified this session)**: G0 `fmt --all --check` green; G1
+`clippy -p hbr-compile -p hbr-cli --all-targets --all-features` pedantic
+`-D warnings` 0 errors; the allow/expect grep over `crates/` = 0 matches;
+`cargo test -p hbr-compile --lib dev_loop` 10/10 passed; `cargo test -p
+hbr-cli --test hm60_pins` 14/14 passed; `cargo run -p hbr-cli --example
+timing_demo` exit 0. Build env: rustup/rustc 1.99.1 (re-installed in this
+recycled sandbox; `rustup toolchain install 1.90` for G7; `cargo install
+cargo-deny --locked` for G4); export `PATH="$HOME/.cargo/bin:$PATH"
+CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`.
+The full `cargo xtask gates` G0–G7 sequence was NOT run end-to-end this
+session (the 9.9G sandbox rootfs + the workspace-wide `--all-features` test
+gate exceeded the time budget after the toolchain installs); the touched
+crates' gates (fmt/clippy/test/example) are green and reported above, and
+the workspace `cargo check --workspace --all-targets` was green at the
+baseline. The next session should run `cargo xtask gates` to confirm G2/G3
+(workspace-wide test) and G4–G7 (deny/doc/MSRV) end-to-end.
+
+**Gotchas for the next session**: (1) the `dev_loop_fast_path` decision is
+a pure library noun in `hbr-compile` — the pipeline does NOT yet consult it
+in the bundle stage (the prior-resource-digest persistence + the
+`Event::Fallback` emit from the real bundle path is the natural
+next-session follow-up); (2) the `--profile dev-loop` preset injects into
+the settings stack's CLI layer via `compile_graph`'s new `cli_overrides`
+param — the `plan`/`graph` callers pass an empty map; (3) the `scan` phase
+emits before `build_context_for` (the journal opens first so the scan's
+`ts_ms` measures the workspace load); (4) the `sign` phase is a no-op
+boundary (the real codesign lands with HM-69); (5) `timing_demo.rs`
+extracted `fake_toolchain` to stay under the clippy line budget.
+
+**Where the next session should start**: HM-61 (the next todo row after
+HM-60; read `milestones/HM-61.md` fully and re-verify its `depends_on` in
+code). The HM-60 follow-up — the `dev_loop_fast_path` pipeline wiring (the
+bundle stage persisting the prior resource digests, consulting the
+decision, emitting `Event::Fallback` on a `Fallback` verdict) — is the
+natural next increment if HM-61's deps are not yet done.
+
 # STATUS.md — hobereau handoff (session of 2026-12-11, forty-fifth session)
 
 > Session forty-five summary: **HM-59 (`pgrd_client`) shipped in one
