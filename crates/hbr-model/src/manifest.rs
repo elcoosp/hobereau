@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 use crate::config::{ConfigValue, RESERVED_TABLES};
 use crate::error::{ModelError, ModelResult};
-use crate::product::Platform;
+use crate::platform::Platform;
 
 /// The link backend selection (A.11): `auto | peregrine | ld64`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
