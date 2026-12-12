@@ -1,0 +1,14 @@
+/fake/ld
+-o
+build/bin/HelloApp
+-arch
+arm64
+-platform_version
+ios
+18.0
+18.0
+-syslibroot
+/fake/sdk
+-fixup_chains
+build/obj/main.o
+-lSystem
