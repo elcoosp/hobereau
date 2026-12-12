@@ -1,0 +1,16 @@
+{
+  "source": "clang-time-trace-v1",
+  "total_ms": 65,
+  "files": [
+    {
+      "path": "src/main.cpp",
+      "ms": 40
+    },
+    {
+      "path": "src/util.cpp",
+      "ms": 25
+    }
+  ],
+  "skipped": 6,
+  "provenance": "format-derived synthetic sample: mirrors clang's documented -ftime-trace Chrome-Trace-Event JSON (Source events name the file; durations are microseconds). No recorded tool output \u2014 see milestones/HM-64.md Progress log."
+}
