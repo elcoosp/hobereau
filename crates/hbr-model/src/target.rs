@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 
 use crate::dependency::Dependency;
 use crate::phase::{PhasePayload, ScriptRule};
-use crate::product::{Platform, Product};
+use crate::platform::Platform;
+use crate::product::Product;
 use crate::provenance::ImportProvenance;
 
 /// The kind of one ordered build phase (HM-18 scope: "ordered phases").
