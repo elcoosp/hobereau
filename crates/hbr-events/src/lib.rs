@@ -13,8 +13,14 @@
 //! build as a deterministic, schema-valid Chrome Trace Event document with
 //! worker lanes per action and dependency flow events (A3).
 //! [`RedactingSink`] scrubs registered secrets from every event before it
-//! reaches any sink (A4); the [`TracingBridge`] forwards foreign `tracing`
-//! events into the same seam as preserved extensions.
+//! reaches any sink (A4); the [`TracingBridge`](bridge::TracingBridge)
+//! forwards foreign `tracing` events into the same seam as preserved
+//! extensions. The profile layer (HM-64) turns journals into answers:
+//! [`ProfileReport`] derives the critical path, the cache savings and the
+//! what-if replay from recorded entries, and the attribution readers
+//! ingest clang `-ftime-trace` and swiftc stats into per-file
+//! attributions.
+//!
 //!
 //! Wall-clock time appears only in the observational places the plan
 //! allows: the envelope's `ts_ms` stamp and the time-sortable
@@ -43,20 +49,29 @@
 
 #![deny(missing_docs)]
 
+mod attributions;
 mod bridge;
 mod build_id;
 mod error;
 mod event;
 mod journal;
+mod profile;
 mod redactor;
 mod sink;
 mod trace;
 
+pub use attributions::{
+    AttributionReport, FileAttribution, ingest_clang_time_trace, ingest_swiftc_stats,
+};
 pub use bridge::TracingBridge;
 pub use build_id::BuildId;
 pub use error::{EventsError, EventsResult};
 pub use event::{CacheTier, Event};
 pub use journal::{Entry, JOURNAL_SCHEMA, Journal, JournalReader};
+pub use profile::{
+    CriticalPath, DomainHitRate, NumDelta, PROFILE_REPORT_SCHEMA, ProfileAction, ProfileDiff,
+    ProfileReport, SlowAction, WhatIfReport, diff_profile,
+};
 pub use redactor::{REDACTED, RedactingSink, Redactor};
 pub use sink::EventSink;
 pub use trace::{export_perfetto, validate_trace};
