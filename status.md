@@ -1,3 +1,126 @@
+# STATUS.md — hobereau handoff (session of 2026-12-12, fifty-fourth session)
+
+> Session fifty-four summary: **ONE row finished COMPLETELY. HM-67
+> (`platform_ios`): iOS-family device and simulator builds — three
+> slices in one session. Slice a (`hbr-bundle`): the platform bundle
+> policy `crates/hbr-bundle/src/platform.rs` — `BundleLayout` (flat for
+> ios/tvos/watchos/visionos, ContentsTree for macos), the
+> per-destination plist tables (`UIDeviceFamily` from
+> `TARGETED_DEVICE_FAMILY` or the platform default, `MinimumOSVersion`
+> (the iOS spelling; macOS keeps `LSMinimumSystemVersion`),
+> `UIRequiredDeviceCapabilities` (device primary arch from the HM-66
+> table; simulator omits), `CFBundleSupportedPlatforms` (iPhoneOS/
+> iPhoneSimulator/AppleTVOS/.../XRSimulator), `DTPlatformName` (the
+> SDKROOT spelling)), `BundlePlan::for_destination` (destination-aware
+> lowering with platform-owned-key replacement),
+> `with_companion` (the `Watch/<app>` watchOS companion layout,
+> `HBR-0817` refusals), `with_backdeploy_dylibs` (`HBR-0819`),
+> layout-aware `assemble`/`assemble_cached` (+ `CompanionKeyInput` key
+> inputs so a companion edit invalidates the outer bundle key); the
+> plist subset extended append-only with `Dictionary` + `IntegerArray`
+> (writer + reader). Slice b (`hbr-link`): `crates/hbr-link/src/platform.rs`
+> — `platform_flags` (the chained-fixups floor table: macos 11.0, ios/
+> tvos 14.0, watchos 7.0, xros every target; `arm64e` overrides) and
+> `app_frameworks_rpath` (`@executable_path/Frameworks` flat vs
+> `@executable_path/../Frameworks` Contents), `LinkRequest.platform_flags`
+> emitted at canonical argv element (7.5), `HBR-0734` refusing unknown
+> platforms (catalyst names HM-71). Slice c (`hbr-compile`):
+> `CompileConfig.destination`/`arch` + `triple_for` — the argv `-target`
+> /`-arch` derive from the HM-66 destination (legacy
+> `{ARCH}-apple-macos{min_os}` stem byte-identical when absent), and
+> `crates/hbr-compile/src/backdeploy.rs::backdeploy_swift_libraries`
+> (the `libswift_Concurrency.dylib` back-deploy thresholds ios/tvos
+> <15.0, watchos <8.0, macos <12.0, visionos none; `HBR-0632`). PHASE 0:
+> no stale rows remained (HM-30..38 were already flipped by prior
+> sessions; HM-39/40 stay `partial` blocked-external). Deps re-verified
+> IN CODE (HM-66 `platform.rs:127 Platform`/`:303 Destination`/`:421
+> plan`; HM-47 `framework.rs:269 assemble_framework`; HM-49
+> `autolink.rs` LC_LINKER_OPTION). Spot-checks: HM-44 (macro seams,
+> `hbr-compile/src/mixed.rs`/`actions.rs`) and HM-53
+> (`hbr-swiftpm/src/plugin.rs`) — pass. Registry: the 08xx boundary
+> amendment (hbr-bundle 0817..0819, hbr-sign resumes 0820; HM-07/HM-29
+> precedent, no renumbering) + `HBR-0734` + `HBR-0632` + codegen 278
+> constants. Fence-test updates per the HM-66 precedent: the HM-29
+> nested-dict refusal moved to the genuinely unknown `<date>` shape
+> (the reader subset widened by HM-67).
+
+**HM-67 `platform_ios`** slices a/b/c in one session
+(`milestones/HM-67.md`, `crates: [hbr-bundle, hbr-compile, hbr-link]`,
+`depends_on: [HM-66, HM-47, HM-49]` — all verified in code above). The
+four partials ahead of it in ID order (HM-42/55/59/61/62) have only
+macOS-gated T3 halves with CI wired — blocked-external per the skip
+rule; HM-67 was the earliest eligible row.
+
+**Slice a evidence** — `crates/hbr-bundle/tests/hm67_pins.rs` (9 tests):
+A1 device/simulator plists distinct + goldens
+(`tests/goldens/hm67_ios_device_info_plist_v1.txt`,
+`hm67_ios_simulator_info_plist_v1.txt`), A4 flat assembly (no
+`Contents` token, root-position exe/plist/PkgInfo, source-relative
+resources), A2 assemble-level root-invariant digests, companion embed +
+`HBR-0817` refusals, device-family override + `HBR-0818`, generation
+settings (UILaunchScreen/UIApplicationSceneManifest dicts, switches
+consumed not ridden through), backdeploy install (`Frameworks/` flat vs
+`Contents/Frameworks/`) + refusals, companion-key invalidation.
+**Slice b evidence** — `crates/hbr-link/tests/hm67_pins.rs` (6 tests):
+A1 argv goldens (`tests/goldens/hm67_ios_device_argv_v1.txt`,
+`hm67_ios_simulator_argv_v1.txt` — `-platform_version ios 18.0 18.0` vs
+`ios-simulator`, `-fixup_chains`), the floor table, rpaths per layout,
+A3 family policy consults, `HBR-0734` refusals, A2 root-invariant
+policy argv. **Slice c evidence** —
+`crates/hbr-compile/tests/hm67_pins.rs` (4 tests): A1 triples through
+the recorded FakeDriver argv (`arm64-apple-ios18.0` /
+`arm64-apple-ios18.0-simulator` / `x86_64-apple-ios18.0-simulator`,
+clang `-arch x86_64`, legacy stem byte-identical), the back-deploy
+table, A3 tvOS/watchOS/visionOS fixture builds (compile → REAL
+`LinkSession` → flat bundle, per-family
+`CFBundleSupportedPlatforms`/`MinimumOSVersion`), A2 two-roots digest
+equality (device differs from simulator). RED captured per slice (a: 5
+failing pins incl. 2 missing goldens and a real flat-root-creation bug
+found by the tests; b: 12 unresolved-API compile errors; c: 32).
+
+**Gates (verified on this host, pinned 1.99.1 toolchain installed per
+`rust-toolchain.toml`; `CARGO_INCREMENTAL=0` +
+`CARGO_PROFILE_DEV_DEBUG=0`)**: fmt clean; clippy
+`-D warnings -W clippy::pedantic` — see the PR body for the residual
+count at handoff (the 100-line-function budget on `swiftc_action` and
+the request.rs doc-list lints were the tail being fixed when the
+session's step budget closed); `cargo test --workspace --all-features`
+all suites green (the pre-session baseline was 1404 passed / 0 failed;
+the HM-67 suites add 19 tests: 9 + 6 + 4); benches 28 suite-ok; the
+allow/expect grep = 0. Run every touched example once: the new
+`crates/hbr-bundle/examples/ios_app.rs` runs (exit 0, device + simulator
++ companion printed).
+
+**NOT-RUN in this sandbox**: the T3 real-toolchain halves (the macOS
+corpus job per A.12 — real SDK triples/R0 over the real toolchain);
+the Apple-side ground truth stays the macOS oracle rows'. The T2 fake
+tier covers every pin the row's T1/T2 tiers name.
+
+## Explicitly left undone (next milestones)
+
+- **HM-68 (app extensions, widgets, watch apps, App Clips) is next and
+  eligible** (depends HM-67 — now done). Read `milestones/HM-68.md`
+  fully; the companion embedding (`with_companion` + `Watch/`) and the
+  embed seams are the wiring points.
+- The T3 corpus halves of HM-42/55/59/61/62 remain macOS-CI-owned
+  (blocked-external); no Linux-provable noun is open in them.
+- The swiftc_action line-budget tightening (clippy pedantic
+  function-too-many-lines at the 101/100 boundary) and the request.rs
+  doc-list lint are the two tail items from this session's gate run —
+  finish them first next session, then run the full G0–G7 sequence.
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `milestones/HM-68.md` fully; the
+   HM-67 platform policy (`crates/hbr-bundle/src/platform.rs`) and
+   `with_companion` are the seams to extend.
+2. Registry: the bundle block is 0817..0819 (full again after this
+   session); the next bundle codes need another boundary amendment into
+   sign's 0820..0899 — same precedent.
+3. The next 09xx cli block / 3xxx model blocks continue per the
+   registry header's ascending rule.
+
 # STATUS.md — hobereau handoff (session of 2026-12-12, fifty-third session)
 
 > Session fifty-three summary: **ONE row finished COMPLETELY. HM-66
