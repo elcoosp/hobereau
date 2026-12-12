@@ -70,6 +70,8 @@ fn fake_script(root: &Path) -> FakeDriver {
             source: "src/bridge.c",
             output: "build/HelloApp/src/bridge.o",
             dep_file: "build/HelloApp/src/bridge.d",
+            triple: &format!("arm64-apple-macos{}", "13.0"),
+            arch: "arm64",
             min_os: "13.0",
             settings: &BTreeMap::new(),
             pch: None,
@@ -158,6 +160,8 @@ fn main() {
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
+        destination: None,
+        arch: None,
     };
 
     // The canonical IR target (§5.6) lowers into compile actions; the
