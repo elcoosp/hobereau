@@ -1029,6 +1029,8 @@ pub(crate) fn compile_graph(
         ),
         platform: "macos".to_owned(),
         min_os: context.loaded.manifest.project.min_os.clone(),
+        destination: None,
+        arch: None,
     };
     let mut graph = ActionGraph::default();
     let mut objects = Vec::new();
@@ -1694,6 +1696,7 @@ fn bundle_key_input(
         resources,
         resource_bundles,
         info_plist_digest,
+        companion: None,
         product: target.product.to_string(),
         platform: plan.platform.clone(),
         min_os: plan.min_os.clone(),
@@ -1746,6 +1749,7 @@ fn link_request(
         dependency_info: None,
         output: PathBuf::from(format!("build/bin/{}", target.name)),
         flags: LinkFlags::parse(&[]).map_err(|error| CliError::Failure(error.diagnostic()))?,
+        platform_flags: Vec::new(),
         mergeable_libraries: false,
     })
 }
