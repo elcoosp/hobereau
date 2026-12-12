@@ -52,6 +52,7 @@ fn hello_key(
         resources,
         resource_bundles: BTreeMap::new(),
         info_plist_digest: info_plist_digest.to_owned(),
+        companion: None,
         product: target.product.to_string(),
         platform: target
             .primary_platform()
