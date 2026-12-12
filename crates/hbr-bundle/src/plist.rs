@@ -17,9 +17,12 @@ use std::fmt::Write as _;
 use crate::error::{BundleError, BundleResult};
 
 /// The plist value subset an Info.plist needs (HM-29): strings, integers,
-/// booleans and string arrays. Dicts are the `BTreeMap` the renderer
-/// walks; nested free-form dicts are out of the phase-1 subset and a
-/// future extension (append-only, never a silent coercion).
+/// booleans, string arrays, integer arrays and dicts. Dicts are the
+/// `BTreeMap` the renderer walks. The dict and integer-array shapes are
+/// the HM-67 append-only extension (the platform plist keys
+/// `UIDeviceFamily`, `UILaunchScreen`, `UIApplicationSceneManifest` carry
+/// them) — an extension of the phase-1 subset, never a silent coercion:
+/// the reader accepts exactly what the writer renders.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlistEntry {
     /// A string value.
@@ -30,6 +33,11 @@ pub enum PlistEntry {
     Boolean(bool),
     /// An ordered array of strings (e.g. `UISupportedInterfaceOrientations`).
     Array(Vec<String>),
+    /// An ordered array of integers (`UIDeviceFamily`, HM-67).
+    IntegerArray(Vec<i64>),
+    /// A dict of entries, keys rendered sorted (`UILaunchScreen`,
+    /// `UIApplicationSceneManifest`, HM-67). Empty renders `<dict/>`.
+    Dictionary(BTreeMap<String, PlistEntry>),
 }
 
 impl PlistEntry {
@@ -66,6 +74,45 @@ impl PlistEntry {
                     out.push_str("  ");
                 }
                 out.push_str("</array>\n");
+            }
+            PlistEntry::IntegerArray(items) => {
+                // An empty array serializes to the bare `<array/>` either
+                // way: the canonical form carries no item typing (the
+                // reader maps it back to the string-array shape).
+                if items.is_empty() {
+                    out.push_str("<array/>\n");
+                    return Ok(());
+                }
+                out.push_str("<array>\n");
+                for item in items {
+                    for _ in 0..=(depth + 1) {
+                        out.push_str("  ");
+                    }
+                    write_tag(out, "integer", &item.to_string());
+                }
+                for _ in 0..depth {
+                    out.push_str("  ");
+                }
+                out.push_str("</array>\n");
+            }
+            PlistEntry::Dictionary(entries) => {
+                if entries.is_empty() {
+                    out.push_str("<dict/>\n");
+                    return Ok(());
+                }
+                out.push_str("<dict>\n");
+                // BTreeMap iteration is sorted: canonical nested key order.
+                for (key, value) in entries {
+                    for _ in 0..=(depth + 1) {
+                        out.push_str("  ");
+                    }
+                    write_tag(out, "key", &xml_escape(key));
+                    value.write_xml(out, depth + 2)?;
+                }
+                for _ in 0..depth {
+                    out.push_str("  ");
+                }
+                out.push_str("</dict>\n");
             }
         }
         Ok(())
@@ -134,10 +181,11 @@ fn xml_unescape(text: &str) -> String {
 /// `array`-of-strings values — exactly the subset the crate's canonical
 /// writer (the private `render_canonical`) emits — and
 /// refuses everything else with [`BundleError::PlistFileInvalid`]
-/// (`HBR-0811`) naming the offending tag and byte position. Nested dicts,
-/// `data`, `date` and `real` values are the reader's refusals (P2: typed,
+/// (`HBR-0811`) naming the offending tag and byte position. `data`,
+/// `date` and `real` values are the reader's refusals (P2: typed,
 /// never a silent coercion); no comments, CDATA or PCDATA beyond the
-/// element bodies are accepted.
+/// element bodies are accepted. The HM-67 extension admits integer
+/// arrays and nested dicts (the platform plist keys carry them).
 ///
 /// # Errors
 ///
@@ -268,7 +316,8 @@ impl<'a> PlistParser<'a> {
         Ok(entries)
     }
 
-    /// Parses one value element (the phase-1 subset).
+    /// Parses one value element (the phase-1 subset, extended by HM-67
+    /// with integer arrays and dicts).
     fn value(&mut self) -> BundleResult<PlistEntry> {
         if self.text[self.pos..].starts_with("<true/>") {
             self.pos += "<true/>".len();
@@ -280,6 +329,9 @@ impl<'a> PlistParser<'a> {
         }
         if self.text[self.pos..].starts_with("<array") {
             return self.array();
+        }
+        if self.text[self.pos..].starts_with("<dict") {
+            return self.dict();
         }
         let element = self.next_element_name()?;
         match element.as_str() {
@@ -301,13 +353,16 @@ impl<'a> PlistParser<'a> {
             }
             other => Err(Self::invalid(format!(
                 "unsupported <{other}> element at byte {} — the phase-1 subset accepts string, \
-                 integer, boolean and string-array values",
+                 integer, boolean, string-array, integer-array and dict values",
                 self.pos
             ))),
         }
     }
 
-    /// Parses `<array>...</array>` or `<array/>` (string items only).
+    /// Parses `<array>...</array>` or `<array/>`: homogeneous items — all
+    /// strings render [`PlistEntry::Array`], all integers
+    /// [`PlistEntry::IntegerArray`]; a mixed array is refused (typed,
+    /// never a silent coercion).
     fn array(&mut self) -> BundleResult<PlistEntry> {
         self.expect("<array", "<array>")?;
         self.skip_whitespace();
@@ -316,17 +371,84 @@ impl<'a> PlistParser<'a> {
             return Ok(PlistEntry::Array(Vec::new()));
         }
         self.expect(">", "the end of the <array> open tag")?;
-        let mut items = Vec::new();
+        let mut strings: Vec<String> = Vec::new();
+        let mut integers: Vec<i64> = Vec::new();
         loop {
             self.skip_whitespace();
             if self.text[self.pos..].starts_with("</array>") {
                 self.pos += "</array>".len();
                 break;
             }
-            let body = self.element_body("string")?;
-            items.push(xml_unescape(&body));
+            let element = self.next_element_name()?;
+            match element.as_str() {
+                "string" => {
+                    if !integers.is_empty() {
+                        return Err(Self::invalid(format!(
+                            "mixed <array> at byte {} — an array carries either string or \
+                             integer items, never both",
+                            self.pos
+                        )));
+                    }
+                    let body = self.element_body("string")?;
+                    strings.push(xml_unescape(&body));
+                }
+                "integer" => {
+                    if !strings.is_empty() {
+                        return Err(Self::invalid(format!(
+                            "mixed <array> at byte {} — an array carries either string or \
+                             integer items, never both",
+                            self.pos
+                        )));
+                    }
+                    let body = self.element_body("integer")?;
+                    let value = body.trim().parse::<i64>().map_err(|error| {
+                        Self::invalid(format!(
+                            "<integer> carries {body:?}, not an i64, at byte {}: {error}",
+                            self.pos
+                        ))
+                    })?;
+                    integers.push(value);
+                }
+                other => {
+                    return Err(Self::invalid(format!(
+                        "unsupported <{other}> array item at byte {} — array items are string \
+                         or integer elements",
+                        self.pos
+                    )));
+                }
+            }
         }
-        Ok(PlistEntry::Array(items))
+        if integers.is_empty() {
+            Ok(PlistEntry::Array(strings))
+        } else {
+            Ok(PlistEntry::IntegerArray(integers))
+        }
+    }
+
+    /// Parses `<dict>...</dict>` or `<dict/>` into
+    /// [`PlistEntry::Dictionary`] (HM-67): the same `<key>`/value pairing
+    /// the top-level dict uses, values restricted to the same subset.
+    fn dict(&mut self) -> BundleResult<PlistEntry> {
+        self.expect("<dict", "<dict>")?;
+        self.skip_whitespace();
+        if self.text[self.pos..].starts_with("/>") {
+            self.pos += "/>".len();
+            return Ok(PlistEntry::Dictionary(BTreeMap::new()));
+        }
+        self.expect(">", "the end of the <dict> open tag")?;
+        let mut entries = BTreeMap::new();
+        loop {
+            self.skip_whitespace();
+            if self.text[self.pos..].starts_with("</dict>") {
+                self.pos += "</dict>".len();
+                break;
+            }
+            let key = self.element_body("key")?;
+            self.skip_whitespace();
+            let value = self.value()?;
+            entries.insert(xml_unescape(&key), value);
+        }
+        Ok(PlistEntry::Dictionary(entries))
     }
 
     /// Names the element at the cursor without consuming it.
@@ -369,6 +491,27 @@ mod tests {
                 PlistEntry::Array(vec!["Portrait".to_owned(), "&<quoted>".to_owned()]),
             ),
             ("Empty".to_owned(), PlistEntry::Array(Vec::new())),
+            (
+                "UIDeviceFamily".to_owned(),
+                PlistEntry::IntegerArray(vec![1, 2]),
+            ),
+            ("Launch".to_owned(), PlistEntry::Dictionary(BTreeMap::new())),
+            (
+                "Scene".to_owned(),
+                PlistEntry::Dictionary(BTreeMap::from([
+                    (
+                        "UIApplicationSupportsMultipleScenes".to_owned(),
+                        PlistEntry::Boolean(false),
+                    ),
+                    (
+                        "Nested".to_owned(),
+                        PlistEntry::Dictionary(BTreeMap::from([(
+                            "Deep".to_owned(),
+                            PlistEntry::String("value".to_owned()),
+                        )])),
+                    ),
+                ])),
+            ),
         ]);
         let xml = render_canonical(&entries).expect("renders");
         let parsed = parse_info_plist_xml(xml.as_bytes()).expect("parses");
@@ -377,15 +520,20 @@ mod tests {
 
     #[test]
     fn the_reader_refuses_shapes_outside_the_subset() {
-        let nested = b"<plist version=\"1.0\"><dict><key>K</key><dict><key>B</key>\
-<string>x</string></dict></dict></plist>";
-        let error = parse_info_plist_xml(nested).expect_err("nested dict refused");
-        assert!(error.to_string().contains("unsupported <dict>"), "{error}");
-
         let real = b"<plist version=\"1.0\"><dict><key>K</key><real>1.5</real>\
 </dict></plist>";
         let error = parse_info_plist_xml(real).expect_err("real refused");
         assert!(error.to_string().contains("unsupported <real>"), "{error}");
+
+        let date = b"<plist version=\"1.0\"><dict><key>K</key><date>2020</date>\
+</dict></plist>";
+        let error = parse_info_plist_xml(date).expect_err("date refused");
+        assert!(error.to_string().contains("unsupported <date>"), "{error}");
+
+        let mixed = b"<plist version=\"1.0\"><dict><key>K</key><array>\
+<string>s</string><integer>1</integer></array></dict></plist>";
+        let error = parse_info_plist_xml(mixed).expect_err("mixed array refused");
+        assert!(error.to_string().contains("mixed <array>"), "{error}");
 
         let bad_int = b"<plist version=\"1.0\"><dict><key>K</key>\
 <integer>nope</integer></dict></plist>";
