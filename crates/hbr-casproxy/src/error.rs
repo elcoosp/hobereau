@@ -5,8 +5,8 @@
 //! unknown protocol versions with a typed diagnostic").
 
 use hbr_diag::codes::{
-    CASPROXY_CASPROXY_FRAME_MALFORMED, CASPROXY_CASPROXY_STORE_FAILED,
-    CASPROXY_CASPROXY_VERSION_UNKNOWN,
+    CASPROXY_CASPROXY_FRAME_MALFORMED, CASPROXY_CASPROXY_QUOTA_EXCEEDED,
+    CASPROXY_CASPROXY_STORE_FAILED, CASPROXY_CASPROXY_VERSION_UNKNOWN,
 };
 use hbr_diag::{Code, Diagnostic};
 
@@ -42,6 +42,19 @@ pub enum CasproxyError {
     StoreFailed {
         /// What exactly failed.
         detail: String,
+    },
+    /// A `Put`/`Save` would push the proxy's content store over its
+    /// byte-budget quota, and [`crate::store::Casproxy::gc`] could not
+    /// reclaim enough space to admit it (`HBR-2004`, HM-62 A4: "GC and
+    /// quota apply"). The proxy refuses the put rather than silently
+    /// dropping it or evicting a still-referenced blob; the rejected blob
+    /// is never stored.
+    #[error("the proxy refused a put over the quota: {projected_bytes}/{max_bytes} bytes")]
+    QuotaExceeded {
+        /// The quota ceiling in bytes.
+        max_bytes: u64,
+        /// The projected store size after admitting the put, in bytes.
+        projected_bytes: u64,
     },
 }
 
@@ -80,6 +93,21 @@ impl CasproxyError {
             )
             .with_context("origin", "hbr-casproxy")
             .with_context("detail", detail.as_str()),
+            Self::QuotaExceeded {
+                max_bytes,
+                projected_bytes,
+            } => Diagnostic::new(
+                Code::new(CASPROXY_CASPROXY_QUOTA_EXCEEDED),
+                format!(
+                    "the proxy refused a put over the quota: {projected_bytes}/{max_bytes} bytes"
+                ),
+                "raise the proxy quota, run `hobereau cas gc` to reclaim unreachable \
+                 content, or stop submitting new content; the proxy never silently \
+                 drops a put it cannot admit",
+            )
+            .with_context("origin", "hbr-casproxy")
+            .with_context("max_bytes", max_bytes.to_string())
+            .with_context("projected_bytes", projected_bytes.to_string()),
         }
     }
 }
