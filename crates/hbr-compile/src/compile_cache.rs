@@ -340,6 +340,8 @@ pub fn emit_cache_remarks(sink: &dyn EventSink, action_id: &str, remarks: &[Cach
                 action_id: action_id.to_owned(),
                 key: remark.file.clone(),
                 tier: CacheTier::Local,
+                // The remark stream carries no recorded cost history.
+                cost_ms: None,
             },
             CacheRemarkKind::Miss => Event::CacheMiss {
                 action_id: action_id.to_owned(),
