@@ -68,6 +68,7 @@ fn request_with(inputs: Vec<LinkInput>) -> LinkRequest {
         dependency_info: None,
         output: PathBuf::from("build/bin/app"),
         flags: hbr_link::LinkFlags::empty(),
+        platform_flags: Vec::new(),
         mergeable_libraries: false,
     }
 }
@@ -593,6 +594,7 @@ fn mergeable_libraries_refused_with_a_typed_reason_when_unsupported() {
     let root = scratch("mergeable");
     let req = request_with(vec![input("build/obj/main.o", 0)]);
     let req = hbr_link::LinkRequest {
+        platform_flags: Vec::new(),
         mergeable_libraries: true,
         ..req
     };
