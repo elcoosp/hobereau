@@ -30,6 +30,7 @@ pub mod pipeline;
 pub mod project;
 pub mod query;
 pub mod style;
+pub mod timing;
 pub mod verify;
 pub mod version;
 pub mod why;
