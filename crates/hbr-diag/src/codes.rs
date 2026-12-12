@@ -1296,6 +1296,12 @@ pub const CASPROXY_CASPROXY_STORE_FAILED: u16 = 2003;
 pub const CASPROXY_CASPROXY_STORE_FAILED_MESSAGE: &str =
     "the proxy's backing store failed: {detail}";
 
+/// `HBR-2004` message template.
+pub const CASPROXY_CASPROXY_QUOTA_EXCEEDED: u16 = 2004;
+/// The message template of `HBR-2004` from the registry.
+pub const CASPROXY_CASPROXY_QUOTA_EXCEEDED_MESSAGE: &str =
+    "the proxy refused a put over the quota: {projected_bytes}/{max_bytes} bytes";
+
 /// `HBR-2801` message template.
 pub const TRUST_SCRIPT_DENIED: u16 = 2801;
 /// The message template of `HBR-2801` from the registry.
