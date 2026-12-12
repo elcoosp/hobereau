@@ -2,7 +2,7 @@
 //! the claims backing check (A1), the scenario matrix validation (A4)
 //! and the deterministic Linux instruction-count gate (A2).
 //!
-//! Every spawn rides the `hbr-exec` [`RealDriver`] seam (HM-07 A1): the
+//! Every spawn rides the `hbr-exec` `RealDriver` seam (HM-07 A1): the
 //! gate builds the `hot-path` binary, verifies the measurement runner is
 //! installed, captures each hot path under callgrind and parses the `Ir`
 //! summary through the shared `hbr-bench` engine. A missing runner or a
