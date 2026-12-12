@@ -1,0 +1,63 @@
+{
+  "schema": "platform-filters-v1",
+  "description": "HM-66 A3 fixtures: dependency platform filters include and exclude per target platform. Each case lowers into a Dependency record and asserts applies_to for every expected include and exclude platform.",
+  "cases": [
+    {
+      "description": "an iOS-only framework edge applies to iOS and to no other platform",
+      "dependency": {
+        "name": "IosOnlyKit",
+        "kind": "framework",
+        "filter": ["ios"]
+      },
+      "expect_included_for": ["ios"],
+      "expect_excluded_for": ["macos", "tvos", "watchos", "visionos", "catalyst"]
+    },
+    {
+      "description": "an unfiltered edge applies to every platform",
+      "dependency": {
+        "name": "CoreKit",
+        "kind": "target",
+        "filter": []
+      },
+      "expect_included_for": [
+        "macos",
+        "ios",
+        "tvos",
+        "watchos",
+        "visionos",
+        "catalyst"
+      ],
+      "expect_excluded_for": []
+    },
+    {
+      "description": "a two-platform filter includes exactly the named pair",
+      "dependency": {
+        "name": "UniversalKit",
+        "kind": "framework",
+        "filter": ["ios", "macos"]
+      },
+      "expect_included_for": ["ios", "macos"],
+      "expect_excluded_for": ["tvos", "watchos", "visionos", "catalyst"]
+    },
+    {
+      "description": "a Catalyst-only edge excludes both macOS and iOS (the variant is its own platform)",
+      "dependency": {
+        "name": "CatalystKit",
+        "kind": "sdk-lib",
+        "filter": ["catalyst"]
+      },
+      "expect_included_for": ["catalyst"],
+      "expect_excluded_for": ["macos", "ios", "tvos", "watchos", "visionos"]
+    },
+    {
+      "description": "a watchOS edge applies per platform, never per environment (device and simulator both build for watchos)",
+      "dependency": {
+        "name": "WatchKit",
+        "kind": "framework",
+        "filter": ["watchos"]
+      },
+      "expect_included_for": ["watchos"],
+      "expect_excluded_for": ["macos", "ios", "tvos", "visionos", "catalyst"]
+    }
+  ]
+}
