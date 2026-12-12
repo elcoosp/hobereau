@@ -1446,6 +1446,13 @@ message = "hobereau.toml exists at {root}; pass --force to overwrite it"
 remediation = "rerun with --force to overwrite the existing manifest, or keep it and edit it by hand; init never rewrites an existing manifest without the flag"
 
 [[diag]]
+code = "HBR-0911"
+name = "profile_journal_invalid"
+crate = "hbr-cli"
+message = "the profile command cannot read the journal at {path}: {detail}"
+remediation = "pass the NDJSON journal a build wrote under .hobereau/journal (or any file JournalReader::read_all parses); the profile command answers any journal path"
+
+[[diag]]
 code = "HBR-1001"
 name = "front_matter_invalid"
 crate = "xtask"
@@ -1577,6 +1584,20 @@ name = "trace_invalid"
 crate = "hbr-events"
 message = "trace document is not a valid Trace Event Format document: {detail}"
 remediation = "export traces through the hbr-events Perfetto exporter so every event carries name, cat, ph, ts, pid and tid"
+
+[[diag]]
+code = "HBR-1108"
+name = "events_profile_invalid"
+crate = "hbr-events"
+message = "the journal cannot yield a coherent profile: {detail}"
+remediation = "check the journal's action events: the recorded graph must be acyclic and every action must belong to one build"
+
+[[diag]]
+code = "HBR-1109"
+name = "events_attribution_invalid"
+crate = "hbr-events"
+message = "compiler timing artifact cannot be ingested: {detail}"
+remediation = "pass the raw compiler artifact: clang -ftime-trace JSON (trace events) or a swiftc -stats-output-dir JSON file; the readers are tolerant of unknown records but not of malformed JSON"
 
 [[diag]]
 code = "HBR-1201"
