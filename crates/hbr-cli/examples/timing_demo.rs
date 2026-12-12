@@ -38,7 +38,7 @@ fn main() {
     // read the tool binaries); the fake tools answer every compile/link
     // invocation — zero real tools.
     let developer_dir = scratch.join("fake-developer-dir");
-    let (ld_path, driver) = fake_toolchain(&developer_dir);
+    let (_ld_path, driver) = fake_toolchain(&developer_dir);
 
     let env = BTreeMap::from([
         (
