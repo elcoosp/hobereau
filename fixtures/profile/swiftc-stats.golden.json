@@ -1,0 +1,16 @@
+{
+  "source": "swiftc-stats-v1",
+  "total_ms": 18,
+  "files": [
+    {
+      "path": "src/main.swift",
+      "ms": 13
+    },
+    {
+      "path": "src/util.swift",
+      "ms": 5
+    }
+  ],
+  "skipped": 3,
+  "provenance": "expected attribution for fixtures/profile/swiftc-stats.json (the tolerant reader sums _us records per Filename; non-timing metrics are skipped and counted)."
+}
