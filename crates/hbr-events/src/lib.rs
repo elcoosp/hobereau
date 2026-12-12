@@ -13,7 +13,7 @@
 //! build as a deterministic, schema-valid Chrome Trace Event document with
 //! worker lanes per action and dependency flow events (A3).
 //! [`RedactingSink`] scrubs registered secrets from every event before it
-//! reaches any sink (A4); the [`TracingBridge`](bridge::TracingBridge)
+//! reaches any sink (A4); the [`TracingBridge`]
 //! forwards foreign `tracing` events into the same seam as preserved
 //! extensions. The profile layer (HM-64) turns journals into answers:
 //! [`ProfileReport`] derives the critical path, the cache savings and the
