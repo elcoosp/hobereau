@@ -25,7 +25,10 @@ pub mod sdk;
 pub use error::{ToolchainError, ToolchainResult};
 pub use fingerprint::{Fingerprints, ProbeCache, fingerprint, fingerprint_cached};
 pub use probe::{REQUIRED_TOOLS, ToolchainLayout, probe};
-pub use sdk::{Sdk, SdkFingerprintDepth, SdkSettings, SdkValue, discover_sdks, sdk_fingerprint};
+pub use sdk::{
+    Sdk, SdkFingerprintDepth, SdkSettings, SdkValue, discover_sdks, resolve_sdk_auto,
+    sdk_fingerprint,
+};
 
 // The A.6 seam types live in hbr-exec (HM-07); the probe and doctor
 // signatures surface them, so this crate re-exports the seam types it
