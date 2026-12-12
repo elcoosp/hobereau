@@ -779,6 +779,18 @@ pub const COMPILE_PROFILE_UNKNOWN: u16 = 628;
 /// The message template of `HBR-0628` from the registry.
 pub const COMPILE_PROFILE_UNKNOWN_MESSAGE: &str = "build profile is unknown: {value}";
 
+/// `HBR-0629` message template.
+pub const COMPILE_COMPILE_CACHE_UNAVAILABLE: u16 = 629;
+/// The message template of `HBR-0629` from the registry.
+pub const COMPILE_COMPILE_CACHE_UNAVAILABLE_MESSAGE: &str =
+    "compiler compile caching is unavailable: {reason}";
+
+/// `HBR-0630` message template.
+pub const COMPILE_COMPILE_CACHE_REMARK_INVALID: u16 = 630;
+/// The message template of `HBR-0630` from the registry.
+pub const COMPILE_COMPILE_CACHE_REMARK_INVALID_MESSAGE: &str =
+    "a cache-compile-job remark is malformed: {detail}";
+
 /// `HBR-0701` message template.
 pub const LINK_REQUEST_INVALID: u16 = 701;
 /// The message template of `HBR-0701` from the registry.
