@@ -18,7 +18,11 @@
 //! to an observational `<hash>.meta` sidecar; materialization prefers a
 //! reflink and falls back to a plain copy. An action's outputs are
 //! described by a versioned [`OutputManifest`] that replays to a tree
-//! whose digest equals the original (HM-10 A5).
+//! whose digest equals the original (HM-10 A5). The [`PackStore`] (HM-63)
+//! is an append-only pack file written through a temp stage + atomic
+//! rename, so a crash during append leaves the old or the new pack, never
+//! a torn object (HM-63 A1); zstd compression, compaction, migration and
+//! `FastCDC` chunking are later slices.
 
 #![deny(missing_docs)]
 
@@ -26,6 +30,7 @@ mod cache;
 mod domain;
 mod error;
 mod key;
+mod pack;
 mod store;
 
 pub use cache::{ActionCache, MANIFEST_SCHEMA_VERSION, ManifestEntry, OutputManifest};
@@ -36,4 +41,5 @@ pub use key::{
     ActionKey, ArgToken, DepOutput, KeyBuilder, KeyDiff, KeyExplain, KeyField, KeyPreimage,
     KeyRewriter, SCHEMA_VERSION,
 };
+pub use pack::PackStore;
 pub use store::{CasMeta, CasStats, CasStore, Get, SweepReport, VerifyReport};
