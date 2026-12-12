@@ -15,11 +15,11 @@ workspace = true
 hbr-cas = { path = "../hbr-cas" }
 hbr-diag = { path = "../hbr-diag" }
 hbr-fs = { path = "../hbr-fs" }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 hbr-fixtures = { path = "../hbr-fixtures" }
-serde_json = { workspace = true }
 tempfile = "3"
 
 [features]
