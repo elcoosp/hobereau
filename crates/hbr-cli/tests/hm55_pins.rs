@@ -728,7 +728,10 @@ fn a3_a_multi_project_workspace_builds_targets_in_dependency_order_across_projec
         .copied()
         .filter(|event| {
             event["action_id"].as_str().is_some_and(|id| {
-                id.contains("App") && !id.starts_with("link:") && !id.starts_with("bundle:")
+                id.contains("App")
+                    && !id.starts_with("link:")
+                    && !id.starts_with("bundle:")
+                    && !id.starts_with("sign:")
             })
         })
         .collect();
