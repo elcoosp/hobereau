@@ -774,6 +774,11 @@ pub const COMPILE_SWIFT_INCREMENTAL_MODE_UNKNOWN: u16 = 627;
 pub const COMPILE_SWIFT_INCREMENTAL_MODE_UNKNOWN_MESSAGE: &str =
     "compile.swift.incremental carries an unknown value: {detail}";
 
+/// `HBR-0628` message template.
+pub const COMPILE_PROFILE_UNKNOWN: u16 = 628;
+/// The message template of `HBR-0628` from the registry.
+pub const COMPILE_PROFILE_UNKNOWN_MESSAGE: &str = "build profile is unknown: {value}";
+
 /// `HBR-0701` message template.
 pub const LINK_REQUEST_INVALID: u16 = 701;
 /// The message template of `HBR-0701` from the registry.
