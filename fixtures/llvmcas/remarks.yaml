@@ -1,0 +1,32 @@
+--- !<Passed>
+Pass:               cache-compile-job
+Name:               cache-hit
+DebugLoc:           { File: 'Sources/App/App.swift', Line: 1, Column: 1 }
+Function:           App.main()
+Args:
+  - Key:             '0123456789abcdef0123456789abcdef01234567'
+...
+--- !<Missed>
+Pass:               cache-compile-job
+Name:               cache-miss
+DebugLoc:           { File: 'Sources/App/Other.swift', Line: 4, Column: 1 }
+Function:           Other.foo()
+Args:
+  - Reason:          'cas key absent for the module inputs'
+...
+--- !<Passed>
+Pass:               cache-compile-job
+Name:               cache-hit
+DebugLoc:           { File: 'Sources/App/App.swift', Line: 12, Column: 5 }
+Function:           App.greet()
+Args:
+  - Key:             'fedcba9876543210fedcba9876543210fedcba98'
+...
+--- !<Missed>
+Pass:               cache-compile-job
+Name:               cache-miss
+DebugLoc:           { File: 'Sources/App/App.swift', Line: 30, Column: 1 }
+Function:           App.farewell()
+Args:
+  - Reason:          'frontend invocation forced by a settings change'
+...
