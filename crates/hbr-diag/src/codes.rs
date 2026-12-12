@@ -791,6 +791,12 @@ pub const COMPILE_COMPILE_CACHE_REMARK_INVALID: u16 = 630;
 pub const COMPILE_COMPILE_CACHE_REMARK_INVALID_MESSAGE: &str =
     "a cache-compile-job remark is malformed: {detail}";
 
+/// `HBR-0631` message template.
+pub const COMPILE_COMPILE_CACHE_OUTPUT_IO: u16 = 631;
+/// The message template of `HBR-0631` from the registry.
+pub const COMPILE_COMPILE_CACHE_OUTPUT_IO_MESSAGE: &str =
+    "the compile-cache output store failed: {detail}";
+
 /// `HBR-0701` message template.
 pub const LINK_REQUEST_INVALID: u16 = 701;
 /// The message template of `HBR-0701` from the registry.
