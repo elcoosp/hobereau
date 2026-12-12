@@ -1707,6 +1707,13 @@ message = "the proxy's backing store failed: {detail}"
 remediation = "the proxy fronts the real hbr-cas store (HM-10); check the cache directory permissions and free space, then re-issue the request"
 
 [[diag]]
+code = "HBR-2004"
+name = "casproxy_quota_exceeded"
+crate = "hbr-casproxy"
+message = "the proxy refused a put over the quota: {projected_bytes}/{max_bytes} bytes"
+remediation = "raise the proxy quota, run `hobereau cas gc` to reclaim unreachable content, or stop submitting new content; the proxy never silently drops a put it cannot admit"
+
+[[diag]]
 code = "HBR-2801"
 name = "script_denied"
 crate = "hbr-trust"
