@@ -1,0 +1,87 @@
+{
+  "traceEvents": [
+    {
+      "pid": 1,
+      "tid": 0,
+      "ph": "X",
+      "ts": 0,
+      "dur": 45000,
+      "name": "ExecuteCompiler",
+      "args": {}
+    },
+    {
+      "pid": 1,
+      "tid": 0,
+      "ph": "X",
+      "ts": 1000,
+      "dur": 40000,
+      "name": "Source",
+      "args": {
+        "detail": "src/main.cpp"
+      }
+    },
+    {
+      "pid": 1,
+      "tid": 0,
+      "ph": "X",
+      "ts": 2000,
+      "dur": 15000,
+      "name": "Frontend",
+      "args": {
+        "detail": "src/main.cpp"
+      }
+    },
+    {
+      "pid": 1,
+      "tid": 0,
+      "ph": "X",
+      "ts": 5000,
+      "dur": 8000,
+      "name": "ParseClass",
+      "args": {
+        "detail": "src/types.h"
+      }
+    },
+    {
+      "pid": 1,
+      "tid": 0,
+      "ph": "X",
+      "ts": 20000,
+      "dur": 18000,
+      "name": "Backend",
+      "args": {
+        "detail": "src/main.cpp"
+      }
+    },
+    {
+      "pid": 1,
+      "tid": 0,
+      "ph": "X",
+      "ts": 50000,
+      "dur": 25000,
+      "name": "Source",
+      "args": {
+        "detail": "src/util.cpp"
+      }
+    },
+    {
+      "pid": 1,
+      "tid": 0,
+      "ph": "X",
+      "ts": 51000,
+      "dur": 12000,
+      "name": "Backend",
+      "args": {
+        "detail": "src/util.cpp"
+      }
+    },
+    {
+      "pid": 1,
+      "tid": 0,
+      "ph": "i",
+      "ts": 123,
+      "name": "instant",
+      "args": {}
+    }
+  ]
+}
