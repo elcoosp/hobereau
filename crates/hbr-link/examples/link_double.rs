@@ -64,6 +64,7 @@ fn request_with(inputs: Vec<LinkInput>) -> LinkRequest {
         dependency_info: None,
         output: PathBuf::from("build/bin/app"),
         flags: LinkFlags::empty(),
+        platform_flags: Vec::new(),
         mergeable_libraries: false,
     }
 }
@@ -183,6 +184,7 @@ fn demo_autolink(root: &Path) {
     println!("remediation: {}", refusal.diagnostic().remediation());
 
     let mergeable_req = LinkRequest {
+        platform_flags: Vec::new(),
         mergeable_libraries: true,
         ..request_with(vec![input("build/obj/plain.o", 4)])
     };
