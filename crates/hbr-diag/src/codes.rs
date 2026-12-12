@@ -274,6 +274,12 @@ pub const TOOLCHAIN_CACHE_DIR_UNWRITABLE: u16 = 313;
 /// The message template of `HBR-0313` from the registry.
 pub const TOOLCHAIN_CACHE_DIR_UNWRITABLE_MESSAGE: &str = "cache dir is not writable: {path}";
 
+/// `HBR-0314` message template.
+pub const TOOLCHAIN_SDK_UNRESOLVED: u16 = 314;
+/// The message template of `HBR-0314` from the registry.
+pub const TOOLCHAIN_SDK_UNRESOLVED_MESSAGE: &str =
+    "SDKROOT=auto resolved no SDK for {platform} under {developer_dir}";
+
 /// `HBR-0401` message template.
 pub const MODEL_MANIFEST_INVALID: u16 = 401;
 /// The message template of `HBR-0401` from the registry.
@@ -1320,12 +1326,6 @@ pub const CASPROXY_CASPROXY_QUOTA_EXCEEDED: u16 = 2004;
 pub const CASPROXY_CASPROXY_QUOTA_EXCEEDED_MESSAGE: &str =
     "the proxy refused a put over the quota: {projected_bytes}/{max_bytes} bytes";
 
-/// `HBR-2801` message template.
-pub const TRUST_SCRIPT_DENIED: u16 = 2801;
-/// The message template of `HBR-2801` from the registry.
-pub const TRUST_SCRIPT_DENIED_MESSAGE: &str =
-    "script {phase} is denied by default; set {setting} to a permissive mode to enable it";
-
 /// `HBR-2701` message template.
 pub const BENCH_LEDGER_INVALID: u16 = 2701;
 /// The message template of `HBR-2701` from the registry.
@@ -1365,6 +1365,12 @@ pub const BENCH_RUNNER_UNAVAILABLE: u16 = 2707;
 /// The message template of `HBR-2707` from the registry.
 pub const BENCH_RUNNER_UNAVAILABLE_MESSAGE: &str =
     "measurement runner unavailable: {tool}: {detail}";
+
+/// `HBR-2801` message template.
+pub const TRUST_SCRIPT_DENIED: u16 = 2801;
+/// The message template of `HBR-2801` from the registry.
+pub const TRUST_SCRIPT_DENIED_MESSAGE: &str =
+    "script {phase} is denied by default; set {setting} to a permissive mode to enable it";
 
 /// `HBR-2802` message template.
 pub const TRUST_SCRIPT_VIOLATION: u16 = 2802;
@@ -1461,3 +1467,20 @@ pub const PBXPROJ_PARSE_SIZE_LIMIT_MESSAGE: &str =
 pub const COMPILE_MACRO_PACKAGE_UNTRUSTED: u16 = 3101;
 /// The message template of `HBR-3101` from the registry.
 pub const COMPILE_MACRO_PACKAGE_UNTRUSTED_MESSAGE: &str = "macro package {package} is not trusted";
+
+/// `HBR-3201` message template.
+pub const MODEL_PLATFORM_ARCH_UNSUPPORTED: u16 = 3201;
+/// The message template of `HBR-3201` from the registry.
+pub const MODEL_PLATFORM_ARCH_UNSUPPORTED_MESSAGE: &str =
+    "the {arch} architecture is not supported on {platform}: {detail}";
+
+/// `HBR-3202` message template.
+pub const MODEL_DESTINATION_ENVIRONMENT_UNSUPPORTED: u16 = 3202;
+/// The message template of `HBR-3202` from the registry.
+pub const MODEL_DESTINATION_ENVIRONMENT_UNSUPPORTED_MESSAGE: &str =
+    "destination environment is unsupported: {detail}";
+
+/// `HBR-3203` message template.
+pub const MODEL_UNKNOWN_ARCH: u16 = 3203;
+/// The message template of `HBR-3203` from the registry.
+pub const MODEL_UNKNOWN_ARCH_MESSAGE: &str = "unknown architecture: {detail}";
