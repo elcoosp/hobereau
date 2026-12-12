@@ -131,10 +131,13 @@ pub use actions::{
 };
 pub use clang::{ClangCompilePlan, CompileCommandFragment, clang_compile_argv, source_language};
 pub use compile_cache::{
-    CacheRemark, CacheRemarkKind, CompileCacheCaps, CompileCacheProbeFn, CompileCacheProbeInput,
-    CompileCacheReason, CompileCacheVerdict, cache_remark_counts, cas_path,
-    compile_cache_fallback_event, compile_cache_probe, default_probe, emit_cache_remarks,
-    parse_compile_cache_remarks, require_compile_cache,
+    CacheRemark, CacheRemarkKind, CacheVerifyVerdict, CompileCacheCaps, CompileCacheFreshFn,
+    CompileCacheLookupOutcome, CompileCacheOutput, CompileCacheProbeFn, CompileCacheProbeInput,
+    CompileCacheReason, CompileCacheVerdict, CompileCacheVerifyOutcome, CompileCacheVerifyPolicy,
+    DirCompileCacheOutput, cache_remark_counts, cas_path, compile_cache_fallback_event,
+    compile_cache_lookup, compile_cache_mismatch_event, compile_cache_probe, compile_cache_verify,
+    default_probe, emit_cache_remarks, parse_compile_cache_remarks, require_compile_cache,
+    should_sample_verify, verify_cache_hit,
 };
 pub use depfile::normalize_depfile;
 pub use dev_loop::{
