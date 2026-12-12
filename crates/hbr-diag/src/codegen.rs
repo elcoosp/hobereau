@@ -37,10 +37,13 @@ pub fn generate_codes(registry_text: &str) -> Result<String, String> {
         // Emit rustfmt-compatible wrapping so `cargo fmt --all --check`
         // (G0) and this generator agree byte-for-byte: a constant line the
         // default max_width (100) cannot fit gets the value moved onto an
-        // indented continuation line.
+        // indented continuation line — but only when the continuation
+        // itself fits; an unbreakable string longer than the width stays
+        // on the single line (rustfmt never splits a string literal).
         let message = format!("{:?}", entry.message);
         let plain = format!("pub const {constant}_MESSAGE: &str = {message};");
-        if plain.len() <= 100 {
+        let continuation_len = "    ".len() + message.chars().count() + ";".len();
+        if plain.len() <= 100 || continuation_len > 100 {
             let _ = writeln!(out, "{plain}");
         } else {
             let _ = writeln!(out, "pub const {constant}_MESSAGE: &str =\n    {message};");
