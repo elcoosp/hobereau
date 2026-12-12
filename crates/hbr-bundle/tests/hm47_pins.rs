@@ -676,6 +676,7 @@ fn swiftpm_resource_bundles_install_into_resources_whole() {
             "a".repeat(64),
         )]),
         info_plist_digest: host_plan.info_plist.digest_hex().expect("plist digest"),
+        companion: None,
         product: "Application".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
