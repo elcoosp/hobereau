@@ -17,9 +17,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use hbr_fs::PathToken;
-use hbr_model::{Product, Target};
+use hbr_model::{Destination as ModelDestination, Platform, Product, Target};
 
 use crate::error::{BundleError, BundleResult};
+use crate::platform::{
+    BundleLayout, PLATFORM_OWNED_PLIST_KEYS, PlatformBundlePolicy, device_capabilities_arch,
+    dt_platform_name, parse_device_family, supported_platforms_key,
+};
 use crate::plist::{PlistEntry, parse_info_plist_xml, render_canonical};
 
 /// The Info.plist keys phase 1 requires for every assembled bundle (A2:
@@ -161,12 +165,49 @@ impl InfoPlist {
         let package_type = package_type(target.product)?;
         // Lowest precedence: the INFOPLIST_FILE entries (the merge base).
         let mut entries = plist_file_entries;
-        // INFOPLIST_KEY_* settings ride through as string entries.
+        // The HM-67 generation switches: the two INFOPLIST_KEY_* settings
+        // that synthesize dict keys rather than riding through as strings
+        // (the launch screen and the scene manifest).
+        let generate_launch_screen = matches!(
+            target
+                .settings
+                .get("INFOPLIST_KEY_UILaunchScreen_Generation")
+                .map(String::as_str),
+            Some("YES")
+        );
+        let generate_scene_manifest = matches!(
+            target
+                .settings
+                .get("INFOPLIST_KEY_UIApplicationSceneManifest_Generation")
+                .map(String::as_str),
+            Some("YES")
+        );
+        // INFOPLIST_KEY_* settings ride through as string entries; the
+        // two generation switches are consumed instead (below).
         for (setting, value) in &target.settings {
             let Some(key) = setting.strip_prefix("INFOPLIST_KEY_") else {
                 continue;
             };
+            if key == "UILaunchScreen_Generation" || key == "UIApplicationSceneManifest_Generation"
+            {
+                continue;
+            }
             entries.insert(key.to_owned(), PlistEntry::String(value.clone()));
+        }
+        if generate_launch_screen {
+            entries.insert(
+                "UILaunchScreen".to_owned(),
+                PlistEntry::Dictionary(BTreeMap::new()),
+            );
+        }
+        if generate_scene_manifest {
+            entries.insert(
+                "UIApplicationSceneManifest".to_owned(),
+                PlistEntry::Dictionary(BTreeMap::from([(
+                    "UIApplicationSupportsMultipleScenes".to_owned(),
+                    PlistEntry::Boolean(false),
+                )])),
+            );
         }
         // Generated keys win over the file and the ride-through settings:
         // the build system mandates them from the target and the settings.
@@ -213,10 +254,55 @@ impl InfoPlist {
                     .unwrap_or_else(|| "1".to_owned()),
             ),
         );
-        entries.insert(
-            "LSMinimumSystemVersion".to_owned(),
-            PlistEntry::String(target.min_os.clone()),
-        );
+        // The deployment-minimum key follows the platform family (HM-67):
+        // macOS carries `LSMinimumSystemVersion`, the iOS family carries
+        // `MinimumOSVersion` plus the platform-specific keys — the device
+        // spellings (the target path lowers the device destination; the
+        // destination-aware constructor replaces them per destination).
+        let platform = target.primary_platform().unwrap_or(Platform::MacOs);
+        match platform {
+            Platform::MacOs | Platform::Catalyst => {
+                entries.insert(
+                    "LSMinimumSystemVersion".to_owned(),
+                    PlistEntry::String(target.min_os.clone()),
+                );
+            }
+            Platform::Ios | Platform::TvOs | Platform::WatchOs | Platform::VisionOs => {
+                entries.insert(
+                    "MinimumOSVersion".to_owned(),
+                    PlistEntry::String(target.min_os.clone()),
+                );
+                let family_setting = target.settings.get("TARGETED_DEVICE_FAMILY");
+                let family = match family_setting {
+                    Some(value) => parse_device_family(value)?,
+                    None => {
+                        let default = crate::platform::default_targeted_device_family(platform);
+                        parse_device_family(default).expect("the platform default parses")
+                    }
+                };
+                entries.insert("UIDeviceFamily".to_owned(), family);
+                entries.insert("DTPlatformName".to_owned(), {
+                    let destination = ModelDestination::generic(platform).map_err(|error| {
+                        BundleError::PlanInvalid {
+                            detail: error.to_string(),
+                        }
+                    })?;
+                    PlistEntry::String(dt_platform_name(destination).to_owned())
+                });
+                entries.insert("CFBundleSupportedPlatforms".to_owned(), {
+                    let destination = ModelDestination::generic(platform).map_err(|error| {
+                        BundleError::PlanInvalid {
+                            detail: error.to_string(),
+                        }
+                    })?;
+                    PlistEntry::Array(vec![supported_platforms_key(destination).to_owned()])
+                });
+                entries.insert(
+                    "UIRequiredDeviceCapabilities".to_owned(),
+                    PlistEntry::Array(vec![device_capabilities_arch(platform).as_str().to_owned()]),
+                );
+            }
+        }
         // Highest precedence: the probe-derived DT* identity.
         if let Some(identity) = identity {
             for (key, value) in identity.dt_entries() {
@@ -281,12 +367,14 @@ impl InfoPlist {
 }
 
 /// The assembly plan for one bundle-shaped product (HM-29): what goes
-/// into `build/<Name>.app/Contents`, where the linked executable comes
-/// from and which resources ride along.
+/// into `build/<Name>.app`, where the linked executable comes from and
+/// which resources ride along. The platform decides the layout (HM-67):
+/// the macOS `Contents` tree or the iOS-family flat layout — plus the
+/// optional watch companion and the back-deployment Swift libraries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BundlePlan {
     /// The product (bundle) name — also the executable's name under
-    /// `Contents/MacOS`.
+    /// `Contents/MacOS` (Contents layout) or at the bundle root (flat).
     pub name: String,
     /// The bundle-shaped product (§5.6).
     pub product: Product,
@@ -297,17 +385,30 @@ pub struct BundlePlan {
     /// The linked executable's repo-relative source path
     /// (`build/bin/HelloApp`).
     pub executable_source: String,
-    /// Repo-relative resource paths, copied to `Contents/Resources/<rel>`;
-    /// sorted at construction.
+    /// Repo-relative resource paths, copied to `Contents/Resources/<rel>`
+    /// (Contents layout) or `<rel>` at the bundle root (flat); sorted at
+    /// construction.
     pub resources: Vec<String>,
     /// Repo-relative `SwiftPM` resource-bundle directories
     /// (`<Pkg>_<Target>.bundle`, HM-47 scope: "`SwiftPM` resource bundles
-    /// into Resources"), copied whole into
-    /// `Contents/Resources/<basename>` (never flattened); sorted at
-    /// construction.
+    /// into Resources"), copied whole into the resources directory
+    /// (never flattened); sorted at construction.
     pub resource_bundles: Vec<String>,
     /// The synthesized-and-merged Info.plist.
     pub info_plist: InfoPlist,
+    /// The layout the platform selects (HM-67): `ContentsTree` for
+    /// macOS/Catalyst, `Flat` for the iOS family. Derived at
+    /// construction — never set independently.
+    pub layout: BundleLayout,
+    /// The watchOS companion app embedded at `Watch/<name>.app` (HM-67):
+    /// `Some` only on an iOS host, per [`BundlePlan::with_companion`]'s
+    /// validation.
+    pub companion: Option<Box<BundlePlan>>,
+    /// The back-deployment Swift libraries (HM-67): repo-relative
+    /// `.dylib` sources installed into the layout's frameworks directory
+    /// (`Frameworks/` flat, `Contents/Frameworks/` in the tree), by
+    /// basename.
+    pub backdeploy_dylibs: Vec<String>,
 }
 
 impl BundlePlan {
@@ -446,15 +547,20 @@ impl BundlePlan {
                 detail: format!("resource {resource:?} is not a repo-relative token"),
             })?;
         }
+        let platform = platform.into();
+        let layout = BundleLayout::for_platform_name(&platform)?;
         Ok(BundlePlan {
             name,
             product,
-            platform: platform.into(),
+            platform,
             min_os: min_os.into(),
             executable_source,
             resources,
             resource_bundles: Vec::new(),
             info_plist: InfoPlist { entries },
+            layout,
+            companion: None,
+            backdeploy_dylibs: Vec::new(),
         })
     }
 
@@ -474,6 +580,185 @@ impl BundlePlan {
         dirs.sort();
         self.resource_bundles = dirs;
         Ok(self)
+    }
+
+    /// Lowers a canonical [`Target`] into a plan for one destination
+    /// (HM-67): the synthesized plist (as in
+    /// [`BundlePlan::for_target_in_workspace`], with the same
+    /// `INFOPLIST_FILE` handling) is then carried through the platform
+    /// bundle policy — the destination-owned keys
+    /// (`CFBundleSupportedPlatforms`, `DTPlatformName`, `MinimumOSVersion`,
+    /// `UIDeviceFamily`, `UIRequiredDeviceCapabilities`) are replaced with
+    /// the policy's per-destination values, so a simulator build spells
+    /// `iPhoneSimulator` and carries no device-capabilities key. An
+    /// `INFOPLIST_FILE` setting is read from `workspace_root` exactly as
+    /// in [`BundlePlan::for_target_in_workspace`].
+    ///
+    /// # Errors
+    ///
+    /// [`BundleError::CompanionInvalid`] (`HBR-0817`) for the Mac
+    /// Catalyst destination (HM-71 owns its bundle policy);
+    /// [`BundleError::DeviceFamilyInvalid`] (`HBR-0818`) for an
+    /// unparsable `TARGETED_DEVICE_FAMILY`; [`BundleError::PlistFileInvalid`]
+    /// (`HBR-0811`), [`BundleError::ProductNotBundle`] (`HBR-0804`) and
+    /// [`BundleError::PlanInvalid`] (`HBR-0801`) as in the target paths.
+    pub fn for_destination(
+        target: &Target,
+        destination: ModelDestination,
+        executable_source: impl Into<String>,
+        workspace_root: &Path,
+        identity: Option<&BundleIdentity>,
+    ) -> BundleResult<Self> {
+        let mut plist_file_entries = BTreeMap::new();
+        if let Some(relative) = target.settings.get("INFOPLIST_FILE") {
+            let token = PathToken::new(relative).map_err(|_| BundleError::PlistFileInvalid {
+                path: relative.clone(),
+                detail: "INFOPLIST_FILE must be a repo-relative token".to_owned(),
+            })?;
+            let path = workspace_root.join(token.as_path());
+            let bytes = std::fs::read(&path).map_err(|error| BundleError::PlistFileInvalid {
+                path: relative.clone(),
+                detail: format!("the file is unreadable: {error}"),
+            })?;
+            plist_file_entries = parse_info_plist_xml(&bytes).map_err(|error| match error {
+                BundleError::PlistFileInvalid { detail, .. } => BundleError::PlistFileInvalid {
+                    path: relative.clone(),
+                    detail,
+                },
+                other => other,
+            })?;
+        }
+        let policy = PlatformBundlePolicy::new(
+            destination,
+            target.min_os.clone(),
+            target
+                .settings
+                .get("TARGETED_DEVICE_FAMILY")
+                .map(String::as_str),
+        )?;
+        let info_plist =
+            InfoPlist::synthesized_from_workspace(target, plist_file_entries, identity)?
+                .with_platform_keys(policy.plist_entries());
+        let mut plan = Self::lower_plan(target, executable_source, info_plist)?;
+        plan.platform = destination.platform.as_str().to_owned();
+        Ok(plan)
+    }
+}
+
+impl InfoPlist {
+    /// Replaces the platform-owned plist keys with `entries` (the
+    /// destination-aware path): each owned key is removed first, so a
+    /// simulator build drops the device-only
+    /// `UIRequiredDeviceCapabilities` the target-path synthesis wrote.
+    #[must_use]
+    pub(crate) fn with_platform_keys(mut self, entries: BTreeMap<String, PlistEntry>) -> Self {
+        for key in PLATFORM_OWNED_PLIST_KEYS {
+            self.entries.remove(key);
+        }
+        for (key, value) in entries {
+            self.entries.insert(key, value);
+        }
+        self
+    }
+}
+
+impl BundlePlan {
+    /// Embeds a watchOS companion app (HM-67): the companion plan must be
+    /// an `Application`-shaped watchOS bundle with no companion of its
+    /// own, and the host must be an iOS application — anything else fails
+    /// closed with `HBR-0817`. The companion installs at
+    /// `Watch/<companion.app>` (the Xcode companion layout).
+    ///
+    /// # Errors
+    ///
+    /// [`BundleError::CompanionInvalid`] for a non-iOS host, a non-iOS
+    /// application host product, a non-watchOS companion platform, a
+    /// non-application companion, or an already-nested companion.
+    pub fn with_companion(mut self, companion: BundlePlan) -> BundleResult<Self> {
+        let refuse = |detail| BundleError::CompanionInvalid { detail };
+        if self.platform != "ios" {
+            return Err(refuse(format!(
+                "the host platform is {:?}; a watch companion embeds only into an iOS app",
+                self.platform
+            )));
+        }
+        if self.product != Product::Application {
+            let product = self.product;
+            return Err(refuse(format!(
+                "the host product is {product}; a watch companion embeds only into an \
+                 application"
+            )));
+        }
+        if companion.platform != "watchos" {
+            return Err(refuse(format!(
+                "the companion platform is {:?}; a companion is a watchOS app",
+                companion.platform
+            )));
+        }
+        if companion.product != Product::Application {
+            let product = companion.product;
+            return Err(refuse(format!(
+                "the companion product is {product}; a companion is an application"
+            )));
+        }
+        if self.companion.is_some() {
+            return Err(refuse(
+                "the host already embeds a companion; one slot per app".to_owned(),
+            ));
+        }
+        if companion.companion.is_some() {
+            return Err(refuse(
+                "the companion carries its own companion; companions do not nest".to_owned(),
+            ));
+        }
+        self.companion = Some(Box::new(companion));
+        Ok(self)
+    }
+
+    /// Sets the back-deployment Swift libraries (HM-67): every path must
+    /// be a repo-relative `.dylib` token (the staged toolchain dylib,
+    /// `HBR-0819` otherwise); the list sorts at construction.
+    ///
+    /// # Errors
+    ///
+    /// [`BundleError::BackdeployDylibInvalid`] for a non-token path or a
+    /// non-`.dylib` suffix.
+    pub fn with_backdeploy_dylibs(mut self, dylibs: Vec<String>) -> BundleResult<Self> {
+        for dylib in &dylibs {
+            let token = PathToken::new(dylib).map_err(|_| BundleError::BackdeployDylibInvalid {
+                detail: format!("the path {dylib:?} is not a repo-relative token"),
+            })?;
+            if Path::new(dylib).extension().and_then(|e| e.to_str()) != Some("dylib") {
+                return Err(BundleError::BackdeployDylibInvalid {
+                    detail: format!(
+                        "the path {token} does not end in .dylib; a back-deployment library \
+                         is a dylib file"
+                    ),
+                });
+            }
+        }
+        let mut dylibs = dylibs;
+        dylibs.sort();
+        self.backdeploy_dylibs = dylibs;
+        Ok(self)
+    }
+
+    /// The tree-relative executable tokens the mode normalization pins to
+    /// `0755` (A4): the plan's own executable at its layout position plus
+    /// every companion's executable inside the `Watch/` directory.
+    #[must_use]
+    pub fn executable_tokens(&self) -> Vec<String> {
+        let mut tokens = vec![match self.layout {
+            BundleLayout::ContentsTree => format!("Contents/MacOS/{}", self.name),
+            BundleLayout::Flat => self.name.clone(),
+        }];
+        if let Some(companion) = &self.companion {
+            let dir = crate::platform::companion_install_dir(&self.platform).unwrap_or("Watch");
+            for token in companion.executable_tokens() {
+                tokens.push(format!("{dir}/{}/{token}", companion.app_dir_name()));
+            }
+        }
+        tokens
     }
 
     /// The bundle directory name (`HelloApp.app`).
@@ -539,6 +824,38 @@ impl BundlePlan {
         }
         for bundle in &self.resource_bundles {
             crate::embed::validate_resource_bundle_dir(bundle)?;
+        }
+        for dylib in &self.backdeploy_dylibs {
+            let token = PathToken::new(dylib).map_err(|_| BundleError::BackdeployDylibInvalid {
+                detail: format!("the path {dylib:?} is not a repo-relative token"),
+            })?;
+            if Path::new(dylib).extension().and_then(|e| e.to_str()) != Some("dylib") {
+                return Err(BundleError::BackdeployDylibInvalid {
+                    detail: format!(
+                        "the path {token} does not end in .dylib; a back-deployment library \
+                         is a dylib file"
+                    ),
+                });
+            }
+        }
+        if let Some(companion) = &self.companion {
+            // The same refusals with_companion enforces, re-checked so a
+            // hand-built plan cannot bypass the builder.
+            if self.platform != "ios" {
+                return Err(BundleError::CompanionInvalid {
+                    detail: format!(
+                        "the host platform is {:?}; a watch companion embeds only into an \
+                         iOS app",
+                        self.platform
+                    ),
+                });
+            }
+            if companion.platform != "watchos" || companion.companion.is_some() {
+                return Err(BundleError::CompanionInvalid {
+                    detail: "a companion is a flat watchOS app; companions do not nest".to_owned(),
+                });
+            }
+            companion.validate()?;
         }
         self.info_plist.validate()
     }
