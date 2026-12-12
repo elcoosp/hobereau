@@ -1,3 +1,118 @@
+# STATUS.md — hobereau handoff (session of 2026-12-12, forty-ninth session)
+
+> Session forty-nine summary: **HM-62 (`hbr-casproxy`) slice a — the
+> T2-provable protocol seam lands: the named-but-missing crate is now a
+> workspace member with a public API over the real `hbr-cas` store, the
+> sans-IO `KeyValueDB`/`CASDBService`/`SetSession` request/response
+> decoder, the unknown-version rejection (`HBR-2001`), and the additive
+> `hobereau cas proxy` + `hobereau xcode-env` CLI surface. A1 done; A2/A3
+> macOS-gated T3, A4 rides the store GC. HM-62 → `partial`.** The gates
+> `cargo xtask gates` G0–G7 are GREEN end-to-end this session.
+
+**HM-62 `hbr-casproxy`** slice a (A1) (`milestones/HM-62.md`, `crates:
+[hbr-casproxy]`, `depends_on: [HM-61, HM-10]` — re-verified IN CODE: HM-61
+via `crates/hbr-compile/src/compile_cache.rs` compile-cache nouns (A1
+probe + A2 verify/store + A3 remarks); HM-10 via
+`crates/hbr-cas/src/store.rs:86 pub struct CasStore` + `:96 open` +
+`:305 put_content` + `:326 get_content` + `crates/hbr-cas/src/cache.rs:223
+pub struct ActionCache` + `:262 put` + `:281 get`). Spot-checks (random
+done rows): HM-25 via `crates/hbr-compile/src/swift.rs:44 pub struct
+SwiftCompilePlan` — pass; HM-46 via
+`crates/hbr-compile/src/incremental.rs:37 pub enum SwiftIncremental` —
+pass. PHASE 0 was a **no-op**: HM-63+ all carry empty progress logs (no
+production code landed), and HM-62 was the lowest-ID eligible row (its
+spike S1b ADR-0024 GO satisfied C.6, so production code could start). Now
+55 done / 7 partial / 67 todo.
+
+**Eligibility**: HM-62 is the lowest-ID row not done whose depends_on are
+done in code. The spike (S1b, ADR-0024 GO) landed session 48, so slice a
+starts production code. A2 (real xcodebuild T3) and A3 (cross-root
+measurement) are macOS-gated — their remaining nouns are ALL
+hardware-gated with nightly CI already wired (`.github/workflows/macos.yml`,
+the `corpus`-feature-gated `#[ignore]`d seam), so HM-62 is as done as the
+Linux sandbox allows after A1. A4 (GC/quota) rides the `CasStore`'s
+existing mark-sweep GC and the action-cache quota HM-10 ships.
+
+**Slice a (A1)** — the protocol seam (`crates/hbr-casproxy/`: the
+named-but-missing crate is now a workspace member —
+`crates/hbr-casproxy/Cargo.toml` (workspace member, `hbr-cas` + `hbr-diag`
++ `hbr-fs` + `thiserror` deps, the `corpus` feature for the T3 macOS-only
+seam) + `src/lib.rs` (`#![deny(missing_docs)]`, the public API
+re-exporting `Casproxy`, `Request`/`Response`, the proto types,
+`CasproxyError`/`CasproxyResult`, `PROTO_VERSION`/`BLOB_PREFIX`/
+`OBJECT_PREFIX`) + `src/proto.rs` (the sans-IO request/response *shapes*
+mirroring `fixtures/casproxy/protocol-frames.yaml` exactly: `PROTO_VERSION
+= "v1"`; the `SetSessionRequest`/`SetSessionResponse` (no version field —
+the session is established before any versioned request); the
+`KeyValueRequest`/`GetValueResponse`/`PutValueResponse` (the action cache,
+keyed by the 64-char hex action fingerprint); the
+`CasRequest`/`GetResponse`/`PutResponse` (the content store, keyed by the
+domain-separated `cas-build-cache:blob:v1:`/`cas-build-cache:object:v1:`
+digest); the unified `Request`/`Response` enums; the `methods` module; the
+`accept_version` gate rejecting anything other than `v1` →
+`CasproxyError::VersionUnknown`; `validate_action_key`/`validate_cas_digest`/
+`decode_hex` frame validators) + `src/store.rs` (the real noun: `Casproxy::
+open(cache_dir)` opens the real `ActionCache` + `CasStore`; `handle(&Request)
+-> CasproxyResult<Response>` dispatches `SetSession` (ack, no store), `GetValue`/
+`PutValue` (the real `ActionCache` get/put, the action key derived under the
+`script` domain from the client's fingerprint so two clients sharing a
+fingerprint share the entry — A3 cross-root), `Get`/`Put`/`Load`/`Save` (the
+real `CasStore` put_content/get_content, bridging the client's domain-
+separated digest to the content blob through a side index in the real
+`ActionCache` keyed `casproxy.cas.digest`); the `action_key`/`cas_index_key`
+associated functions; `record_cas_mapping`/`resolve_cas_digest`; the
+`manifest_value_digest`/`hex_lower`/`decode_digest_hex` helpers) +
+`src/error.rs` (`CasproxyError` {`VersionUnknown`/`FrameMalformed`/
+`StoreFailed`} → `Diagnostic` via `HBR-2001`/`HBR-2002`/`HBR-2003`, the
+remediation never names an absolute path). Registry block `HBR-2001`..
+`HBR-2099` (`crates/hbr-diag/registry.toml` + the three diag entries
+`casproxy_version_unknown`/`casproxy_frame_malformed`/
+`casproxy_store_failed`) + regenerated `crates/hbr-diag/src/codes.rs`
+(258 constants, was 257). The additive CLI surface (`crates/hbr-cli/`:
+`src/casproxy.rs` — `proxy_status` prints `casproxy-status-v1` (the real
+action-cache root + content-store root + protocol version), `xcode_env`
+prints `xcode-env-v1` (the `COMPILATION_CACHE_*` build settings pointing
+at the deterministic `casproxy.sock` under the cache dir — the FENCE
+holds, no Xcode project modification, ADR-0024 §"Decision" 4); `src/cli.rs`
+— the `Cas { command: CasCommand::Proxy }` + `XcodeEnv` command variants
+(A.11 v0.3, additive), the `pre_pipeline_dispatch` helper routing them
+before the pipeline stage; `src/lib.rs` — the `casproxy` module). Pins
+`crates/hbr-casproxy/tests/hm62_pins.rs` A1 (3 tests: the recorded-frame
+sequence over the real store / the unknown-version rejection surfacing
+`VersionUnknown` → `HBR-2001` with the accepted version as context / the
+blob-prefix sanity check; A1 quoted verbatim) + `crates/hbr-cli/tests/
+hm62_pins.rs` A1 (1 test: `cas proxy --json` prints `casproxy-status-v1`
+over the real store, `xcode-env --json` prints `xcode-env-v1` with the
+`COMPILATION_CACHE_*` settings; A1 quoted verbatim). `examples/casproxy.rs`
+(runnable, exit 0 — seven scenarios over a real store: SetSession / GetValue
+miss / PutValue / GetValue hit / Save / Load hit / unknown-version reject).
+
+**Gates (verified this session)**: `cargo xtask gates` G0–G7 **all green**
+end-to-end (G0 fmt, G1 clippy workspace `--all-targets --all-features
+-D warnings`, G2 `test --workspace --all-features`, G3 `test --benches`,
+G4 `cargo deny`, G5 r0 tests, G6 `doc --workspace --no-deps -D warnings`,
+G7 `+1.90 check --workspace --all-targets`). The allow/expect grep over
+`crates/ xtask/ examples/ tests/ benches/ src/ build.rs` = 0 matches (the
+only sanctioned allow is `result_large_err` in `[workspace.lints.clippy]`).
+`cargo test -p hbr-casproxy --test hm62_pins` 3/3;
+`cargo test -p hbr-cli --test hm62_pins` 1/1;
+`cargo run -p hbr-casproxy --example casproxy` exit 0. Build env:
+rustup/rustc 1.99.1 (re-installed in the recycled sandbox; `rustup toolchain
+install 1.90` for G7; `cargo install cargo-deny --locked` for G4); `export
+PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
+CARGO_PROFILE_TEST_DEBUG=0`.
+
+**Drift / micro-debt cleaned**: none this session (slice a is net-new
+production code + registry entries + tests + example + CLI surface; no
+pre-existing failures surfaced — G2 was green entering and green leaving).
+The HM-62 FENCE holds: the proxy fronts the global `hbr-cas` store; the
+`xcode-env` command prints build settings only, never modifying the Xcode
+project (ADR-0024 §"Decision" 4). The action-cache FENCE (HM-61) holds:
+the proxy's `KeyValueDB` fronts the `ActionCache` as a sidecar; the
+constructive-trace root stays authoritative.
+
+---
+
 # STATUS.md — hobereau handoff (session of 2026-12-12, forty-eighth session)
 
 > Session forty-eight summary: **HM-61 (`llvm_cas`) slice c (A2 the sampled
