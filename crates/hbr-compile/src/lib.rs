@@ -106,6 +106,7 @@
 
 mod actions;
 mod clang;
+mod compile_cache;
 mod depfile;
 mod dev_loop;
 mod diagnostics;
@@ -129,6 +130,12 @@ pub use actions::{
     target_module_inputs,
 };
 pub use clang::{ClangCompilePlan, CompileCommandFragment, clang_compile_argv, source_language};
+pub use compile_cache::{
+    CacheRemark, CacheRemarkKind, CompileCacheCaps, CompileCacheProbeFn, CompileCacheProbeInput,
+    CompileCacheReason, CompileCacheVerdict, cache_remark_counts, cas_path,
+    compile_cache_fallback_event, compile_cache_probe, default_probe, emit_cache_remarks,
+    parse_compile_cache_remarks, require_compile_cache,
+};
 pub use depfile::normalize_depfile;
 pub use dev_loop::{
     DevLoopFastPathInput, DevLoopVerdict, FastPathReason, Profile, dev_loop_fast_path,
