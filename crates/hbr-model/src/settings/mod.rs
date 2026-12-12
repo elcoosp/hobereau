@@ -26,7 +26,7 @@ pub use resolved::resolved_settings;
 use std::collections::BTreeMap;
 
 use crate::error::ModelResult;
-use crate::product::Platform;
+use crate::platform::Platform;
 use crate::project::Project;
 use crate::target::Target;
 pub use builtins::SettingsContext;
