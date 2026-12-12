@@ -4,7 +4,7 @@
 //!
 //! The probe never spawns a process itself: the command runner is
 //! injected (`HM-07 A1`: no process spawns outside the `hbr-exec` seam).
-//! Production callers pass a [`hbr_exec::RealDriver`]-backed runner;
+//! Production callers pass a runner backed by `hbr-exec`'s `RealDriver`;
 //! tests pass fakes.
 
 /// The machine identity recorded on hardware ledger rows (HM-65 A3).
@@ -27,8 +27,9 @@ impl MachineStamp {
     pub const NONE: &'static str = "none";
 
     /// Probes the four stamps through the injected runner. Every probe
-    /// is recorded: a failed probe records `unknown` (or [`NONE`] for
-    /// Xcode, the corpus convention) rather than dropping the field.
+    /// is recorded: a failed probe records `unknown` (or `none` — the
+    /// [`Self::NONE`] corpus convention — for Xcode) rather than
+    /// dropping the field.
     #[must_use]
     pub fn probe(runner: &mut dyn FnMut(&[&str]) -> Option<String>) -> Self {
         let machine = runner(&["uname", "-m"]).unwrap_or_else(|| "unknown".to_owned());
