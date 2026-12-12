@@ -41,6 +41,7 @@ fn main() {
         action_id: "clang:src/main.o".to_owned(),
         key: "hbr:v1:clang:aa".to_owned(),
         tier: CacheTier::Local,
+        cost_ms: None,
     });
     sink.emit(Event::ActionStart {
         action_id: "swiftc:src/App.swift".to_owned(),
