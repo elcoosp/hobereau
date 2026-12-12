@@ -1,8 +1,8 @@
-//! The product and platform sets of the canonical IR (HM-18; the archived
-//! v1 §5.6 sketch grew a `non_exhaustive` nine-kind product set and the
-//! platform set stays phase-1 macOS until HM-66 lifts the fence). Unknown
-//! names fail closed with typed diagnostics (HM-18 A2), never a silent
-//! skip.
+//! The product set of the canonical IR (HM-18; the archived v1 §5.6
+//! sketch grew a `non_exhaustive` nine-kind product set; HM-66 moved the
+//! platform set to `crate::platform` and lifted its phase-1 fence).
+//! Unknown names fail closed with typed diagnostics (HM-18 A2), never a
+//! silent skip.
 
 use std::fmt;
 use std::str::FromStr;
@@ -124,53 +124,6 @@ impl FromStr for Product {
     }
 }
 
-/// The platform set of phase 1 (docs/ARCHITECTURE.md §1 non-goals: macOS
-/// arm64 only).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Platform {
-    /// macOS (arm64 in phase 1), rendered `"macos"`.
-    MacOs,
-}
-
-impl Platform {
-    /// The canonical platform name (`"macos"`).
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Platform::MacOs => "macos",
-        }
-    }
-
-    /// Parses a canonical platform name.
-    ///
-    /// # Errors
-    ///
-    /// [`ModelError::UnknownPlatform`] (`HBR-0404`) for every name outside
-    /// the phase-1 set.
-    pub fn from_name(name: &str) -> Result<Self, ModelError> {
-        match name {
-            "macos" => Ok(Platform::MacOs),
-            other => Err(ModelError::UnknownPlatform {
-                detail: format!("{other:?} is outside the phase-1 platform set (macOS only)"),
-            }),
-        }
-    }
-}
-
-impl fmt::Display for Platform {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl FromStr for Platform {
-    type Err = ModelError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Platform::from_name(s)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,8 +144,10 @@ mod tests {
     fn unknown_names_fail_closed() {
         assert!(Product::from_name("sharedlibrary").is_err());
         assert!(Product::from_name("").is_err());
+        // The platform set moved to crate::platform (HM-66); its
+        // from_name keeps refusing the pbxproj SDKROOT spelling.
         assert!(
-            Platform::from_name("macosx").is_err(),
+            crate::platform::Platform::from_name("macosx").is_err(),
             "the pbxproj SDKROOT spelling is not the model name"
         );
     }
