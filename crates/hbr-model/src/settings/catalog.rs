@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
-use crate::product::Platform;
+use crate::platform::Platform;
 use crate::settings::layer_names;
 
 /// The data file: `crates/hbr-model/settings_catalog.toml` (the crate
