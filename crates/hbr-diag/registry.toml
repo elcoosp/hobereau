@@ -1040,6 +1040,13 @@ message = "a cache-compile-job remark is malformed: {detail}"
 remediation = "the -Rcache-compile-job remark stream must carry a DebugLoc File on every cache-compile-job record; hobereau never silently drops a per-file hit or miss (HM-61 A3)"
 
 [[diag]]
+code = "HBR-0631"
+name = "compile_cache_output_io"
+crate = "hbr-compile"
+message = "the compile-cache output store failed: {detail}"
+remediation = "the cache write/read seam plumbed through the action (HM-61 A2) reads and writes one file per compile-cache key under <cas_path>/outputs/<key> through the real atomic-write seam; a non-hex key or an IO failure fails closed rather than trusting a poisoned or unreadable cached output"
+
+[[diag]]
 code = "HBR-0701"
 name = "request_invalid"
 crate = "hbr-link"
