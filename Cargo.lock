@@ -679,7 +679,9 @@ dependencies = [
 name = "hbr-compile"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "criterion",
+ "hbr-bundle",
  "hbr-cas",
  "hbr-diag",
  "hbr-events",
@@ -687,6 +689,7 @@ dependencies = [
  "hbr-fixtures",
  "hbr-fs",
  "hbr-graph",
+ "hbr-link",
  "hbr-model",
  "hbr-swiftpm",
  "hbr-toolchain",
