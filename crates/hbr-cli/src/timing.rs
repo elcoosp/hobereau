@@ -308,10 +308,17 @@ mod tests {
         ];
         let rendered = render_breakdown(&breakdown);
         assert!(rendered.contains("phase timing (ms):"));
-        assert!(rendered.contains("scan      5"));
-        assert!(rendered.contains("compile  40"));
-        assert!(rendered.contains("link     10"));
-        assert!(rendered.contains("total    55"));
+        // every phase and the total appear, each carrying its duration on
+        // its own line (the wide `{:<8} {:>8}` table the `--timing` CLI
+        // renders — the integration pin `a3_render_breakdown_lists_every_
+        // phase_and_total` in `tests/hm60_pins.rs` checks the same output
+        // leniently; this pins the per-line structure).
+        let lines: Vec<&str> = rendered.lines().collect();
+        assert_eq!(lines.len(), 5, "header + 3 phases + total");
+        assert!(lines[1].contains("scan") && lines[1].contains('5'));
+        assert!(lines[2].contains("compile") && lines[2].contains("40"));
+        assert!(lines[3].contains("link") && lines[3].contains("10"));
+        assert!(lines[4].contains("total") && lines[4].contains("55"));
     }
 
     #[test]
