@@ -42,15 +42,27 @@ fn a3_unknown_product_name_is_a_typed_diagnostic_not_a_silent_skip() {
 }
 
 #[test]
-fn platform_parses_macos_and_fails_closed_on_everything_else() {
+fn platform_parses_the_set_and_fails_closed_outside_it() {
+    // HM-66 widened the set; the canonical names still round-trip and
+    // everything outside it fails closed with the registered code.
     assert_eq!(
         Platform::from_name("macos").expect("macos"),
         Platform::MacOs
     );
     assert_eq!(Platform::MacOs.as_str(), "macos");
-    let error = Platform::from_name("iphoneos").expect_err("unknown platform fails");
+    for (name, platform) in [
+        ("ios", Platform::Ios),
+        ("tvos", Platform::TvOs),
+        ("watchos", Platform::WatchOs),
+        ("visionos", Platform::VisionOs),
+        ("catalyst", Platform::Catalyst),
+    ] {
+        assert_eq!(Platform::from_name(name), Ok(platform), "{name}");
+        assert_eq!(Platform::from_str(name), Ok(platform), "{name}");
+    }
+    let error = Platform::from_name("iphoneos").expect_err("SDKROOT spelling is not a name");
     assert_eq!(error.diagnostic().code().to_string(), "HBR-0404");
-    let error = Platform::from_str("ios").expect_err("FromStr fails too");
+    let error = Platform::from_str("windowsce").expect_err("FromStr fails too");
     assert_eq!(error.diagnostic().code().to_string(), "HBR-0404");
 }
 
