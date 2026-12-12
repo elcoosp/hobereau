@@ -11,9 +11,10 @@
 use std::path::{Path, PathBuf};
 
 use hbr_compile::{
-    CompileCacheCaps, CompileCacheProbeInput, CompileCacheReason, CompileCacheVerdict,
-    cache_remark_counts, compile_cache_fallback_event, compile_cache_probe, emit_cache_remarks,
-    parse_compile_cache_remarks,
+    CompileCacheCaps, CompileCacheFreshFn, CompileCacheLookupOutcome, CompileCacheOutput,
+    CompileCacheProbeInput, CompileCacheReason, CompileCacheVerdict, CompileCacheVerifyPolicy,
+    DirCompileCacheOutput, cache_remark_counts, compile_cache_fallback_event, compile_cache_lookup,
+    compile_cache_probe, emit_cache_remarks, parse_compile_cache_remarks,
 };
 use hbr_events::{BuildId, Event, EventSink, Journal, JournalReader};
 
@@ -155,8 +156,149 @@ fn main() {
     );
 
     let _ = std::fs::remove_dir_all(&dir);
+
+    a2_sampled_verify_demo(toolchain_fingerprint);
     println!();
     println!("HM-61 demo complete — exit 0");
+}
+
+/// A2 — the sampled byte-identical verify, plumbed through the action via
+/// the real `DirCompileCacheOutput` store (filesystem I/O through
+/// `hbr-fs::write_atomic`) and an injectable `CompileCacheFreshFn`
+/// fresh-compile closure (the real `ToolDriver` on macOS; a fake here).
+/// Three scenarios over a real journal: a verified hit, a sampled mismatch
+/// (Fallback journaled + the blob overwritten), and a miss.
+fn a2_sampled_verify_demo(toolchain_fingerprint: &str) {
+    println!();
+    println!("A2 — sampled byte-identical verify (plumbed through the action):");
+    let store_dir = store_dir();
+    let cas_path = store_dir.join("llvmcas").join(toolchain_fingerprint);
+    let output = DirCompileCacheOutput::new(&cas_path).expect("the store opens");
+    let key = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+
+    // Seed the store with a cached compile output (a prior compile wrote it).
+    output
+        .write(key, b"object-bytes-v1")
+        .expect("the cached output is written");
+
+    let a2_dir = journal_dir();
+    let a2_build_id = BuildId::now();
+    let a2_journal = Journal::open(&a2_dir, &a2_build_id).expect("journal opens");
+
+    // Scenario 1 — a verified hit: the fresh compile returns the SAME bytes
+    // as the cached output, so the verify is `Verified` (no Fallback).
+    let verified = compile_cache_lookup(
+        &output,
+        &a2_journal,
+        &CompileCacheVerifyPolicy::all(),
+        "act-app-verified",
+        key,
+        &fresh_returning(b"object-bytes-v1"),
+    )
+    .expect("verified lookup resolves");
+    let CompileCacheLookupOutcome::Hit {
+        sampled, verified, ..
+    } = verified
+    else {
+        panic!("expected a hit");
+    };
+    println!(
+        "  scenario 1 (verified hit):   sampled={sampled}, verified={verified} — cached bytes byte-identical to a fresh compile"
+    );
+    assert!(sampled && verified, "the verified hit samples and verifies");
+
+    // Scenario 2 — a sampled mismatch: the fresh compile returns DIFFERENT
+    // bytes; the cached blob is overwritten and an `Event::Fallback` is
+    // journaled.
+    let mismatched = compile_cache_lookup(
+        &output,
+        &a2_journal,
+        &CompileCacheVerifyPolicy::all(),
+        "act-app-mismatch",
+        key,
+        &fresh_returning(b"object-bytes-v2"),
+    )
+    .expect("mismatch lookup resolves");
+    let CompileCacheLookupOutcome::Hit {
+        bytes,
+        sampled,
+        verified,
+    } = mismatched
+    else {
+        panic!("expected a hit");
+    };
+    println!(
+        "  scenario 2 (sampled mismatch): sampled={sampled}, verified={verified} — fresh bytes replace the divergent cached blob"
+    );
+    assert!(
+        sampled && !verified,
+        "the mismatch samples and does not verify"
+    );
+    assert_eq!(bytes, b"object-bytes-v2", "the fresh bytes are the outcome");
+    assert_eq!(
+        output.read(key).expect("the store reads"),
+        Some(b"object-bytes-v2".to_vec()),
+        "the divergent blob was overwritten"
+    );
+
+    // Scenario 3 — a miss: the store holds no key, so the fresh compile runs
+    // and its bytes are written.
+    let miss_key = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0";
+    let missed = compile_cache_lookup(
+        &output,
+        &a2_journal,
+        &CompileCacheVerifyPolicy::all(),
+        "act-app-miss",
+        miss_key,
+        &fresh_returning(b"object-bytes-fresh"),
+    )
+    .expect("miss lookup resolves");
+    let CompileCacheLookupOutcome::Miss { bytes } = missed else {
+        panic!("expected a miss");
+    };
+    println!("  scenario 3 (miss):            fresh compile ran, bytes cached for the next hit");
+    assert_eq!(bytes, b"object-bytes-fresh");
+    assert_eq!(
+        output.read(miss_key).expect("the store reads"),
+        Some(b"object-bytes-fresh".to_vec()),
+        "the fresh output was cached"
+    );
+    drop(a2_journal);
+
+    let a2_path = journal_path(&a2_dir, &a2_build_id);
+    let a2_entries = JournalReader::read_all(&a2_path).expect("journal reads back");
+    let a2_fallbacks = a2_entries
+        .iter()
+        .filter(|e| matches!(e.event, Event::Fallback { .. }))
+        .count();
+    println!(
+        "  journaled to {}: {a2_fallbacks} Fallback (the A2 sampled mismatch)",
+        a2_path.display()
+    );
+    assert_eq!(
+        a2_fallbacks, 1,
+        "exactly the mismatch Fallback is journaled"
+    );
+
+    let _ = std::fs::remove_dir_all(&a2_dir);
+    let _ = std::fs::remove_dir_all(&store_dir);
+}
+
+/// A fresh compile-cache store dir for the A2 demo.
+fn store_dir() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "hobereau-llvm-cas-demo-store-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+/// A fake fresh-compile closure returning `bytes` (the real `ToolDriver`
+/// edge on macOS; a fake here — the ADR-0023 §2 "real noun, T2 evidence"
+/// posture).
+fn fresh_returning(bytes: &'static [u8]) -> CompileCacheFreshFn {
+    std::sync::Arc::new(move || Ok(bytes.to_vec()))
 }
 
 /// A fresh journal dir for the demo.
