@@ -22,6 +22,9 @@ tracing-subscriber = { workspace = true }
 [dev-dependencies]
 criterion = { workspace = true }
 hbr-fixtures = { path = "../hbr-fixtures" }
+# proptest is named by HM-64 itself (A1: "property test" — the critical
+# path property runs random DAG journals against the exhaustive reference).
+proptest = { workspace = true }
 
 [[bench]]
 name = "events"
