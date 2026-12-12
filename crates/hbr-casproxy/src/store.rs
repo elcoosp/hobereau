@@ -13,7 +13,7 @@
 
 use std::path::Path;
 
-use hbr_cas::{ActionCache, ActionKey, CasStore, Domain, KeyBuilder, OutputManifest};
+use hbr_cas::{ActionCache, ActionKey, CasStore, Domain, Get, KeyBuilder, OutputManifest};
 use hbr_fs::Digest;
 
 use crate::error::{CasproxyError, CasproxyResult};
@@ -23,6 +23,47 @@ use crate::proto::{
     validate_action_key, validate_cas_digest,
 };
 
+/// The byte-budget the proxy enforces on its content store (HM-62 A4:
+/// "GC and quota apply"). `max_bytes` is the hard ceiling on the content
+/// store's total blob bytes; a `Put`/`Save` that would push the store over
+/// the ceiling first reclaims space via [`Casproxy::gc`], then — if the
+/// admission still exceeds the ceiling — is rejected with
+/// [`CasproxyError::QuotaExceeded`] (`HBR-2004`). A `max_bytes` of `0`
+/// means unlimited: the A1 default, no admission check, the proxy accepts
+/// every put the store can hold (the A1 behavior is preserved bit-for-bit
+/// when no quota is set).
+///
+/// The ceiling bounds the proxy's content store only — the `ActionCache`
+/// manifests are small and never quota-gated (a manifest is the reachability
+/// root the GC marks, so evicting one to meet a byte budget would orphan the
+/// blob it points at; the proxy refuses a put instead, never silently
+/// evicting a still-referenced entry).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Quota {
+    /// The hard byte ceiling on the proxy's content store. `0` = unlimited.
+    pub max_bytes: u64,
+}
+
+impl Quota {
+    /// An unlimited quota (the A1 default: no admission check).
+    #[must_use]
+    pub const fn unlimited() -> Self {
+        Self { max_bytes: 0 }
+    }
+
+    /// A quota with the given byte ceiling.
+    #[must_use]
+    pub const fn bytes(max_bytes: u64) -> Self {
+        Self { max_bytes }
+    }
+
+    /// `true` when the quota is unlimited (no admission check runs).
+    #[must_use]
+    pub const fn is_unlimited(&self) -> bool {
+        self.max_bytes == 0
+    }
+}
+
 /// The store-backed handler. Holds the two real `hbr-cas` halves the proxy
 /// fronts (HM-10; ADR-0024 §"Decision" 2).
 #[derive(Debug)]
@@ -31,17 +72,38 @@ pub struct Casproxy {
     action_cache: ActionCache,
     /// The content-addressed blob store (`CASDBService`).
     cas_store: CasStore,
+    /// The byte-budget the proxy enforces on `cas_store` (HM-62 A4). The
+    /// A1 default is [`Quota::unlimited`]: no admission check.
+    quota: Quota,
 }
 
 impl Casproxy {
     /// Opens the proxy over the two real `hbr-cas` stores rooted at
     /// `cache_dir` (the same root `hobereau` uses for its own cache, so the
-    /// proxy shares the store rather than duplicating it — ADR-0024 §2).
+    /// proxy shares the store rather than duplicating it — ADR-0024 §2),
+    /// with no storage quota (the A1 default: every put the store can hold
+    /// is admitted).
     ///
     /// # Errors
     ///
     /// [`CasproxyError::StoreFailed`] when either store cannot be opened.
     pub fn open(cache_dir: &Path) -> CasproxyResult<Self> {
+        Self::open_with_quota(cache_dir, Quota::unlimited())
+    }
+
+    /// Opens the proxy over the two real `hbr-cas` stores rooted at
+    /// `cache_dir`, enforcing `quota` on every `Put`/`Save` (HM-62 A4:
+    /// "GC and quota apply"). A `Put`/`Save` whose admission would push the
+    /// content store over `quota.max_bytes` first reclaims unreachable
+    /// space via [`Casproxy::gc`], then — if still over — is rejected with
+    /// [`CasproxyError::QuotaExceeded`] (`HBR-2004`); the rejected blob is
+    /// never stored. [`Quota::unlimited`] reproduces [`Casproxy::open`]
+    /// bit-for-bit.
+    ///
+    /// # Errors
+    ///
+    /// [`CasproxyError::StoreFailed`] when either store cannot be opened.
+    pub fn open_with_quota(cache_dir: &Path, quota: Quota) -> CasproxyResult<Self> {
         let action_cache =
             ActionCache::open(cache_dir).map_err(|e| CasproxyError::StoreFailed {
                 detail: e.to_string(),
@@ -52,7 +114,24 @@ impl Casproxy {
         Ok(Casproxy {
             action_cache,
             cas_store,
+            quota,
         })
+    }
+
+    /// Replaces the proxy's storage quota (HM-62 A4) and returns `self`
+    /// for chaining. A builder over an already-opened proxy; the
+    /// `hobereau cas gc` one-shot and the daemon's `--quota` flag both
+    /// route through this.
+    #[must_use]
+    pub fn with_quota(mut self, quota: Quota) -> Self {
+        self.quota = quota;
+        self
+    }
+
+    /// The storage quota the proxy enforces (HM-62 A4).
+    #[must_use]
+    pub fn quota(&self) -> Quota {
+        self.quota
     }
 
     /// The action cache the proxy fronts (for inspection / the CLI).
@@ -67,16 +146,56 @@ impl Casproxy {
         &self.cas_store
     }
 
+    /// Mark-sweep garbage collection over the proxy's content store (HM-62
+    /// A4: "GC ... apply"). Every content blob referenced by a manifest in
+    /// the real `ActionCache` — the `KeyValueDB` entries AND the CAS-digest
+    /// side index the proxy records — is marked reachable; every unmarked
+    /// content blob is swept through the real
+    /// [`CasStore::mark_sweep_content`] (HM-10's advisory-locked GC). The
+    /// proxy's storage IS the `hbr-cas` store, so the store's GC applies to
+    /// it directly (A4's first clause); this method is the proxy's
+    /// reachability root — it tells the store which blobs are still live.
+    ///
+    /// Over-marking is safe (a blob referenced by any action-cache manifest
+    /// is kept, whether the proxy or the pipeline wrote the manifest);
+    /// under-marking would orphan data, so the walk reads every manifest
+    /// file rather than a proxy-private subset. A blob written by a `Put`
+    /// that crashed after `put_content` but before the index manifest
+    /// landed is the orphan this reclaims.
+    ///
+    /// # Errors
+    ///
+    /// [`CasproxyError::StoreFailed`] (`HBR-2003`) when the action-cache
+    /// walk or the store sweep fails.
+    pub fn gc(&self) -> CasproxyResult<hbr_cas::SweepReport> {
+        let reachable = self.reachable_content_digests()?;
+        self.cas_store
+            .mark_sweep_content(&reachable)
+            .map_err(|e| CasproxyError::StoreFailed {
+                detail: e.to_string(),
+            })
+    }
+
     /// Handles one typed request against the real stores. This is the
     /// sans-IO decision core: it validates the version and the frame
     /// shape, dispatches to the real store, and returns the typed
     /// response. The real gRPC framing over a Unix socket is the T3 seam.
     ///
+    /// When a storage [`Quota`] is set (HM-62 A4), every `Put`/`Save` is
+    /// admitted through an internal byte-budget gate: a put that would
+    /// push the content store over the ceiling first reclaims space via
+    /// [`Casproxy::gc`], then — if still over — is refused with
+    /// [`CasproxyError::QuotaExceeded`] (`HBR-2004`); the rejected blob is
+    /// never stored. An unlimited quota (the A1 default) skips admission,
+    /// preserving A1 behavior bit-for-bit.
+    ///
     /// # Errors
     ///
     /// [`CasproxyError::VersionUnknown`] for an unknown protocol version
     /// (HM-62 A1); [`CasproxyError::FrameMalformed`] for a bad key or
-    /// digest; [`CasproxyError::StoreFailed`] when the store fails.
+    /// digest; [`CasproxyError::StoreFailed`] when the store fails;
+    /// [`CasproxyError::QuotaExceeded`] when a put cannot be admitted under
+    /// the storage quota (HM-62 A4).
     pub fn handle(&self, request: &Request) -> CasproxyResult<Response> {
         match request {
             Request::SetSession(_) => Ok(Response::SetSession(SetSessionResponse { ok: true })),
@@ -183,6 +302,13 @@ impl Casproxy {
                 detail: "Put requires a blob_hex".to_owned(),
             })?;
         let bytes = decode_hex(blob_hex)?;
+        // HM-62 A4: quota admission. A re-put of an already-stored blob adds
+        // nothing (put_content is idempotent), so it bypasses the ceiling;
+        // a new blob is admitted through the quota gate, which may reclaim
+        // unreachable space via gc first.
+        if !self.blob_already_stored(&bytes)? {
+            self.admit_under_quota(bytes.len() as u64)?;
+        }
         let content_digest =
             self.cas_store
                 .put_content(&bytes)
@@ -240,6 +366,10 @@ impl Casproxy {
                 detail: "Save requires a blob_hex".to_owned(),
             })?;
         let bytes = decode_hex(blob_hex)?;
+        // HM-62 A4: quota admission (same gate as Put — see handle_put).
+        if !self.blob_already_stored(&bytes)? {
+            self.admit_under_quota(bytes.len() as u64)?;
+        }
         let content_digest =
             self.cas_store
                 .put_content(&bytes)
@@ -248,6 +378,127 @@ impl Casproxy {
                 })?;
         self.record_cas_mapping(&req.digest, &content_digest, &[], kind)?;
         Ok(Response::Put(PutResponse { stored: true }))
+    }
+
+    /// `true` when `bytes` are already stored as a content blob (the
+    /// `put_content` digest of `bytes` hits the store). A re-put is
+    /// idempotent and adds zero bytes, so the quota gate bypasses it
+    /// (HM-62 A4: never refuse a put whose blob is already admitted).
+    fn blob_already_stored(&self, bytes: &[u8]) -> CasproxyResult<bool> {
+        let digest = Digest::of_bytes(bytes);
+        Ok(matches!(
+            self.cas_store.get_content(&digest).map_err(|e| {
+                CasproxyError::StoreFailed {
+                    detail: e.to_string(),
+                }
+            })?,
+            Get::Hit(_)
+        ))
+    }
+
+    /// The HM-62 A4 quota admission gate. A `Put`/`Save` of `incoming_bytes`
+    /// is admitted when the projected store size fits under the ceiling; if
+    /// it would overflow, the proxy first reclaims unreachable space via
+    /// [`Casproxy::gc`], then re-checks. A put that still cannot fit is
+    /// refused with [`CasproxyError::QuotaExceeded`] — never silently
+    /// dropped, never evicting a still-referenced blob. An unlimited quota
+    /// ([`Quota::unlimited`], the A1 default) admits everything.
+    fn admit_under_quota(&self, incoming_bytes: u64) -> CasproxyResult<()> {
+        if self.quota.is_unlimited() {
+            return Ok(());
+        }
+        let ceiling = self.quota.max_bytes;
+        let stats = self.store_stats()?;
+        if stats.bytes.saturating_add(incoming_bytes) <= ceiling {
+            return Ok(());
+        }
+        // Over the ceiling — reclaim unreachable space, then re-check. The
+        // gc walk's over-marking guarantee means only true orphans (a Put
+        // that crashed before its index manifest landed) are reclaimed.
+        self.gc()?;
+        let stats = self.store_stats()?;
+        let projected = stats.bytes.saturating_add(incoming_bytes);
+        if projected <= ceiling {
+            Ok(())
+        } else {
+            Err(CasproxyError::QuotaExceeded {
+                max_bytes: ceiling,
+                projected_bytes: projected,
+            })
+        }
+    }
+
+    /// The content store's totals, surfaced as a store failure on IO error.
+    fn store_stats(&self) -> CasproxyResult<hbr_cas::CasStats> {
+        self.cas_store
+            .stats()
+            .map_err(|e| CasproxyError::StoreFailed {
+                detail: e.to_string(),
+            })
+    }
+
+    /// Every content [`Digest`] referenced by a manifest in the real
+    /// `ActionCache` — the reachability root the GC marks (HM-62 A4). The
+    /// proxy fronts the shared action cache, so the walk reads every
+    /// manifest file under `<ac/v1>/<2-hex>/<64-hex>` (the layout
+    /// [`ActionCache`] owns), deserializes each as an [`OutputManifest`],
+    /// and collects every entry's digest. A file that is not a valid
+    /// manifest (a future schema, a half-written temp) is skipped, never
+    /// fatal — over-marking is safe, under-marking orphans data.
+    fn reachable_content_digests(&self) -> CasproxyResult<Vec<Digest>> {
+        let root = self.action_cache.root();
+        let mut digests = Vec::new();
+        let buckets = match std::fs::read_dir(root) {
+            Ok(it) => it,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(digests),
+            Err(e) => {
+                return Err(CasproxyError::StoreFailed {
+                    detail: e.to_string(),
+                });
+            }
+        };
+        for bucket in buckets {
+            let bucket = bucket.map_err(|e| CasproxyError::StoreFailed {
+                detail: e.to_string(),
+            })?;
+            let Ok(ft) = bucket.file_type() else {
+                continue;
+            };
+            if !ft.is_dir() {
+                continue;
+            }
+            for manifest in
+                std::fs::read_dir(bucket.path()).map_err(|e| CasproxyError::StoreFailed {
+                    detail: e.to_string(),
+                })?
+            {
+                let manifest = manifest.map_err(|e| CasproxyError::StoreFailed {
+                    detail: e.to_string(),
+                })?;
+                let Ok(ft) = manifest.file_type() else {
+                    continue;
+                };
+                if !ft.is_file() {
+                    continue;
+                }
+                let bytes = match std::fs::read(manifest.path()) {
+                    Ok(b) => b,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(e) => {
+                        return Err(CasproxyError::StoreFailed {
+                            detail: e.to_string(),
+                        });
+                    }
+                };
+                let Some(parsed) = serde_json::from_slice::<OutputManifest>(&bytes).ok() else {
+                    continue;
+                };
+                for entry in parsed.entries() {
+                    digests.push(entry.digest);
+                }
+            }
+        }
+        Ok(digests)
     }
 
     /// Builds the `ActionKey` the action cache addresses from the
