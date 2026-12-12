@@ -375,6 +375,13 @@ message = "cache dir is not writable: {path}"
 remediation = "create the cache directory or point HBR_CACHE_DIR at a writable location"
 
 [[diag]]
+code = "HBR-0314"
+name = "sdk_unresolved"
+crate = "hbr-toolchain"
+message = "SDKROOT=auto resolved no SDK for {platform} under {developer_dir}"
+remediation = "install the platform's SDK (Xcode carries every Apple platform) or pin the SDK root explicitly instead of SDKROOT=auto"
+
+[[diag]]
 code = "HBR-0401"
 name = "manifest_invalid"
 crate = "hbr-model"
@@ -1734,13 +1741,6 @@ crate = "hbr-casproxy"
 message = "the proxy refused a put over the quota: {projected_bytes}/{max_bytes} bytes"
 remediation = "raise the proxy quota, run `hobereau cas gc` to reclaim unreachable content, or stop submitting new content; the proxy never silently drops a put it cannot admit"
 
-[[diag]]
-code = "HBR-2801"
-name = "script_denied"
-crate = "hbr-trust"
-message = "script {phase} is denied by default; set {setting} to a permissive mode to enable it"
-remediation = "set scripts.mode = \"declared\" in hobereau.toml to run scripts sandboxed with their declared inputs and outputs, or scripts.mode = \"trusted\" to allowlist individual scripts by digest; deny stays the fail-closed default"
-
 # Note (HM-65): the milestone front matter allocates hbr-bench the
 # "HBR-27xx" block for the performance-claims diagnostics (A1: an
 # unbacked claim fails the docs check; A2: a regressed hot path fails
@@ -1795,6 +1795,14 @@ name = "runner_unavailable"
 crate = "hbr-bench"
 message = "measurement runner unavailable: {tool}: {detail}"
 remediation = "run the gate on Linux CI where the deterministic measurement runner is installed, or install the tool locally; this host never fabricates a stand-in measurement"
+
+[[diag]]
+code = "HBR-2801"
+name = "script_denied"
+crate = "hbr-trust"
+message = "script {phase} is denied by default; set {setting} to a permissive mode to enable it"
+remediation = "set scripts.mode = \"declared\" in hobereau.toml to run scripts sandboxed with their declared inputs and outputs, or scripts.mode = \"trusted\" to allowlist individual scripts by digest; deny stays the fail-closed default"
+
 
 [[diag]]
 code = "HBR-2802"
@@ -1919,6 +1927,27 @@ name = "macro_package_untrusted"
 crate = "hbr-compile"
 message = "macro package {package} is not trusted"
 remediation = "add the package name to the [macros] trusted list in hobereau.toml; macro targets are deny-by-default and fail closed without the trust setting"
+
+[[diag]]
+code = "HBR-3201"
+name = "platform_arch_unsupported"
+crate = "hbr-model"
+message = "the {arch} architecture is not supported on {platform}: {detail}"
+remediation = "pick an architecture the destination admits (see SUPPORTED archs per platform) or drop the arch from ARCHS; unsupported combinations refuse typed, never as a late link failure"
+
+[[diag]]
+code = "HBR-3202"
+name = "destination_environment_unsupported"
+crate = "hbr-model"
+message = "destination environment is unsupported: {detail}"
+remediation = "use an environment the platform admits (macOS and Catalyst have no simulator; watchOS/visionOS/iOS/tvOS carry device and simulator)"
+
+[[diag]]
+code = "HBR-3203"
+name = "unknown_arch"
+crate = "hbr-model"
+message = "unknown architecture: {detail}"
+remediation = "use one of arm64, arm64e, x86_64 or arm64_32; unknown architectures fail closed, never a silent skip"
 
 # Data-driven crate-to-range ownership (HM-06 A3): validation reads the
 # crate-to-block table from this registry, never from hard-coded Rust.
@@ -2110,3 +2139,16 @@ last = "HBR-2099"
 crate = "hbr-bench"
 first = "HBR-2701"
 last = "HBR-2799"
+
+# Note (HM-66): the milestone front matter allocates hbr-model the
+# "HBR-03xx+04xx" blocks. Both are v1-heritage and already fragmented
+# (hbr-fixtures owns 0301..0304, hbr-toolchain 0305..0399, the pbxproj
+# codes sit inside 0405..0408 and 0420..0499) — the model's contiguous
+# 04xx space is exhausted, so the platform-model diagnostics allocate the
+# new block 3201..3299 here, following the second-block precedent HM-35
+# (3001..3099) and HM-44 (3101..3199) set. Append-only: nothing renumbered
+# or reused.
+[[block]]
+crate = "hbr-model"
+first = "HBR-3201"
+last = "HBR-3299"
