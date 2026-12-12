@@ -32,6 +32,9 @@ tempfile = "3"
 # example demonstrates the cross-crate HM-58 fast paths. First-party path dep,
 # no new transitive crates (its deps already build the daemon).
 hbr-graph = { path = "../hbr-graph" }
+# hbr-bench (HM-65) is the ledger engine the A4 budgets check reads
+# through; first-party workspace path dep.
+hbr-bench = { path = "../hbr-bench" }
 
 [[bin]]
 name = "hobereaud"

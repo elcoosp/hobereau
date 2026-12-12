@@ -590,6 +590,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
+name = "hbr-bench"
+version = "0.1.0"
+dependencies = [
+ "hbr-cas",
+ "hbr-diag",
+ "hbr-fs",
+ "hbr-pbxproj",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "hbr-bundle"
 version = "0.1.0"
 dependencies = [
@@ -687,6 +701,7 @@ name = "hbr-daemon"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "hbr-bench",
  "hbr-diag",
  "hbr-events",
  "hbr-exec",
@@ -1897,6 +1912,7 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "hbr-bench",
  "hbr-compile",
  "hbr-diag",
  "hbr-exec",

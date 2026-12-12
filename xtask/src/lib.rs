@@ -41,6 +41,7 @@
 //!   registry).
 
 pub mod argv_oracle;
+pub mod bench;
 pub mod corpus;
 pub mod docs_check;
 pub mod error;

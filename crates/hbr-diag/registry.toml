@@ -1741,6 +1741,61 @@ crate = "hbr-trust"
 message = "script {phase} is denied by default; set {setting} to a permissive mode to enable it"
 remediation = "set scripts.mode = \"declared\" in hobereau.toml to run scripts sandboxed with their declared inputs and outputs, or scripts.mode = \"trusted\" to allowlist individual scripts by digest; deny stays the fail-closed default"
 
+# Note (HM-65): the milestone front matter allocates hbr-bench the
+# "HBR-27xx" block for the performance-claims diagnostics (A1: an
+# unbacked claim fails the docs check; A2: a regressed hot path fails
+# the gate; A3: an unstamped hardware row is never recorded; A4: an
+# unscripted scenario is not a claim). Append-only: nothing renumbered
+# or reused.
+[[diag]]
+code = "HBR-2701"
+name = "ledger_invalid"
+crate = "hbr-bench"
+message = "bench ledger invalid at {path}: {detail}"
+remediation = "check that the ledger is newline-delimited JSON with one bench-ledger-v1 row per line; repair or truncate the damaged line, never rewrite recorded rows"
+
+[[diag]]
+code = "HBR-2702"
+name = "claim_unbacked"
+crate = "hbr-bench"
+message = "claim is not backed by a script and a ledger row: {claim}: {detail}"
+remediation = "record the measurement first (run the script named in the claim and append its ledger row), then cite both in the CLAIMS row; delete the claim if the number is not reproducible"
+
+[[diag]]
+code = "HBR-2703"
+name = "scenario_unscripted"
+crate = "hbr-bench"
+message = "scenario is not scripted: {scenario} at {path}: {detail}"
+remediation = "add the checked-in script under tools/bench/scenarios (one script per scenario) or drop the scenario from the matrix; a scenario that cannot be replayed from a clean checkout is not a claim"
+
+[[diag]]
+code = "HBR-2704"
+name = "stamp_missing"
+crate = "hbr-bench"
+message = "hardware row is missing a stamp: {claim} lacks {field}"
+remediation = "record the machine, OS, Xcode and toolchain stamps on every hardware row (hbr_bench::stamp::MachineStamp::probe); a number without a machine identity is not a claim"
+
+[[diag]]
+code = "HBR-2705"
+name = "baseline_missing"
+crate = "hbr-bench"
+message = "instruction baseline is missing an entry for {path}"
+remediation = "run `cargo xtask bench gate --update-baseline` on a clean checkout of the main commit and commit the refreshed bench/baselines file; the gate never invents a baseline"
+
+[[diag]]
+code = "HBR-2706"
+name = "instruction_regression"
+crate = "hbr-bench"
+message = "instruction count regressed: {path} {observed} vs baseline {baseline} (+{delta_pct:.1}% > {threshold_pct:.1}% threshold)"
+remediation = "profile the regression against the baseline commit before merging; if the toolchain changed, re-baseline on the clean main commit with `cargo xtask bench gate --update-baseline` and record the bump"
+
+[[diag]]
+code = "HBR-2707"
+name = "runner_unavailable"
+crate = "hbr-bench"
+message = "measurement runner unavailable: {tool}: {detail}"
+remediation = "run the gate on Linux CI where the deterministic measurement runner is installed, or install the tool locally; this host never fabricates a stand-in measurement"
+
 [[diag]]
 code = "HBR-2802"
 name = "script_violation"
@@ -2045,3 +2100,13 @@ last = "HBR-1899"
 crate = "hbr-casproxy"
 first = "HBR-2001"
 last = "HBR-2099"
+
+# Note (HM-65): the milestone front matter allocates hbr-bench the
+# "HBR-27xx" block for the performance-claims diagnostics (the bench
+# ledger, the CLAIMS backing check, the instruction-count gate, the
+# machine stamps, the scenario matrix). Append-only: nothing renumbered
+# or reused.
+[[block]]
+crate = "hbr-bench"
+first = "HBR-2701"
+last = "HBR-2799"

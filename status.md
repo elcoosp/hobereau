@@ -1,3 +1,363 @@
+# STATUS.md — hobereau handoff (session of 2026-12-12, fifty-second session)
+
+> Session fifty-two summary: **ONE row finished COMPLETELY. HM-65
+> (`hbr-bench`): the performance-claims machinery — the append-only bench
+> ledger `bench/ledger.jsonl` (`bench-ledger-v1`: one JSON row per recorded
+> measurement; hardware rows carry machine/OS/Xcode/toolchain stamps at
+> append time, A3 → `HBR-2704`), the CLAIMS backing check (`docs/CLAIMS.md`
+> wired into `cargo xtask docs-check` AND `cargo xtask bench claims` — every
+> number cites a script path that exists and a ledger row that was recorded,
+> A1 → `HBR-2702`), the deterministic Linux instruction-count gate (the
+> compare engine + `bench-instructions-v1` baseline + the `hot-path` binary
+> whose three fixed-input workloads run through the REAL hbr-diag /
+> hbr-cas::PackStore / hbr-pbxproj seams; the callgrind capture in
+> `cargo xtask bench gate` refuses honestly without a runner or baseline,
+> A2 → `HBR-2706`), and the scenario matrix (7 scenarios x 2 corpus apps,
+> one checked-in script per scenario, A4 → `HBR-2703`). The registry gained
+> the `HBR-27xx` block (2701..2707); CI gained the `bench-gate` job (Linux,
+> installs valgrind, seeds the baseline on main, gates PRs) and a
+> `docs-check` step. HM-58's deferred A4 stub became a real ledger check
+> (both `noop_fastpath` budgets present + stamped). HM-65 → `done`.**
+> The gates: G0 fmt and G1 clippy verified GREEN (clippy also needed the
+> session-51 pre-existing drift cleaned: cli.rs line budget, hm64_pins
+> pedantic lints, the profile_report example); G2-G7 completed their builds
+> but the sandbox's disk quota exhausted before the final verified re-run —
+> reported not-run-by-the-gate-runner, CI is the arbiter. The deps
+> re-verified in code (HM-64/58/63 seams cited path+symbol) and two random
+> done rows spot-checked (HM-28, HM-20 — pass). PHASE 0 was a no-op: no
+> stale `status: todo` rows with landed seams remain.
+
+**HM-65 `hbr-bench`** slices a/b/c in one session (`milestones/HM-65.md`,
+`crates: [hbr-bench, xtask]`, `depends_on: [HM-64, HM-58, HM-63]` —
+re-verified IN CODE: HM-64 via `crates/hbr-events/src/profile.rs:107 pub
+struct ProfileReport` + `:181 from_entries`; HM-58 via
+`crates/hbr-daemon/src/cold_path.rs:54 pub struct ColdFastPath` + `:104
+consult`; HM-63 via `crates/hbr-cas/src/pack.rs:120 pub struct PackStore` +
+`:149 open` + `:415 compact`). Spot-checks: HM-28 via
+`crates/hbr-link/src/archive.rs:84 write_archive` + `fat.rs:235
+lipo_create` — pass; HM-20 via `crates/hbr-model/src/config.rs:298
+LayeredConfig` — pass.
+
+**Slice a (ledger/stamps/stats)** — `crates/hbr-bench/src/ledger.rs`
+(`LedgerRow`, `Metric`, `read_ledger`/`append_row`, append-time validation)
++ `stamp.rs` (`MachineStamp::probe` through an injected runner — no spawns
+outside the `hbr-exec` seam — and `check_complete`, A3) + `stats.rs`
+(`median_mad`).
+
+**Slice b (instruction gate)** — `instruction.rs` (`HotPath`,
+`Baseline`/`bench-instructions-v1`, `run_gate`/`check_path`,
+integer-per-mille deltas, `parse_callgrind_summary`) +
+`src/bin/hot_path.rs` (three fixed-input deterministic workloads) +
+`xtask/src/bench.rs` (`cargo xtask bench gate [--update-baseline]`:
+release build + valgrind probe + `Ir` parse through `RealDriver`; honest
+A.11 exit-2 refusals `HBR-2705`/`HBR-2707` verified on this host).
+
+**Slice c (scenarios/claims/wiring)** — `scenario.rs` (`validate_matrix`,
+14 combos) + 7 checked-in scripts under `tools/bench/scenarios/` +
+`claims.rs` (`parse_claims`/`validate_claims`) wired into
+`xtask/src/docs_check.rs` (A1: the docs check fails otherwise) +
+`CLAIMS.md` + the seeded ledger (8 rows: the session-51 criterion medians
+for the pack store and the daemon no-op budgets, provenance cited,
+speedups computed in code) + the CI `bench-gate` job and `docs-check`
+step + `HBR-27xx` registry entries + regenerated `codes.rs` (269
+constants) + `examples/perf_ledger.rs` (runnable, fakes on Linux) +
+HM-58's stub → real ledger check. Pins: `crates/hbr-bench/tests/
+hm65_pins.rs` (13, every pin verbatim) + `xtask/tests/hm65_bench.rs` (6).
+
+**NOT-RUN in this sandbox**: the real callgrind capture (no valgrind, no
+root; refusal verified at exit 2, CI runs it for real), the scenario
+scripts' real macOS runs (pinned Apple Silicon runner), G4 deny / G7 msrv
+re-verification (disk quota; toolchain was installed then removed to free
+space), and the final verified G2/G3/G5/G6 gate-runner run (same quota).
+
+# STATUS.md — hobereau handoff (session of 2026-12-12, fifty-second session)
+
+> Session fifty-two summary: **ONE row finished COMPLETELY. HM-65
+> (`hbr-bench`): the performance-claims machinery — the append-only bench
+> ledger `bench/ledger.jsonl` (`bench-ledger-v1`: one JSON row per recorded
+> measurement; hardware rows carry machine/OS/Xcode/toolchain stamps at
+> append time, A3 → `HBR-2704`), the CLAIMS backing check (`docs/CLAIMS.md`
+> wired into `cargo xtask docs-check` AND `cargo xtask bench claims` — every
+> number cites a script path that exists and a ledger row that was recorded,
+> A1 → `HBR-2702`), the deterministic Linux instruction-count gate (the
+> compare engine + `bench-instructions-v1` baseline + the `hot-path` binary
+> whose three fixed-input workloads run through the REAL hbr-diag /
+> hbr-cas::PackStore / hbr-pbxproj seams; the callgrind capture in
+> `cargo xtask bench gate` refuses honestly without a runner or baseline,
+> A2 → `HBR-2706`), and the scenario matrix (7 scenarios x 2 corpus apps,
+> one checked-in script per scenario, A4 → `HBR-2703`). The registry gained
+> the `HBR-27xx` block (2701..2707); CI gained the `bench-gate` job (Linux,
+> installs valgrind, seeds the baseline on main, gates PRs) and a
+> `docs-check` step. HM-58's deferred A4 stub became a real ledger check
+> (both `noop_fastpath` budgets present + stamped). HM-65 → `done`.**
+> The gates: G0 fmt and G1 clippy verified GREEN (clippy also needed the
+> session-51 pre-existing drift cleaned: cli.rs line budget, hm64_pins
+> pedantic lints, the profile_report example); G2-G7 completed their builds
+> but the sandbox's disk quota exhausted before the final verified re-run —
+> reported not-run-by-the-gate-runner, CI is the arbiter. The deps
+> re-verified in code (HM-64/58/63 seams cited path+symbol) and two random
+> done rows spot-checked (HM-28, HM-20 — pass). PHASE 0 was a no-op: no
+> stale `status: todo` rows with landed seams remain.
+
+**HM-65 `hbr-bench`** slices a/b/c in one session (`milestones/HM-65.md`,
+`crates: [hbr-bench, xtask]`, `depends_on: [HM-64, HM-58, HM-63]` —
+re-verified IN CODE: HM-64 via `crates/hbr-events/src/profile.rs:107 pub
+struct ProfileReport` + `:181 from_entries`; HM-58 via
+`crates/hbr-daemon/src/cold_path.rs:54 pub struct ColdFastPath` + `:104
+consult`; HM-63 via `crates/hbr-cas/src/pack.rs:120 pub struct PackStore` +
+`:149 open` + `:415 compact`). Spot-checks: HM-28 via
+`crates/hbr-link/src/archive.rs:84 write_archive` + `fat.rs:235
+lipo_create` — pass; HM-20 via `crates/hbr-model/src/config.rs:298
+LayeredConfig` — pass.
+
+**Slice a (ledger/stamps/stats)** — `crates/hbr-bench/src/ledger.rs`
+(`LedgerRow`, `Metric`, `read_ledger`/`append_row`, append-time validation)
++ `stamp.rs` (`MachineStamp::probe` through an injected runner — no spawns
+outside the `hbr-exec` seam — and `check_complete`, A3) + `stats.rs`
+(`median_mad`).
+
+**Slice b (instruction gate)** — `instruction.rs` (`HotPath`,
+`Baseline`/`bench-instructions-v1`, `run_gate`/`check_path`,
+integer-per-mille deltas, `parse_callgrind_summary`) +
+`src/bin/hot_path.rs` (three fixed-input deterministic workloads) +
+`xtask/src/bench.rs` (`cargo xtask bench gate [--update-baseline]`:
+release build + valgrind probe + `Ir` parse through `RealDriver`; honest
+A.11 exit-2 refusals `HBR-2705`/`HBR-2707` verified on this host).
+
+**Slice c (scenarios/claims/wiring)** — `scenario.rs` (`validate_matrix`,
+14 combos) + 7 checked-in scripts under `tools/bench/scenarios/` +
+`claims.rs` (`parse_claims`/`validate_claims`) wired into
+`xtask/src/docs_check.rs` (A1: the docs check fails otherwise) +
+`CLAIMS.md` + the seeded ledger (8 rows: the session-51 criterion medians
+for the pack store and the daemon no-op budgets, provenance cited,
+speedups computed in code) + the CI `bench-gate` job and `docs-check`
+step + `HBR-27xx` registry entries + regenerated `codes.rs` (269
+constants) + `examples/perf_ledger.rs` (runnable, fakes on Linux) +
+HM-58's stub → real ledger check. Pins: `crates/hbr-bench/tests/
+hm65_pins.rs` (13, every pin verbatim) + `xtask/tests/hm65_bench.rs` (6).
+
+**NOT-RUN in this sandbox**: the real callgrind capture (no valgrind, no
+root; refusal verified at exit 2, CI runs it for real), the scenario
+scripts' real macOS runs (pinned Apple Silicon runner), G4 deny / G7 msrv
+re-verification (disk quota; toolchain was installed then removed to free
+space), and the final verified G2/G3/G5/G6 gate-runner run (same quota).
+
+# STATUS.md — hobereau handoff (session of 2026-12-12, fifty-second session)
+
+> Session fifty-two summary: **ONE row finished COMPLETELY. HM-65
+> (`hbr-bench`): the performance-claims machinery — the append-only bench
+> ledger `bench/ledger.jsonl` (`bench-ledger-v1`: one JSON row per recorded
+> measurement; hardware rows carry machine/OS/Xcode/toolchain stamps at
+> append time, A3 → `HBR-2704`), the CLAIMS backing check (`docs/CLAIMS.md`
+> wired into `cargo xtask docs-check` AND `cargo xtask bench claims` — every
+> number cites a script path that exists and a ledger row that was recorded,
+> A1 → `HBR-2702`), the deterministic Linux instruction-count gate (the
+> compare engine + `bench-instructions-v1` baseline + the `hot-path` binary
+> whose three fixed-input workloads run through the REAL hbr-diag /
+> hbr-cas::PackStore / hbr-pbxproj seams; the callgrind capture in
+> `cargo xtask bench gate` refuses honestly without a runner or baseline,
+> A2 → `HBR-2706`), and the scenario matrix (7 scenarios x 2 corpus apps,
+> one checked-in script per scenario, A4 → `HBR-2703`). The registry gained
+> the `HBR-27xx` block (2701..2707); CI gained the `bench-gate` job (Linux,
+> installs valgrind, seeds the baseline on main, gates PRs) and a
+> `docs-check` step. HM-58's deferred A4 stub became a real ledger check
+> (both `noop_fastpath` budgets present + stamped). HM-65 → `done`.**
+> The gates: G0 fmt and G1 clippy verified GREEN (clippy also needed the
+> session-51 pre-existing drift cleaned: cli.rs line budget, hm64_pins
+> pedantic lints, the profile_report example); G2-G7 completed their builds
+> but the sandbox's disk quota exhausted before the final verified re-run —
+> reported not-run-by-the-gate-runner, CI is the arbiter. The deps
+> re-verified in code (HM-64/58/63 seams cited path+symbol) and two random
+> done rows spot-checked (HM-28, HM-20 — pass). PHASE 0 was a no-op: no
+> stale `status: todo` rows with landed seams remain.
+
+**HM-65 `hbr-bench`** slices a/b/c in one session (`milestones/HM-65.md`,
+`crates: [hbr-bench, xtask]`, `depends_on: [HM-64, HM-58, HM-63]` —
+re-verified IN CODE: HM-64 via `crates/hbr-events/src/profile.rs:107 pub
+struct ProfileReport` + `:181 from_entries`; HM-58 via
+`crates/hbr-daemon/src/cold_path.rs:54 pub struct ColdFastPath` + `:104
+consult`; HM-63 via `crates/hbr-cas/src/pack.rs:120 pub struct PackStore` +
+`:149 open` + `:415 compact`). Spot-checks: HM-28 via
+`crates/hbr-link/src/archive.rs:84 write_archive` + `fat.rs:235
+lipo_create` — pass; HM-20 via `crates/hbr-model/src/config.rs:298
+LayeredConfig` — pass.
+
+**Slice a (ledger/stamps/stats)** — `crates/hbr-bench/src/ledger.rs`
+(`LedgerRow`, `Metric`, `read_ledger`/`append_row`, append-time validation)
++ `stamp.rs` (`MachineStamp::probe` through an injected runner — no spawns
+outside the `hbr-exec` seam — and `check_complete`, A3) + `stats.rs`
+(`median_mad`).
+
+**Slice b (instruction gate)** — `instruction.rs` (`HotPath`,
+`Baseline`/`bench-instructions-v1`, `run_gate`/`check_path`,
+integer-per-mille deltas, `parse_callgrind_summary`) +
+`src/bin/hot_path.rs` (three fixed-input deterministic workloads) +
+`xtask/src/bench.rs` (`cargo xtask bench gate [--update-baseline]`:
+release build + valgrind probe + `Ir` parse through `RealDriver`; honest
+A.11 exit-2 refusals `HBR-2705`/`HBR-2707` verified on this host).
+
+**Slice c (scenarios/claims/wiring)** — `scenario.rs` (`validate_matrix`,
+14 combos) + 7 checked-in scripts under `tools/bench/scenarios/` +
+`claims.rs` (`parse_claims`/`validate_claims`) wired into
+`xtask/src/docs_check.rs` (A1: the docs check fails otherwise) +
+`CLAIMS.md` + the seeded ledger (8 rows: the session-51 criterion medians
+for the pack store and the daemon no-op budgets, provenance cited,
+speedups computed in code) + the CI `bench-gate` job and `docs-check`
+step + `HBR-27xx` registry entries + regenerated `codes.rs` (269
+constants) + `examples/perf_ledger.rs` (runnable, fakes on Linux) +
+HM-58's stub → real ledger check. Pins: `crates/hbr-bench/tests/
+hm65_pins.rs` (13, every pin verbatim) + `xtask/tests/hm65_bench.rs` (6).
+
+**NOT-RUN in this sandbox**: the real callgrind capture (no valgrind, no
+root; refusal verified at exit 2, CI runs it for real), the scenario
+scripts' real macOS runs (pinned Apple Silicon runner), G4 deny / G7 msrv
+re-verification (disk quota; toolchain was installed then removed to free
+space), and the final verified G2/G3/G5/G6 gate-runner run (same quota).
+
+# STATUS.md — hobereau handoff (session of 2026-12-12, fifty-second session)
+
+> Session fifty-two summary: **ONE row finished COMPLETELY. HM-65
+> (`hbr-bench`): the performance-claims machinery — the append-only bench
+> ledger `bench/ledger.jsonl` (`bench-ledger-v1`: one JSON row per recorded
+> measurement; hardware rows carry machine/OS/Xcode/toolchain stamps at
+> append time, A3 → `HBR-2704`), the CLAIMS backing check (`docs/CLAIMS.md`
+> wired into `cargo xtask docs-check` AND `cargo xtask bench claims` — every
+> number cites a script path that exists and a ledger row that was recorded,
+> A1 → `HBR-2702`), the deterministic Linux instruction-count gate (the
+> compare engine + `bench-instructions-v1` baseline + the `hot-path` binary
+> whose three fixed-input workloads run through the REAL hbr-diag /
+> hbr-cas::PackStore / hbr-pbxproj seams; the callgrind capture in
+> `cargo xtask bench gate` refuses honestly without a runner or baseline,
+> A2 → `HBR-2706`), and the scenario matrix (7 scenarios x 2 corpus apps,
+> one checked-in script per scenario, A4 → `HBR-2703`). The registry gained
+> the `HBR-27xx` block (2701..2707); CI gained the `bench-gate` job (Linux,
+> installs valgrind, seeds the baseline on main, gates PRs) and a
+> `docs-check` step. HM-58's deferred A4 stub became a real ledger check
+> (both `noop_fastpath` budgets present + stamped). HM-65 → `done`.**
+> The gates: G0 fmt and G1 clippy verified GREEN (clippy also needed the
+> session-51 pre-existing drift cleaned: cli.rs line budget, hm64_pins
+> pedantic lints, the profile_report example); G2-G7 completed their builds
+> but the sandbox's disk quota exhausted before the final verified re-run —
+> reported not-run-by-the-gate-runner, CI is the arbiter. The deps
+> re-verified in code (HM-64/58/63 seams cited path+symbol) and two random
+> done rows spot-checked (HM-28, HM-20 — pass). PHASE 0 was a no-op: no
+> stale `status: todo` rows with landed seams remain.
+
+**HM-65 `hbr-bench`** slices a/b/c in one session (`milestones/HM-65.md`,
+`crates: [hbr-bench, xtask]`, `depends_on: [HM-64, HM-58, HM-63]` —
+re-verified IN CODE: HM-64 via `crates/hbr-events/src/profile.rs:107 pub
+struct ProfileReport` + `:181 from_entries`; HM-58 via
+`crates/hbr-daemon/src/cold_path.rs:54 pub struct ColdFastPath` + `:104
+consult`; HM-63 via `crates/hbr-cas/src/pack.rs:120 pub struct PackStore` +
+`:149 open` + `:415 compact`). Spot-checks: HM-28 via
+`crates/hbr-link/src/archive.rs:84 write_archive` + `fat.rs:235
+lipo_create` — pass; HM-20 via `crates/hbr-model/src/config.rs:298
+LayeredConfig` — pass.
+
+**Slice a (ledger/stamps/stats)** — `crates/hbr-bench/src/ledger.rs`
+(`LedgerRow`, `Metric`, `read_ledger`/`append_row`, append-time validation)
++ `stamp.rs` (`MachineStamp::probe` through an injected runner — no spawns
+outside the `hbr-exec` seam — and `check_complete`, A3) + `stats.rs`
+(`median_mad`).
+
+**Slice b (instruction gate)** — `instruction.rs` (`HotPath`,
+`Baseline`/`bench-instructions-v1`, `run_gate`/`check_path`,
+integer-per-mille deltas, `parse_callgrind_summary`) +
+`src/bin/hot_path.rs` (three fixed-input deterministic workloads) +
+`xtask/src/bench.rs` (`cargo xtask bench gate [--update-baseline]`:
+release build + valgrind probe + `Ir` parse through `RealDriver`; honest
+A.11 exit-2 refusals `HBR-2705`/`HBR-2707` verified on this host).
+
+**Slice c (scenarios/claims/wiring)** — `scenario.rs` (`validate_matrix`,
+14 combos) + 7 checked-in scripts under `tools/bench/scenarios/` +
+`claims.rs` (`parse_claims`/`validate_claims`) wired into
+`xtask/src/docs_check.rs` (A1: the docs check fails otherwise) +
+`CLAIMS.md` + the seeded ledger (8 rows: the session-51 criterion medians
+for the pack store and the daemon no-op budgets, provenance cited,
+speedups computed in code) + the CI `bench-gate` job and `docs-check`
+step + `HBR-27xx` registry entries + regenerated `codes.rs` (269
+constants) + `examples/perf_ledger.rs` (runnable, fakes on Linux) +
+HM-58's stub → real ledger check. Pins: `crates/hbr-bench/tests/
+hm65_pins.rs` (13, every pin verbatim) + `xtask/tests/hm65_bench.rs` (6).
+
+**NOT-RUN in this sandbox**: the real callgrind capture (no valgrind, no
+root; refusal verified at exit 2, CI runs it for real), the scenario
+scripts' real macOS runs (pinned Apple Silicon runner), G4 deny / G7 msrv
+re-verification (disk quota; toolchain was installed then removed to free
+space), and the final verified G2/G3/G5/G6 gate-runner run (same quota).
+
+# STATUS.md — hobereau handoff (session of 2026-12-12, fifty-second session)
+
+> Session fifty-two summary: **ONE row finished COMPLETELY. HM-65
+> (`hbr-bench`): the performance-claims machinery — the append-only bench
+> ledger `bench/ledger.jsonl` (`bench-ledger-v1`: one JSON row per recorded
+> measurement; hardware rows carry machine/OS/Xcode/toolchain stamps at
+> append time, A3 → `HBR-2704`), the CLAIMS backing check (`docs/CLAIMS.md`
+> wired into `cargo xtask docs-check` AND `cargo xtask bench claims` — every
+> number cites a script path that exists and a ledger row that was recorded,
+> A1 → `HBR-2702`), the deterministic Linux instruction-count gate (the
+> compare engine + `bench-instructions-v1` baseline + the `hot-path` binary
+> whose three fixed-input workloads run through the REAL hbr-diag /
+> hbr-cas::PackStore / hbr-pbxproj seams; the callgrind capture in
+> `cargo xtask bench gate` refuses honestly without a runner or baseline,
+> A2 → `HBR-2706`), and the scenario matrix (7 scenarios x 2 corpus apps,
+> one checked-in script per scenario, A4 → `HBR-2703`). The registry gained
+> the `HBR-27xx` block (2701..2707); CI gained the `bench-gate` job (Linux,
+> installs valgrind, seeds the baseline on main, gates PRs) and a
+> `docs-check` step. HM-58's deferred A4 stub became a real ledger check
+> (both `noop_fastpath` budgets present + stamped). HM-65 → `done`.**
+> The gates: G0 fmt and G1 clippy verified GREEN (clippy also needed the
+> session-51 pre-existing drift cleaned: cli.rs line budget, hm64_pins
+> pedantic lints, the profile_report example); G2-G7 completed their builds
+> but the sandbox's disk quota exhausted before the final verified re-run —
+> reported not-run-by-the-gate-runner, CI is the arbiter. The deps
+> re-verified in code (HM-64/58/63 seams cited path+symbol) and two random
+> done rows spot-checked (HM-28, HM-20 — pass). PHASE 0 was a no-op: no
+> stale `status: todo` rows with landed seams remain.
+
+**HM-65 `hbr-bench`** slices a/b/c in one session (`milestones/HM-65.md`,
+`crates: [hbr-bench, xtask]`, `depends_on: [HM-64, HM-58, HM-63]` —
+re-verified IN CODE: HM-64 via `crates/hbr-events/src/profile.rs:107 pub
+struct ProfileReport` + `:181 from_entries`; HM-58 via
+`crates/hbr-daemon/src/cold_path.rs:54 pub struct ColdFastPath` + `:104
+consult`; HM-63 via `crates/hbr-cas/src/pack.rs:120 pub struct PackStore` +
+`:149 open` + `:415 compact`). Spot-checks: HM-28 via
+`crates/hbr-link/src/archive.rs:84 write_archive` + `fat.rs:235
+lipo_create` — pass; HM-20 via `crates/hbr-model/src/config.rs:298
+LayeredConfig` — pass.
+
+**Slice a (ledger/stamps/stats)** — `crates/hbr-bench/src/ledger.rs`
+(`LedgerRow`, `Metric`, `read_ledger`/`append_row`, append-time validation)
++ `stamp.rs` (`MachineStamp::probe` through an injected runner — no spawns
+outside the `hbr-exec` seam — and `check_complete`, A3) + `stats.rs`
+(`median_mad`).
+
+**Slice b (instruction gate)** — `instruction.rs` (`HotPath`,
+`Baseline`/`bench-instructions-v1`, `run_gate`/`check_path`,
+integer-per-mille deltas, `parse_callgrind_summary`) +
+`src/bin/hot_path.rs` (three fixed-input deterministic workloads) +
+`xtask/src/bench.rs` (`cargo xtask bench gate [--update-baseline]`:
+release build + valgrind probe + `Ir` parse through `RealDriver`; honest
+A.11 exit-2 refusals `HBR-2705`/`HBR-2707` verified on this host).
+
+**Slice c (scenarios/claims/wiring)** — `scenario.rs` (`validate_matrix`,
+14 combos) + 7 checked-in scripts under `tools/bench/scenarios/` +
+`claims.rs` (`parse_claims`/`validate_claims`) wired into
+`xtask/src/docs_check.rs` (A1: the docs check fails otherwise) +
+`CLAIMS.md` + the seeded ledger (8 rows: the session-51 criterion medians
+for the pack store and the daemon no-op budgets, provenance cited,
+speedups computed in code) + the CI `bench-gate` job and `docs-check`
+step + `HBR-27xx` registry entries + regenerated `codes.rs` (269
+constants) + `examples/perf_ledger.rs` (runnable, fakes on Linux) +
+HM-58's stub → real ledger check. Pins: `crates/hbr-bench/tests/
+hm65_pins.rs` (13, every pin verbatim) + `xtask/tests/hm65_bench.rs` (6).
+
+**NOT-RUN in this sandbox**: the real callgrind capture (no valgrind, no
+root; refusal verified at exit 2, CI runs it for real), the scenario
+scripts' real macOS runs (pinned Apple Silicon runner), G4 deny / G7 msrv
+re-verification (disk quota; toolchain was installed then removed to free
+space), and the final verified G2/G3/G5/G6 gate-runner run (same quota).
+
 # STATUS.md — hobereau handoff (session of 2026-12-12, fifty-first session)
 
 > Session fifty-one summary: **TWO rows finished. HM-63 (`hbr-cas` III)

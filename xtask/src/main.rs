@@ -1,7 +1,7 @@
 //! The `xtask` binary: `cargo xtask gates`, `cargo xtask docs-check`,
 //! `cargo xtask codegen`, `cargo xtask release` (HM-32), `cargo xtask
-//! corpus` (HM-33), `cargo xtask oracle` (HM-39) and `cargo xtask
-//! argv-oracle` (HM-40).
+//! corpus` (HM-33), `cargo xtask oracle` (HM-39), `cargo xtask
+//! argv-oracle` (HM-40) and `cargo xtask bench` (HM-65).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use hbr_diag::render_human;
 use hbr_exec::{RealDriver, ToolDriver};
 use xtask::argv_oracle;
+use xtask::bench;
 use xtask::corpus;
 use xtask::docs_check;
 use xtask::gates;
@@ -26,7 +27,8 @@ pub fn repo_root() -> PathBuf {
 
 const USAGE: &str = "usage: cargo xtask <gates|docs-check|codegen|release \
 <build|checksums|sbom|rebuild-check>|corpus <run|validate|ledger>|oracle \
-<diff|refresh>|argv-oracle <diff|refresh>>";
+<diff|refresh>|argv-oracle <diff|refresh>|bench <claims|scenarios|gate \
+[--update-baseline]>>";
 
 /// Regenerates the checked-in `crates/hbr-diag/src/codes.rs` from the
 /// registry (HM-06 A1): adding a code requires editing only the registry.
@@ -64,11 +66,12 @@ fn main() -> ExitCode {
         Some("docs-check") => docs_check::check(&root).map(|report| {
             println!(
                 "docs-check ok: {} milestones, {} index rows, architecture v2: {}, \
-                 archived v1: {}",
+                 archived v1: {}, claims: {}",
                 report.milestones_checked,
                 report.index_rows_parsed,
                 report.architecture_v2_present,
                 report.archive_v1_present,
+                report.claims_checked,
             );
             ExitCode::SUCCESS
         }),
@@ -80,6 +83,7 @@ fn main() -> ExitCode {
         Some("corpus") => run_corpus(&root, &args[1..]),
         Some("oracle") => run_oracle(&root, &args[1..]),
         Some("argv-oracle") => run_argv_oracle(&root, &args[1..]),
+        Some("bench") => run_bench(&root, &args[1..]),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -539,6 +543,119 @@ fn run_argv_oracle(root: &Path, args: &[String]) -> Result<ExitCode, xtask::erro
                 Ok(ExitCode::SUCCESS)
             }
         }
+        _ => {
+            eprintln!("{USAGE}");
+            Ok(ExitCode::from(2))
+        }
+    }
+}
+
+/// The parsed `cargo xtask bench` flag set (HM-65): the gate's
+/// `--update-baseline` mode.
+fn parse_bench_flags(args: &[String]) -> Option<(Option<String>, bool)> {
+    let mut command: Option<String> = None;
+    let mut update = false;
+    for arg in args {
+        match arg.as_str() {
+            "--update-baseline" => update = true,
+            other => {
+                if command.is_some() {
+                    return None;
+                }
+                command = Some(other.to_owned());
+            }
+        }
+    }
+    Some((command, update))
+}
+
+/// Runs one `cargo xtask bench <claims|scenarios|gate>` command (HM-65).
+/// `claims` validates the CLAIMS file against the ledger (A1, the same
+/// engine `docs-check` calls); `scenarios` validates the matrix (A4);
+/// `gate` runs the deterministic Linux instruction-count gate (A2):
+/// a regressed verdict prints the per-path diagnostics and exits 1, an
+/// honest refusal (no valgrind, no baseline) exits 2 with the verdict
+/// printed as the evidence.
+///
+/// # Errors
+///
+/// [`xtask::error::XtaskError::BenchStep`] when a validation step fails
+/// or the gate runner refuses.
+fn run_bench(root: &Path, args: &[String]) -> Result<ExitCode, xtask::error::XtaskError> {
+    let Some((command, update)) = parse_bench_flags(args) else {
+        eprintln!("{USAGE}");
+        return Ok(ExitCode::from(2));
+    };
+    match command.as_deref() {
+        Some("claims") => {
+            let report = bench::bench_claims(root)?;
+            println!(
+                "bench claims ok: {} claims backed by {} ledger rows",
+                report.claims, report.ledger_rows_matched
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Some("scenarios") => {
+            let report = bench::bench_scenarios(root)?;
+            println!(
+                "bench scenarios ok: {} scenarios x {} apps = {} combos, {} scripted",
+                report.scenarios, report.apps, report.combos, report.scripts_present
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Some("gate") => match bench::bench_gate(root, update) {
+            Ok(report) => {
+                if update && report.rows.is_empty() {
+                    println!(
+                        "bench gate ok: baseline re-recorded at {}",
+                        hbr_bench::instruction::DEFAULT_BASELINE
+                    );
+                    return Ok(ExitCode::SUCCESS);
+                }
+                for row in &report.rows {
+                    println!(
+                        "bench gate {}: {} baseline {} observed {} (+{:.1}% vs {:.1}%)",
+                        if row.verdict == hbr_bench::instruction::Verdict::WithinThreshold {
+                            "pass"
+                        } else {
+                            "REGRESSED"
+                        },
+                        row.path.name(),
+                        row.baseline,
+                        row.observed,
+                        row.delta_pct,
+                        row.threshold_pct,
+                    );
+                }
+                if report.pass() {
+                    println!("bench gate ok: all hot paths within threshold");
+                    Ok(ExitCode::SUCCESS)
+                } else {
+                    for row in report
+                        .rows
+                        .iter()
+                        .filter(|row| row.verdict == hbr_bench::instruction::Verdict::Regressed)
+                    {
+                        eprintln!("{}", render_human(&row.error().diagnostic()));
+                    }
+                    Ok(ExitCode::FAILURE)
+                }
+            }
+            Err(
+                error @ (hbr_bench::BenchError::RunnerUnavailable { .. }
+                | hbr_bench::BenchError::BaselineMissing { .. }),
+            ) => {
+                // The A.11 honest refusal — no measurement runner, no
+                // baseline — exits 2 with the verdict as the evidence.
+                eprintln!("{}", render_human(&error.diagnostic()));
+                Ok(ExitCode::from(2))
+            }
+            Err(error) => Err(xtask::error::XtaskError::BenchStep {
+                step: "gate".to_owned(),
+                exit: 1,
+                detail: error.to_string(),
+            }),
+        },
         _ => {
             eprintln!("{USAGE}");
             Ok(ExitCode::from(2))

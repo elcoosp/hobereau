@@ -103,9 +103,7 @@ fn main() {
     println!(
         "- HTML report written: {} (self-contained, {} bytes)",
         dir.join("profile.html").display(),
-        std::fs::metadata(dir.join("profile.html"))
-            .map(|m| m.len())
-            .unwrap_or(0)
+        std::fs::metadata(dir.join("profile.html")).map_or(0, |m| m.len())
     );
 
     // 3. The compiler timing ingestion (A3): the checked-in fixtures

@@ -492,34 +492,52 @@ pub fn run_argv_with_output(
         Command::Resolve { update, offline } => project::resolve(&pipeline, update, *offline),
         Command::List { selection } => query::list(&pipeline, &selection.clone().into_selection()),
         Command::ShowSettings { selection, oracle } => {
-            let mut selected = selection.clone().into_selection();
-            selected.oracle.clone_from(oracle);
-            query::show_settings(&pipeline, &selected)
+            show_settings_selected(&pipeline, selection, oracle.as_ref())
         }
         // Unreachable in practice: the pre-pipeline dispatch above returned
         // for both onboarding commands and the daemon surface; the match
         // stays exhaustive without inventing a panic path.
         Command::Init { .. } | Command::ImportReport { .. } | Command::Daemon { .. } => {
-            Err(CliError::Orchestration {
-                detail: "the onboarding and daemon commands dispatch before the pipeline stage"
-                    .to_owned(),
-            })
+            Err(pre_pipeline_only(
+                "the onboarding and daemon commands dispatch before the pipeline stage",
+            ))
         }
         // HM-62: the cas proxy and xcode-env surfaces dispatch before the
         // pipeline stage too (the global cache, not the repo's pipeline).
         // HM-64: the profile surface likewise (the journal path comes
         // from argv, the pipeline never runs).
         Command::Cas { .. } | Command::XcodeEnv | Command::Profile { .. } => {
-            Err(CliError::Orchestration {
-                detail: "the cas, xcode-env and profile commands dispatch before the pipeline                          stage"
-                    .to_owned(),
-            })
+            Err(pre_pipeline_only(
+                "the cas, xcode-env and profile commands dispatch before the pipeline stage",
+            ))
         }
     };
     // The post-command drains: the progress buffer, the `--verbose` NDJSON
     // log and the `build --print-commands` argv lines (HM-55 slice b).
     drain_outputs(&cli, &pipeline, recording.as_ref(), err);
     Ok(finish_result(&cli, result, out, err))
+}
+
+/// The `ShowSettings` dispatch: the selection carries its oracle
+/// preference. Extracted from `run_argv_with_output` to keep the
+/// dispatch under the clippy line budget.
+fn show_settings_selected(
+    pipeline: &Pipeline,
+    selection: &SelectionArgs,
+    oracle: Option<&String>,
+) -> CliResult<serde_json::Value> {
+    let mut selected = selection.clone().into_selection();
+    selected.oracle.clone_from(&oracle.cloned());
+    query::show_settings(pipeline, &selected)
+}
+
+/// The orchestrational refusal for a command that the pre-pipeline
+/// dispatch already handled (unreachable in practice; the match stays
+/// exhaustive without inventing a panic path).
+fn pre_pipeline_only(detail: &str) -> CliError {
+    CliError::Orchestration {
+        detail: detail.to_owned(),
+    }
 }
 
 /// HM-56 A1: a compatible daemon hosts the build; a missing or

@@ -21,6 +21,7 @@ members = [
   "crates/hbr-cli",
   "crates/hbr-xcconfig",
   "crates/hbr-casproxy",
+  "crates/hbr-bench",
   "crates/hbr-daemon",
   "xtask",
 ]

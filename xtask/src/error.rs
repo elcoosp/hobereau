@@ -126,6 +126,46 @@ pub enum XtaskError {
         /// The step's stderr tail (capped) or the parse failure detail.
         detail: String,
     },
+    /// A bench step failed (HM-65: the `cargo xtask bench` commands and
+    /// the docs-check claims validation). Maps to the same registered
+    /// code as [`XtaskError::GateFailed`] — a failed command —
+    /// following the HM-32/HM-33/HM-39 infra precedent: the xtask block
+    /// owns only `HBR-1001..1005` (hbr-exec continues the range), so no
+    /// new code is appended; the precise `HBR-27xx` diagnostic is the
+    /// `hbr-bench` error folded into `detail`, and the allocation
+    /// question rides the PR drift section. A regressed gate verdict is
+    /// never this variant: it is a report the caller renders.
+    #[error("bench step failed: {step} (exit {exit}): {detail}")]
+    BenchStep {
+        /// The step label (`claims`, `scenarios`, `gate`).
+        step: String,
+        /// The command's exit status (`-1` when it never produced one).
+        exit: i32,
+        /// The folded `hbr-bench` diagnostic detail.
+        detail: String,
+    },
+}
+
+/// The [`XtaskError::BenchStep`] diagnostic parts (HM-65), factored out
+/// so the big `diagnostic` match stays under the line-count lint.
+fn bench_step_parts(
+    step: &str,
+    exit: i32,
+    detail: &str,
+) -> (u16, String, &'static str, Vec<(&'static str, String)>) {
+    (
+        codes::GATE_FAILED,
+        format!("bench step failed: {step} (exit {exit}): {detail}"),
+        "inspect the folded hbr-bench diagnostic in the context; a missing \
+         measurement runner or baseline refuses honestly (exit 2) and a \
+         regressed verdict is a report — re-run the step where the pinned \
+         runner lives and record the row first",
+        vec![
+            ("step", step.to_owned()),
+            ("exit", exit.to_string()),
+            ("detail", detail.to_owned()),
+        ],
+    )
 }
 
 impl XtaskError {
@@ -224,6 +264,9 @@ impl XtaskError {
                         ("detail", detail.clone()),
                     ],
                 ),
+                XtaskError::BenchStep { step, exit, detail } => {
+                    bench_step_parts(step, *exit, detail)
+                }
             };
         let mut diagnostic =
             Diagnostic::new(Code::new(code), message, remediation).with_context("origin", "xtask");

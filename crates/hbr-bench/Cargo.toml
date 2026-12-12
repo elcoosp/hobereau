@@ -1,0 +1,31 @@
+[package]
+name = "hbr-bench"
+description = "The hobereau performance-claims machinery: the append-only bench ledger, the machine-stamp schema for hardware rows, the median/MAD aggregation, the deterministic Linux instruction-count gate (callgrind) and the scripted bench scenario matrix (HM-65)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hbr-cas = { path = "../hbr-cas" }
+hbr-diag = { path = "../hbr-diag" }
+hbr-fs = { path = "../hbr-fs" }
+hbr-pbxproj = { path = "../hbr-pbxproj" }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+
+[[bin]]
+name = "hot-path"
+path = "src/bin/hot_path.rs"
+
+[[example]]
+name = "perf_ledger"

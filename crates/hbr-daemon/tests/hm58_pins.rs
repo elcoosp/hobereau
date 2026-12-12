@@ -200,16 +200,29 @@ fn a1_manifest_digest_change_busts_the_fast_path() {
 // HM-65, not yet landed; this test is the placeholder the perf gate fills
 // — ignored until HM-65, then it asserts the ledger holds both budgets and
 // the gate runs.
-#[ignore = "the perf gate is HM-65 (not landed); budgets recorded in status.md"]
+// HM-65 landed: the budgets live in the append-only bench ledger
+// (`bench/ledger.jsonl`, the machine-readable ledger of record) and the
+// CLAIMS file cites them; this test loads the real ledger through the
+// `hbr-bench` engine and asserts both budgets are present and stamped.
 #[test]
 fn a4_perf_gate_budgets_recorded_and_checked_once_hm65_lands() {
-    // Once HM-65 lands: load the `noop_fastpath` budgets from the ledger,
-    // assert both `warm_daemon_hit` and `cold_cli_hit` are present, and
-    // assert the perf gate runs against them. Until then the budgets are
-    // recorded (the bench ran; the numbers are in the status.md block).
-    let budgets_recorded = true;
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..");
+    let ledger = hbr_bench::ledger::read_ledger(&repo_root.join("bench/ledger.jsonl"))
+        .expect("the bench ledger reads");
+    let budget = |claim: &str| {
+        ledger
+            .iter()
+            .find(|row| row.claim == claim)
+            .unwrap_or_else(|| panic!("the {claim} budget is not in the ledger"))
+    };
+    let warm = budget("noop-warm-daemon-hit-wall-ns");
+    let cold = budget("noop-cold-cli-hit-wall-ns");
+    assert_eq!(warm.metric, hbr_bench::ledger::Metric::WallNs);
+    assert_eq!(cold.metric, hbr_bench::ledger::Metric::WallNs);
     assert!(
-        budgets_recorded,
-        "the noop_fastpath budgets are recorded in the ledger"
+        warm.stamps.is_some() && cold.stamps.is_some(),
+        "the hardware budgets carry their machine stamps (HM-65 A3)"
     );
 }

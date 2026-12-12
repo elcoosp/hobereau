@@ -39,10 +39,48 @@ jobs:
         run: cargo test --workspace --benches
       - name: G5 reproducibility r0
         run: cargo test --workspace --all-features r0
+      - name: Milestone docs and performance-claims check (HM-03 A4, HM-65 A1)
+        run: cargo xtask docs-check
       - name: G6 doc
         run: cargo doc --workspace --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
+
+  bench-gate:
+    # HM-65 A2: the deterministic Linux instruction-count gate. A hot
+    # path that regresses beyond the baseline threshold fails the PR.
+    # The baseline is deterministic for the pinned toolchain (callgrind
+    # counts user instructions); a toolchain bump re-baselines through
+    # `cargo xtask bench gate --update-baseline` on clean main.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/index
+            target
+          key: bench-gate-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Install the measurement runner
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends valgrind
+      - name: Seed the baseline on main (first run only)
+        if: github.ref == 'refs/heads/main' && !hashFiles('bench/baselines/instructions.json')
+        run: |
+          cargo xtask bench gate --update-baseline
+          echo "Baseline seeded; commit bench/baselines/instructions.json to gate PRs." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload the seeded baseline
+        if: github.ref == 'refs/heads/main' && !hashFiles('bench/baselines/instructions.json')
+        uses: actions/upload-artifact@v4
+        with:
+          name: instructions-baseline
+          path: bench/baselines/instructions.json
+      - name: Gate hot paths against the baseline
+        if: hashFiles('bench/baselines/instructions.json') != ''
+        run: cargo xtask bench gate
 
   deny:
     # G4: licenses and bans (HM-03). cargo-deny is the gate tool.

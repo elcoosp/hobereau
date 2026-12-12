@@ -51,6 +51,9 @@ pub struct DocsCheckReport {
     pub architecture_v2_present: bool,
     /// The verbatim v1 document is preserved under `docs/archive/`.
     pub archive_v1_present: bool,
+    /// Number of CLAIMS rows validated (HM-65 A1: every number cites a
+    /// script path and a ledger row).
+    pub claims_checked: usize,
 }
 
 /// One ROADMAP B.2 index row.
@@ -108,11 +111,25 @@ pub fn check(repo_root: &Path) -> XtaskResult<DocsCheckReport> {
         "hobereau",
     )?;
 
+    // HM-65 A1: "Every number in docs/CLAIMS.md has a script path and a
+    // ledger row; the docs check fails otherwise." The engine is the
+    // real `hbr-bench` claims validator; a failure is folded into the
+    // bench-step diagnostic (the precise HBR-27xx code rides the
+    // detail).
+    let claims = hbr_bench::claims::validate_claims(repo_root).map_err(|error| {
+        crate::error::XtaskError::BenchStep {
+            step: "docs-check claims".to_owned(),
+            exit: 1,
+            detail: error.to_string(),
+        }
+    })?;
+
     Ok(DocsCheckReport {
         milestones_checked: files.len(),
         index_rows_parsed: rows.len(),
         architecture_v2_present,
         archive_v1_present,
+        claims_checked: claims.claims,
     })
 }
 

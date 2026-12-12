@@ -6,7 +6,7 @@
 //!
 //! - **A1** "The critical path reported equals the longest
 //!   dependency-weighted path of the recorded graph (property test)."
-//! - **A2** "Time saved by cache equals the sum of recorded cost_ms of
+//! - **A2** "Time saved by cache equals the sum of recorded `cost_ms` of
 //!   hit actions."
 //! - **A4** "What-if with jobs=1 reproduces the serial sum of action
 //!   durations."
@@ -163,12 +163,11 @@ fn reference_longest_path(actions: &[(&str, Vec<&str>, u64, u64)]) -> (u64, Vec<
         .filter(|(_, deps, _, _)| deps.is_empty())
         .map(|(id, ..)| *id)
         .collect();
-    let best = roots
+    roots
         .iter()
         .map(|root| dfs(root, &weights, &dependents))
         .max_by_key(|(total, _)| *total)
-        .unwrap_or((0, Vec::new()));
-    best
+        .unwrap_or((0, Vec::new()))
 }
 
 /// The exhaustive DFS: `(total, path)` through `node`, taking the best
@@ -189,11 +188,6 @@ fn dfs<'a>(
     let mut path = vec![node.to_owned()];
     path.extend(best.1);
     (total, path)
-}
-
-/// The weight of a path (for `max_by_key` comparisons).
-fn path_weight(path: &[String], weights: &BTreeMap<&str, u64>) -> u64 {
-    path.iter().filter_map(|id| weights.get(id.as_str())).sum()
 }
 
 /// The action table a proptest case builds from: id = "a{index}".
@@ -248,7 +242,7 @@ proptest! {
         let actions: Vec<(&str, Vec<&str>, u64, u64)> = table
             .iter()
             .map(|(id, deps, dur, hit)| {
-                (id.as_str(), deps.iter().map(|d| d.as_str()).collect(), *dur, *hit)
+                (id.as_str(), deps.iter().map(String::as_str).collect(), *dur, *hit)
             })
             .collect();
         let entries = build_entries("build-prop", &actions);
@@ -292,11 +286,11 @@ proptest! {
 
 /// HM-64 A2 (quoted verbatim from `milestones/HM-64.md`):
 ///
-/// > "Time saved by cache equals the sum of recorded cost_ms of hit
+/// > "Time saved by cache equals the sum of recorded `cost_ms` of hit
 /// > actions."
 ///
 /// A journal across TWO builds: build 1 runs everything (a: 100 ms,
-/// b: 250 ms); build 2 hits `a` (its recorded cost_ms rides the hit) and
+/// b: 250 ms); build 2 hits `a` (its recorded `cost_ms` rides the hit) and
 /// re-runs `b`. The savings is exactly the hits' recorded costs — the
 /// re-run's durations never leak into it.
 #[test]

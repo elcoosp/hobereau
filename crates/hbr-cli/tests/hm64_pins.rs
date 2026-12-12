@@ -9,13 +9,12 @@
 //! - A1: "The critical path reported equals the longest
 //!   dependency-weighted path of the recorded graph (property test)."
 //!   (the CLI half)
-//! - A2: "Time saved by cache equals the sum of recorded cost_ms of hit
+//! - A2: "Time saved by cache equals the sum of recorded `cost_ms` of hit
 //!   actions." (the CLI half)
 //! - A4: "What-if with jobs=1 reproduces the serial sum of action
 //!   durations." (the CLI half)
-//! - Scope: "Perfetto and self-contained HTML reports, profile diff A B."
+//! - Scope: "Perfetto and self-contained HTML reports, `profile diff A B`."
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use hbr_cli::cli::run_argv_with_output;
@@ -29,13 +28,13 @@ use hbr_events::{BuildId, CacheTier, Entry, Event};
 fn write_journal(path: &PathBuf) {
     let build_id_1 = BuildId::parse("build-1").expect("build id");
     let build_id_2 = BuildId::parse("build-2").expect("build id");
-    let start = |id: &str, build: &BuildId, deps: &[&str]| Event::ActionStart {
+    let start = |id: &str, _build: &BuildId, deps: &[&str]| Event::ActionStart {
         action_id: id.to_owned(),
         domain: "swiftc".to_owned(),
         key: format!("hbr:v1:swiftc:{id}"),
         deps: deps.iter().map(|d| (*d).to_owned()).collect(),
     };
-    let end = |id: &str, build: &BuildId, ms: u64| Event::ActionEnd {
+    let end = |id: &str, _build: &BuildId, ms: u64| Event::ActionEnd {
         action_id: id.to_owned(),
         domain: "swiftc".to_owned(),
         key: format!("hbr:v1:swiftc:{id}"),

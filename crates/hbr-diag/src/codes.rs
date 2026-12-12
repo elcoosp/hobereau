@@ -1326,6 +1326,46 @@ pub const TRUST_SCRIPT_DENIED: u16 = 2801;
 pub const TRUST_SCRIPT_DENIED_MESSAGE: &str =
     "script {phase} is denied by default; set {setting} to a permissive mode to enable it";
 
+/// `HBR-2701` message template.
+pub const BENCH_LEDGER_INVALID: u16 = 2701;
+/// The message template of `HBR-2701` from the registry.
+pub const BENCH_LEDGER_INVALID_MESSAGE: &str = "bench ledger invalid at {path}: {detail}";
+
+/// `HBR-2702` message template.
+pub const BENCH_CLAIM_UNBACKED: u16 = 2702;
+/// The message template of `HBR-2702` from the registry.
+pub const BENCH_CLAIM_UNBACKED_MESSAGE: &str =
+    "claim is not backed by a script and a ledger row: {claim}: {detail}";
+
+/// `HBR-2703` message template.
+pub const BENCH_SCENARIO_UNSCRIPTED: u16 = 2703;
+/// The message template of `HBR-2703` from the registry.
+pub const BENCH_SCENARIO_UNSCRIPTED_MESSAGE: &str =
+    "scenario is not scripted: {scenario} at {path}: {detail}";
+
+/// `HBR-2704` message template.
+pub const BENCH_STAMP_MISSING: u16 = 2704;
+/// The message template of `HBR-2704` from the registry.
+pub const BENCH_STAMP_MISSING_MESSAGE: &str =
+    "hardware row is missing a stamp: {claim} lacks {field}";
+
+/// `HBR-2705` message template.
+pub const BENCH_BASELINE_MISSING: u16 = 2705;
+/// The message template of `HBR-2705` from the registry.
+pub const BENCH_BASELINE_MISSING_MESSAGE: &str =
+    "instruction baseline is missing an entry for {path}";
+
+/// `HBR-2706` message template.
+pub const BENCH_INSTRUCTION_REGRESSION: u16 = 2706;
+/// The message template of `HBR-2706` from the registry.
+pub const BENCH_INSTRUCTION_REGRESSION_MESSAGE: &str = "instruction count regressed: {path} {observed} vs baseline {baseline} (+{delta_pct:.1}% > {threshold_pct:.1}% threshold)";
+
+/// `HBR-2707` message template.
+pub const BENCH_RUNNER_UNAVAILABLE: u16 = 2707;
+/// The message template of `HBR-2707` from the registry.
+pub const BENCH_RUNNER_UNAVAILABLE_MESSAGE: &str =
+    "measurement runner unavailable: {tool}: {detail}";
+
 /// `HBR-2802` message template.
 pub const TRUST_SCRIPT_VIOLATION: u16 = 2802;
 /// The message template of `HBR-2802` from the registry.
