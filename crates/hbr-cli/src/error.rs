@@ -1,5 +1,5 @@
 //! The `hbr-cli` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0901`…`HBR-0910`, the append-only registry 09xx block, HM-30,
+//! (`HBR-0901`…`HBR-0911`, the append-only registry 09xx block, HM-30,
 //! HM-31 and HM-54). Diagnostics raised by the workspace crates ride
 //! through unchanged in [`CliError::Failure`] — the registry code is
 //! theirs. `HBR-0903` (verify mirror) was registered by the pre-HM-30
@@ -32,6 +32,8 @@ mod codes {
     /// `HBR-0910`: init refuses to overwrite an existing manifest
     /// without `--force` (HM-54 A1).
     pub const INIT_REFUSES_OVERWRITE: u16 = 910;
+    /// `HBR-0911`: the profile command cannot read or profile a journal.
+    pub const PROFILE_JOURNAL_INVALID: u16 = 911;
 }
 
 /// Errors raised by the `hobereau` CLI while wiring the workspace crates.
@@ -108,6 +110,15 @@ pub enum CliError {
     InitRefusesOverwrite {
         /// The init root as the caller passed it.
         root: String,
+    },
+    /// The profile command cannot read the journal or cannot yield a
+    /// coherent profile from it (`HBR-0911`, HM-64).
+    #[error("the profile command cannot read the journal at {path}: {detail}")]
+    ProfileJournalInvalid {
+        /// The journal path the command was given.
+        path: String,
+        /// What is wrong (the underlying read or analysis error).
+        detail: String,
     },
     /// A workspace crate reported a [`Diagnostic`] (its own registered
     /// code rides through): the command failed, exit code 1.
@@ -200,6 +211,13 @@ impl CliError {
                 "rerun with --force to overwrite the existing manifest, or keep it and edit \
                  it by hand; init never rewrites an existing manifest without the flag",
                 root.clone(),
+            ),
+            CliError::ProfileJournalInvalid { path, detail } => plain(
+                codes::PROFILE_JOURNAL_INVALID,
+                format!("the profile command cannot read the journal at {path}: {detail}"),
+                "pass the NDJSON journal a build wrote under .hobereau/journal (or any file \
+                 JournalReader::read_all parses); the profile command answers any journal path",
+                path.clone(),
             ),
         }
     }
