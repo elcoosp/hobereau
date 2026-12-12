@@ -484,6 +484,15 @@ pub fn build_selected(
         profile,
         workspace_summary,
     );
+    // HM-60 A3: `build --timing` reads the journal and renders the
+    // per-phase breakdown. The breakdown is also attached to the build
+    // JSON under the `timing` key (machine-readable) and rendered to
+    // stderr (human). The journal is read from disk after the last emit
+    // so the `ts_ms` stamps are settled. The timing object is attached
+    // BEFORE the `--result-json` file is written so the file and the
+    // `--json` stdout carry the identical object (HM-55 slice b's
+    // `b_build_result_json_writes_the_final_object` pin).
+    attach_timing(&journal, timing, &mut value, err);
     if let Some(path) = result_json {
         write_atomic(path, value.to_string().as_bytes()).map_err(|error| {
             CliError::Orchestration {
@@ -494,12 +503,6 @@ pub fn build_selected(
             }
         })?;
     }
-    // HM-60 A3: `build --timing` reads the journal and renders the
-    // per-phase breakdown. The breakdown is also attached to the build
-    // JSON under the `timing` key (machine-readable) and rendered to
-    // stderr (human). The journal is read from disk after the last emit
-    // so the `ts_ms` stamps are settled.
-    attach_timing(&journal, timing, &mut value, err);
     Ok(value)
 }
 
