@@ -153,6 +153,7 @@ mod tests {
             dependency_info: None,
             output: PathBuf::from("build/bin/app"),
             flags: LinkFlags::empty(),
+            platform_flags: Vec::new(),
             mergeable_libraries: false,
         }
     }
