@@ -434,6 +434,25 @@ impl Sdk {
     pub fn settings(&self) -> ToolchainResult<&SdkSettings> {
         self.settings.as_ref().map_err(Clone::clone)
     }
+
+    /// The SDK's recorded minimum deployment OS version for the SDK
+    /// spelling `sdk_name` (`"macosx"`, `"iphoneos"`, … — HM-66 scope:
+    /// "minimum versions from SDK data"). The data comes from
+    /// `SDKSettings.json`'s `DefaultDeploymentTarget` map, keyed by the
+    /// SDK name; an SDK that records no floor for the name returns
+    /// `None` and the caller keeps its target's own minimum.
+    ///
+    /// # Errors
+    ///
+    /// [`ToolchainError::SdkSettings`] when the SDK's settings did not
+    /// parse (fail closed, never a silent fallback).
+    pub fn default_deployment_target(&self, sdk_name: &str) -> ToolchainResult<Option<String>> {
+        Ok(self
+            .settings()?
+            .default_deployment_target
+            .get(sdk_name)
+            .cloned())
+    }
 }
 
 /// Reads and parses one settings file, attributing any shape/parse error
@@ -510,6 +529,29 @@ pub fn discover_sdks(developer_dir: &Path) -> Vec<Sdk> {
     }
     sdks.sort_by(|a, b| a.platform.cmp(&b.platform).then(a.root.cmp(&b.root)));
     sdks
+}
+
+/// Resolves one SDK through `SDKROOT=auto` (HM-66 scope): the newest
+/// installed SDK for the requested SDK platform directory
+/// (`"MacOSX"`, `"iPhoneOS"`, … — the model's
+/// `hbr_model::Platform::sdk_platform_dir`). `discover_sdks` sorts by
+/// `(platform, root)` for determinism, so the last matching SDK is the
+/// highest version.
+///
+/// # Errors
+///
+/// [`ToolchainError::SdkUnresolved`] (`HBR-0314`) naming the platform
+/// and the developer dir when no SDK of the platform is installed — a
+/// typed refusal, never a silent fall-through to another platform.
+pub fn resolve_sdk_auto(developer_dir: &Path, sdk_platform_dir: &str) -> ToolchainResult<Sdk> {
+    discover_sdks(developer_dir)
+        .into_iter()
+        .rev()
+        .find(|sdk| sdk.platform == sdk_platform_dir)
+        .ok_or_else(|| ToolchainError::SdkUnresolved {
+            platform: sdk_platform_dir.to_owned(),
+            developer_dir: developer_dir.to_path_buf(),
+        })
 }
 
 /// Fingerprints one SDK at the requested depth (HM-17 scope: "SDK
