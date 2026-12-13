@@ -21,6 +21,9 @@
 
 mod common;
 
+#[path = "common/hello.rs"]
+mod hello;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -110,7 +113,7 @@ fn fruit_kit_plan() -> FrameworkPlan {
 #[test]
 fn a1_macos_framework_has_the_versioned_layout_and_link_targets_in_the_digest() {
     let root = scratch("hm47-a1");
-    write_inputs(&root, &common::hello_target());
+    write_inputs(&root, &hello::hello_target());
     write_framework_inputs(&root);
     let plan = fruit_kit_plan();
     let copy = FileCopy::new();
@@ -261,13 +264,13 @@ fn flat_layout_installs_at_the_framework_root_without_links() {
 #[test]
 fn a2_embed_adds_the_rpath_and_frameworks_entry_verified_by_parsing_lc_rpath() {
     let root = scratch("hm47-a2");
-    write_inputs(&root, &common::hello_target());
+    write_inputs(&root, &hello::hello_target());
     write_framework_inputs(&root);
     let copy = FileCopy::new();
 
     // The host app bundle: assembled with the HM-29 seam, then embedded
     // into.
-    let host_target = common::hello_target();
+    let host_target = hello::hello_target();
     let host_plan =
         BundlePlan::for_target(&host_target, "build/bin/HelloApp").expect("host plan lowers");
     let app = assemble(&host_plan, &root, &copy).expect("host app assembles");
@@ -430,9 +433,9 @@ fn a3_stdlib_embedding_follows_the_deployment_target_policy() {
     // consult drives the caller: no stdlib embed action runs for a
     // shipped-in-OS target.
     let root = scratch("hm47-a3");
-    write_inputs(&root, &common::hello_target());
+    write_inputs(&root, &hello::hello_target());
     let copy = FileCopy::new();
-    let host_target = common::hello_target();
+    let host_target = hello::hello_target();
     let host_plan =
         BundlePlan::for_target(&host_target, "build/bin/HelloApp").expect("host plan lowers");
     let app = assemble(&host_plan, &root, &copy).expect("host app assembles");
@@ -486,10 +489,10 @@ fn consult(
 #[test]
 fn a4_re_embedding_unchanged_frameworks_is_a_cache_hit() {
     let root = scratch("hm47-a4");
-    write_inputs(&root, &common::hello_target());
+    write_inputs(&root, &hello::hello_target());
     write_framework_inputs(&root);
     let copy = FileCopy::new();
-    let host_target = common::hello_target();
+    let host_target = hello::hello_target();
     let host_plan =
         BundlePlan::for_target(&host_target, "build/bin/HelloApp").expect("host plan lowers");
     let app = assemble(&host_plan, &root, &copy).expect("host app assembles");
@@ -631,7 +634,7 @@ fn assert_replayed_tree(
 #[test]
 fn swiftpm_resource_bundles_install_into_resources_whole() {
     let root = scratch("hm47-bundles");
-    write_inputs(&root, &common::hello_target());
+    write_inputs(&root, &hello::hello_target());
     let bundle_dir = root.join("build/Sources/HelloApp_HelloApp.bundle");
     std::fs::create_dir_all(bundle_dir.join("arm64")).expect("bundle dirs");
     std::fs::write(bundle_dir.join("Assets.car"), b"car-bytes").expect("car written");
@@ -639,7 +642,7 @@ fn swiftpm_resource_bundles_install_into_resources_whole() {
         .expect("nested written");
     let copy = FileCopy::new();
 
-    let host_target = common::hello_target();
+    let host_target = hello::hello_target();
     let host_plan = BundlePlan::for_target(&host_target, "build/bin/HelloApp")
         .expect("host plan lowers")
         .with_resource_bundles(vec!["build/Sources/HelloApp_HelloApp.bundle".to_owned()])
@@ -677,6 +680,7 @@ fn swiftpm_resource_bundles_install_into_resources_whole() {
         )]),
         info_plist_digest: host_plan.info_plist.digest_hex().expect("plist digest"),
         companion: None,
+        embeds: Vec::new(),
         product: "Application".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
