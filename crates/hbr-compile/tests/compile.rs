@@ -12,6 +12,9 @@
 
 mod common;
 
+#[path = "common/exec.rs"]
+mod exec;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -102,19 +105,19 @@ fn unit(_root: &std::path::Path, source: &str, headers: &[&str]) -> ClangUnit {
 
 /// Writes the three-source fixture tree with two independent headers.
 fn fixture(root: &std::path::Path, header_body: &str) {
-    common::put(
+    exec::put(
         root,
         "src/main.c",
         &format!("#include \"header.h\"\nint main(void) {{ return {header_body}; }}\n"),
     );
-    common::put(root, "src/other.c", "int other(void) { return 1; }\n");
-    common::put(
+    exec::put(root, "src/other.c", "int other(void) { return 1; }\n");
+    exec::put(
         root,
         "src/third.c",
         "#include \"other.h\"\nint third(void) { return 2; }\n",
     );
-    common::put(root, "header.h", &format!("#define H {header_body}\n"));
-    common::put(root, "other.h", "#define OTHER 2\n");
+    exec::put(root, "header.h", &format!("#define H {header_body}\n"));
+    exec::put(root, "other.h", "#define OTHER 2\n");
 }
 
 /// The .d contents the fake clang script writes, per TU.
@@ -137,7 +140,7 @@ fn a1_header_edit_invalidates_exactly_the_dependent_translation_units() {
     ];
     let driver = Arc::new(clang_script(&root, &tus));
     let config = common::config(&root, Arc::clone(&driver) as Arc<dyn hbr_exec::ToolDriver>);
-    let ctx = common::exec_ctx(&root);
+    let ctx = exec::exec_ctx(&root);
 
     // First build: headers are unknown before any tool ran, so the units
     // key on their sources only; run() makes the fake clang emit the .d.
@@ -211,7 +214,7 @@ fn a1_header_edit_invalidates_exactly_the_dependent_translation_units() {
     let round1 = key_of(&|stem| headers[stem].clone());
 
     // A header edit: exactly the dependent TUs' keys change, "and no others".
-    common::put(&root, "header.h", "#define H 999\n");
+    exec::put(&root, "header.h", "#define H 999\n");
 
     let round2 = key_of(&|stem| headers[stem].clone());
     let main_id = "clang:src/main.c";
@@ -290,7 +293,7 @@ fn a3_keys_include_fingerprint_normalized_argv_and_sorted_input_digests() {
             .collect()
     };
     let before_edit = keys(&config);
-    common::put(&root_a, "src/main.c", "int main(void) { return 41; }\n");
+    exec::put(&root_a, "src/main.c", "int main(void) { return 41; }\n");
     let after_edit = keys(&config);
     let main_id = "clang:src/main.c".to_owned();
     assert_ne!(
@@ -308,8 +311,8 @@ fn a3_keys_include_fingerprint_normalized_argv_and_sorted_input_digests() {
 #[test]
 fn tool_failure_missing_output_and_unmatched_argv_are_hbr_diagnostics() {
     let root = common::scratch("errors");
-    common::put(&root, "src/main.c", "int main(void) { return 0; }\n");
-    let ctx = common::exec_ctx(&root);
+    exec::put(&root, "src/main.c", "int main(void) { return 0; }\n");
+    let ctx = exec::exec_ctx(&root);
 
     // Exit != 0 → HBR-0606 (§8: compile tool invocation failed).
     let failing = FakeDriver::new(vec![ScriptStep::new(
@@ -353,11 +356,11 @@ fn tool_failure_missing_output_and_unmatched_argv_are_hbr_diagnostics() {
 #[test]
 fn run_invokes_the_tool_with_a_scrubbed_section_6_env() {
     let root = common::scratch("env");
-    common::put(&root, "src/main.c", "int main(void) { return 0; }\n");
+    exec::put(&root, "src/main.c", "int main(void) { return 0; }\n");
     let driver = Arc::new(clang_script(&root, &[("main.c", "main", "")]));
     let config = common::config(&root, Arc::clone(&driver) as Arc<dyn hbr_exec::ToolDriver>);
     let action = clang_action(&config, &unit(&root, "main.c", &[])).expect("unit builds");
-    let ctx = common::exec_ctx(&root);
+    let ctx = exec::exec_ctx(&root);
     action.run(&ctx).expect("fake clang run succeeds");
 
     let invocations = driver.invocations();
@@ -389,11 +392,11 @@ fn run_invokes_the_tool_with_a_scrubbed_section_6_env() {
 #[test]
 fn a3_action_output_payload_is_the_object_file_bytes() {
     let root = common::scratch("payload");
-    common::put(&root, "src/main.c", "int main(void) { return 0; }\n");
+    exec::put(&root, "src/main.c", "int main(void) { return 0; }\n");
     let driver = Arc::new(clang_script(&root, &[("main.c", "main", "")]));
     let config = common::config(&root, Arc::clone(&driver) as Arc<dyn hbr_exec::ToolDriver>);
     let action = clang_action(&config, &unit(&root, "main.c", &[])).expect("unit builds");
-    let ctx = common::exec_ctx(&root);
+    let ctx = exec::exec_ctx(&root);
     let output = action.run(&ctx).expect("fake clang run succeeds");
     assert_eq!(
         output.payload,
@@ -407,8 +410,8 @@ fn target_compile_actions_partition_sources_and_reject_unknown_types() {
     use hbr_model::{Platform, Product, Target};
 
     let root = common::scratch("target");
-    common::put(&root, "Sources/App/main.swift", "let main = 1\n");
-    common::put(
+    exec::put(&root, "Sources/App/main.swift", "let main = 1\n");
+    exec::put(
         &root,
         "Sources/App/legacy.c",
         "int legacy(void) { return 1; }\n",
