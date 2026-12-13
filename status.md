@@ -1,3 +1,116 @@
+# STATUS.md — hobereau handoff (session of 2026-12-13, sixty-first session)
+
+> Session sixty-one summary: **TWO rows finished COMPLETELY (HM-78 and
+> HM-79, all slices each).** HM-78 (`hbr-sign` I) ships the ad-hoc
+> sealing row: spike S16 closed as ADR-0026 (no-go on apple-codesign —
+> MPL-2.0 is outside the permissive-only allow list and the crate drags
+> 71 required deps; the milestone's own default applies → the subset is
+> implemented in-house), the Apple-format constants fix (embedded magic
+> 0xfade0cc0 + slot kinds 0/2/5/7/0x10000 — the v1-heritage
+> 0xfade0b0b/0x1000x values could never pass real `codesign`), the
+> entitlements/DER special slots (−5/−7 with zero-filled −4/−6),
+> CS_RUNTIME, the `Signer`/`AdhocSigner` seam (reseal routes through it),
+> LC_CODE_SIGNATURE strip → re-append with `__LINKEDIT` resize
+> (`SealMechanism::ReAppended`), `verify_image` page-hash verification
+> (A4) and the plan-named `examples/sign_adhoc.rs`. HM-79 (secrets) ships
+> `Secret<T>` (A1 compile-fail doctests; zeroize on drop; the guarded
+> `register_with_redactor` path), the credential file source with real
+> stat-mode enforcement (A3, `HBR-3205` carrying the chmod fix), the
+> `SigningCredential` keying projection (A4: fingerprint + entitlements
+> digest only), the redactor's base64/hex/url-encoded forms (A2 property
+> test over a deterministic LCG corpus, covering event sinks AND the
+> diagnostic render via the additive `Diagnostic::redacted`), the
+> `credential_audit_event` factory and the `secrets` doctor check
+> (`HBR-0316`, warn). PHASE 0: verified clean — every HM-01..75 status is
+> already marked done/partial by prior sessions; HM-74 remains
+> blocked-external and was skipped per the rule.
+
+**HM-78 evidence** — `crates/hbr-sign/tests/hm78_pins.rs` (7 tests; A1-T2,
+A2, A3 ×2, A4, the strip round trip and the linkedit-less fail-closed,
+pins quoted verbatim; the A1 T3 clause is the corpus-gated ignored
+`codesign --verify --strict` probe) + ADR-0026
+(`docs/adr/0026-s16-apple-codesign-reuse.md`, written BEFORE production
+code; evidence: crates.io license + 71 required normal deps) + the
+delegations `crates/hbr-sign/src/signer.rs` (`Signer` trait,
+`SigningIdentity::special_hashes`, the reserve-length arithmetic mirroring
+`SuperBlob::emit`, the placeholder-overwrite re-append), `verify.rs`
+(page-hash parity with the HM-13-SIGN §3.3 rules: full pages, the final
+partial page over its own length, none past the extent), `embedded.rs`
+(`image_shape`, `strip_signature` — file length stays `dataoff` with the
+command zero-filled, `append_signature` — the command overwrites 16 bytes
+of zero-verified header padding, `__LINKEDIT` filesize exact + vmsize
+16 KiB-aligned, `MachOImageInfo::signature_bytes`) and the golden
+`tests/goldens/hm78_sealed_image_v1.json`. Deps re-verified IN CODE: HM-47
+(`crates/hbr-bundle/src/embed.rs:161` the versioned framework layout) and
+HM-27 (`crates/hbr-link/src/linker.rs:89` `pub trait Linker`). The
+constants fix regenerated `tests/goldens/hm13_blob.json` (magic + kinds +
+blob_sha256; `sign.rs`'s `blob_len` helper now uses the crate constant).
+Spot-checks: HM-47 (`embed.rs:161`) and HM-27 (`linker.rs:89`) — both
+seams present. Registry: HBR-1401/1402 (verify) + HBR-1403 (Mach-O edit)
+in the new hbr-sign 14xx block (the milestone front matter assigns it;
+the 0830..0899 reservation stays).
+
+**HM-79 evidence** — `crates/hbr-model/tests/hm79_pins.rs` (4 tests; A1
+runtime half, A3 with the fix text, A4 keying, the unreadable refusal;
+A1's compile-fail clauses are `compile_fail` doctests on `Secret` — the
+hbr-cas `ArgToken::Path` precedent) + `crates/hbr-events/tests/hm79_pins.rs`
+(3 tests; the A2 property test over a 128-value deterministic LCG corpus
+through `RedactingSink` + `render_human` scrubbing, the audit-record shape,
+the forms helper) + `crates/hbr-model/src/secret.rs` + `credential.rs`
+(`read_credential_file` — real `stat` mode check, any 0o077 bit refuses;
+`SigningCredential::keying_fields`) + `crates/hbr-events/src/redactor.rs`
+(`register_with_forms`, `redact_text`, `redact_diagnostic`, the in-crate
+base64/hex/url encoders) + `src/audit.rs` (`credential_audit_event` — no
+value parameter exists) + `crates/hbr-diag/src/diagnostic.rs`
+(`Diagnostic::redacted` — additive; drift: the milestone `crates:` field
+names hbr-model+hbr-events only) + the `secrets` doctor check
+(`crates/hbr-toolchain/src/doctor.rs`, `security --version` probe, WARN
+`HBR-0316`; the doctor list grows 10→11, the golden is additive, schema
+stays hbr-doctor-report/v1) + `examples/redaction_demo.rs` (runs exit 0
+on Linux). The zeroize crate is justified in the PR body (a first-party
+zeroize needs unsafe; the workspace forbids it). Registry: HBR-3205/3206
+in hbr-model's second block (the 04xx block is exhausted through 0419;
+the HM-35/HM-44/HM-66 boundary-amendment precedent, reported in drift).
+
+**Gates**: `cargo xtask gates` ran green through G0–G7 at the HM-78
+boundary (official runner, "all gates green"). After HM-79, every
+per-crate suite is green (hbr-sign 23+7+7, hbr-model incl. 4 pins +
+compile-fail doctests, hbr-events incl. 3 pins, hbr-toolchain incl. the
+additive doctor golden, hbr-cli, hbr-resources) and the official runner
+was re-executed at delivery — result recorded in the PR body; the
+allow/expect grep is 0; fmt/clippy pedantic `-D warnings` clean.
+NOT-RUN: the T3 oracle comparisons (real `codesign --verify --strict`,
+the recorded macOS Keychain fixtures, the Xcode secrets tooling) — the
+macOS CI `corpus` lane; nothing hardware-gated was marked done. Drift
+reported: (1) the S16 no-go per ADR-0026; (2) the Apple-constants fix vs
+the v1-heritage values (goldens regenerated, C.8); (3) the doctor check
+lives in hbr-toolchain while HM-79's `crates:` names hbr-model+hbr-events
+(the HM-76 precedent); (4) `Diagnostic::redacted` lands in hbr-diag for
+the same dependency-direction reason; (5) HBR-3205/3206 continue the
+model's second block (04xx exhausted); (6) hbr-model gained the
+sanctioned hbr-events dependency (A.5 direction) plus `zeroize`
+(justified, permissive, passes cargo-deny); (7) micro-debt: the
+feature-gated `CATALOG_JSON` const and a broken `crate::privacy` doc link
+in hbr-resources cleaned.
+
+## Explicitly left undone (next milestones)
+
+- **HM-74 is next by ID but blocked-external** (assetutil dumps must be
+  recorded on macOS first); sessions should skip it with this same report
+  until the fixtures land.
+- **HM-80 is next eligible** (`milestones/HM-80.md` — CMS signing): the
+  registry resumes at `HBR-1434` (hbr-sign owns 14xx), `HBR-0317`
+  (hbr-toolchain) and `HBR-1107` (hbr-events).
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `milestones/HM-80.md` fully, then
+   `crates/hbr-sign/src/signer.rs` + `verify.rs` (the seams CMS extends).
+2. The macOS recording job (fixtures under `fixtures/`, tool-version
+   stamped per C.7) unblocks HM-74 AND validates both rows' T3 halves —
+   highest-leverage external action.
+
 # STATUS.md — hobereau handoff (session of 2026-12-13, sixtieth session)
 
 > Session sixty summary: **TWO rows finished COMPLETELY (HM-76 and
