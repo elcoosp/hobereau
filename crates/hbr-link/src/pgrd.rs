@@ -665,7 +665,7 @@ impl PgrdReadOnlyRelocs {
 pub enum PgrdCpuFamily {
     /// Arm64 (the default).
     Arm64,
-    /// The X86_64 family.
+    /// The `x86_64` family.
     X86_64,
 }
 
@@ -1890,10 +1890,11 @@ fn malformed(detail: &str) -> LinkError {
 }
 
 impl PgrdLinkConfig {
-    /// Encodes the config into `out` (the head through the umbrella
-    /// region), then hands the tail off to [`Self::encode_tail`] (the
-    /// split keeps each half under the function-size budget; the wire
-    /// order is one continuous append sequence).
+    /// Encodes the config into `out` (the head through the dylibs
+    /// region), then hands the rest off to [`Self::encode_middle`] and
+    /// [`Self::encode_tail`] (the split keeps each part under the
+    /// function-size budget; the wire order is one continuous append
+    /// sequence).
     fn encode(&self, out: &mut Vec<u8>) {
         put_str(out, &self.ident);
         put_u8(out, self.filetype.as_u8());
@@ -1982,6 +1983,12 @@ impl PgrdLinkConfig {
             put_u8(out, dylib.needed);
             put_u8(out, dylib.hidden);
         }
+        self.encode_middle(out);
+    }
+
+    /// Encodes the config middle (chain word format through the header
+    /// pad floor, between the dylibs and the tail).
+    fn encode_middle(&self, out: &mut Vec<u8>) {
         put_u8(out, self.chain_word_format.as_u8());
         put_u64(out, self.pagezero_vmsize);
         put_u8(out, self.init_offsets);
@@ -2174,8 +2181,22 @@ impl PgrdLinkConfig {
         put_u8(out, self.cpu.as_u8());
     }
 
-    /// Decodes the contracted config from a reader (the v1–v18 order).
+    /// Decodes the contracted config from a reader (the v1–v18 order;
+    /// the split into head/middle/tail keeps each part under the
+    /// function-size budget, the wire order is one continuous read
+    /// sequence and every field is read — none keep a default
+    /// silently).
     fn decode(reader: &mut Reader<'_>) -> Result<Self, LinkError> {
+        let mut config = Self::decode_head(reader)?;
+        config.decode_middle_fields(reader)?;
+        config.decode_tail_fields(reader)?;
+        Ok(config)
+    }
+
+    /// Decodes the head (ident through the dylibs); the remaining
+    /// fields hold their `Default` values until the middle and tail
+    /// readers fill them.
+    fn decode_head(reader: &mut Reader<'_>) -> Result<Self, LinkError> {
         let ident = reader.str()?;
         let filetype = PgrdFiletype::from_u8(reader.u8()?)
             .ok_or_else(|| malformed("the config filetype byte is unknown"))?;
@@ -2223,128 +2244,6 @@ impl PgrdLinkConfig {
             })
         })?;
         let dylibs = read_dylibs(reader)?;
-        let chain_word_format = PgrdChainWordFormat::from_u8(reader.u8()?)
-            .ok_or_else(|| malformed("the config chain_word_format byte is unknown"))?;
-        let pagezero_vmsize = reader.u64()?;
-        let init_offsets = reader.u8()?;
-        let seg_prots = read_list(reader, |r| {
-            Ok(PgrdSegProt {
-                name: r.str()?,
-                maxprot: r.u32()?,
-                initprot: r.u32()?,
-            })
-        })?;
-        let stack_size = (reader.u8()? != 0).then(|| reader.u64()).transpose()?;
-        let image_base = (reader.u8()? != 0).then(|| reader.u64()).transpose()?;
-        let umbrella = read_list(reader, |r| {
-            let kind = PgrdUmbrellaKind::from_u8(r.u8()?)
-                .ok_or_else(|| malformed("an umbrella member kind byte is unknown"))?;
-            Ok(PgrdUmbrellaMember {
-                kind,
-                name: r.str()?,
-            })
-        })?;
-        let sub_clients = read_list(reader, read_str)?;
-        let dyld_envs = read_list(reader, read_str)?;
-        let aliases = read_list(reader, |r| {
-            Ok(PgrdAlias {
-                alias: r.str()?,
-                definition: r.str()?,
-            })
-        })?;
-        let bundle_loader = if reader.u8()? != 0 {
-            Some(PgrdBundleLoader {
-                name: reader.str()?,
-                exports: read_list(reader, read_str)?,
-            })
-        } else {
-            None
-        };
-        let dylinker = (reader.u8()? != 0).then(|| reader.str()).transpose()?;
-        let no_pie = reader.u8()?;
-        let sect_aligns = read_list(reader, |r| {
-            Ok(PgrdSectAlign {
-                segment: r.str()?,
-                section: r.str()?,
-                align_log2: r.u8()?,
-            })
-        })?;
-        let header_pad = (reader.u8()? != 0).then(|| reader.u64()).transpose()?;
-        let data_in_code_drop = reader.u8()?;
-        let function_starts_drop = reader.u8()?;
-        let uuid_source = PgrdUuidSource::from_u8(reader.u8()?)
-            .ok_or_else(|| malformed("the config uuid_source byte is unknown"))?;
-        let objc_category_merging_off = reader.u8()?;
-        let warn_commons = reader.u8()?;
-        let no_inits = reader.u8()?;
-        let dtrace = reader.u8()?;
-        let module_policy = PgrdModulePolicy::from_u8(reader.u8()?)
-            .ok_or_else(|| malformed("the config module_policy byte is unknown"))?;
-        let executable = reader.u8()?;
-        let warn_duplicate = reader.u8()?;
-        let pie = reader.u8()?;
-        let weak_reference_mismatches = PgrdWeakReferenceMismatches::from_u8(reader.u8()?)
-            .ok_or_else(|| malformed("the config weak_reference_mismatches byte is unknown"))?;
-        let seg1addr = (reader.u8()? != 0).then(|| reader.u64()).transpose()?;
-        let force_cpusubtype_all = reader.u8()?;
-        let subsections_via_symbols = reader.u8()?;
-        let interposable = reader.u8()?;
-        let application_extension = reader.u8()?;
-        let keep_private_externs = reader.u8()?;
-        let compact_unwind_drop = reader.u8()?;
-        let header_pad_max_install_names = reader.u8()?;
-        let make_undefined = read_list(reader, read_str)?;
-        let exported_symbols_drop = reader.u8()?;
-        let deduplicate_off = reader.u8()?;
-        let dead_strip_dylibs = reader.u8()?;
-        let objc = reader.u8()?;
-        let export_dynamic = reader.u8()?;
-        let branch_islands_drop = reader.u8()?;
-        let init_symbol = (reader.u8()? != 0).then(|| reader.str()).transpose()?;
-        let term_symbol = (reader.u8()? != 0).then(|| reader.str()).transpose()?;
-        let named_uuid = (reader.u8()? != 0).then(|| reader.array16()).transpose()?;
-        let no_weak_imports = reader.u8()?;
-        let allow_stack_execute = reader.u8()?;
-        let no_dead_strip_inits_and_terms = reader.u8()?;
-        let renames = read_list(reader, |r| {
-            Ok(PgrdSectionRename {
-                from_seg: r.str()?,
-                from_sect: r.str()?,
-                to_seg: r.str()?,
-                to_sect: r.str()?,
-            })
-        })?;
-        let symbol_order = if reader.u8()? != 0 {
-            Some(read_list(reader, |r| {
-                Ok(PgrdOrderEntry {
-                    object: r.opt_str()?,
-                    symbol: r.str()?,
-                    line: r.u32()?,
-                })
-            })?)
-        } else {
-            None
-        };
-        let cstring_order = (reader.u8()? != 0)
-            .then(|| read_list(reader, read_bytes))
-            .transpose()?;
-        let bind_at_load = reader.u8()?;
-        let keep_local_symbols = reader.u8()?;
-        let strip_debug = reader.u8()?;
-        let commons = PgrdCommonsPolicy::from_u8(reader.u8()?)
-            .ok_or_else(|| malformed("the config commons byte is unknown"))?;
-        let multiply_defined = PgrdMultiplyDefinedPolicy::from_u8(reader.u8()?)
-            .ok_or_else(|| malformed("the config multiply_defined byte is unknown"))?;
-        let fatal_warnings = reader.u8()?;
-        let suppress_warnings = reader.u8()?;
-        let whats_loaded = reader.u8()?;
-        let warn_unused_dylibs = reader.u8()?;
-        let read_only_relocs = PgrdReadOnlyRelocs::from_u8(reader.u8()?)
-            .ok_or_else(|| malformed("the config read_only_relocs byte is unknown"))?;
-        let print_statistics = reader.u8()?;
-        let trace_refs = reader.u8()?;
-        let cpu = PgrdCpuFamily::from_u8(reader.u8()?)
-            .ok_or_else(|| malformed("the config cpu byte is unknown"))?;
         Ok(Self {
             ident,
             filetype,
@@ -2371,71 +2270,142 @@ impl PgrdLinkConfig {
             layout_slack,
             slack_anchor,
             dylibs,
-            chain_word_format,
-            pagezero_vmsize,
-            init_offsets,
-            seg_prots,
-            stack_size,
-            image_base,
-            umbrella,
-            sub_clients,
-            dyld_envs,
-            aliases,
-            bundle_loader,
-            dylinker,
-            no_pie,
-            sect_aligns,
-            header_pad,
-            data_in_code_drop,
-            function_starts_drop,
-            uuid_source,
-            objc_category_merging_off,
-            warn_commons,
-            no_inits,
-            dtrace,
-            module_policy,
-            executable,
-            warn_duplicate,
-            pie,
-            weak_reference_mismatches,
-            seg1addr,
-            force_cpusubtype_all,
-            subsections_via_symbols,
-            interposable,
-            application_extension,
-            keep_private_externs,
-            compact_unwind_drop,
-            header_pad_max_install_names,
-            make_undefined,
-            exported_symbols_drop,
-            deduplicate_off,
-            dead_strip_dylibs,
-            objc,
-            export_dynamic,
-            branch_islands_drop,
-            init_symbol,
-            term_symbol,
-            named_uuid,
-            no_weak_imports,
-            allow_stack_execute,
-            no_dead_strip_inits_and_terms,
-            renames,
-            symbol_order,
-            cstring_order,
-            bind_at_load,
-            keep_local_symbols,
-            strip_debug,
-            commons,
-            multiply_defined,
-            fatal_warnings,
-            suppress_warnings,
-            whats_loaded,
-            warn_unused_dylibs,
-            read_only_relocs,
-            print_statistics,
-            trace_refs,
-            cpu,
+            ..Default::default()
         })
+    }
+
+    /// Decodes the middle fields (chain word format through the header
+    /// pad floor).
+    fn decode_middle_fields(&mut self, reader: &mut Reader<'_>) -> Result<(), LinkError> {
+        self.chain_word_format = PgrdChainWordFormat::from_u8(reader.u8()?)
+            .ok_or_else(|| malformed("the config chain_word_format byte is unknown"))?;
+        self.pagezero_vmsize = reader.u64()?;
+        self.init_offsets = reader.u8()?;
+        self.seg_prots = read_list(reader, |r| {
+            Ok(PgrdSegProt {
+                name: r.str()?,
+                maxprot: r.u32()?,
+                initprot: r.u32()?,
+            })
+        })?;
+        self.stack_size = (reader.u8()? != 0).then(|| reader.u64()).transpose()?;
+        self.image_base = (reader.u8()? != 0).then(|| reader.u64()).transpose()?;
+        self.umbrella = read_list(reader, |r| {
+            let kind = PgrdUmbrellaKind::from_u8(r.u8()?)
+                .ok_or_else(|| malformed("an umbrella member kind byte is unknown"))?;
+            Ok(PgrdUmbrellaMember {
+                kind,
+                name: r.str()?,
+            })
+        })?;
+        self.sub_clients = read_list(reader, read_str)?;
+        self.dyld_envs = read_list(reader, read_str)?;
+        self.aliases = read_list(reader, |r| {
+            Ok(PgrdAlias {
+                alias: r.str()?,
+                definition: r.str()?,
+            })
+        })?;
+        self.bundle_loader = if reader.u8()? != 0 {
+            Some(PgrdBundleLoader {
+                name: reader.str()?,
+                exports: read_list(reader, read_str)?,
+            })
+        } else {
+            None
+        };
+        self.dylinker = (reader.u8()? != 0).then(|| reader.str()).transpose()?;
+        self.no_pie = reader.u8()?;
+        self.sect_aligns = read_list(reader, |r| {
+            Ok(PgrdSectAlign {
+                segment: r.str()?,
+                section: r.str()?,
+                align_log2: r.u8()?,
+            })
+        })?;
+        self.header_pad = (reader.u8()? != 0).then(|| reader.u64()).transpose()?;
+        Ok(())
+    }
+
+    /// Decodes the tail fields (data-in-code drop through the CPU
+    /// family).
+    fn decode_tail_fields(&mut self, reader: &mut Reader<'_>) -> Result<(), LinkError> {
+        self.data_in_code_drop = reader.u8()?;
+        self.function_starts_drop = reader.u8()?;
+        self.uuid_source = PgrdUuidSource::from_u8(reader.u8()?)
+            .ok_or_else(|| malformed("the config uuid_source byte is unknown"))?;
+        self.objc_category_merging_off = reader.u8()?;
+        self.warn_commons = reader.u8()?;
+        self.no_inits = reader.u8()?;
+        self.dtrace = reader.u8()?;
+        self.module_policy = PgrdModulePolicy::from_u8(reader.u8()?)
+            .ok_or_else(|| malformed("the config module_policy byte is unknown"))?;
+        self.executable = reader.u8()?;
+        self.warn_duplicate = reader.u8()?;
+        self.pie = reader.u8()?;
+        self.weak_reference_mismatches = PgrdWeakReferenceMismatches::from_u8(reader.u8()?)
+            .ok_or_else(|| malformed("the config weak_reference_mismatches byte is unknown"))?;
+        self.seg1addr = (reader.u8()? != 0).then(|| reader.u64()).transpose()?;
+        self.force_cpusubtype_all = reader.u8()?;
+        self.subsections_via_symbols = reader.u8()?;
+        self.interposable = reader.u8()?;
+        self.application_extension = reader.u8()?;
+        self.keep_private_externs = reader.u8()?;
+        self.compact_unwind_drop = reader.u8()?;
+        self.header_pad_max_install_names = reader.u8()?;
+        self.make_undefined = read_list(reader, read_str)?;
+        self.exported_symbols_drop = reader.u8()?;
+        self.deduplicate_off = reader.u8()?;
+        self.dead_strip_dylibs = reader.u8()?;
+        self.objc = reader.u8()?;
+        self.export_dynamic = reader.u8()?;
+        self.branch_islands_drop = reader.u8()?;
+        self.init_symbol = (reader.u8()? != 0).then(|| reader.str()).transpose()?;
+        self.term_symbol = (reader.u8()? != 0).then(|| reader.str()).transpose()?;
+        self.named_uuid = (reader.u8()? != 0).then(|| reader.array16()).transpose()?;
+        self.no_weak_imports = reader.u8()?;
+        self.allow_stack_execute = reader.u8()?;
+        self.no_dead_strip_inits_and_terms = reader.u8()?;
+        self.renames = read_list(reader, |r| {
+            Ok(PgrdSectionRename {
+                from_seg: r.str()?,
+                from_sect: r.str()?,
+                to_seg: r.str()?,
+                to_sect: r.str()?,
+            })
+        })?;
+        self.symbol_order = if reader.u8()? != 0 {
+            Some(read_list(reader, |r| {
+                Ok(PgrdOrderEntry {
+                    object: r.opt_str()?,
+                    symbol: r.str()?,
+                    line: r.u32()?,
+                })
+            })?)
+        } else {
+            None
+        };
+        self.cstring_order = (reader.u8()? != 0)
+            .then(|| read_list(reader, read_bytes))
+            .transpose()?;
+        self.bind_at_load = reader.u8()?;
+        self.keep_local_symbols = reader.u8()?;
+        self.strip_debug = reader.u8()?;
+        self.commons = PgrdCommonsPolicy::from_u8(reader.u8()?)
+            .ok_or_else(|| malformed("the config commons byte is unknown"))?;
+        self.multiply_defined = PgrdMultiplyDefinedPolicy::from_u8(reader.u8()?)
+            .ok_or_else(|| malformed("the config multiply_defined byte is unknown"))?;
+        self.fatal_warnings = reader.u8()?;
+        self.suppress_warnings = reader.u8()?;
+        self.whats_loaded = reader.u8()?;
+        self.warn_unused_dylibs = reader.u8()?;
+        self.read_only_relocs = PgrdReadOnlyRelocs::from_u8(reader.u8()?)
+            .ok_or_else(|| malformed("the config read_only_relocs byte is unknown"))?;
+        self.print_statistics = reader.u8()?;
+        self.trace_refs = reader.u8()?;
+        self.cpu = PgrdCpuFamily::from_u8(reader.u8()?)
+            .ok_or_else(|| malformed("the config cpu byte is unknown"))?;
+        Ok(())
     }
 }
 
@@ -2830,7 +2800,7 @@ fn packed_version(version: &str) -> Result<u32, LinkError> {
 }
 
 /// Resolves a `-l` name over the request's Library search paths (the
-/// CLI's candidate grid, `pgr-driver` `resolve_lib`, PathsFirst order:
+/// CLI's candidate grid, `pgr-driver` `resolve_lib`, `PathsFirst` order:
 /// `lib<name>.tbd`, `<name>.tbd`, `lib<name>.dylib`, `<name>.dylib`) and
 /// lowers the hit into the dylib row. A `.dylib` binary hit refuses — the
 /// daemon path lowers rows from text-based stubs, never from a Mach-O
@@ -2848,9 +2818,8 @@ fn resolve_dylib_name(root: &Path, name: &str, req: &LinkRequest) -> Result<Pgrd
             for form in &forms {
                 let token = format!("{}/{}", path.token.as_str(), form);
                 probed.push(token.clone());
-                let bytes = match std::fs::read(root.join(&token)) {
-                    Ok(bytes) => bytes,
-                    Err(_) => continue,
+                let Ok(bytes) = std::fs::read(root.join(&token)) else {
+                    continue;
                 };
                 return lower_tbd(&token, &bytes);
             }
@@ -2873,9 +2842,8 @@ fn resolve_framework_name(
         if path.kind == SearchPathKind::Framework {
             let token = format!("{}/{}.framework/{}.tbd", path.token.as_str(), name, name);
             probed.push(token.clone());
-            let bytes = match std::fs::read(root.join(&token)) {
-                Ok(bytes) => bytes,
-                Err(_) => continue,
+            let Ok(bytes) = std::fs::read(root.join(&token)) else {
+                continue;
             };
             return lower_tbd(&token, &bytes);
         }
@@ -2905,17 +2873,16 @@ fn lower_tbd(token: &str, bytes: &[u8]) -> Result<PgrdDylib, LinkError> {
     let mut in_symbols = false;
     for line in text.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with("install-name:") {
-            install_name = Some(trimmed["install-name:".len()..].trim().to_owned());
+        if let Some(rest) = trimmed.strip_prefix("install-name:") {
+            install_name = Some(rest.trim().to_owned());
             in_exports = false;
             in_symbols = false;
-        } else if trimmed.starts_with("current-version:") {
-            current_version = Some(trimmed["current-version:".len()..].trim().to_owned());
+        } else if let Some(rest) = trimmed.strip_prefix("current-version:") {
+            current_version = Some(rest.trim().to_owned());
             in_exports = false;
             in_symbols = false;
-        } else if trimmed.starts_with("compatibility-version:") {
-            compatibility_version =
-                Some(trimmed["compatibility-version:".len()..].trim().to_owned());
+        } else if let Some(rest) = trimmed.strip_prefix("compatibility-version:") {
+            compatibility_version = Some(rest.trim().to_owned());
             in_exports = false;
             in_symbols = false;
         } else if trimmed == "exports:" {
@@ -3089,8 +3056,9 @@ impl PgrdFrame {
 
 impl PgrdImage {
     /// Encodes the image body into `out` (the REAL reply shape: the
-    /// patch/record/audit present-bytes, the branch byte, the
-    /// report/advisory tails, the always-present references byte).
+    /// patch/record/audit present-bytes, the branch byte, then the
+    /// report tail via [`Self::encode_report_tail`], the always-present
+    /// references byte).
     fn encode(&self, out: &mut Vec<u8>) {
         put_u64(out, self.entryoff);
         put_u64(out, self.fixup_slots);
@@ -3149,6 +3117,13 @@ impl PgrdImage {
                 put_hash(out, image_hash);
             }
         }
+        self.encode_report_tail(out);
+    }
+
+    /// Encodes the report tail (the time report, the trace/verify JSON,
+    /// the provenance, the map text, the warning lists, the statistics
+    /// and the references).
+    fn encode_report_tail(&self, out: &mut Vec<u8>) {
         encode_time_report(out, self.time_report.as_ref());
         match &self.trace_json {
             Some(json) => {
