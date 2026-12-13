@@ -1,10 +1,15 @@
 //! The [`Redactor`] and the [`RedactingSink`] decorator (HM-11 A4):
-//! secrets registered once never reach any sink output.
+//! secrets registered once never reach any sink output. HM-79 A2 adds
+//! the encoded forms: a registered secret is scrubbed in its base64, hex
+//! and url-encoded shapes too, and the same scrubbing covers diagnostic
+//! renders ([`Redactor::redact_diagnostic`]).
 
 use std::fmt;
 use std::sync::Arc;
 
 use serde_json::Value;
+
+use hbr_diag::Diagnostic;
 
 use crate::error::EventsError;
 use crate::event::Event;
@@ -80,6 +85,50 @@ impl Redactor {
         &self.secrets
     }
 
+    /// Registers one secret together with its encoded forms (HM-79 A2):
+    /// the value itself, its standard base64, its lowercase and
+    /// uppercase hex, and its percent-encoded (URL) form — every shape a
+    /// payload could carry it in. Empty forms are skipped (they would
+    /// redact every line).
+    ///
+    /// # Errors
+    ///
+    /// [`EventsError::RedactorInvalid`] (`HBR-1106`) when the secret is
+    /// the empty string.
+    pub fn register_with_forms(&mut self, secret: impl Into<String>) -> Result<(), EventsError> {
+        let secret = secret.into();
+        self.register(secret.clone())?;
+        for form in encoded_forms(&secret) {
+            if !form.is_empty() && form != secret {
+                self.secrets.push(form);
+            }
+        }
+        Ok(())
+    }
+
+    /// Scrubs every registered secret (raw and encoded forms) out of one
+    /// string — the scrubbing primitive the diagnostic render path uses.
+    #[must_use]
+    pub fn redact_text(&self, text: &str) -> String {
+        let mut ordered: Vec<&String> = self.secrets.iter().collect();
+        ordered.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
+        let mut scrubbed = text.to_owned();
+        for secret in &ordered {
+            if scrubbed.contains(secret.as_str()) {
+                scrubbed = scrubbed.replace(secret.as_str(), REDACTED);
+            }
+        }
+        scrubbed
+    }
+
+    /// The redacted copy of a diagnostic (HM-79 A2: "in every event sink
+    /// and diagnostic render"): the structural fields pass through, every
+    /// string field is scrubbed.
+    #[must_use]
+    pub fn redact_diagnostic(&self, diagnostic: Diagnostic) -> Diagnostic {
+        diagnostic.redacted(&|text| self.redact_text(text))
+    }
+
     /// Replaces every occurrence of every registered secret inside every
     /// string of `value` (objects, arrays, nested values included).
     pub fn redact_value(&self, value: &mut Value) {
@@ -103,6 +152,88 @@ impl Redactor {
         };
         Event::try_from_map(&map).unwrap_or(event)
     }
+}
+
+/// The hex alphabet (lowercase); the uppercase form is the same digits
+/// cased up.
+const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
+
+/// The base64 standard alphabet (RFC 4648, with padding).
+const BASE64_ALPHABET: &[u8; 64] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// The encoded forms of one secret (HM-79 A2): standard base64 with
+/// padding, lowercase and uppercase hex, and the percent-encoded (URL)
+/// form over the UTF-8 bytes. Empty secrets yield no forms.
+pub fn encoded_forms(secret: &str) -> Vec<String> {
+    let bytes = secret.as_bytes();
+    if bytes.is_empty() {
+        return Vec::new();
+    }
+    vec![
+        base64(bytes),
+        hex_encoded(bytes, false),
+        hex_encoded(bytes, true),
+        url_encoded(bytes),
+    ]
+}
+
+/// Standard RFC 4648 base64 with padding (the in-crate encoder; the
+/// HM-13 rationale holds — one direction, no dependency).
+fn base64(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = u32::from(chunk.get(1).copied().unwrap_or(0));
+        let b2 = u32::from(chunk.get(2).copied().unwrap_or(0));
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(char::from(BASE64_ALPHABET[(triple >> 18) as usize & 63]));
+        out.push(char::from(BASE64_ALPHABET[(triple >> 12) as usize & 63]));
+        if chunk.len() > 1 {
+            out.push(char::from(BASE64_ALPHABET[(triple >> 6) as usize & 63]));
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(char::from(BASE64_ALPHABET[triple as usize & 63]));
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+/// The hex form of `bytes`, lower- or uppercase.
+fn hex_encoded(bytes: &[u8], upper: bool) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let high = byte >> 4;
+        let low = byte & 0x0F;
+        for nibble in [high, low] {
+            let digit = HEX_DIGITS[nibble as usize];
+            out.push(if upper {
+                char::from(digit.to_ascii_uppercase())
+            } else {
+                char::from(digit)
+            });
+        }
+    }
+    out
+}
+
+/// The percent-encoded (URL) form of `bytes`: unreserved RFC 3986
+/// characters pass, every other byte becomes `%XX`.
+fn url_encoded(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len());
+    for byte in bytes {
+        let unreserved = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~');
+        if unreserved {
+            out.push(char::from(*byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 fn redact_in(value: &mut Value, secrets: &[&String]) {
