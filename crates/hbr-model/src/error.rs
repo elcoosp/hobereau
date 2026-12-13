@@ -52,6 +52,13 @@ pub(crate) mod codes {
     /// `HBR-3204`: a product type hobereau deliberately refuses — kernel
     /// extensions and `DriverKit` drivers (HM-70 A3; the FENCE).
     pub const PRODUCT_TYPE_UNSUPPORTED: u16 = 3204;
+    /// `HBR-3205`: a credential file carries a permissive mode (HM-79
+    /// A3; the model's 04xx block is exhausted through 0419, so the
+    /// credential diagnostics continue the second block per the
+    /// HM-35/HM-44/HM-66 precedent).
+    pub const CREDENTIAL_MODE_REFUSED: u16 = 3205;
+    /// `HBR-3206`: a credential source is missing or unreadable (HM-79).
+    pub const CREDENTIAL_UNREADABLE: u16 = 3206;
 }
 
 /// Errors raised by `hbr-model` lowering and expansion. Every variant maps
@@ -119,6 +126,23 @@ pub enum ModelError {
     #[error("unsupported product type: {detail}")]
     ProductTypeUnsupported {
         /// The offending spelling and the type's Apple name.
+        detail: String,
+    },
+    /// A credential file carries a permissive mode: any group/other or
+    /// executable bit set (HM-79 A3).
+    #[error("credential file mode is permissive: {origin} carries mode {mode}")]
+    CredentialModeRefused {
+        /// The credential source description.
+        origin: String,
+        /// The offending mode, octal.
+        mode: String,
+    },
+    /// A credential source is missing or unreadable (HM-79).
+    #[error("credential source is unreadable: {origin}: {detail}")]
+    CredentialUnreadable {
+        /// The credential source description.
+        origin: String,
+        /// The underlying error text.
         detail: String,
     },
     /// A platform outside the platform set (HM-66 widened the set from
@@ -293,6 +317,18 @@ impl ModelError {
                 format!("script is not trusted: {detail}"),
                 "remove the script phase or build rule, or wait for the trust model (HM-52): \
                  scripts execute only after a recorded trust decision clears them"
+                    .to_owned(),
+            ),
+            ModelError::CredentialModeRefused { origin, mode } => (
+                codes::CREDENTIAL_MODE_REFUSED,
+                format!("credential file mode is permissive: {origin} carries mode {mode}"),
+                "restrict the credential file to the owner only (chmod 0600 on the named                  file) and re-run; group, other and executable bits refuse the read"
+                    .to_owned(),
+            ),
+            ModelError::CredentialUnreadable { origin, detail } => (
+                codes::CREDENTIAL_UNREADABLE,
+                format!("credential source is unreadable: {origin}: {detail}"),
+                "create the credential source and make it readable by the owner only; file                  sources must exist with mode 0600"
                     .to_owned(),
             ),
             // Only the settings/config variants reach the helper.
