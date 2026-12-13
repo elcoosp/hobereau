@@ -50,6 +50,8 @@ fn request(platform: &str, min_os: &str) -> LinkRequest {
         flags: LinkFlags::empty(),
         platform_flags: Vec::new(),
         mergeable_libraries: false,
+        bundle_loader: None,
+        sectcreate_plist: None,
     }
 }
 
@@ -209,16 +211,18 @@ fn a3_tvos_watchos_visionos_requests_carry_their_platform_policy() {
     }
 }
 
-/// The policy refusal pin: Mac Catalyst's link policy is HM-71's row and
-/// every unknown platform name refuses typed (`HBR-0734`) — never a
-/// macOS-shaped guess, never a silent skip.
+/// The policy refusal pin: every unknown platform name refuses typed
+/// (`HBR-0734`) — never a macOS-shaped guess, never a silent skip. The
+/// Mac Catalyst row was deferred to HM-71, which admitted it (the
+/// Catalyst pins live in `hm71_pins.rs`); the refusal contract keeps
+/// holding for genuinely unowned names.
 #[test]
 fn the_policy_refuses_unowned_platforms_typed() {
-    let error = platform_flags("ios-macabi", "13.0", "arm64").expect_err("catalyst is HM-71's row");
-    assert_eq!(error.diagnostic().code().to_string(), "HBR-0734");
-    assert!(
-        error.to_string().contains("HM-71"),
-        "the remediation names the owning milestone"
+    // HM-71's row is owned now: the Catalyst policy resolves with the
+    // macOS chained-fixups floor.
+    assert_eq!(
+        platform_flags("ios-macabi", "13.0", "arm64").expect("the HM-71 row"),
+        ["-fixup_chains"]
     );
     let error = platform_flags("haiku", "1.0", "arm64").expect_err("unknown refused");
     assert_eq!(error.diagnostic().code().to_string(), "HBR-0734");
