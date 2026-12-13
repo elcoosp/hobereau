@@ -71,6 +71,14 @@
       "note": "peregrine 0.22.0",
       "remediation": null,
       "status": "ok"
+    },
+    {
+      "code": null,
+      "message": null,
+      "name": "metal",
+      "note": "metal toolchain 26.0",
+      "remediation": null,
+      "status": "ok"
     }
   ],
   "healthy": true,
