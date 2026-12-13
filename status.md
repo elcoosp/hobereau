@@ -1,3 +1,87 @@
+# STATUS.md — hobereau handoff (session of 2026-12-13, fifty-seventh session)
+
+> Session fifty-seven summary: **ONE row finished COMPLETELY (HM-71).**
+> HM-71 (`catalyst`) closes the Mac Catalyst and multi-platform row —
+> the compile half of slice a was RE-LANDED first (the session-56
+> handoff tree did not compile: E0609, the slice-b revert had left three
+> orphaned `build_dir_prefix` uses while removing the field declaration,
+> and the claimed compile pins/planner were absent from the tree), then
+> slices b/c landed the bundle halves. Compile: the multi-platform
+> planner `multi_platform_compile_plans` + `PlatformCompilePlan`
+> (`crates/hbr-compile/src/target.rs`) — one plan per
+> `Target::multi_platform_set()` platform, each slice its own
+> destination via the new total `Destination::for_platform`
+> (`crates/hbr-model/src/platform.rs`), its own `KEY[platform=…]`
+> settings context and its own `build/<platform>` prefix; every swift
+> path synthesis is prefix-aware (`module_output_dir`,
+> `SwiftCompilePlan.module_dir`, `output_file_map_in`,
+> `swiftdeps_paths_in`, `objc_interface_header_path_in` — the argv
+> `-output-file-map` and the declared outputs stay one function of the
+> dir); `HBR-3102` `CompileError::MultiPlatformPlanInvalid`. Bundle:
+> `BundlePlan.build_dir` + `with_build_dir` consulted by `assemble`
+> (`crates/hbr-bundle/src/assemble.rs`), `bundle_plans_per_platform` +
+> `PlatformBundlePlan` + the `HBR-0828` collision guard
+> (`crates/hbr-bundle/src/plan.rs`), the Catalyst bundle policy
+> `PlatformBundlePolicy::new_catalyst` — `LSMinimumSystemVersion` is the
+> SDK-supplied `CatalystVersionMap` row for the iOS minimum,
+> `MinimumOSVersion` keeps the iOS value, `HBR-0829` refuses a missing
+> map or unrecorded row, `BundlePlan::for_catalyst` rides the shared
+> `lowered_for_policy` core (`for_destination` keeps the HM-67 seam).
+> PHASE 0: verified no stale rows — the brief's "todo" list came from
+> historical Progress-log text (`was left \`status: todo\`` in the
+> 2026-12-09 ratchet lines), not live front matter; all 24 rows
+> (HM-07..10, HM-19..38) re-verified done-in-code by symbol+example+pin
+> check (`scripts/phase0_flip.py`, 0 flips needed). Pre-session debt
+> cleared FIRST: the broken compile tree above, plus the stale
+> `condition_values` in-file test
+> (`crates/hbr-model/src/settings/builtins.rs` — the `platform`
+> condition the slice-a pins exercise).
+
+**HM-71 evidence** — `crates/hbr-compile/tests/hm71_pins.rs` (4 tests:
+A1 the macabi triple `arm64-apple-ios14.0-macabi` through the real
+run-and-log seam, A2 three plans/distinct dirs/zero shared outputs +
+per-platform triples + per-platform output-file-map paths, `HBR-3102`,
+the phase-1 layout byte-for-byte), `crates/hbr-bundle/tests/hm71_pins.rs`
+(4 tests: A2 one plan per platform + assembly into `build/<platform>/` +
+zero tool invocations, A3 the mapped floor `14.0 → 11.0` + the iOS value
+kept + the MacOSX spelling + the Contents tree, A3 refusals `HBR-0829`
+(empty map, missing map, unrecorded row, non-Catalyst consult), A2 the
+platformless refusal `HBR-0801`) plus the in-file guard test
+(`plan.rs` `HBR-0828`), example `crates/hbr-bundle/examples/catalyst_app.rs`
+(hbr-compile joins the hbr-bundle dev-deps for the end-to-end demo:
+compile plans per platform → bundle plans per platform → assemble → the
+typed no-map refusal). Deps re-verified IN CODE: HM-67
+(`crates/hbr-model/src/platform.rs` `Destination`/`Platform::environments`,
+exercised live by the planner + the policy), HM-47
+(`crates/hbr-bundle/src/assemble.rs` `assemble` — the A2 build-dir
+consult rides it). Spot-checks: HM-28 (`crates/hbr-link/src/fat.rs:235
+lipo_create`) and HM-47 (`crates/hbr-bundle/src/framework.rs:269
+assemble_framework`) — pass. **Gates**: `cargo xtask gates` G0-G7 (see
+the handoff log); clippy clean; the allow/expect grep = 0; the example
+runs (`catalyst_app.rs`: 3 compile plans, 3 bundle plans, Catalyst
+`LSMinimumSystemVersion 11.0` from the 14.0 row, assembly, `HBR-0829`).
+NOT-RUN: nothing hardware-gated was touched; the row is T1/T2 by plan.
+
+## Explicitly left undone (next milestones)
+
+- **HM-72 is next** (read `milestones/HM-72.md` fully): the v0.4 pack
+  lane continues after the Catalyst row.
+- The CLI/graph do not yet lower multi-platform targets through the new
+  planners (the library seam is complete; real-project wiring rides
+  HM-55+).
+- The pgrd backend defers `bundle_loader`/`sectcreate_plist` with the
+  config tail (ADR-0022); a real pgr probe may pin the config fields.
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `milestones/HM-72.md` fully.
+2. The compile planner emits one plan per supported platform; the link
+   stage consumes `TargetCompilePlan.objects` per slice — check HM-72's
+   scope before wiring.
+3. The registry resumes at `HBR-0830` (hbr-sign's 0828.. reservation was
+   consumed by the bundle block: 0828 collision, 0829 version map).
+
 # STATUS.md — hobereau handoff (session of 2026-12-13, fifty-sixth session)
 
 > Session fifty-six summary: **ONE row finished COMPLETELY (HM-70) plus
