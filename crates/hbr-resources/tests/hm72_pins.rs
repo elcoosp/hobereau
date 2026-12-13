@@ -18,11 +18,14 @@
 
 #[path = "common/mod.rs"]
 mod common;
+#[path = "common/fixtures.rs"]
+mod fixtures;
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use common::{LOCALIZABLE_STRINGS, PLIST_XML, PRIVACY_XML, scratch, write_file};
+use common::{scratch, write_file};
+use fixtures::{LOCALIZABLE_STRINGS, PLIST_XML, PRIVACY_XML};
 use hbr_cas::{ActionCache, CasStore};
 use hbr_fixtures::golden_check_str;
 use hbr_resources::{
