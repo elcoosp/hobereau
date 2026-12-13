@@ -81,15 +81,13 @@ mod tests {
             backdeploy_swift_libraries(Platform::Ios, "14.5").expect("table"),
             &["libswift_Concurrency.dylib"]
         );
-        assert!(
-            backdeploy_swift_libraries(Platform::Ios, "15.0")
-                .expect("table")
-                .is_empty()
+        assert_eq!(
+            backdeploy_swift_libraries(Platform::Ios, "15.0").expect("table"),
+            &[] as &[&str]
         );
-        assert!(
-            backdeploy_swift_libraries(Platform::VisionOs, "1.0")
-                .expect("table")
-                .is_empty()
+        assert_eq!(
+            backdeploy_swift_libraries(Platform::VisionOs, "1.0").expect("table"),
+            &[] as &[&str]
         );
         let error =
             backdeploy_swift_libraries(Platform::Ios, "fourteen").expect_err("unparsable refused");
