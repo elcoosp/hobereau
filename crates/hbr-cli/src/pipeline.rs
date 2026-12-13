@@ -960,6 +960,7 @@ fn default_settings_context(loaded: &LoadedProject) -> hbr_model::SettingsContex
         platform: hbr_model::Platform::MacOs,
         sdk: Some("macosx".to_owned()),
         arch: None,
+        build_dir_prefix: None,
     }
 }
 
@@ -1031,6 +1032,7 @@ pub(crate) fn compile_graph(
         min_os: context.loaded.manifest.project.min_os.clone(),
         destination: None,
         arch: None,
+        build_dir_prefix: None,
     };
     let mut graph = ActionGraph::default();
     let mut objects = Vec::new();
@@ -1752,6 +1754,8 @@ fn link_request(
         flags: LinkFlags::parse(&[]).map_err(|error| CliError::Failure(error.diagnostic()))?,
         platform_flags: Vec::new(),
         mergeable_libraries: false,
+        bundle_loader: None,
+        sectcreate_plist: None,
     })
 }
 
