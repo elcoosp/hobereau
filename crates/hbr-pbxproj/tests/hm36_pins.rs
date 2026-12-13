@@ -71,10 +71,14 @@ fn native_target_raw(id: &str, name: &str, body: &str) -> String {
 #[test]
 fn a1_unknown_product_types_fail_closed() {
     // An unknown productType is HBR-0408, not a silently-skipped target.
+    // The sample spelling moved (the session-54 genuine-unknown
+    // precedent): HM-70 registered the xpc-service alias as a Bundle
+    // lowering, so the unregistered `watchkit2-extension` spelling
+    // carries the pin.
     let doc = doc_with_objects(&native_target(
         "AF0000000000000000000001",
         "Weird",
-        "\t\t\tproductType = \"com.apple.product-type.xpc-service\";\n",
+        "\t\t\tproductType = \"com.apple.product-type.watchkit2-extension\";\n",
     ));
     let error = import_project_str(&doc).expect_err("unknown product type");
     assert_eq!(error.diagnostic().code().to_string(), "HBR-0408");
