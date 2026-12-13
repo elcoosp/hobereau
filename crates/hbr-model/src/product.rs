@@ -1,6 +1,7 @@
 //! The product set of the canonical IR (HM-18; the archived v1 §5.6
 //! sketch grew a `non_exhaustive` nine-kind product set; HM-66 moved the
-//! platform set to `crate::platform` and lifted its phase-1 fence).
+//! platform set to `crate::platform` and lifted its phase-1 fence; HM-70
+//! gives every kind a data record in `crate::product_type`).
 //! Unknown names fail closed with typed diagnostics (HM-18 A2), never a
 //! silent skip.
 
