@@ -23,6 +23,9 @@
 
 mod common;
 
+#[path = "common/exec.rs"]
+mod exec;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -92,9 +95,9 @@ fn put_bytes(root: &Path, rel: &str, bytes: &[u8]) {
 /// Writes the module sources; `second_body` varies between the two builds
 /// (the body-only edit).
 fn write_sources(root: &Path, second_body: &str) {
-    common::put(root, "Sources/App/First.swift", "let first = 1\n");
-    common::put(root, "Sources/App/Second.swift", second_body);
-    common::put(root, "Sources/App/Third.swift", "let third = 3\n");
+    exec::put(root, "Sources/App/First.swift", "let first = 1\n");
+    exec::put(root, "Sources/App/Second.swift", second_body);
+    exec::put(root, "Sources/App/Third.swift", "let third = 3\n");
 }
 
 /// Deterministic per-file object bytes: a pure function of the source path
@@ -135,7 +138,7 @@ fn scripted_run(
     )
     .expect("the module action plans");
     let out = action
-        .run(&common::exec_ctx(root))
+        .run(&exec::exec_ctx(root))
         .expect("the scripted build runs");
     (action, out)
 }
