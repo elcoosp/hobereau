@@ -143,7 +143,7 @@ pub struct DoctorReport {
 /// rely on it). The `metal` check rides HM-76 (spike S12, ADR-0025): the
 /// Metal toolchain is a separately downloadable Xcode 26 component and a
 /// missing one must surface here, before any shader compile runs.
-const CHECK_NAMES: [&str; 10] = [
+const CHECK_NAMES: [&str; 11] = [
     "xcode",
     "license",
     "first_launch",
@@ -154,6 +154,7 @@ const CHECK_NAMES: [&str; 10] = [
     "reflink",
     "peregrine",
     "metal",
+    "secrets",
 ];
 
 impl DoctorReport {
@@ -202,6 +203,7 @@ impl DoctorReport {
                 reflink_check(&context.cache_dir, &volumes),
                 peregrine_check(context),
                 metal_check(context),
+                secrets_check(context),
             ],
         }
     }
@@ -621,6 +623,66 @@ fn metal_check(context: &DoctorContext<'_>) -> DoctorCheck {
             DoctorCheck {
                 name: "metal".to_owned(),
                 status: CheckStatus::Fail,
+                note: String::new(),
+                diagnostic: Some(error.diagnostic()),
+            }
+        }
+    }
+}
+
+/// The secrets check (HM-79): one scripted `security --version` call
+/// through the driver. The macOS Keychain CLI is what the Keychain
+/// credential source resolves through; where it is missing the check is
+/// a WARN (`HBR-0316`) — the file (mode 0600 enforced) and env sources
+/// need no host tool, so a missing Keychain CLI never blocks a build,
+/// it only narrows the usable credential sources.
+fn secrets_check(context: &DoctorContext<'_>) -> DoctorCheck {
+    let request = ToolRequest::new(
+        &["security", "--version"],
+        context.tmp_dir,
+        "doctor-security",
+    );
+    match context.driver.run(&request) {
+        Ok(response) if response.exit == 0 => {
+            let version = String::from_utf8_lossy(&response.stdout)
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
+            DoctorCheck {
+                name: "secrets".to_owned(),
+                status: CheckStatus::Ok,
+                note: if version.is_empty() {
+                    "security CLI present (no version line)".to_owned()
+                } else {
+                    version
+                },
+                diagnostic: None,
+            }
+        }
+        Ok(response) => {
+            let error = ToolchainError::KeychainCli {
+                detail: format!(
+                    "security --version exited {} (stderr: {})",
+                    response.exit,
+                    String::from_utf8_lossy(&response.stderr).trim()
+                ),
+            };
+            DoctorCheck {
+                name: "secrets".to_owned(),
+                status: CheckStatus::Warn,
+                note: String::new(),
+                diagnostic: Some(error.diagnostic()),
+            }
+        }
+        Err(diagnostic) => {
+            let error = ToolchainError::KeychainCli {
+                detail: format!("security could not be spawned: {}", diagnostic.message()),
+            };
+            DoctorCheck {
+                name: "secrets".to_owned(),
+                status: CheckStatus::Warn,
                 note: String::new(),
                 diagnostic: Some(error.diagnostic()),
             }
