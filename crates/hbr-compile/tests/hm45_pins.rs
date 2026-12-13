@@ -413,6 +413,7 @@ const FIXTURES: &[Fixture] = &[
 fn swift_plan(settings: &BTreeMap<String, String>) -> SwiftCompilePlan<'_> {
     SwiftCompilePlan {
         module_name: "App",
+        module_dir: "build/App",
         triple: "arm64-apple-macos13.0",
         sources: &[],
         min_os: "13.0",
