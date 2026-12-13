@@ -1739,6 +1739,123 @@ crate = "hbr-xcconfig"
 message = "xcconfig file is unreadable: {detail}"
 remediation = "check that the file is a readable regular file with UTF-8 content"
 
+# HM-72 (hbr-resources): the resource framework and the native compilers
+# for the plist/strings/string-catalog families. The block allocates the
+# crate's HBR-13xx range named by HM-72's front matter (A.5: hbr-resources
+# <- diag, fs, cas, graph, model, toolchain). Append-only: nothing
+# renumbered or reused.
+[[diag]]
+code = "HBR-1301"
+name = "resource_rule_invalid"
+crate = "hbr-resources"
+message = "resource rule is invalid: {rule}: {detail}"
+remediation = "declare every rule with a non-empty match suffix (the longest declared suffix wins), at least one output and, for a delegated engine, the tool name the delegation would run"
+
+[[diag]]
+code = "HBR-1302"
+name = "resource_input_missing"
+crate = "hbr-resources"
+message = "resource input is missing or unreadable: {path}: {detail}"
+remediation = "check that every input named by the rule consult exists under the workspace root and is readable; the compile never invents inputs"
+
+[[diag]]
+code = "HBR-1303"
+name = "resource_plist_invalid"
+crate = "hbr-resources"
+message = "xml plist is invalid: {path}: {detail}"
+remediation = "write the plist inside the supported XML subset (a top-level dict or array of string, integer, real, boolean, data and date values); the detail carries the byte position of the first offending input"
+
+[[diag]]
+code = "HBR-1304"
+name = "resource_plist_compile_failed"
+crate = "hbr-resources"
+message = "binary plist compile refused: {detail}"
+remediation = "give every dictionary a string key and keep the value tree inside the supported subset (string, integer, real, boolean, data, date, array, dict); the writer is deterministic, so equal inputs compile to equal bytes"
+
+[[diag]]
+code = "HBR-1305"
+name = "resource_strings_invalid"
+crate = "hbr-resources"
+message = ".strings syntax error: {path}:{line}: {detail}"
+remediation = "write each entry as a quoted key, '=', a quoted value and a ';' separator, with // and /* */ comments allowed; escapes are \\n, \\t, \\r, \\\\, \\\" and octal or \\UXXXX code points"
+
+[[diag]]
+code = "HBR-1306"
+name = "resource_stringsdict_invalid"
+crate = "hbr-resources"
+message = ".stringsdict is invalid: {path}: {detail}"
+remediation = "give every plural entry an NSStringLocalizedFormatKey, an NSStringFormatSpecTypeKey of NSStringPluralRuleType, an NSStringFormatValueTypeKey and at least one plural category (zero, one, two, few, many, other)"
+
+[[diag]]
+code = "HBR-1307"
+name = "resource_catalog_invalid"
+crate = "hbr-resources"
+message = ".xcstrings is invalid: {path}: {detail}"
+remediation = "write a JSON object with a sourceLanguage, a strings dictionary keyed by the source string and a version of 1.0; unknown top-level keys fail closed"
+
+[[diag]]
+code = "HBR-1308"
+name = "resource_catalog_localization_invalid"
+crate = "hbr-resources"
+message = ".xcstrings localization is invalid: {path}: {locale}/{key}: {detail}"
+remediation = "give each localization either a stringUnit or a variations object — never both — with a stringUnit state of new, translated or needs_review and a non-empty value, and plural categories limited to zero, one, two, few, many and other"
+
+[[diag]]
+code = "HBR-1309"
+name = "resource_development_region_strings_missing"
+crate = "hbr-resources"
+message = "development region {development_region} is missing strings keys: {missing_keys}"
+remediation = "add the listed keys to the development language's localizations (its .strings source, catalog source language or development-region .lproj table) so the runtime fallback resolves every key the other locales carry"
+
+[[diag]]
+code = "HBR-1310"
+name = "resource_privacy_invalid"
+crate = "hbr-resources"
+message = ".xcprivacy is invalid: {path}: {detail}"
+remediation = "declare all four top-level keys (NSPrivacyTracking, NSPrivacyTrackingDomains, NSPrivacyCollectedDataTypes, NSPrivacyAccessedAPITypes) with an accessed-API entry carrying NSPrivacyAccessedAPIType and a non-empty NSPrivacyAccessedAPITypeReasons array"
+
+[[diag]]
+code = "HBR-1311"
+name = "resource_privacy_reason_unknown"
+crate = "hbr-resources"
+message = ".xcprivacy declares unknown required-reason code {reason} for {category}"
+remediation = "declare only reason codes from Apple's required-reason table for the named category (the accepted set lives in the hbr-resources privacy module); an unknown code is refused, never silently accepted"
+
+[[diag]]
+code = "HBR-1312"
+name = "resource_output_write_failed"
+crate = "hbr-resources"
+message = "resource output write failed: {path}: {detail}"
+remediation = "check that the output directory's parent chain exists and is writable; the compile creates the leaf directories it needs and never writes outside the declared output root"
+
+[[diag]]
+code = "HBR-1313"
+name = "resource_cache_unusable"
+crate = "hbr-resources"
+message = "cached resource consult is unusable: {detail}"
+remediation = "check that the action cache and content store directories are readable and writable; an unreadable stored manifest degrades the consult to an honest miss and is replaced by the re-compile's put"
+
+[[diag]]
+code = "HBR-1314"
+name = "resource_key_invalid"
+crate = "hbr-resources"
+message = "resource action key is invalid: {detail}"
+remediation = "feed the key builder content digests from blake3 in the lowercase hex form the CAS stores them under"
+
+[[diag]]
+code = "HBR-1315"
+name = "resource_engine_unsupported"
+crate = "hbr-resources"
+message = "resource engine is not available natively: {engine}: {detail}"
+remediation = "either replace the rule's delegated engine with a native one or wait for the delegation milestone that wires the named tool; a tool-engine rule refuses to compile rather than silently faking a tool run"
+
+[[diag]]
+code = "HBR-1316"
+name = "resource_device_variation_unknown"
+crate = "hbr-resources"
+message = ".xcstrings device variation is unknown: {path}: {device}"
+remediation = "use one of the Apple device modifiers iphone, ipad, mac, tv or watch for the variations.device keys; unknown devices fail closed"
+
 # HM-56 (hbr-daemon): the resident process protocol and lifecycle. The
 # block starts the crate's HBR-18xx range (A.5: hbr-daemon <- diag, graph,
 # model, events). Append-only: nothing renumbered or reused.
@@ -2180,9 +2297,18 @@ crate = "hbr-bundle"
 first = "HBR-0820"
 last = "HBR-0827"
 
+# Note (HM-71/session-58): hbr-sign's 0828..0899 reservation was
+# consumed by the bundle block (0828 collision guard, 0829 version map,
+# per the session-57 handoff note); sign resumes at 0830. Append-only:
+# nothing renumbered or reused.
+[[block]]
+crate = "hbr-bundle"
+first = "HBR-0828"
+last = "HBR-0829"
+
 [[block]]
 crate = "hbr-sign"
-first = "HBR-0828"
+first = "HBR-0830"
 last = "HBR-0899"
 
 [[block]]
@@ -2209,6 +2335,15 @@ last = "HBR-1199"
 crate = "hbr-xcconfig"
 first = "HBR-1201"
 last = "HBR-1299"
+# Note (HM-72): the milestone front matter allocates hbr-resources the
+# "HBR-13xx" block. The numerically free 1301..1399 range follows the
+# hbr-xcconfig 12xx block and precedes hbr-daemon's 18xx one, matching the
+# second-block precedent HM-35 (3001..3099), HM-44 (3101..3199) and HM-66
+# (3201..3299) set. Append-only: nothing renumbered or reused.
+[[block]]
+crate = "hbr-resources"
+first = "HBR-1301"
+last = "HBR-1399"
 
 # Note (HM-35): the ROADMAP A.5 table allocates hbr-pbxproj the
 # "HBR-04xx+30xx" blocks. The v1-heritage codes 0405..0408 carry the parse
@@ -2290,3 +2425,4 @@ last = "HBR-2799"
 crate = "hbr-model"
 first = "HBR-3201"
 last = "HBR-3299"
+
