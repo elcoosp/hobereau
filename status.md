@@ -1,3 +1,94 @@
+# STATUS.md — hobereau handoff (session of 2026-12-13, fifty-ninth session)
+
+> Session fifty-nine summary: **TWO rows finished COMPLETELY (HM-73 and
+> HM-75, all slices each).** HM-73 (`res_assets_delegate`) ships the actool
+> delegation — golden-pinned argv, XML diagnostics mapping, pre-validation,
+> the (catalog digest, actool fingerprint) cached consult — and HM-75
+> (`res_ib`) the ibtool delegation — per-file compile/link planning,
+> Base.lproj placement, the strings import riding the family key, the XML
+> spans mapping and the per-family cached consult. PHASE 0: verified clean —
+> the earliest `status: todo` at session start was HM-73 itself (the brief's
+> stale list was the historical 2026-12-09 ratchet text; 0 flips beyond the
+> 2 picked rows). HM-74 was taken next by ID and reported blocked-external
+> (its spike needs macOS-recorded assetutil dumps; nothing runnable here),
+> per the skip rule — the next eligible row (HM-75) shipped in the same
+> session.
+
+**HM-73 evidence** — `crates/hbr-resources/tests/hm73_pins.rs` (9 tests;
+A1-A4 quoted verbatim; red captured as missing-API compile) + the pure
+`actool_argv` builder golden-pinned by
+`tests/goldens/hm73_actool_argv_v1.txt` (16 segments, one per line) + the
+dispatch slot-in `compile_resources_with_driver`
+(`crates/hbr-resources/src/action.rs`, actool-only arm; the plain
+`compile_resources` still refuses tool rules `HBR-1315`) + registry block
+`HBR-1317`-`HBR-1321` (`crates/hbr-diag/registry.toml` + `cargo xtask
+codegen`) + example `examples/assets_plan.rs` (scripted fake on Linux; the
+A3 typed refusal prints `HBR-1318` naming macOS + remote execution).
+Deps re-verified IN CODE: HM-72 (`crates/hbr-resources/src/rule.rs`
+`ResourceRuleSet.rule_for`/`ToolEngine`, `src/action.rs`
+`compile_resources_cached` — the consult pattern reused) and HM-67
+(`crates/hbr-model/src/platform.rs` `Platform::as_str` consumed by
+`actool_platform_name`). Spot-checks: HM-10 (`crates/hbr-cas/src/cache.rs`
+`ActionCache` put/get — driven live by the A2 test), HM-67 pass.
+
+**HM-75 evidence** — `crates/hbr-resources/tests/hm75_pins.rs` (8 tests;
+A1-A4 quoted verbatim; the A2 test covers BOTH halves: the no-edit full-hit
+(0 invocations, stable keys) and the edit-one-storyboard re-run (only that
+family's compile+link re-ran, argv asserted)) + the
+`ib_compile_argv`/`ib_link_argv` goldens pinned by
+`tests/goldens/hm75_ibtool_argv_v1.txt` (compile -> `.ib` intermediate,
+link -> bundle root, xib -> direct final) + per-family consult
+`compile_ib_catalogs_cached` (`crates/hbr-resources/src/ib.rs`,
+`family_state_key` keys input+strings digests, ibtool fingerprint, kind)
++ registry `HBR-1322`-`HBR-1325` + example `examples/ib_plan.rs`
+(plan printout, miss -> full hit -> edit re-run, `HBR-1323` demo).
+**Cache regression found and fixed while validating**: the no-edit
+second consult originally missed because the demo fake wrote the partial
+plist at `argv[compile_at - 1]` — with `--import` present that is the
+strings file, corrupting the key input; the fakes now read the
+`--output-partial-info-plist` destination from the argv. A debug probe
+proved the library keys stable (`8e98...` = `8e98...` across consults);
+the probe's substance (no-edit full-hit assertion) was promoted into the
+A2 pin test and the probe deleted.
+
+**Gates**: `cargo xtask gates` G0-G7 **exit 0, "all gates green"**; the
+allow/expect grep = 0 (the pre-existing `#[allow(clippy::too_many_lines)]`
+in `crates/hbr-compile/tests/hm67_pins.rs` was refactored away:
+`build_fixture` -> `compile_fixture`/`link_fixture`/`bundle_fixture`);
+zero warnings under `--all-features`; examples run exit 0
+(`assets_plan`, `ib_plan`, `strings_compile`).
+NOT-RUN: the T3 oracle comparisons (real actool/ibtool argv + XML shapes;
+macOS CI `corpus` lane; `actool_platform_name` incl. Catalyst -> `iphoneos`,
+`--link` family semantics and `--import` are the unverified-until-recorded
+seams, flagged in the PR drift section). Nothing hardware-gated was
+marked done.
+
+## Explicitly left undone (next milestones)
+
+- **HM-74 is next by ID but blocked-external** (assetutil dumps must be
+  recorded on macOS first); sessions should skip it with this same report
+  until the fixtures land.
+- **HM-76 is next eligible** (read `milestones/HM-76.md` fully): the
+  delegation lane continues; the registry resumes at `HBR-1326`
+  (hbr-resources owns 1301..1399).
+- The CLI/graph do not yet lower `.xcassets`/`.storyboard` inputs through
+  the new delegation planners (library seams complete; wiring rides the
+  milestones that own those surfaces).
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `milestones/HM-76.md` fully, then
+   `crates/hbr-resources/src/assets.rs` + `src/ib.rs` (the delegation
+   patterns to extend).
+2. The macOS recording job (fixtures under `fixtures/`, tool-version
+   stamped per C.7) unblocks HM-74 AND validates both rows' argv/XML
+   shapes — highest-leverage external action.
+3. Gates before handoff: fmt, clippy pedantic, full `cargo xtask gates`,
+   the allow/expect grep, the touched example runs. Leave the tree dirty;
+   refresh `ship.toml`, `.github/pr-body.md`, and this file. Zip = full
+   tracked tree + explicit untracked enumeration.
+
 # STATUS.md — hobereau handoff (session of 2026-12-13, fifty-eighth session)
 
 > Session fifty-eight summary: **ONE row finished COMPLETELY (HM-72, all
