@@ -432,6 +432,23 @@ pub struct LinkRequest {
     /// (`HBR-0728`, [`crate::mergeable_decision`]) — and the table
     /// widens only with a real-tool probe (C.7: never a faked result).
     pub mergeable_libraries: bool,
+    /// The loadable-bundle host (`-bundle_loader <path>`, HM-70 A2): the
+    /// executable the bundle links against for two-level namespace
+    /// symbol resolution, repo-relative, when a host is declared. The
+    /// consult lives in `hbr-bundle`
+    /// (`hbr_bundle::loadable_bundle_link`, HM-70 A2); the pair rides the
+    /// tokenized argv (element 6.5), so the key carries it. The pgrd
+    /// lowering defers it with the config tail (ADR-0022).
+    pub bundle_loader: Option<PathBuf>,
+    /// The requested `Info.plist` section embed (`-sectcreate __TEXT
+    /// __info_plist <path>`, HM-70 A4): the command-line tool's plist
+    /// rides inside the binary, repo-relative. Requested only — an
+    /// absent field emits no `-sectcreate` (A4: the section never
+    /// appears by default). The consult lives in `hbr-bundle`
+    /// (`hbr_bundle::cli_info_plist_section`); the triplet rides the
+    /// tokenized argv (element 6.6), so the key carries it. The pgrd
+    /// lowering defers it with the config tail (ADR-0022).
+    pub sectcreate_plist: Option<PathBuf>,
 }
 
 impl LinkRequest {
@@ -452,6 +469,24 @@ impl LinkRequest {
                 detail: "the output path is empty".to_owned(),
             });
         }
+        if self
+            .bundle_loader
+            .as_ref()
+            .is_some_and(|path| path.as_os_str().is_empty())
+        {
+            return Err(LinkError::RequestInvalid {
+                detail: "the declared bundle loader path is empty".to_owned(),
+            });
+        }
+        if self
+            .sectcreate_plist
+            .as_ref()
+            .is_some_and(|path| path.as_os_str().is_empty())
+        {
+            return Err(LinkError::RequestInvalid {
+                detail: "the requested Info.plist section path is empty".to_owned(),
+            });
+        }
         Ok(())
     }
 }
@@ -466,8 +501,16 @@ impl LinkRequest {
 /// 5. `-syslibroot <sdk>` when the request carries a SDK root (the only
 ///    out-of-root element — SDK identity rides the key's
 ///    `sdk_fingerprint`, so the pair is dropped from the key argv);
+///    directly after it, a Catalyst request (HM-71 A1) emits the
+///    iOSSupport `-F`/`-L` SDK-search pairs, dropped from the key argv
+///    by the same contract;
 /// 6. the output-kind flag (`-dylib`/`-bundle`/`-r`; executables need
 ///    none);
+///    After the output-kind flag: `-bundle_loader <path>` when the
+///    request declares a loadable bundle host (HM-70 A2), then the
+///    `-sectcreate __TEXT __info_plist <path>` triplet when the request
+///    asks for the `Info.plist` section (HM-70 A4) — both repo-relative
+///    and key-affecting;
 /// 7. the typed flags in the fixed order `-dead_strip`, `-ObjC`,
 ///    `-all_load`; (7.5) the per-platform policy flags (HM-67,
 ///    `crate::platform_flags`), request order;
@@ -510,9 +553,37 @@ pub fn build_ld64_argv(tool: &Path, req: &LinkRequest) -> LinkResult<Vec<String>
     if let Some(sdk) = &req.sdk_root {
         argv.push("-syslibroot".to_owned());
         argv.push(sdk.display().to_string());
+        // The Catalyst iOSSupport overlay (HM-71 A1): SDK-absolute
+        // `-F`/`-L` value pairs, directly after the syslib root — the
+        // key argv drops the named pairs (SDK identity rides the
+        // fingerprint, never the paths).
+        if req.platform == "ios-macabi" {
+            for (subpath, kind) in crate::platform::IOSSUPPORT_SEARCH_PATHS {
+                argv.push(match kind {
+                    SearchPathKind::Framework => "-F".to_owned(),
+                    SearchPathKind::Library => "-L".to_owned(),
+                });
+                argv.push(sdk.join(subpath).display().to_string());
+            }
+        }
     }
     if let Some(kind) = req.output_kind.flag() {
         argv.push(kind.to_owned());
+    }
+    // The loadable-bundle host (element 6.5, HM-70 A2): repo-relative,
+    // so the pair stays in the key argv.
+    if let Some(loader) = &req.bundle_loader {
+        argv.push("-bundle_loader".to_owned());
+        argv.push(loader.display().to_string());
+    }
+    // The requested Info.plist section (element 6.6, HM-70 A4): the
+    // canonical `-sectcreate` triplet, repo-relative, only when the
+    // request asks for it.
+    if let Some(plist) = &req.sectcreate_plist {
+        argv.push("-sectcreate".to_owned());
+        argv.push("__TEXT".to_owned());
+        argv.push("__info_plist".to_owned());
+        argv.push(plist.display().to_string());
     }
     argv.extend(req.flags.argv_elements().iter().map(ToString::to_string));
     // The HM-67 per-platform policy flags (element 7.5): derived by the
@@ -668,6 +739,8 @@ mod tests {
             flags: LinkFlags::parse(&["-dead_strip".to_owned()]).expect("known flag"),
             platform_flags: Vec::new(),
             mergeable_libraries: false,
+            bundle_loader: None,
+            sectcreate_plist: None,
         }
     }
 
