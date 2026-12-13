@@ -127,5 +127,11 @@ pub fn driver(ld: &Path) -> Arc<FakeDriver> {
             ToolResponse::plain(0, Vec::new(), Vec::new()),
         )
         .creates("build/bin/HelloApp", binary),
+        // The HM-76 `metal` doctor check probes the Metal toolchain; the
+        // scripted answer keeps the CLI doctor test's report healthy.
+        ScriptStep::new(
+            &["metal", "--version"],
+            ToolResponse::plain(0, b"metal toolchain 26.0\n".to_vec(), Vec::new()),
+        ),
     ]))
 }
