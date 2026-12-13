@@ -8,7 +8,7 @@ use crate::error::{ModelError, ModelResult};
 /// The condition parameters a setting key may constrain (HM-19 scope:
 /// `KEY[sdk=iphoneos*][arch=arm64]`; the platform model widens with
 /// HM-66, which may add parameters).
-pub(crate) const CONDITION_PARAMS: [&str; 2] = ["sdk", "arch"];
+pub(crate) const CONDITION_PARAMS: [&str; 3] = ["sdk", "arch", "platform"];
 
 /// One parsed condition of a conditional key: the parameter it constrains
 /// and the `fnmatch()`-style pattern (`*` and `?`) the value must match.
@@ -79,10 +79,11 @@ fn parse_condition(key: &str, body: &str) -> ModelResult<Condition> {
     })
 }
 
-/// The `sdk`/`arch` values conditions match against (`None` = the
-/// parameter is absent for this evaluation; a missing value matches only
-/// the `*` pattern, mirroring Swift Build's `MacroCondition`).
-pub(crate) type ConditionValues<'a> = [(&'a str, Option<&'a str>); 2];
+/// The `sdk`/`arch`/`platform` values conditions match against (`None`
+/// = the parameter is absent for this evaluation; a missing value
+/// matches only the `*` pattern, mirroring Swift Build's
+/// `MacroCondition`).
+pub(crate) type ConditionValues<'a> = [(&'a str, Option<&'a str>); 3];
 
 /// `fnmatch()`-style matching with the `*` (any sequence) and `?` (any
 /// single character) wildcards; everything else is literal.
