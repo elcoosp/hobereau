@@ -21,6 +21,9 @@
 
 mod common;
 
+#[path = "common/exec.rs"]
+mod exec;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -694,14 +697,14 @@ fn a4_sanitizer_builds_plan_runtime_library_embed_actions() {
     );
     // The REAL copy: run() embeds the runtime bytes under the output.
     std::fs::create_dir_all(root.join("build")).expect("build dir");
-    let ctx = common::exec_ctx(&root);
+    let ctx = exec::exec_ctx(&root);
     let output = action.run(&ctx).expect("embed copies the runtime");
     let embedded = root.join("build/App/libclang_rt.asan_osx_dynamic.dylib");
     assert!(embedded.exists(), "the runtime is embedded: {embedded:?}");
     assert_eq!(output.payload, b"runtime-17.0.1".to_vec());
     // The REAL target lowering plans the embed action for a sanitizer
     // build (the pin's noun), and refuses honestly without a toolchain.
-    common::put(&root, "src/a.c", "int main(void) { return 0; }\n");
+    exec::put(&root, "src/a.c", "int main(void) { return 0; }\n");
     let mut target = Target::new("App", Product::StaticLib, vec!["src/a.c".to_owned()]);
     target
         .settings
