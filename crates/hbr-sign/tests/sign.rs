@@ -17,7 +17,83 @@ use hbr_sign::{
 };
 use serde_json::json;
 
-use crate::common::{assemble_hello, hello_target, sealed_code_resources, sealed_executable};
+// --- shared bundle fixtures (the only user of the hello tree) ---
+
+use std::path::{Path, PathBuf};
+
+use hbr_bundle::{BundlePlan, assemble};
+use hbr_fs::FileCopy;
+use hbr_model::{Platform, Product, Target};
+
+/// The canonical demo target (the HM-29 fixture set: one application
+/// target, one nested resource, the §7 bundle identifier).
+fn hello_target() -> Target {
+    Target {
+        name: "HelloApp".to_owned(),
+        product: Product::Application,
+        platforms: vec![Platform::MacOs],
+        headers: Vec::new(),
+        phases: Vec::new(),
+        build_rules: Vec::new(),
+        provenance: None,
+        min_os: "13.0".to_owned(),
+        sources: vec!["Sources/HelloApp/main.swift".to_owned()],
+        resources: vec![
+            "Sources/HelloApp/Assets/carrot.txt".to_owned(),
+            "Sources/HelloApp/Assets/docs/readme.md".to_owned(),
+        ],
+        deps: Vec::new(),
+        settings: [(
+            "INFOPLIST_KEY_CFBundleIdentifier".to_owned(),
+            "dev.elcoosp.hello".to_owned(),
+        )]
+        .into_iter()
+        .collect(),
+    }
+}
+
+/// Assembles the bundle under `root` and returns its `Contents`-rooted
+/// app directory plus the executable source path, with deterministic
+/// fixture bytes.
+///
+/// # Panics
+///
+/// Panics when the HM-29 assembly fails (the fixtures are known-good).
+fn assemble_hello(root: &Path, target: &Target, text: &[u8]) -> PathBuf {
+    let executable = root.join("build/bin/HelloApp");
+    std::fs::create_dir_all(executable.parent().expect("exe parent")).expect("exe dir");
+    std::fs::write(
+        &executable,
+        hbr_fixtures::macho_object(text).expect("fixture fits"),
+    )
+    .expect("exe written");
+    for resource in &target.resources {
+        let path = root.join(resource);
+        std::fs::create_dir_all(path.parent().expect("resource parent")).expect("resource dir");
+        std::fs::write(&path, resource_bytes(resource)).expect("resource written");
+    }
+    let plan = BundlePlan::for_target(target, "build/bin/HelloApp".to_owned())
+        .expect("the hello target lowers into a bundle plan");
+    let copy = FileCopy::new();
+    let output = assemble(&plan, root, &copy).expect("the hello bundle assembles");
+    output.app_dir
+}
+
+/// Deterministic resource bytes per fixture resource.
+fn resource_bytes(resource: &str) -> Vec<u8> {
+    format!("resource payload of {resource}\n").into_bytes()
+}
+
+/// The sealed executable bytes of `app_dir`.
+fn sealed_executable(app_dir: &Path) -> Vec<u8> {
+    std::fs::read(app_dir.join("Contents/MacOS/HelloApp")).expect("sealed exe readable")
+}
+
+/// The sealed `CodeResources` bytes of `app_dir`.
+fn sealed_code_resources(app_dir: &Path) -> Vec<u8> {
+    std::fs::read(app_dir.join("Contents/_CodeSignature/CodeResources"))
+        .expect("CodeResources readable")
+}
 
 /// The golden-pinned structure of one sealed `SuperBlob`: slot index,
 /// `CodeDirectory` fields and every hash — the T2 clause of the pin.
@@ -307,7 +383,7 @@ fn blob_len(exe: &[u8]) -> usize {
     for candidate in (8..=exe.len()).step_by(4) {
         let offset = exe.len() - candidate;
         let magic = u32::from_be_bytes(exe[offset..offset + 4].try_into().expect("4 bytes"));
-        if magic == 0xFADE_0B0B {
+        if magic == hbr_sign::CSMAGIC_EMBEDDED_SIGNATURE {
             let length = u32::from_be_bytes(exe[offset + 4..offset + 8].try_into().expect("4"));
             assert_eq!(
                 length as usize, candidate,
