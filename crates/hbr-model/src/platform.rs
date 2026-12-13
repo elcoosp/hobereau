@@ -354,6 +354,46 @@ pub struct DestinationPlan {
     pub lipo: Option<LipoAction>,
 }
 
+/// The iOS-to-macOS version mapping of one SDK (HM-71 A3): the
+/// recorded pairs the SDK probe supplies — NEVER built-in constants.
+/// A Catalyst build maps its iOS deployment target to the macOS
+/// minimum (`LSMinimumSystemVersion`) through this map; a version the
+/// map does not record is absent, not guessed (the consults refuse
+/// typed).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CatalystVersionMap {
+    /// The recorded `(macos, ios)` pairs, in probe order.
+    pairs: Vec<(String, String)>,
+}
+
+impl CatalystVersionMap {
+    /// Builds the map from the SDK's recorded `(macos, ios)` pairs.
+    #[must_use]
+    pub fn from_pairs(pairs: Vec<(String, String)>) -> Self {
+        CatalystVersionMap { pairs }
+    }
+
+    /// The macOS minimum an iOS deployment target maps to, when the
+    /// SDK's recorded map carries the row.
+    #[must_use]
+    pub fn ios_to_macos(&self, ios: &str) -> Option<&str> {
+        self.pairs
+            .iter()
+            .find(|(_, recorded_ios)| recorded_ios == ios)
+            .map(|(macos, _)| macos.as_str())
+    }
+
+    /// The iOS deployment target a macOS minimum maps to, when the
+    /// SDK's recorded map carries the row.
+    #[must_use]
+    pub fn macos_to_ios(&self, macos: &str) -> Option<&str> {
+        self.pairs
+            .iter()
+            .find(|(recorded_macos, _)| recorded_macos == macos)
+            .map(|(_, ios)| ios.as_str())
+    }
+}
+
 impl Destination {
     /// Selects the archs a plan builds for: every requested arch must be
     /// one the destination admits; an empty request lowers to the
