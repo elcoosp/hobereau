@@ -8,10 +8,11 @@
 //! failing the parse.
 
 use hbr_diag::{Code, Diagnostic};
+use sha2::{Digest, Sha256};
 
 use crate::blob::{
     CSSLOT_CODEDIRECTORY, CSSLOT_DER_ENTITLEMENTS, CSSLOT_ENTITLEMENTS, CSSLOT_REQUIREMENTS,
-    SuperBlob,
+    CSSLOT_SIGNATURESLOT, SuperBlob,
 };
 use crate::code_directory::{CodeDirectory, page_hashes, special_hash};
 use crate::embedded;
@@ -78,6 +79,9 @@ pub struct VerifyReport {
     /// Every mismatch, page slots first (ascending page order), then
     /// special slots (ascending slot order).
     pub mismatches: Vec<VerifyMismatch>,
+    /// The CMS verification of the signature slot (A1): defaulted for an
+    /// ad-hoc empty wrapper, the cryptographic facts for a real CMS.
+    pub cms: crate::cms::CmsVerification,
 }
 
 /// Verifies a sealed executable image (A4): the code extent is re-hashed
@@ -146,10 +150,23 @@ pub fn verify_image(executable: &[u8]) -> SignResult<VerifyReport> {
             mismatches.push(VerifyMismatch::Special { slot });
         }
     }
+    // The CMS verification (A1): a real signature slot unwraps to a CMS
+    // SignedData and verifies against the CodeDirectory digest; the
+    // ad-hoc empty wrapper (8 bytes) carries no CMS and the fields stay
+    // defaulted. A malformed CMS errors (P2); a chain gap or a bad
+    // signature is reported in the fields, never hidden.
+    let signature_slot = blob.slot(CSSLOT_SIGNATURESLOT).unwrap_or(&[]);
+    let cms = if signature_slot.len() > 8 {
+        let digest: [u8; 32] = Sha256::digest(directory_bytes).into();
+        crate::cms::verify_cms(crate::cms::unwrap_blob_wrapper(signature_slot)?, &digest)?
+    } else {
+        crate::cms::CmsVerification::default()
+    };
     Ok(VerifyReport {
         identifier: directory.identifier,
         code_slots: embedded::narrow(directory.code_slots.len())?,
         special_slots: embedded::narrow(directory.special.len())?,
         mismatches,
+        cms,
     })
 }
