@@ -3,16 +3,19 @@
 //! plist/strings/string-catalog families, the `.lproj` development-region
 //! inference and audit, `.xcprivacy` validation, the cached-action
 //! consult over the HM-10 action cache, the HM-73 actool
-//! asset-catalog delegation and the HM-75 ibtool storyboard/xib
-//! delegation — both through the [`hbr_toolchain::ToolDriver`]
+//! asset-catalog delegation, the HM-75 ibtool storyboard/xib
+//! delegation, the HM-76 metal shader delegation and the HM-77 Core
+//! Data / App Intents / privacy-aggregation delegation — all through the
+//! [`hbr_toolchain::ToolDriver`]
 //! seam (argv shapes, XML diagnostics, cached consults).
 //!
 //! The native engines are pure Rust over the input bytes: they never
 //! spawn a tool, so every output is byte-identical across runs and
-//! checkout roots (A2/R0). The delegated asset/IB compiles are the spawn
-//! paths: they ride the caller-supplied [`hbr_toolchain::ToolDriver`]
+//! checkout roots (A2/R0). The delegated asset/IB/metal compiles are the
+//! spawn paths: they ride the caller-supplied
+//! [`hbr_toolchain::ToolDriver`]
 //! only, and refuse
-//! typed (`HBR-1318`/`HBR-1323`) on hosts without the tool.
+//! typed (`HBR-1318`/`HBR-1323`/`HBR-1327`) on hosts without the tool.
 
 #![deny(missing_docs)]
 
@@ -22,6 +25,8 @@ mod catalog;
 mod error;
 mod ib;
 mod lproj;
+mod metal;
+mod models;
 mod plist;
 mod privacy;
 mod rule;
@@ -46,6 +51,18 @@ pub use ib::{
     ib_actions, ib_compile_argv, ib_link_argv,
 };
 pub use lproj::{audit_development_region, infer_development_region};
+pub use metal::{
+    CachedMetal, METAL_DEFAULT_LIB, METAL_INTERMEDIATE_DIR, METAL_TOOL, MetalAction,
+    MetalActionKind, MetalCompileOptions, MetalDebugInfo, MetalOutput, compile_metal_shaders,
+    compile_metal_shaders_cached, metal_actions, metal_compile_argv, metal_link_argv,
+    mtl_settings_flags,
+};
+pub use models::{
+    APPINTENTS_TOOL, CachedModels, MAPC_TOOL, MOMC_TOOL, ModelsAction, ModelsActionKind,
+    ModelsCompileOptions, ModelsOutput, PrivacyAggregate, aggregate_privacy_manifests,
+    app_intents_argv, compile_models, compile_models_cached, discover_privacy_manifests,
+    mapc_compile_argv, model_actions, momc_compile_argv,
+};
 pub use plist::{
     PLIST_ENGINE_VERSION, compile_plist, parse_binary_plist, parse_xml_plist, write_binary_plist,
 };
