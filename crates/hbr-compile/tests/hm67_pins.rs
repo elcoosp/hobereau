@@ -444,6 +444,8 @@ fn build_fixture(root: &Path, destination: Destination, target: &Target) -> (Str
         )
         .expect("the family's policy"),
         mergeable_libraries: false,
+        bundle_loader: None,
+        sectcreate_plist: None,
     };
     let link_build_id = hbr_events::BuildId::parse("hm67-link").expect("valid id");
     let link_cache = root.join("cache-link");
