@@ -269,6 +269,12 @@ impl PlatformBundlePolicy {
     /// simulator build drops the device-only capabilities key. macOS
     /// consults return no entries — the macOS synthesis owns its keys.
     ///
+    /// The Catalyst version-map consult (HM-71 A3): the plan's
+    /// `LSMinimumSystemVersion` is the macOS row the SDK-supplied map
+    /// records for the plan's iOS deployment minimum — the mapping is
+    /// SDK data, never a built-in constant. `MinimumOSVersion` keeps the
+    /// iOS value.
+    ///
     /// # Errors
     ///
     /// [`BundleError::DeviceFamilyInvalid`] when a ride-through setting
