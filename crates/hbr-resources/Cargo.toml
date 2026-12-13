@@ -1,6 +1,6 @@
 [package]
 name = "hbr-resources"
-description = "Resource compilers for hobereau: deterministic binary plists, .strings, .stringsdict, .xcstrings string catalogs, .lproj development-region audits, .xcprivacy validation and the actool asset-catalog delegation"
+description = "Resource compilers for hobereau: deterministic binary plists, .strings, .stringsdict, .xcstrings string catalogs, .lproj development-region audits, .xcprivacy validation, the actool asset-catalog delegation and the metal shader delegation"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -23,6 +23,7 @@ blake3 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 hbr-cas = { path = "../hbr-cas" }
+hbr-compile = { path = "../hbr-compile" }
 hbr-diag = { path = "../hbr-diag" }
 hbr-fs = { path = "../hbr-fs" }
 hbr-model = { path = "../hbr-model" }
@@ -30,4 +31,5 @@ hbr-toolchain = { path = "../hbr-toolchain" }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+hbr-exec = { path = "../hbr-exec" }
 hbr-fixtures = { path = "../hbr-fixtures" }
