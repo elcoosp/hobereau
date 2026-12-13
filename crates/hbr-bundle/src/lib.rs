@@ -55,7 +55,10 @@ pub use extension::{
     nsextension_entries,
 };
 pub use framework::{FrameworkLayout, FrameworkOutput, FrameworkPlan, assemble_framework};
-pub use plan::{BundleIdentity, BundlePlan, InfoPlist, REQUIRED_INFO_PLIST_KEYS};
+pub use plan::{
+    BundleIdentity, BundlePlan, InfoPlist, PlatformBundlePlan, REQUIRED_INFO_PLIST_KEYS,
+    bundle_plans_per_platform,
+};
 pub use platform::{
     BundleLayout, PlatformBundlePolicy, companion_install_dir, default_targeted_device_family,
     device_capabilities_arch, dt_platform_name, parse_device_family, supported_platforms_key,
