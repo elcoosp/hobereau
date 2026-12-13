@@ -19,7 +19,7 @@
 //! Unsupported resource kinds (`.rcproject`, the Reality Composer FENCE)
 //! refuse typed with the full file list — never a silent drop. Privacy
 //! manifests from embedded frameworks are discovered, validated through
-//! the [`crate::privacy`] validator and aggregated — never silently
+//! the privacy validator and aggregated — never silently
 //! dropped (A4).
 //!
 //! On a host without the tools the actions fail with the typed
@@ -881,7 +881,7 @@ pub struct PrivacyAggregate {
 }
 
 /// Aggregates the discovered privacy manifests (A4): each source is
-/// validated through the [`crate::privacy`] validator first (an invalid
+/// validated through the privacy validator first (an invalid
 /// manifest refuses — never silently dropped), then the union is built.
 ///
 /// # Errors
