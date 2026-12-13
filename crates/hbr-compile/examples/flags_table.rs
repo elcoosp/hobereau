@@ -39,6 +39,7 @@ fn main() {
     .collect();
     let swift_plan = SwiftCompilePlan {
         module_name: "HelloApp",
+        module_dir: "build/HelloApp",
         triple: "arm64-apple-macos13.0",
         sources: &[],
         min_os: "13.0",
