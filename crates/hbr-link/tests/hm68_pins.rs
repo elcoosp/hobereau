@@ -48,6 +48,8 @@ fn extension_request(platform: &str, platform_flags: Vec<String>) -> LinkRequest
         flags: LinkFlags::empty(),
         platform_flags,
         mergeable_libraries: false,
+        bundle_loader: None,
+        sectcreate_plist: None,
     }
 }
 
