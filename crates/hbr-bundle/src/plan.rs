@@ -90,18 +90,12 @@ impl BundleIdentity {
 /// (HM-68: the `.appex` package signature). Static and dynamic libraries
 /// carry no `Contents` layout and fail closed with `HBR-0804`.
 fn package_type(product: Product) -> BundleResult<&'static str> {
-    match product {
-        Product::Application => Ok("APPL"),
-        Product::AppExtension => Ok("XPC!"),
-        Product::Framework => Ok("FMWK"),
-        Product::Bundle | Product::TestBundle => Ok("BNDL"),
-        // Non-bundle products fail closed; the product set is
-        // non_exhaustive (HM-18), so new kinds reject here until their
-        // owning milestone teaches the bundle stage about them.
-        _ => Err(BundleError::ProductNotBundle {
-            product: product.to_string(),
-        }),
-    }
+    // The registry consult (HM-70 A1): the package signature is a
+    // product-type record column, never a fresh branch. Non-bundle
+    // products fail closed; the product set is non_exhaustive (HM-18),
+    // so kinds without a registry row reject here until their owning
+    // milestone teaches the bundle stage about them.
+    crate::product::package_type(product)
 }
 
 /// The synthesized-and-merged Info.plist of a bundle: entries as an ordered
@@ -298,7 +292,23 @@ impl InfoPlist {
     ///
     /// [`BundleError::MissingInfoPlistKeys`] (`HBR-0802`).
     pub fn validate(&self) -> BundleResult<()> {
-        let missing = self.missing_required_keys();
+        self.validate_against(&REQUIRED_INFO_PLIST_KEYS)
+    }
+
+    /// Fails closed (A2) against an explicit required set — the
+    /// [`BundlePlan::validate`] consult passes the product-type
+    /// registry's column (HM-70 A1); [`InfoPlist::validate`] checks the
+    /// universal set.
+    ///
+    /// # Errors
+    ///
+    /// [`BundleError::MissingInfoPlistKeys`] (`HBR-0802`).
+    pub fn validate_against(&self, required: &[&str]) -> BundleResult<()> {
+        let missing = required
+            .iter()
+            .filter(|key| !self.entries.contains_key(**key))
+            .map(ToString::to_string)
+            .collect::<Vec<_>>();
         if missing.is_empty() {
             return Ok(());
         }
@@ -893,8 +903,11 @@ impl BundlePlan {
                 tokens.push(format!("{dir}/{}/{token}", companion.app_dir_name()));
             }
         }
-        let plugins = embeds_root("PlugIns");
         for extension in &self.extensions {
+            // The registry consult (HM-70 A1): the embed directory is
+            // the record's install column (AppExtension: `PlugIns`).
+            let dir = crate::product::install_dir(extension.product).unwrap_or("PlugIns");
+            let plugins = embeds_root(dir);
             for token in extension.executable_tokens() {
                 tokens.push(format!("{plugins}/{}/{token}", extension.app_dir_name()));
             }
@@ -922,14 +935,11 @@ impl BundlePlan {
     /// [`BundleError::ProductNotBundle`] first).
     #[must_use]
     pub fn app_dir_name(&self) -> String {
-        match self.product {
-            Product::Application => format!("{}.app", self.name),
-            Product::AppExtension => format!("{}.appex", self.name),
-            Product::Framework => format!("{}.framework", self.name),
-            Product::Bundle => format!("{}.bundle", self.name),
-            Product::TestBundle => format!("{}.xctest", self.name),
-            _ => unreachable!("non-bundle products are rejected at construction"),
-        }
+        // The registry consult (HM-70 A1): the wrapper extension is a
+        // product-type record column.
+        let extension = crate::product::wrapper_extension(self.product)
+            .unwrap_or_else(|error| unreachable!("non-bundle products are rejected at                                                      construction: {error}"));
+        format!("{}.{}", self.name, extension)
     }
 
     /// The `PkgInfo` contents (`"<CFBundlePackageType>????\n"`, the 8-byte
@@ -1011,7 +1021,11 @@ impl BundlePlan {
             companion.validate()?;
         }
         crate::extension::validate_embeds(self)?;
-        self.info_plist.validate()
+        // The registry consult (HM-70 A1): the required key set is the
+        // product-type record column (the universal six for wrapped
+        // products, parity-checked in tests/hm70_pins.rs).
+        let required = crate::product::required_plist_keys(self.product);
+        self.info_plist.validate_against(required)
     }
 }
 
