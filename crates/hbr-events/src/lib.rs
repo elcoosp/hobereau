@@ -50,6 +50,7 @@
 #![deny(missing_docs)]
 
 mod attributions;
+pub mod audit;
 mod bridge;
 mod build_id;
 mod error;
@@ -63,6 +64,7 @@ mod trace;
 pub use attributions::{
     AttributionReport, FileAttribution, ingest_clang_time_trace, ingest_swiftc_stats,
 };
+pub use audit::{CREDENTIAL_AUDIT_KIND, credential_audit_event};
 pub use bridge::TracingBridge;
 pub use build_id::BuildId;
 pub use error::{EventsError, EventsResult};
@@ -72,6 +74,6 @@ pub use profile::{
     CriticalPath, DomainHitRate, NumDelta, PROFILE_REPORT_SCHEMA, ProfileAction, ProfileDiff,
     ProfileReport, SlowAction, WhatIfReport, diff_profile,
 };
-pub use redactor::{REDACTED, RedactingSink, Redactor};
+pub use redactor::{REDACTED, RedactingSink, Redactor, encoded_forms};
 pub use sink::EventSink;
 pub use trace::{export_perfetto, validate_trace};
