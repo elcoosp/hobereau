@@ -280,6 +280,12 @@ pub const TOOLCHAIN_SDK_UNRESOLVED: u16 = 314;
 pub const TOOLCHAIN_SDK_UNRESOLVED_MESSAGE: &str =
     "SDKROOT=auto resolved no SDK for {platform} under {developer_dir}";
 
+/// `HBR-0315` message template.
+pub const TOOLCHAIN_METAL_TOOLCHAIN_MISSING: u16 = 315;
+/// The message template of `HBR-0315` from the registry.
+pub const TOOLCHAIN_METAL_TOOLCHAIN_MISSING_MESSAGE: &str =
+    "the Metal toolchain component is not installed: {detail}";
+
 /// `HBR-0401` message template.
 pub const MODEL_MANIFEST_INVALID: u16 = 401;
 /// The message template of `HBR-0401` from the registry.
@@ -1481,6 +1487,48 @@ pub const RESOURCES_RESOURCE_IB_TOOL_RUN_FAILED: u16 = 1325;
 /// The message template of `HBR-1325` from the registry.
 pub const RESOURCES_RESOURCE_IB_TOOL_RUN_FAILED_MESSAGE: &str =
     "interface builder tool run failed: {detail}";
+
+/// `HBR-1326` message template.
+pub const RESOURCES_RESOURCE_METAL_PLAN_INVALID: u16 = 1326;
+/// The message template of `HBR-1326` from the registry.
+pub const RESOURCES_RESOURCE_METAL_PLAN_INVALID_MESSAGE: &str =
+    "metal plan is invalid: {input}: {detail}";
+
+/// `HBR-1327` message template.
+pub const RESOURCES_RESOURCE_METAL_TOOL_UNAVAILABLE: u16 = 1327;
+/// The message template of `HBR-1327` from the registry.
+pub const RESOURCES_RESOURCE_METAL_TOOL_UNAVAILABLE_MESSAGE: &str =
+    "metal tool is unavailable on this host: {tool}: {detail}";
+
+/// `HBR-1328` message template.
+pub const RESOURCES_RESOURCE_METAL_DEPFILE_INVALID: u16 = 1328;
+/// The message template of `HBR-1328` from the registry.
+pub const RESOURCES_RESOURCE_METAL_DEPFILE_INVALID_MESSAGE: &str =
+    "metal depfile is invalid: {path}: {detail}";
+
+/// `HBR-1329` message template.
+pub const RESOURCES_RESOURCE_METAL_TOOL_RUN_FAILED: u16 = 1329;
+/// The message template of `HBR-1329` from the registry.
+pub const RESOURCES_RESOURCE_METAL_TOOL_RUN_FAILED_MESSAGE: &str =
+    "metal tool run failed: {detail}";
+
+/// `HBR-1330` message template.
+pub const RESOURCES_RESOURCE_MODELS_PLAN_INVALID: u16 = 1330;
+/// The message template of `HBR-1330` from the registry.
+pub const RESOURCES_RESOURCE_MODELS_PLAN_INVALID_MESSAGE: &str =
+    "models plan is invalid: {input}: {detail}";
+
+/// `HBR-1331` message template.
+pub const RESOURCES_RESOURCE_MODELS_TOOL_UNAVAILABLE: u16 = 1331;
+/// The message template of `HBR-1331` from the registry.
+pub const RESOURCES_RESOURCE_MODELS_TOOL_UNAVAILABLE_MESSAGE: &str =
+    "models tool is unavailable on this host: {tool}: {detail}";
+
+/// `HBR-1332` message template.
+pub const RESOURCES_RESOURCE_MODELS_TOOL_RUN_FAILED: u16 = 1332;
+/// The message template of `HBR-1332` from the registry.
+pub const RESOURCES_RESOURCE_MODELS_TOOL_RUN_FAILED_MESSAGE: &str =
+    "models tool run failed: {detail}";
 
 /// `HBR-1801` message template.
 pub const DAEMON_DAEMON_PROTOCOL_MISMATCH: u16 = 1801;
