@@ -11,6 +11,10 @@ use crate::error::{SignError, SignResult};
 
 /// `CS_ADHOC`: the ad-hoc signature flag.
 pub const CS_ADHOC: u32 = 0x2;
+/// `CS_RUNTIME`: the hardened-runtime signature flag (HM-78 scope:
+/// "`CS_ADHOC` and runtime flags"). The `runtime` minimum-version field
+/// (a `0x20500`-layout extension) stays fenced.
+pub const CS_RUNTIME: u32 = 0x1_0000;
 /// `CS_EXECSEG_MAIN_BINARY`: the exec-segment flag of a main executable.
 pub const CS_EXECSEG_MAIN_BINARY: u64 = 0x1;
 /// `CS_HASHTYPE_SHA256`: the `CodeDirectory` hash type of this re-seal.
@@ -22,11 +26,14 @@ pub const PAGE_SIZE_LOG2: u8 = 12;
 /// The page size in bytes.
 pub const PAGE_SIZE: usize = 1 << PAGE_SIZE_LOG2;
 /// The fixed header size through `execSegFlags`.
-const HEADER_SIZE: usize = 88;
+/// The fixed `CodeDirectory` header size (through `execSegFlags`),
+/// shared with the reserve arithmetic of the re-append path.
+pub(crate) const CD_HEADER_SIZE: usize = 88;
 
 /// One special slot of the `CodeDirectory`: the hash of everything the
-/// signature covers besides the executable pages. The order is the
-/// reverse slot order the format stores (slot −1 first).
+/// signature covers besides the executable pages. The number is the slot
+/// index Apple's `cs_blobs.h` assigns (the special slots are stored in
+/// reverse order, slot −1 first).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpecialSlot {
     /// Slot −1: the `Contents/Info.plist` bytes.
@@ -35,6 +42,10 @@ pub enum SpecialSlot {
     Requirements,
     /// Slot −3: the `Contents/_CodeSignature/CodeResources` bytes.
     Resources,
+    /// Slot −5: the entitlements blob (HM-78 scope).
+    Entitlements,
+    /// Slot −7: the DER entitlements blob (HM-78 scope).
+    DerEntitlements,
 }
 
 impl SpecialSlot {
@@ -46,10 +57,28 @@ impl SpecialSlot {
             SpecialSlot::Info => 1,
             SpecialSlot::Requirements => 2,
             SpecialSlot::Resources => 3,
+            SpecialSlot::Entitlements => 5,
+            SpecialSlot::DerEntitlements => 7,
         }
     }
 
-    /// The canonical carry order: slot −1, −2, −3.
+    /// The special slot a `CodeDirectory` hash-array position covers:
+    /// position `i` (0-based) is slot −(i+1). Positions of slots the
+    /// crate does not carry (−4 top dir, −6 unused) return `None` and
+    /// are zero-filled on encode.
+    #[must_use]
+    pub const fn from_slot(slot: u32) -> Option<Self> {
+        match slot {
+            1 => Some(SpecialSlot::Info),
+            2 => Some(SpecialSlot::Requirements),
+            3 => Some(SpecialSlot::Resources),
+            5 => Some(SpecialSlot::Entitlements),
+            7 => Some(SpecialSlot::DerEntitlements),
+            _ => None,
+        }
+    }
+
+    /// The canonical carry order of the bundle re-seal: slot −1, −2, −3.
     #[must_use]
     pub const fn carry_order() -> [SpecialSlot; 3] {
         [
@@ -113,8 +142,17 @@ impl CodeDirectory {
     pub fn encode(&self) -> Vec<u8> {
         let ident_bytes = self.identifier.as_bytes();
         let ident_len = ident_bytes.len() + 1; // NUL-terminated
-        let special_count = self.special.len();
-        let hash_offset = HEADER_SIZE + ident_len + special_count * 32;
+        // The special-slot array covers positions −1…−max contiguously:
+        // slots the directory does not carry (−4 top dir, −6 unused) are
+        // zero-filled, exactly what real `codesign` emits when
+        // entitlements (−5) or DER entitlements (−7) are present.
+        let special_count = self
+            .special
+            .iter()
+            .map(|(slot, _)| slot.slot())
+            .max()
+            .unwrap_or(0);
+        let hash_offset = CD_HEADER_SIZE + ident_len + special_count as usize * 32;
         let length = hash_offset + self.code_slots.len() * 32;
         let fits = |value: usize, what: &'static str| {
             u32::try_from(value).unwrap_or_else(|_| panic!("{what} fits u32"))
@@ -126,8 +164,8 @@ impl CodeDirectory {
         out.extend_from_slice(&CD_VERSION.to_be_bytes());
         out.extend_from_slice(&self.flags.to_be_bytes());
         out.extend_from_slice(&fits(hash_offset, "hash offset").to_be_bytes());
-        out.extend_from_slice(&fits(HEADER_SIZE, "identifier offset").to_be_bytes()); // identOffset
-        out.extend_from_slice(&fits(special_count, "special slot count").to_be_bytes());
+        out.extend_from_slice(&fits(CD_HEADER_SIZE, "identifier offset").to_be_bytes()); // identOffset
+        out.extend_from_slice(&fits(special_count as usize, "special slot count").to_be_bytes());
         out.extend_from_slice(&fits(self.code_slots.len(), "code slot count").to_be_bytes());
         out.extend_from_slice(&self.code_limit.to_be_bytes());
         out.push(32); // hashSize
@@ -142,16 +180,18 @@ impl CodeDirectory {
         out.extend_from_slice(&0_u64.to_be_bytes()); // execSegBase
         out.extend_from_slice(&self.exec_seg_limit.to_be_bytes());
         out.extend_from_slice(&CS_EXECSEG_MAIN_BINARY.to_be_bytes());
-        debug_assert_eq!(out.len(), HEADER_SIZE);
+        debug_assert_eq!(out.len(), CD_HEADER_SIZE);
 
         out.extend_from_slice(ident_bytes);
         out.push(0);
-        for (slot, hash) in &self.special {
-            debug_assert_eq!(
-                slot.slot() as usize,
-                (out.len() - HEADER_SIZE - ident_len) / 32 + 1
-            );
-            out.extend_from_slice(hash);
+        let zero = [0_u8; 32];
+        for position in 0..special_count {
+            let hash = self
+                .special
+                .iter()
+                .find(|(slot, _)| slot.slot() == position + 1)
+                .map_or(zero, |(_, hash)| *hash);
+            out.extend_from_slice(&hash);
         }
         for hash in &self.code_slots {
             out.extend_from_slice(hash);
@@ -162,9 +202,9 @@ impl CodeDirectory {
 
     /// Parses an encoded `CodeDirectory` back into its fields. The hash
     /// slots are returned as raw digest bytes; the reverse-order special
-    /// slots map back onto [`SpecialSlot`]. Unknown or zero special slot
-    /// counts beyond the three carried ones parse as absent: only slots
-    /// −1…−3 are interpreted.
+    /// slots map back onto [`SpecialSlot`] by position (slot −(i+1)).
+    /// Zero-filled or unknown positions (−4 top dir, −6 unused) parse as
+    /// absent: only slots −1, −2, −3, −5 and −7 are interpreted.
     ///
     /// # Errors
     ///
@@ -184,7 +224,7 @@ impl CodeDirectory {
         let read = |offset: usize| -> u32 {
             read_be32(bytes, offset).unwrap_or_else(|| unreachable!("bounds checked"))
         };
-        need(0, HEADER_SIZE)?;
+        need(0, CD_HEADER_SIZE)?;
         if read(0) != crate::blob::CSMAGIC_CODEDIRECTORY {
             return Err(bad(format!(
                 "magic {:#010x} is not a code directory",
@@ -223,12 +263,14 @@ impl CodeDirectory {
         if special_base + special_count * 32 > hash_offset {
             return Err(bad("special slots overflow the directory".to_owned()));
         }
-        let mut special = Vec::with_capacity(special_count.min(3));
-        for (index, slot) in SpecialSlot::carry_order().into_iter().enumerate() {
-            if index >= special_count {
-                break;
-            }
-            let offset = special_base + index * 32;
+        let mut special = Vec::with_capacity(special_count);
+        for position in 0..special_count {
+            let Some(slot) = SpecialSlot::from_slot(u32::try_from(position + 1).map_err(|_| {
+                bad("the special slot count exceeds the 32-bit numbering".to_owned())
+            })?) else {
+                continue; // −4 top dir / −6 unused: zero-filled, not carried
+            };
+            let offset = special_base + position * 32;
             let mut hash = [0_u8; 32];
             hash.copy_from_slice(&bytes[offset..offset + 32]);
             special.push((slot, hash));
