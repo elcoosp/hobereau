@@ -626,7 +626,7 @@ impl BundlePlan {
                 .get("TARGETED_DEVICE_FAMILY")
                 .map(String::as_str),
         )?;
-        Self::lowered_for_policy(target, executable_source, workspace_root, identity, policy)
+        Self::lowered_for_policy(target, executable_source, workspace_root, identity, &policy)
     }
 
     /// Lowers a canonical [`Target`] into a plan for the Mac Catalyst
@@ -662,7 +662,7 @@ impl BundlePlan {
                 .map(String::as_str),
             version_map,
         )?;
-        Self::lowered_for_policy(target, executable_source, workspace_root, identity, policy)
+        Self::lowered_for_policy(target, executable_source, workspace_root, identity, &policy)
     }
 
     /// The shared destination-aware lowering: the workspace plist read,
@@ -673,7 +673,7 @@ impl BundlePlan {
         executable_source: impl Into<String>,
         workspace_root: &Path,
         identity: Option<&BundleIdentity>,
-        policy: PlatformBundlePolicy,
+        policy: &PlatformBundlePolicy,
     ) -> BundleResult<Self> {
         let mut plist_file_entries = BTreeMap::new();
         if let Some(relative) = target.settings.get("INFOPLIST_FILE") {
