@@ -54,10 +54,13 @@ impl NativeEngine {
     }
 }
 
-/// The delegated-tool engine, as data: the tool the delegation would run
-/// and the argument shape. Compiling through it refuses typed
-/// ([`ResourceError::EngineUnsupported`], HBR-1315) until the delegation
-/// milestones wire the real wrappers — a silent fake run is a defect.
+/// The delegated-tool engine, as data: the tool the delegation runs and
+/// the argument shape. Since HM-73 a rule naming `actool` compiles
+/// through the [`crate::assets::compile_asset_catalog`] wrapper when the
+/// consult carries a driver ([`crate::compile_resources_with_driver`]);
+/// every other tool refuses typed ([`ResourceError::EngineUnsupported`],
+/// `HBR-1315`) until its delegation milestone wires the wrapper — a
+/// silent fake run is a defect.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToolEngine {
     /// The tool name (`ibtool`), never a path.
@@ -71,7 +74,8 @@ pub struct ToolEngine {
 pub enum Engine {
     /// A native in-process compiler (A4).
     Native(NativeEngine),
-    /// A delegated tool (data only; refuses until HM-73+).
+    /// A delegated tool (actool compiles through the HM-73 wrapper; the
+    /// other tools refuse until their delegation milestone).
     Tool(ToolEngine),
 }
 
