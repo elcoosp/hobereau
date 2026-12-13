@@ -1133,6 +1133,18 @@ pub const BUNDLE_SLICE_NOT_FOUND: u16 = 827;
 pub const BUNDLE_SLICE_NOT_FOUND_MESSAGE: &str =
     "no xcframework slice matches the request: {detail}";
 
+/// `HBR-0828` message template.
+pub const BUNDLE_PLATFORM_PLAN_COLLISION: u16 = 828;
+/// The message template of `HBR-0828` from the registry.
+pub const BUNDLE_PLATFORM_PLAN_COLLISION_MESSAGE: &str =
+    "the per-platform bundle plan collides: {detail}";
+
+/// `HBR-0829` message template.
+pub const BUNDLE_CATALYST_VERSION_MAP_INCOMPLETE: u16 = 829;
+/// The message template of `HBR-0829` from the registry.
+pub const BUNDLE_CATALYST_VERSION_MAP_INCOMPLETE_MESSAGE: &str =
+    "the Catalyst version map is incomplete: {detail}";
+
 /// `HBR-0901` message template.
 pub const CLI_MANIFEST_INVALID: u16 = 901;
 /// The message template of `HBR-0901` from the registry.
@@ -1558,3 +1570,14 @@ pub const MODEL_DESTINATION_ENVIRONMENT_UNSUPPORTED_MESSAGE: &str =
 pub const MODEL_UNKNOWN_ARCH: u16 = 3203;
 /// The message template of `HBR-3203` from the registry.
 pub const MODEL_UNKNOWN_ARCH_MESSAGE: &str = "unknown architecture: {detail}";
+
+/// `HBR-3102` message template.
+pub const COMPILE_MULTI_PLATFORM_PLAN_INVALID: u16 = 3102;
+/// The message template of `HBR-3102` from the registry.
+pub const COMPILE_MULTI_PLATFORM_PLAN_INVALID_MESSAGE: &str =
+    "multi-platform compile plan is invalid: {detail}";
+
+/// `HBR-3204` message template.
+pub const MODEL_PRODUCT_TYPE_UNSUPPORTED: u16 = 3204;
+/// The message template of `HBR-3204` from the registry.
+pub const MODEL_PRODUCT_TYPE_UNSUPPORTED_MESSAGE: &str = "unsupported product type: {detail}";
