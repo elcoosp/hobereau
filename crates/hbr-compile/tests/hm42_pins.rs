@@ -23,6 +23,9 @@
 
 mod common;
 
+#[path = "common/exec.rs"]
+mod exec;
+
 use std::sync::Arc;
 
 use hbr_compile::{
@@ -207,15 +210,15 @@ fn an_unknown_module_kind_fails_closed() {
 #[test]
 fn a2_mixed_kind_graphs_are_topologically_scheduled() {
     let root = common::scratch("a2-mixed");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
-    common::put(&root, "Sources/util/util.swift", "let util = 2\n");
-    common::put(&root, SHARED_HEADER, "int shared;\n");
-    common::put(
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, "Sources/util/util.swift", "let util = 2\n");
+    exec::put(&root, SHARED_HEADER, "int shared;\n");
+    exec::put(
         &root,
         SHARED_MAP,
         "module shared_core { header \"shared.h\" }\n",
     );
-    common::put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit\n");
+    exec::put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit\n");
     let config = config_with_files(&root);
 
     let graph = parse_scan_dependencies(APP_JSON).expect("scan JSON parses");
@@ -302,21 +305,21 @@ fn a2_mixed_kind_graphs_are_topologically_scheduled() {
 #[test]
 fn a1_a_header_edit_invalidates_exactly_the_dependent_pcms() {
     let root = common::scratch("a1-pcm");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
-    common::put(&root, "Sources/util/util.swift", "let util = 2\n");
-    common::put(&root, SHARED_HEADER, "int shared;\n");
-    common::put(
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, "Sources/util/util.swift", "let util = 2\n");
+    exec::put(&root, SHARED_HEADER, "int shared;\n");
+    exec::put(
         &root,
         SHARED_MAP,
         "module shared_core { header \"shared.h\" }\n",
     );
-    common::put(&root, SOLO_HEADER, "int solo;\n");
-    common::put(
+    exec::put(&root, SOLO_HEADER, "int solo;\n");
+    exec::put(
         &root,
         "Include/solo_core/module.modulemap",
         "module solo_core { header \"solo.h\" }\n",
     );
-    common::put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit\n");
+    exec::put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit\n");
     let config = config_with_files(&root);
 
     // `solo_core` is a clang module with no dependents in the graph: its
@@ -351,7 +354,7 @@ fn a1_a_header_edit_invalidates_exactly_the_dependent_pcms() {
     let before = key_of(&config);
 
     // The header edit: shared.h changes.
-    common::put(&root, SHARED_HEADER, "int shared = 2;\n");
+    exec::put(&root, SHARED_HEADER, "int shared = 2;\n");
     let after = key_of(&config);
 
     assert_ne!(
@@ -384,16 +387,16 @@ fn a1_a_header_edit_invalidates_exactly_the_dependent_pcms() {
 #[test]
 fn a3_two_targets_share_one_pcm_action_and_key() {
     let root = common::scratch("a3-dedup");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
-    common::put(&root, "Sources/app2/main.swift", "let main2 = 2\n");
-    common::put(&root, "Sources/util/util.swift", "let util = 2\n");
-    common::put(&root, SHARED_HEADER, "int shared;\n");
-    common::put(
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, "Sources/app2/main.swift", "let main2 = 2\n");
+    exec::put(&root, "Sources/util/util.swift", "let util = 2\n");
+    exec::put(&root, SHARED_HEADER, "int shared;\n");
+    exec::put(
         &root,
         SHARED_MAP,
         "module shared_core { header \"shared.h\" }\n",
     );
-    common::put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit\n");
+    exec::put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit\n");
     let config = config_with_files(&root);
 
     let g1 = parse_scan_dependencies(APP_JSON).expect("target 1 parses");
@@ -461,10 +464,10 @@ fn a3_two_targets_share_one_pcm_action_and_key() {
 #[test]
 fn conflicting_module_definitions_fail_closed() {
     let root = common::scratch("a3-conflict");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
-    common::put(&root, "Sources/app2/main.swift", "let main2 = 2\n");
-    common::put(&root, SHARED_HEADER, "int shared;\n");
-    common::put(
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, "Sources/app2/main.swift", "let main2 = 2\n");
+    exec::put(&root, SHARED_HEADER, "int shared;\n");
+    exec::put(
         &root,
         SHARED_MAP,
         "module shared_core { header \"shared.h\" }\n",
@@ -492,15 +495,15 @@ fn conflicting_module_definitions_fail_closed() {
 #[test]
 fn swift_module_actions_refuses_mixed_graphs() {
     let root = common::scratch("legacy-mixed");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
-    common::put(&root, "Sources/util/util.swift", "let util = 2\n");
-    common::put(&root, SHARED_HEADER, "int shared;\n");
-    common::put(
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, "Sources/util/util.swift", "let util = 2\n");
+    exec::put(&root, SHARED_HEADER, "int shared;\n");
+    exec::put(
         &root,
         SHARED_MAP,
         "module shared_core { header \"shared.h\" }\n",
     );
-    common::put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit\n");
+    exec::put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit\n");
     let config = config_with_files(&root);
 
     let mixed = parse_scan_dependencies(APP_JSON).expect("parses");
@@ -534,9 +537,9 @@ fn clang_module_without_command_line_fails_closed() {
         r#""commandLine": []"#,
     );
     let root = common::scratch("pcm-no-cli");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
-    common::put(&root, SHARED_HEADER, "int shared;\n");
-    common::put(
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, SHARED_HEADER, "int shared;\n");
+    exec::put(
         &root,
         SHARED_MAP,
         "module shared_core { header \"shared.h\" }\n",
@@ -559,15 +562,15 @@ fn the_scheduler_runs_mixed_module_actions_end_to_end() {
     use std::sync::Arc as StdArc;
 
     let root = common::scratch("e2e-mixed");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
-    common::put(&root, "Sources/util/util.swift", "let util = 2\n");
-    common::put(&root, SHARED_HEADER, "int shared;\n");
-    common::put(
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, "Sources/util/util.swift", "let util = 2\n");
+    exec::put(&root, SHARED_HEADER, "int shared;\n");
+    exec::put(
         &root,
         SHARED_MAP,
         "module shared_core { header \"shared.h\" }\n",
     );
-    common::put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit\n");
+    exec::put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit\n");
     let driver = StdArc::new(FakeDriver::new(vec![
         ScriptStep::new(&["clang"], ToolResponse::plain(0, Vec::new(), Vec::new())).creates(
             "build/modules/shared_core.pcm",
@@ -641,15 +644,15 @@ fn the_scheduler_runs_mixed_module_actions_end_to_end() {
 #[test]
 fn prebuilt_interface_edits_move_only_the_importers() {
     let root = common::scratch("prebuilt-key");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
-    common::put(&root, "Sources/util/util.swift", "let util = 2\n");
-    common::put(&root, SHARED_HEADER, "int shared;\n");
-    common::put(
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, "Sources/util/util.swift", "let util = 2\n");
+    exec::put(&root, SHARED_HEADER, "int shared;\n");
+    exec::put(
         &root,
         SHARED_MAP,
         "module shared_core { header \"shared.h\" }\n",
     );
-    common::put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit\n");
+    exec::put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit\n");
     let config = config_with_files(&root);
 
     let graph = parse_scan_dependencies(APP_JSON).expect("scan JSON parses");
@@ -662,7 +665,7 @@ fn prebuilt_interface_edits_move_only_the_importers() {
     };
     let before = key_of(&config);
 
-    common::put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit v2\n");
+    exec::put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit v2\n");
     let after = key_of(&config);
 
     assert_ne!(
@@ -684,15 +687,15 @@ fn pcm_action_replays_the_recorded_command_line_on_run() {
     use hbr_graph::Action;
 
     let root = common::scratch("pcm-direct-run");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
-    common::put(&root, "Sources/util/util.swift", "let util = 2\n");
-    common::put(&root, SHARED_HEADER, "int shared;\n");
-    common::put(
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, "Sources/util/util.swift", "let util = 2\n");
+    exec::put(&root, SHARED_HEADER, "int shared;\n");
+    exec::put(
         &root,
         SHARED_MAP,
         "module shared_core { header \"shared.h\" }\n",
     );
-    common::put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit\n");
+    exec::put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit\n");
     let driver = Arc::new(FakeDriver::new(vec![
         ScriptStep::new(&["clang"], ToolResponse::plain(0, Vec::new(), Vec::new())).creates(
             "build/modules/shared_core.pcm",
@@ -710,7 +713,7 @@ fn pcm_action_replays_the_recorded_command_line_on_run() {
         .find(|a| a.id().as_str() == "module:shared_core")
         .and_then(ModuleBuildAction::as_pcm)
         .expect("the shared module is a clang PCM action");
-    let output = pcm.run(&common::exec_ctx(&root)).expect("the PCM runs");
+    let output = pcm.run(&exec::exec_ctx(&root)).expect("the PCM runs");
     assert_eq!(
         output.payload, b"pcm(shared_core)",
         "the CAS payload is the PCM"
