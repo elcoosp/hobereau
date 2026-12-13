@@ -7,21 +7,32 @@
 
 use crate::error::{SignError, SignResult};
 
-/// `CSMAGIC_EMBEDDED_SIGNATURE`: the embedded `SuperBlob` magic.
-pub const CSMAGIC_EMBEDDED_SIGNATURE: u32 = 0xFADE_0B0B;
+/// `CSMAGIC_EMBEDDED_SIGNATURE`: the embedded `SuperBlob` magic
+/// (Apple `cs_blobs.h`). `0xfade0b0b` is the *detached* signature magic;
+/// HM-78 A1's T3 pin (`codesign --verify --strict` accepts) requires the
+/// embedded magic the real verifier looks for.
+pub const CSMAGIC_EMBEDDED_SIGNATURE: u32 = 0xFADE_0CC0;
 /// `CSMAGIC_CODEDIRECTORY`: the `CodeDirectory` blob magic.
 pub const CSMAGIC_CODEDIRECTORY: u32 = 0xFADE_0C02;
 /// `CSMAGIC_REQUIREMENTS`: the requirements-set blob magic.
 pub const CSMAGIC_REQUIREMENTS: u32 = 0xFADE_0C01;
 /// `CSMAGIC_BLOBWRAPPER`: the CMS wrapper blob magic (empty for ad-hoc).
 pub const CSMAGIC_BLOBWRAPPER: u32 = 0xFADE_0B01;
+/// `CSMAGIC_EMBEDDED_ENTITLEMENTS`: the entitlements blob magic
+/// (`0xfade7171`, Apple `cs_blobs.h`).
+pub const CSMAGIC_EMBEDDED_ENTITLEMENTS: u32 = 0xFADE_7171;
 
 /// `CSSLOT_CODEDIRECTORY`: the `CodeDirectory` slot type.
-pub const CSSLOT_CODEDIRECTORY: u32 = 0x0001_0000;
+pub const CSSLOT_CODEDIRECTORY: u32 = 0x0000_0000;
 /// `CSSLOT_REQUIREMENTS`: the requirements slot type.
-pub const CSSLOT_REQUIREMENTS: u32 = 0x0001_0002;
+pub const CSSLOT_REQUIREMENTS: u32 = 0x0000_0002;
+/// `CSSLOT_ENTITLEMENTS`: the entitlements slot type (HM-78 scope).
+pub const CSSLOT_ENTITLEMENTS: u32 = 0x0000_0005;
+/// `CSSLOT_DER_ENTITLEMENTS`: the DER entitlements slot type (HM-78
+/// scope; the payload is bare DER with no blob header).
+pub const CSSLOT_DER_ENTITLEMENTS: u32 = 0x0000_0007;
 /// `CSSLOT_SIGNATURESLOT`: the CMS signature slot type.
-pub const CSSLOT_SIGNATURESLOT: u32 = 0x0001_0005;
+pub const CSSLOT_SIGNATURESLOT: u32 = 0x0001_0000;
 
 /// The `SuperBlob` header (magic + length + slot count), in bytes.
 const SUPERBLOB_HEADER: usize = 12;
@@ -110,16 +121,42 @@ impl SuperBlob {
             let expected_magic = match kind {
                 CSSLOT_CODEDIRECTORY => CSMAGIC_CODEDIRECTORY,
                 CSSLOT_REQUIREMENTS => CSMAGIC_REQUIREMENTS,
+                CSSLOT_ENTITLEMENTS => CSMAGIC_EMBEDDED_ENTITLEMENTS,
+                // The DER entitlements payload is bare DER (an ASN.1
+                // SEQUENCE) with no blob header of its own; its extent is
+                // derived below from the next slot's offset.
+                CSSLOT_DER_ENTITLEMENTS => slot_magic,
                 CSSLOT_SIGNATURESLOT => CSMAGIC_BLOBWRAPPER,
                 other => {
                     return Err(bad(format!("slot type {other:#010x} is not carried")));
                 }
             };
-            if slot_magic != expected_magic {
+            if kind != CSSLOT_DER_ENTITLEMENTS && slot_magic != expected_magic {
                 return Err(bad(format!(
                     "slot {kind:#010x} carries magic {slot_magic:#010x}, expected \
                      {expected_magic:#010x}"
                 )));
+            }
+            if kind == CSSLOT_DER_ENTITLEMENTS {
+                // Bare DER: the extent runs to the next slot (or the end
+                // of the container). The inter-slot padding it may
+                // include is part of the hashed extent, exactly as the
+                // re-seal hashed it.
+                let end = if entry + 1 < count {
+                    read_u32(index + INDEX_ENTRY + 4)? as usize
+                } else {
+                    length
+                };
+                if end <= offset || end > length {
+                    return Err(bad(format!(
+                        "slot {kind:#010x} extent [{offset}, {end}) is empty or overflows"
+                    )));
+                }
+                slots.push(Slot {
+                    kind,
+                    bytes: bytes[offset..end].to_vec(),
+                });
+                continue;
             }
             let slot_length = read_u32(offset + 4)? as usize;
             if slot_length < BLOB_HEADER || offset + slot_length > length {
