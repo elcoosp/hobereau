@@ -16,6 +16,9 @@
 
 mod common;
 
+#[path = "common/exec.rs"]
+mod exec;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -58,14 +61,14 @@ fn unit(source: &str, headers: &[&str], settings: BTreeMap<String, String>) -> C
 
 /// Writes the fixture tree: two independent TUs plus two headers.
 fn fixture(root: &Path) {
-    common::put(
+    exec::put(
         root,
         "src/main.c",
         "#include \"header.h\"\nint main(void) { return 0; }\n",
     );
-    common::put(root, "src/other.c", "int other(void) { return 1; }\n");
-    common::put(root, "header.h", "#define H 0\n");
-    common::put(root, "include/extra.h", "#define EXTRA 1\n");
+    exec::put(root, "src/other.c", "int other(void) { return 1; }\n");
+    exec::put(root, "header.h", "#define H 0\n");
+    exec::put(root, "include/extra.h", "#define EXTRA 1\n");
 }
 
 /// The fake clang: one step per TU (matched by the synthesized argv through
@@ -192,7 +195,7 @@ fn a1_compile_keys_carry_fingerprint_argv_and_sorted_input_digests() {
 
     // A body-only edit changes only that file's compile key (A1).
     let before_edit = keys(&config);
-    common::put(&root, "src/main.c", "int main(void) { return 41; }\n");
+    exec::put(&root, "src/main.c", "int main(void) { return 41; }\n");
     let after_edit = keys(&config);
     assert_ne!(
         before_edit["clang:src/main.c"], after_edit["clang:src/main.c"],
@@ -202,7 +205,7 @@ fn a1_compile_keys_carry_fingerprint_argv_and_sorted_input_digests() {
         before_edit["clang:src/other.c"], after_edit["clang:src/other.c"],
         "the untouched file keeps its key (A1)"
     );
-    common::put(
+    exec::put(
         &root,
         "src/main.c",
         "#include \"header.h\"\nint main(void) { return 0; }\n",
@@ -299,7 +302,7 @@ fn a2_argv_has_no_absolute_checkout_path_and_prefix_maps_are_present() {
 
     // The PCH action's argv obeys the same rule (A2); the prefix header
     // must exist for the plan-time digest.
-    common::put(&root, "src/prefix.h", "#define P 1\n");
+    exec::put(&root, "src/prefix.h", "#define P 1\n");
     let pch_unit = PchUnit {
         module_name: "app".to_owned(),
         prefix_header: "src/prefix.h".to_owned(),
@@ -338,8 +341,8 @@ fn a3_objects_are_byte_identical_when_built_from_two_checkout_roots() {
         Arc::new(clang_script(&root_b, &[("main.c", "header.h")]));
     let config_a = common::config(&root_a, Arc::clone(&script_a));
     let config_b = common::config(&root_b, Arc::clone(&script_b));
-    let ctx_a = common::exec_ctx(&root_a);
-    let ctx_b = common::exec_ctx(&root_b);
+    let ctx_a = exec::exec_ctx(&root_a);
+    let ctx_b = exec::exec_ctx(&root_b);
 
     let action_a =
         clang_action(&config_a, &unit("main.c", &["header.h"], BTreeMap::new())).expect("builds");
@@ -404,8 +407,8 @@ fn a3_real_objects_are_byte_identical_from_two_roots_with_real_clang() {
         &root_b,
         Arc::clone(&driver) as Arc<dyn hbr_exec::ToolDriver>,
     );
-    let ctx_a = common::exec_ctx(&root_a);
-    let ctx_b = common::exec_ctx(&root_b);
+    let ctx_a = exec::exec_ctx(&root_a);
+    let ctx_b = exec::exec_ctx(&root_b);
     let action_a =
         clang_action(&config_a, &unit("main.c", &["header.h"], BTreeMap::new())).expect("builds");
     let action_b =
@@ -428,14 +431,14 @@ fn a3_real_objects_are_byte_identical_from_two_roots_with_real_clang() {
 #[test]
 fn a4_pch_invalidates_dependents_exactly_when_prefix_header_or_includes_change() {
     let root = common::scratch("a4");
-    common::put(
+    exec::put(
         &root,
         "src/prefix.h",
         "#include \"nested.h\"\n#define P 1\n",
     );
-    common::put(&root, "src/nested.h", "#define N 1\n");
-    common::put(&root, "src/unrelated.h", "#define U 1\n");
-    common::put(&root, "src/main.c", "int main(void) { return P; }\n");
+    exec::put(&root, "src/nested.h", "#define N 1\n");
+    exec::put(&root, "src/unrelated.h", "#define U 1\n");
+    exec::put(&root, "src/main.c", "int main(void) { return P; }\n");
     let config = common::config(&root, Arc::new(FakeDriver::new(Vec::new())));
 
     let pch_unit = |headers: &[&str]| PchUnit {
@@ -479,7 +482,7 @@ fn a4_pch_invalidates_dependents_exactly_when_prefix_header_or_includes_change()
     assert_ne!(dep1, dep2, "the dependent moves when the PCH moves (A4)");
 
     // Round 3: a prefix header edit moves the PCH and its dependent.
-    common::put(
+    exec::put(
         &root,
         "src/prefix.h",
         "#include \"nested.h\"\n#define P 2\n",
@@ -489,7 +492,7 @@ fn a4_pch_invalidates_dependents_exactly_when_prefix_header_or_includes_change()
     assert_ne!(dep2, dep3, "a prefix header edit moves the dependent (A4)");
 
     // Round 4: an unrelated header edit moves neither.
-    common::put(&root, "src/unrelated.h", "#define U 2\n");
+    exec::put(&root, "src/unrelated.h", "#define U 2\n");
     let (pch4, dep4) = (pch_key_of(&["src/nested.h"]), dep_key_of(&["src/nested.h"]));
     assert_eq!(
         pch3, pch4,
@@ -501,7 +504,7 @@ fn a4_pch_invalidates_dependents_exactly_when_prefix_header_or_includes_change()
     );
 
     // Round 5: the dependent's own body edit moves only the dependent.
-    common::put(&root, "src/main.c", "int main(void) { return 41; }\n");
+    exec::put(&root, "src/main.c", "int main(void) { return 41; }\n");
     let (pch5, dep5) = (pch_key_of(&["src/nested.h"]), dep_key_of(&["src/nested.h"]));
     assert_eq!(pch4, pch5, "a body edit keeps the PCH key (A4)");
     assert_ne!(dep4, dep5, "a body edit moves the dependent (A4)");
@@ -512,7 +515,7 @@ fn a4_pch_invalidates_dependents_exactly_when_prefix_header_or_includes_change()
 #[test]
 fn pch_action_runs_through_the_driver_seam_and_emits_its_bytes() {
     let root = common::scratch("pch-run");
-    common::put(&root, "src/prefix.h", "#define P 1\n");
+    exec::put(&root, "src/prefix.h", "#define P 1\n");
     let script: Arc<dyn hbr_exec::ToolDriver> = Arc::new(FakeDriver::new(vec![
         ScriptStep::new(
             &["clang", "-x", "c-header"],
@@ -534,7 +537,7 @@ fn pch_action_runs_through_the_driver_seam_and_emits_its_bytes() {
         overlay: None,
     };
     let action = pch_action(&config, &pch_unit).expect("pch unit builds");
-    let ctx = common::exec_ctx(&root);
+    let ctx = exec::exec_ctx(&root);
     let output = action.run(&ctx).expect("fake clang pch run succeeds");
     assert_eq!(output.payload, b"pch bytes".to_vec());
 
@@ -806,7 +809,7 @@ fn scope_clang_actions_emit_compile_commands_fragments() {
 #[test]
 fn scope_failed_clang_runs_attach_parsed_diagnostics() {
     let root = common::scratch("fail-diag");
-    common::put(&root, "src/main.c", "int main(void) { return x; }\n");
+    exec::put(&root, "src/main.c", "int main(void) { return x; }\n");
     let script: Arc<dyn hbr_exec::ToolDriver> = Arc::new(FakeDriver::new(vec![ScriptStep::new(
         &["clang"],
         ToolResponse::plain(
@@ -817,7 +820,7 @@ fn scope_failed_clang_runs_attach_parsed_diagnostics() {
     )]));
     let config = common::config(&root, Arc::clone(&script));
     let action = clang_action(&config, &unit("main.c", &[], BTreeMap::new())).expect("builds");
-    let ctx = common::exec_ctx(&root);
+    let ctx = exec::exec_ctx(&root);
     let diagnostic = action
         .run(&ctx)
         .expect_err("non-zero exit fails the action");
@@ -839,9 +842,9 @@ fn scope_failed_clang_runs_attach_parsed_diagnostics() {
 #[test]
 fn wiring_prefix_header_lowers_into_a_pch_action_and_pch_using_units() {
     let root = common::scratch("wiring");
-    common::put(&root, "src/prefix.h", "#define P 1\n");
-    common::put(&root, "src/main.c", "int main(void) { return P; }\n");
-    common::put(&root, "src/other.c", "int other(void) { return 2; }\n");
+    exec::put(&root, "src/prefix.h", "#define P 1\n");
+    exec::put(&root, "src/main.c", "int main(void) { return P; }\n");
+    exec::put(&root, "src/other.c", "int other(void) { return 2; }\n");
     let target = || hbr_model::Target {
         name: "App".to_owned(),
         product: hbr_model::Product::Application,
