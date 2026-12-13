@@ -128,7 +128,12 @@ mod tests {
             .with_arch("arm64");
         assert_eq!(
             context.condition_values(),
-            [("sdk", Some("macosx")), ("arch", Some("arm64"))]
+            [
+                ("sdk", Some("macosx")),
+                ("arch", Some("arm64")),
+                ("platform", Some("macos"))
+            ],
+            "the HM-71 `KEY[platform=…]` condition rides the canonical order"
         );
     }
 
