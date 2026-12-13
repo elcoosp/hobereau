@@ -89,6 +89,10 @@ fn doctor_driver() -> FakeDriver {
             &["metal", "--version"],
             ToolResponse::plain(0, b"metal toolchain 26.0\n".to_vec(), Vec::new()),
         ),
+        ScriptStep::new(
+            &["security", "--version"],
+            ToolResponse::plain(0, b"security 5.9\n".to_vec(), Vec::new()),
+        ),
     ])
 }
 
@@ -156,8 +160,9 @@ fn a1_doctor_emits_per_check_verdicts_and_a_missing_sdk_fails_without_panicking(
             "reflink",
             "peregrine",
             "metal",
+            "secrets",
         ],
-        "the HM-17 check list (plus HM-76's `metal`), in fixed order"
+        "the HM-17 check list (plus HM-76's `metal` and HM-79's `secrets`), in fixed order"
     );
 
     let by_name = |name: &str| {
@@ -235,6 +240,10 @@ fn a1_license_rejection_fails_its_check_with_a_registered_code() {
         ScriptStep::new(
             &["metal", "--version"],
             ToolResponse::plain(0, b"metal toolchain 26.0\n".to_vec(), Vec::new()),
+        ),
+        ScriptStep::new(
+            &["security", "--version"],
+            ToolResponse::plain(0, b"security 5.9\n".to_vec(), Vec::new()),
         ),
     ]);
     let tmp = scratch("a1-license-tmp");
