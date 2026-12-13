@@ -1,3 +1,67 @@
+# STATUS.md — hobereau handoff (session of 2026-12-13, fifty-eighth session)
+
+> Session fifty-eight summary: **ONE row finished COMPLETELY (HM-72, all
+> three slices).** HM-72 (`res_strings`) creates the named-but-missing
+> `hbr-resources` crate (workspace member + public API + registry block +
+> example) and ships the resource framework with the native plist/
+> strings/string-catalog compilers. PHASE 0 re-verified: no stale rows —
+> the earliest `status: todo` milestone IS HM-72 (HM-01..71 done/partial;
+> the brief's stale list was the historical 2026-12-09 ratchet text, as
+> sessions 56/57 already established).
+
+**HM-72 evidence** — `crates/hbr-resources/tests/hm72_pins.rs` (4 tests,
+A1–A4 quoted verbatim; written first, captured the red: missing-API
+compile only) + `tests/resources.rs` (13 integration tests: strings
+reader/refusals, stringsdict validation, XML refusals positioned, date
+epoch, rule longest-suffix/duplicate/tool-name refusals, catalog
+state/device refusals, lproj inference, audit pass case, xcprivacy
+validation/refusals, binary round-trip) + the `corpus`-feature,
+`#[ignore]`d T3 oracle test for A1's Xcode-equality half (macOS CI;
+reports the gap honestly until the recording lands). Goldens:
+`tests/goldens/hm72_catalog_listing_v1.txt` (decoded per-locale tables +
+blake3 per file). Deps re-verified IN CODE: HM-29 (`crates/hbr-bundle/src/
+assemble.rs` `assemble`/`assemble_cached`/`state_key` — the cached-action
+pattern HM-72 mirrors) and HM-66 (`crates/hbr-model/src/platform.rs`
+`Platform`/`Destination` — the platform nouns the DAG pins). Spot-checks:
+HM-10 (`crates/hbr-cas/src/cache.rs:223` `ActionCache` put/get/replay) and
+HM-41 (`crates/hbr-graph/src/schedule.rs:145` `ResolveReport`) — pass.
+PHASE 0 detail: `grep -l '^status: todo' milestones/HM-*.md` returns
+HM-72.md first; nothing to flip except the picked row itself.
+**Gates**: `cargo xtask gates` G0-G7 exit 0 (see the handoff log) ;
+workspace tests 1962 passed; the allow/expect grep = 0; the example
+runs (`cargo run -p hbr-resources --example strings_compile`, exit 0).
+NOT-RUN: the T3 oracle comparison (no recorded Xcode fixtures — macOS
+CI-owned, `#[ignore]`d per A.12); nothing hardware-gated was touched.
+Micro-debt cleaned pre-handoff: three pre-existing pedantic-clippy
+failures in the handoff tree (`hbr-compile/src/swift.rs:43` `ObjC`
+backticks; `hbr-bundle/src/plan.rs:676` `needless_pass_by_value` on
+`lowered_for_policy`; `hbr-bundle/src/platform.rs:354` missing
+`# Panics` on `plist_entries`).
+
+## Explicitly left undone (next milestones)
+
+- **HM-73 is next** (asset catalogs via actool — the delegation lane;
+  read `milestones/HM-73.md` fully): HM-72's rule registry already
+  carries the `ToolEngine` data shape and refuses it typed (`HBR-1315`),
+  so the delegation wrapper slots into `compile_resources`'s dispatch.
+- The A1 oracle equality needs the macOS recording job (fixtures under
+  `fixtures/resources/oracle/`, tool-version-stamped per C.7).
+- Substitution variations (`%#@…@` string substitution tables in
+  xcstrings) are refused as unknown variation kinds today — a documented
+  subset choice, report as drift if the oracle needs them.
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `milestones/HM-73.md` fully, then
+   `crates/hbr-resources/src/rule.rs` + `src/action.rs` (the dispatch
+   seam to extend).
+2. The registry resumes at `HBR-1317` (hbr-resources owns 1301..1399).
+3. Gates before handoff: fmt, clippy pedantic, the full
+   `cargo xtask gates`, the allow/expect grep, the touched example run.
+   Leave the tree dirty; refresh `ship.toml`, `.github/pr-body.md`, and
+   this file. Zip = full tracked tree + explicit untracked enumeration.
+
 # STATUS.md — hobereau handoff (session of 2026-12-13, fifty-seventh session)
 
 > Session fifty-seven summary: **ONE row finished COMPLETELY (HM-71).**
