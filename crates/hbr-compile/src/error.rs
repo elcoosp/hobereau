@@ -100,6 +100,9 @@ pub(crate) mod codes {
     /// `trusted` manifest setting (HM-44 A3; A.13/D11 deny-by-default —
     /// the plan refuses before any action exists).
     pub const MACRO_PACKAGE_UNTRUSTED: u16 = 3101;
+    /// `HBR-3102`: the multi-platform compile plan is invalid (HM-71 A2;
+    /// no platform declared or colliding per-platform build dirs).
+    pub const MULTI_PLATFORM_PLAN_INVALID: u16 = 3102;
 }
 
 /// Errors raised by `hbr-compile` while planning and running compile
@@ -350,6 +353,15 @@ pub enum CompileError {
         /// What the consult rejected.
         detail: String,
     },
+    /// `HBR-3102`: the multi-platform compile plan is invalid — a target
+    /// that declares no platform to plan for, or a per-platform plan set
+    /// whose build dirs collide (HM-71 A2; fail closed, never a merged
+    /// guess).
+    #[error("multi-platform compile plan is invalid: {detail}")]
+    MultiPlatformPlanInvalid {
+        /// What the planner rejected.
+        detail: String,
+    },
 }
 
 impl CompileError {
@@ -394,6 +406,7 @@ impl CompileError {
             | CompileError::CompileCacheRemarkInvalid { .. }
             | CompileError::CompileCacheOutputIo { .. } => hm61_diagnostic(self),
             CompileError::BackdeployTargetInvalid { .. } => hm67_diagnostic(self),
+            CompileError::MultiPlatformPlanInvalid { .. } => hm71_diagnostic(self),
             CompileError::KeyInvalid { .. }
             | CompileError::SourceUnsupported { .. }
             | CompileError::SettingUnresolved { .. }
@@ -715,6 +728,21 @@ fn hm67_diagnostic(error: &CompileError) -> (u16, String, String, String) {
             detail.clone(),
         ),
         other => unreachable!("hm67_diagnostic is called only on the HM-67 variants: {other:?}"),
+    }
+}
+
+fn hm71_diagnostic(error: &CompileError) -> (u16, String, String, String) {
+    match error {
+        CompileError::MultiPlatformPlanInvalid { detail } => (
+            codes::MULTI_PLATFORM_PLAN_INVALID,
+            format!("multi-platform compile plan is invalid: {detail}"),
+            "a multi-platform target plans one compile plan per supported platform with \
+             distinct build dirs; check the target's platforms list and the planner's \
+             build-dir derivation (HM-71 A2)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        other => unreachable!("hm71_diagnostic is called only on the HM-71 variants: {other:?}"),
     }
 }
 
