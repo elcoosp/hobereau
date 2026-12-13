@@ -32,21 +32,27 @@
 mod assemble;
 mod embed;
 mod error;
+mod extension;
 mod framework;
 mod plan;
 mod platform;
 mod plist;
 mod stdlib;
+mod xcframework;
 
 pub use assemble::{
-    BUNDLE_MTIME_UNIX, BundleKeyInput, BundleOutput, CachedBundle, CompanionKeyInput, assemble,
-    assemble_cached, bundle_digest, fixed_mtime, state_key,
+    BUNDLE_MTIME_UNIX, BundleKeyInput, BundleOutput, CachedBundle, CompanionKeyInput,
+    EmbeddedKeyInput, assemble, assemble_cached, bundle_digest, fixed_mtime, state_key,
 };
 pub use embed::{
     CachedEmbed, EmbedDestination, EmbedKeyInput, EmbedOutput, EmbedPlan, StdlibEmbedOutput,
     StdlibEmbedPlan, embed, embed_cached, embed_state_key, embed_stdlib,
 };
 pub use error::{BundleError, BundleResult};
+pub use extension::{
+    CATALOG, ExtensionLinkPolicy, ExtensionPoint, extension_link_policy, extension_point,
+    nsextension_entries,
+};
 pub use framework::{FrameworkLayout, FrameworkOutput, FrameworkPlan, assemble_framework};
 pub use plan::{BundleIdentity, BundlePlan, InfoPlist, REQUIRED_INFO_PLIST_KEYS};
 pub use platform::{
@@ -55,3 +61,8 @@ pub use platform::{
 };
 pub use plist::{PlistEntry, parse_info_plist_xml};
 pub use stdlib::{StdlibDecision, stdlib_decision};
+pub use xcframework::{
+    XcFrameworkOutput, XcFrameworkPlan, XcSlice, create_xcframework, included_platforms,
+    info_plist_xml, select_slice, slice_plist_entry, swiftpm_checksum, verify_swiftinterfaces,
+    zip_xcframework,
+};
