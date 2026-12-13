@@ -37,6 +37,7 @@ mod framework;
 mod plan;
 mod platform;
 mod plist;
+mod product;
 mod stdlib;
 mod xcframework;
 
@@ -60,6 +61,7 @@ pub use platform::{
     device_capabilities_arch, dt_platform_name, parse_device_family, supported_platforms_key,
 };
 pub use plist::{PlistEntry, parse_info_plist_xml};
+pub use product::{LoadableBundleLink, cli_info_plist_section, loadable_bundle_link};
 pub use stdlib::{StdlibDecision, stdlib_decision};
 pub use xcframework::{
     XcFrameworkOutput, XcFrameworkPlan, XcSlice, create_xcframework, included_platforms,
