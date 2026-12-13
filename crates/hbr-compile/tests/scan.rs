@@ -9,6 +9,9 @@
 
 mod common;
 
+#[path = "common/exec.rs"]
+mod exec;
+
 use std::sync::Arc;
 
 use hbr_compile::{ModuleScanGraph, parse_scan_dependencies, scan_action, swift_module_actions};
@@ -55,10 +58,10 @@ fn a2_scan_graph_is_topologically_scheduled() {
     // Module actions inherit the scan scheduling: each action's deps() are
     // exactly its scan-graph dependencies (external SDK modules excluded).
     let root = common::scratch("a2-wiring");
-    common::put(&root, "Sources/core/core.swift", "let core = 1\n");
-    common::put(&root, "Sources/util/util.swift", "let util = 2\n");
-    common::put(&root, "Sources/app/main.swift", "let main = 3\n");
-    common::put(&root, "Sources/app/app.swift", "let app = 4\n");
+    exec::put(&root, "Sources/core/core.swift", "let core = 1\n");
+    exec::put(&root, "Sources/util/util.swift", "let util = 2\n");
+    exec::put(&root, "Sources/app/main.swift", "let main = 3\n");
+    exec::put(&root, "Sources/app/app.swift", "let app = 4\n");
     let config = common::config(&root, Arc::new(FakeDriver::new(Vec::new())));
     let actions = swift_module_actions(&config, &graph).expect("module actions build");
 
@@ -155,14 +158,14 @@ fn scan_output_schema_violations_fail_closed() {
 #[test]
 fn scan_action_runs_through_the_tool_driver_and_keys_on_sources() {
     let root = common::scratch("scan-action");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
     let driver = Arc::new(FakeDriver::new(vec![ScriptStep::new(
         &["swift-frontend", "-frontend", "-scan-dependencies"],
         ToolResponse::plain(0, CHAIN_JSON.as_bytes().to_vec(), Vec::new()),
     )]));
     let config = common::config(&root, Arc::clone(&driver) as Arc<dyn hbr_exec::ToolDriver>);
     let action = scan_action(&config, "app", &["Sources/app/main.swift"], &[]).expect("action");
-    let ctx = common::exec_ctx(&root);
+    let ctx = exec::exec_ctx(&root);
 
     let output = action.run(&ctx).expect("fake scan succeeds");
     let graph = ModuleScanGraph::from_payload(&output.payload).expect("the payload re-parses");
@@ -188,7 +191,7 @@ fn scan_action_runs_through_the_tool_driver_and_keys_on_sources() {
 
     // The scan key covers the scanned sources: an edit changes it.
     let before = action.key().to_string();
-    common::put(&root, "Sources/app/main.swift", "let main = 2\n");
+    exec::put(&root, "Sources/app/main.swift", "let main = 2\n");
     let edited = scan_action(&config, "app", &["Sources/app/main.swift"], &[]).expect("action");
     assert_ne!(before, edited.key().to_string());
 }
@@ -197,10 +200,10 @@ fn scan_action_runs_through_the_tool_driver_and_keys_on_sources() {
 fn module_action_keys_propagate_dependency_changes() {
     let graph = parse_scan_dependencies(CHAIN_JSON).expect("scan JSON parses");
     let root = common::scratch("a2-propagation");
-    common::put(&root, "Sources/core/core.swift", "let core = 1\n");
-    common::put(&root, "Sources/util/util.swift", "let util = 2\n");
-    common::put(&root, "Sources/app/main.swift", "let main = 3\n");
-    common::put(&root, "Sources/app/app.swift", "let app = 4\n");
+    exec::put(&root, "Sources/core/core.swift", "let core = 1\n");
+    exec::put(&root, "Sources/util/util.swift", "let util = 2\n");
+    exec::put(&root, "Sources/app/main.swift", "let main = 3\n");
+    exec::put(&root, "Sources/app/app.swift", "let app = 4\n");
     let config = common::config(&root, Arc::new(FakeDriver::new(Vec::new())));
 
     let key_of = |name: &str| -> String {
@@ -219,7 +222,7 @@ fn module_action_keys_propagate_dependency_changes() {
     // A body-only edit in core leaves core's own sources of `app` intact —
     // but app's key must still move, because it carries the dependency keys
     // (the pre-run propagation stand-in for dependency output digests).
-    common::put(&root, "Sources/core/core.swift", "let core = 99\n");
+    exec::put(&root, "Sources/core/core.swift", "let core = 99\n");
     assert_ne!(key_of("core"), core_before, "core's own key changes");
     assert_ne!(
         key_of("app"),
