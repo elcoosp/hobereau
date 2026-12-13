@@ -1418,6 +1418,62 @@ message = "the back-deployment dylib is invalid: {detail}"
 remediation = "a back-deployment Swift library must be a repo-relative .dylib token (the staged toolchain dylib, e.g. build/libswift_Concurrency.dylib); stage the dylib into the worktree before planning the bundle (HM-67)"
 
 [[diag]]
+code = "HBR-0820"
+name = "extension_invalid"
+crate = "hbr-bundle"
+message = "the embedded extension bundle is invalid: {detail}"
+remediation = "an extension embeds only into an application host on the same platform, as an AppExtension-shaped .appex bundle carrying no embeds of its own; assemble the extension plan first and give it an extension point (HM-68)"
+
+[[diag]]
+code = "HBR-0821"
+name = "extension_point_unknown"
+crate = "hbr-bundle"
+message = "the extension point is unknown: {detail}"
+remediation = "use one of the catalog's NSExtensionPointIdentifier spellings (see hbr-bundle's extension module); a new Apple extension point enters the catalog append-only through a docs milestone, never as a guessed row"
+
+[[diag]]
+code = "HBR-0822"
+name = "identifier_prefix_invalid"
+crate = "hbr-bundle"
+message = "the embedded bundle identifier is not prefixed by the host's: {detail}"
+remediation = "give the embedded bundle a CFBundleIdentifier that starts with the host's identifier plus a dot-separated suffix (the host dev.example.app embeds dev.example.app.widget); check the PRODUCT_BUNDLE_IDENTIFIER settings of the host and the embed"
+
+[[diag]]
+code = "HBR-0823"
+name = "app_clip_invalid"
+crate = "hbr-bundle"
+message = "the embedded App Clip is invalid: {detail}"
+remediation = "an App Clip embeds only into an iOS application host, as an Application-shaped iOS bundle carrying no embeds of its own, one slot per app; plan the clip with its own target and prefix its identifier with the host's (HM-68)"
+
+[[diag]]
+code = "HBR-0824"
+name = "xpc_service_invalid"
+crate = "hbr-bundle"
+message = "the embedded XPC service is invalid: {detail}"
+remediation = "an XPC service embeds only into an application host on the same platform, as a Bundle-shaped service bundle; plan the service target first and install it through with_xpc_service (HM-68)"
+
+[[diag]]
+code = "HBR-0825"
+name = "xcframework_invalid"
+crate = "hbr-bundle"
+message = "the XCFramework plan is invalid: {detail}"
+remediation = "every slice must carry a repo-relative library path, a canonical platform, at least one architecture and a unique (platform, variant) slot, and the framework name must be non-empty; assemble each slice's library first (HM-69)"
+
+[[diag]]
+code = "HBR-0826"
+name = "swiftinterface_invalid"
+crate = "hbr-bundle"
+message = "the swiftinterface is invalid: {detail}"
+remediation = "a library-evolution slice must declare a swiftinterface the evolution build emitted (carrying the // swift-module- marker header); re-run the swift compile with library evolution enabled before the xcframework stage (HM-69)"
+
+[[diag]]
+code = "HBR-0827"
+name = "slice_not_found"
+crate = "hbr-bundle"
+message = "no xcframework slice matches the request: {detail}"
+remediation = "consume a platform the xcframework includes (the AvailableLibraries entries list the SupportedPlatform, SupportedArchitectures and Variant slots); create the xcframework with the missing platform's slice first (HM-68)"
+
+[[diag]]
 code = "HBR-0901"
 name = "manifest_invalid"
 crate = "hbr-cli"
@@ -2087,9 +2143,25 @@ crate = "hbr-bundle"
 first = "HBR-0817"
 last = "HBR-0819"
 
+# Note (HM-68): the HM-67 bundle block filled 0817..0819; the extension
+# embedding policy (embed refusals, catalog canary, identifier prefix
+# rule, App Clip and XPC service slots) continues the bundle allocation
+# at 0820..0824 and hbr-sign resumes above 0824. No sign code was
+# allocated in 0820..0824, so nothing moved — the same
+# boundary-amendment precedent (HM-07, HM-29, HM-67).
+# Note (HM-69): the HM-68 bundle block filled 0820..0824; the xcframework
+# stage (plan refusals, the evolution verify, the slice-selection consult)
+# continues the bundle allocation at 0825..0827 and hbr-sign resumes above
+# 0827. No code was renumbered or reused — the same boundary-amendment
+# precedent (HM-07, HM-29, HM-67, HM-68).
+[[block]]
+crate = "hbr-bundle"
+first = "HBR-0820"
+last = "HBR-0827"
+
 [[block]]
 crate = "hbr-sign"
-first = "HBR-0820"
+first = "HBR-0828"
 last = "HBR-0899"
 
 [[block]]
