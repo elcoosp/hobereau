@@ -46,7 +46,11 @@ impl BundleLayout {
     /// The layout for one canonical platform name (`Platform::from_name`
     /// resolution; an unknown name is the caller's plan error, so the
     /// caller validates before consulting).
-    #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// [`BundleError::PlanInvalid`] when the name is not a canonical
+    /// platform name.
     pub fn for_platform_name(name: &str) -> BundleResult<Self> {
         let platform = Platform::from_name(name).map_err(|error| BundleError::PlanInvalid {
             detail: error.to_string(),
@@ -74,11 +78,12 @@ pub fn dt_platform_name(destination: Destination) -> &'static str {
     }
 }
 
-/// The `CFBundleSupportedPlatforms` value per destination.
+/// The `CFBundleSupportedPlatforms` value per destination. Catalyst rides
+/// the macOS spelling (`Destination::new` refuses every unadmitted pair,
+/// so the catch-all arm is only reached by admitted inputs).
 #[must_use]
 pub fn supported_platforms_key(destination: Destination) -> &'static str {
     match (destination.platform, destination.environment) {
-        (Platform::MacOs, _) => "MacOSX",
         (Platform::Ios, Environment::Device) => "iPhoneOS",
         (Platform::Ios, Environment::Simulator) => "iPhoneSimulator",
         (Platform::TvOs, Environment::Device) => "AppleTVOS",
@@ -87,9 +92,6 @@ pub fn supported_platforms_key(destination: Destination) -> &'static str {
         (Platform::WatchOs, Environment::Simulator) => "WatchSimulator",
         (Platform::VisionOs, Environment::Device) => "XROS",
         (Platform::VisionOs, Environment::Simulator) => "XRSimulator",
-        // Catalyst rides the macOS spelling; `Destination::new` refuses
-        // every unadmitted pair, so this arm is only reached by admitted
-        // inputs.
         _ => "MacOSX",
     }
 }
@@ -113,9 +115,7 @@ pub fn default_targeted_device_family(platform: Platform) -> &'static str {
 /// derivation table (`watchos` → `arm64_32`, the rest `arm64`).
 #[must_use]
 pub fn device_capabilities_arch(platform: Platform) -> Arch {
-    Destination::generic(platform)
-        .map(|destination| destination.archs()[0])
-        .unwrap_or(Arch::Arm64)
+    Destination::generic(platform).map_or(Arch::Arm64, |destination| destination.archs()[0])
 }
 
 /// Parses a `TARGETED_DEVICE_FAMILY` setting value (`"1,2"`) into the
@@ -170,6 +170,12 @@ impl PlatformBundlePolicy {
     /// destination refuses with the typed bundle diagnostic naming HM-71;
     /// [`BundleError::DeviceFamilyInvalid`] when the setting is
     /// unparsable.
+    ///
+    /// # Panics
+    ///
+    /// Only if the platform's own default device family were unparsable,
+    /// which cannot happen: the defaults are code constants that
+    /// [`parse_device_family`] accepts.
     pub fn new(
         destination: Destination,
         min_os: impl Into<String>,
@@ -182,15 +188,14 @@ impl PlatformBundlePolicy {
                     .to_owned(),
             });
         }
-        let device_family = match targeted_device_family {
-            Some(value) => Some(parse_device_family(value)?),
-            None => {
-                let default = default_targeted_device_family(destination.platform);
-                if default.is_empty() {
-                    None
-                } else {
-                    Some(parse_device_family(default).expect("the platform default parses"))
-                }
+        let device_family = if let Some(value) = targeted_device_family {
+            Some(parse_device_family(value)?)
+        } else {
+            let default = default_targeted_device_family(destination.platform);
+            if default.is_empty() {
+                None
+            } else {
+                Some(parse_device_family(default).expect("the platform default parses"))
             }
         };
         Ok(PlatformBundlePolicy {
@@ -229,10 +234,37 @@ impl PlatformBundlePolicy {
         }
     }
 
+    /// The bundle-relative directory an embed destination installs into
+    /// for this plan's layout (HM-68): `Contents/PlugIns` in the macOS
+    /// tree, `PlugIns` flat — and the `XPCServices` spelling likewise.
+    /// The Helpers/LoginItems destinations keep their macOS tree
+    /// spellings (the flat iOS family lowers them with their owning
+    /// milestone).
+    #[must_use]
+    pub const fn embed_dir(&self, destination: crate::embed::EmbedDestination) -> &'static str {
+        use crate::embed::EmbedDestination as Dest;
+        match destination {
+            Dest::Frameworks => match self.layout {
+                BundleLayout::ContentsTree => "Contents/Frameworks",
+                BundleLayout::Flat => "Frameworks",
+            },
+            Dest::PlugIns => match self.layout {
+                BundleLayout::ContentsTree => "Contents/PlugIns",
+                BundleLayout::Flat => "PlugIns",
+            },
+            Dest::XpcServices => match self.layout {
+                BundleLayout::ContentsTree => "Contents/XPCServices",
+                BundleLayout::Flat => "XPCServices",
+            },
+            Dest::Helpers => "Contents/Helpers",
+            Dest::LoginItems => "Contents/Library/LoginItems",
+        }
+    }
+
     /// The platform-owned Info.plist entries for this destination (HM-67
-    /// scope: "platform-specific DT keys, UIDeviceFamily,
-    /// MinimumOSVersion, UIRequiredDeviceCapabilities,
-    /// CFBundleSupportedPlatforms"): the caller merges them over the
+    /// scope: "platform-specific DT keys, `UIDeviceFamily`,
+    /// `MinimumOSVersion`, `UIRequiredDeviceCapabilities`,
+    /// `CFBundleSupportedPlatforms`"): the caller merges them over the
     /// synthesized plist with the platform-owned-key replacement so a
     /// simulator build drops the device-only capabilities key. macOS
     /// consults return no entries — the macOS synthesis owns its keys.
@@ -241,6 +273,7 @@ impl PlatformBundlePolicy {
     ///
     /// [`BundleError::DeviceFamilyInvalid`] when a ride-through setting
     /// is unparsable (surfaced from the constructor).
+    #[must_use]
     pub fn plist_entries(&self) -> BTreeMap<String, PlistEntry> {
         let mut entries = BTreeMap::new();
         if self.destination.platform == Platform::MacOs {
