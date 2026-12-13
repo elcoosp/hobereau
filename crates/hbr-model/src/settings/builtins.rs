@@ -66,8 +66,12 @@ impl SettingsContext {
 
     /// The condition values conditionals match against, in the canonical
     /// parameter order.
-    pub(crate) fn condition_values(&self) -> [(&str, Option<&str>); 2] {
-        [("sdk", self.sdk.as_deref()), ("arch", self.arch.as_deref())]
+    pub(crate) fn condition_values(&self) -> [(&str, Option<&str>); 3] {
+        [
+            ("sdk", self.sdk.as_deref()),
+            ("arch", self.arch.as_deref()),
+            ("platform", Some(self.platform.as_str())),
+        ]
     }
 
     /// The builtin layer values for this context. Paths are
