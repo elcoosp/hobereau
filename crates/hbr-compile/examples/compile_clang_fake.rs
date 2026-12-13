@@ -46,6 +46,8 @@ fn tu_pattern(root: &Path, settings: &BTreeMap<String, String>, source: &str) ->
             source,
             output: &format!("build/App/{}.o", source_stem(source)),
             dep_file: &format!("build/App/{}.d", source_stem(source)),
+            triple: "arm64-apple-macos13.0",
+            arch: "arm64",
             min_os: "13.0",
             settings,
             pch: None,
@@ -182,7 +184,8 @@ fn main() {
         env_path: "/usr/bin:/bin".to_owned(),
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
-
+        destination: None,
+        arch: None,
         sdk: None,
     };
 
