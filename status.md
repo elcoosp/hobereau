@@ -1,3 +1,71 @@
+# STATUS.md — hobereau handoff (session of 2026-12-13, sixty-third session)
+
+> Session sixty-three summary: **HM-80 slice a landed — identity loading is REAL
+> (openssl-produced PKCS#12 parses, MAC verified T1 against the recorded
+> digest), but the row is NOT complete and gates are NOT all green.** PHASE 0:
+> clean (HM-01..79 statuses already done/partial; HM-74 blocked-external).
+> Session-62 leftover fixed first: the G1 pedantic-clippy red (the pgrd codec
+> split into head/middle/tail, the hm59 fixture split, doc backticks, unused
+> import, example lints) — `cargo clippy --workspace --all-features
+> --all-targets -D warnings -W clippy::pedantic` ran GREEN mid-session before
+> the HM-80 code landed. **OPEN (session cut off by budget): the CMS
+> signature-verify byte mismatch (4 of 6 pin tests red), slice b (A2/A3), the
+> full gate re-run, and `ship validate`.** The tree is dirty and honest: no
+> row was marked done; HM-80 is `partial`.
+
+**HM-80 slice a evidence (partial, deliberately not marked done)** —
+deps re-verified IN CODE: HM-78 (`crates/hbr-sign/src/signer.rs:175` `pub trait
+Signer`, `:26` `SigningIdentity`) and HM-79 (`crates/hbr-model/src/secret.rs:40`
+`Secret`, `crates/hbr-events/src/redactor.rs:98` `register_with_forms`).
+Spot-checks: HM-34 (`crates/hbr-xcconfig/src/parser.rs:35` `parse_str`), HM-72
+(`crates/hbr-resources/src/action.rs:169/576`), HM-63 (`crates/hbr-cas/src/
+pack.rs:149/227`). Landed: `crates/hbr-sign/src/identity.rs`
+(`CodeSignIdentity::from_pkcs12`/`from_pem`, the RustCrypto pkcs12/pkcs8/pkcs5
+der-0.7 stack pinned in `crates/hbr-sign/Cargo.toml`, RFC 7292 MAC + PBES2
+AES-256/128-CBC, the container MAC T1 test `t1_the_container_mac_verifies_the_
+recorded_openssl_digest` GREEN against the openssl 3.5.9 fixture under
+`tests/fixtures/hm80/` with `openssl_version.stamp`), `src/cms.rs` (detached
+SignedData over the CodeDirectory SHA-256, signedAttrs contentType/
+messageDigest/signingTime, BlobWrapper unwrap, chain verification + expiry
+warnings + SHA-1 leaf fingerprint), `src/signer.rs` (`IdentitySigner`, the CMS
+length settled by a re-seal fixed point, the clock seam for A4), `src/diff.rs`
+(`SignatureDiff` naming exactly `CMS signing-time` / `CMS signature value`),
+`src/verify.rs` (`VerifyReport.cms` — the ad-hoc empty wrapper stays defaulted),
+`src/error.rs` + registry 1404..1413 (codegen 336 constants). Pin suite
+`tests/hm80_pins.rs` (6 tests): **GREEN** a1 typed-refusals + a5 redaction;
+**RED** a1-openssl (assert "the CMS signature is valid under the leaf public
+key" fails — the emit/verify signed-attribute re-encode or signature bytes
+disagree, unresolved), a1-pem + a1-chain-gap (verify_image says "the image
+carries no signature blob" for the macho_object fixture path), a4 diff regions.
+NOT DONE: slice b (A2 DER/XML entitlements agreement, A3 designated-requirement
+compiler), the RFC 3161 timestamp codec, `examples/sign_identity.rs`, the
+full gate re-run, `ship validate`. Drift for the PR body: the encryptedData
+authSafe/entries ride PBES2 (OpenSSL 3 default); legacy 3DES PBE refuses with
+HBR-1404; A.5 adds no new crate edges (hbr-model is the sanctioned normal dep;
+hbr-events is a dev-dep for the A5 redaction test only).
+
+Gotchas for the next session: (1) the PBES2 KDF derives ONLY the key — the IV
+rides the cipher params (RFC 8018 §6.2), the MAC covers the full OCTET STRING
+TLV (`pfx.auth_safe.content.value()`), SafeBag.bag_value and entry content are
+TLVs needing `der_tlv_header_len` strips; (2) `der::Header::from_der` demands a
+header-only message — use `identity.rs::der_tlv_header_len`; (3) `Any::value()`
+is the CONTENT octets of the inner TLV — the layering that finally parsed the
+openssl container; (4) the 4 red pin tests + their first failing assert are
+listed above — start there before touching anything else; (5) `cargo
+install --git https://github.com/elcoosp/ship --locked` + `ship validate` never
+ran this session.
+
+## Explicitly left undone (next milestones)
+
+- **HM-80 stays the earliest eligible row** (`partial`): fix the A1 CMS
+  signature-verify mismatch (re-emit signedAttrs vs the signer's bytes —
+  suspect the SET-OF re-sort or the [0] IMPLICIT re-tag), then the macho_object
+  fixture path in verify_image ("no signature blob"), then A4 with the clock
+  seam (the test already uses `with_clock`), then slice b (A2/A3) and the
+  RFC 3161 codec + `examples/sign_identity.rs`.
+- HM-74 stays blocked-external (assetutil dumps, macOS first).
+- The T3 oracles (real `codesign --verify`) remain macOS-CI only.
+
 # STATUS.md — hobereau handoff (session of 2026-12-13, sixty-second session)
 
 > Session sixty-two summary: **HM-59 FINISHED (slice d, the T3 unlock) —
