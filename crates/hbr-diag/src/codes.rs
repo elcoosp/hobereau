@@ -1089,6 +1089,50 @@ pub const BUNDLE_BACKDEPLOY_DYLIB_INVALID: u16 = 819;
 pub const BUNDLE_BACKDEPLOY_DYLIB_INVALID_MESSAGE: &str =
     "the back-deployment dylib is invalid: {detail}";
 
+/// `HBR-0820` message template.
+pub const BUNDLE_EXTENSION_INVALID: u16 = 820;
+/// The message template of `HBR-0820` from the registry.
+pub const BUNDLE_EXTENSION_INVALID_MESSAGE: &str =
+    "the embedded extension bundle is invalid: {detail}";
+
+/// `HBR-0821` message template.
+pub const BUNDLE_EXTENSION_POINT_UNKNOWN: u16 = 821;
+/// The message template of `HBR-0821` from the registry.
+pub const BUNDLE_EXTENSION_POINT_UNKNOWN_MESSAGE: &str = "the extension point is unknown: {detail}";
+
+/// `HBR-0822` message template.
+pub const BUNDLE_IDENTIFIER_PREFIX_INVALID: u16 = 822;
+/// The message template of `HBR-0822` from the registry.
+pub const BUNDLE_IDENTIFIER_PREFIX_INVALID_MESSAGE: &str =
+    "the embedded bundle identifier is not prefixed by the host's: {detail}";
+
+/// `HBR-0823` message template.
+pub const BUNDLE_APP_CLIP_INVALID: u16 = 823;
+/// The message template of `HBR-0823` from the registry.
+pub const BUNDLE_APP_CLIP_INVALID_MESSAGE: &str = "the embedded App Clip is invalid: {detail}";
+
+/// `HBR-0824` message template.
+pub const BUNDLE_XPC_SERVICE_INVALID: u16 = 824;
+/// The message template of `HBR-0824` from the registry.
+pub const BUNDLE_XPC_SERVICE_INVALID_MESSAGE: &str =
+    "the embedded XPC service is invalid: {detail}";
+
+/// `HBR-0825` message template.
+pub const BUNDLE_XCFRAMEWORK_INVALID: u16 = 825;
+/// The message template of `HBR-0825` from the registry.
+pub const BUNDLE_XCFRAMEWORK_INVALID_MESSAGE: &str = "the XCFramework plan is invalid: {detail}";
+
+/// `HBR-0826` message template.
+pub const BUNDLE_SWIFTINTERFACE_INVALID: u16 = 826;
+/// The message template of `HBR-0826` from the registry.
+pub const BUNDLE_SWIFTINTERFACE_INVALID_MESSAGE: &str = "the swiftinterface is invalid: {detail}";
+
+/// `HBR-0827` message template.
+pub const BUNDLE_SLICE_NOT_FOUND: u16 = 827;
+/// The message template of `HBR-0827` from the registry.
+pub const BUNDLE_SLICE_NOT_FOUND_MESSAGE: &str =
+    "no xcframework slice matches the request: {detail}";
+
 /// `HBR-0901` message template.
 pub const CLI_MANIFEST_INVALID: u16 = 901;
 /// The message template of `HBR-0901` from the registry.
