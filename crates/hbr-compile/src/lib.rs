@@ -148,13 +148,15 @@ pub use dev_loop::{
 };
 pub use diagnostics::parse_tool_diagnostics;
 pub use error::{CompileError, CompileResult};
-pub use filemap::{module_map_file, output_file_map};
+pub use filemap::{module_map_file, output_file_map, output_file_map_in};
 pub use flags::{
     CompilerFamily, FLAGS_TABLE, FlagEntry, FlagRule, KNOWN_UNMAPPED, LinkBackend, LtoDecision,
     PLUMBING_SETTINGS, Sanitizer, SettingNotice, clang_resource_dir, classify_setting,
     lto_decision, sanitizer_runtime_path, sanitizers_requested, settings_notices,
 };
-pub use incremental::{SwiftIncremental, check_swiftdeps_stamp, swiftdeps_paths};
+pub use incremental::{
+    SwiftIncremental, check_swiftdeps_stamp, swiftdeps_paths, swiftdeps_paths_in,
+};
 pub use macros::{
     MacroAction, MacroPluginInput, MacroTrust, MacroUnit, ToolchainPlugin,
     discover_toolchain_plugins, macro_executable_action,
@@ -168,5 +170,8 @@ pub use sdk::{SdkExternal, SdkResolved, resolve_sdk_externals};
 pub use swift::{
     ModuleProduct, SwiftCompilePlan, module_cache_path, parse_as_library, swift_compile_argv,
 };
-pub use target::{ObjectArtifact, TargetCompilePlan, target_compile_actions, target_compile_plan};
+pub use target::{
+    ObjectArtifact, PlatformCompilePlan, TargetCompilePlan, multi_platform_compile_plans,
+    target_compile_actions, target_compile_plan,
+};
 pub use workspace::WorkspaceScanAction;
