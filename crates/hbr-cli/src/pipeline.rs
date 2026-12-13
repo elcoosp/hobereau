@@ -960,7 +960,6 @@ fn default_settings_context(loaded: &LoadedProject) -> hbr_model::SettingsContex
         platform: hbr_model::Platform::MacOs,
         sdk: Some("macosx".to_owned()),
         arch: None,
-        build_dir_prefix: None,
     }
 }
 
@@ -1001,6 +1000,7 @@ pub(crate) fn compile_graph(
 ) -> CliResult<CompiledWorkspace> {
     let config = CompileConfig {
         root: pipeline.root.clone(),
+        build_dir_prefix: None,
         driver,
         toolchain_fingerprint: context.fingerprints.toolchain.clone(),
         sdk_fingerprint: context.fingerprints.sdk.clone(),
@@ -1032,7 +1032,6 @@ pub(crate) fn compile_graph(
         min_os: context.loaded.manifest.project.min_os.clone(),
         destination: None,
         arch: None,
-        build_dir_prefix: None,
     };
     let mut graph = ActionGraph::default();
     let mut objects = Vec::new();
