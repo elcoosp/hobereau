@@ -234,7 +234,7 @@ fn the_real_pgrd_crash_mid_relink_leaves_the_previous_output_intact() {
     use hbr_link::{LinkError, PgrdFrame, PgrdTag, PgrdTransport};
 
     /// The crash fault against a REAL socket: every frame passes through
-    /// until `LINK` is written; then the UnixStream drops (the daemon's
+    /// until `LINK` is written; then the `UnixStream` drops (the daemon's
     /// peer closes) and every later read is the crash fault.
     struct CrashAfterLink {
         inner: Option<SocketTransport>,
@@ -314,7 +314,7 @@ fn the_blob_source_serves_the_input_hash() {
     let bytes = b"the blob source payload".to_vec();
     let blobs = VecBlobSource::new().insert(bytes.clone());
     assert_eq!(
-        BlobSource::blob(&blobs, &content_hash(&bytes)).map(|s| s.to_vec()),
+        BlobSource::blob(&blobs, &content_hash(&bytes)),
         Some(bytes),
         "the exchange serves the input by its content hash"
     );
