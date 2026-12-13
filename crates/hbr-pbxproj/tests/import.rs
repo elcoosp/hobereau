@@ -197,14 +197,18 @@ fn a3_unknown_product_type_fails_closed_with_hbr_0408() {
     let doc = r#"{ objects = { AA0000000000000000000001 = {
         isa = PBXNativeTarget;
         name = "XpcThing";
-        productType = "com.apple.product-type.xpc-service";
+        productType = "com.apple.product-type.watchkit2-extension";
     }; }; }"#;
+    // The sample spelling moved (the session-54 genuine-unknown
+    // precedent): HM-70 registered the xpc-service alias as a Bundle
+    // lowering, so the unregistered `watchkit2-extension` spelling
+    // carries the pin.
     let error = import_targets(doc).expect_err("unknown product type never silently skips");
     let diag = error.diagnostic();
     assert_eq!(diag.code().to_string(), "HBR-0408", "registered code");
     assert!(
         diag.message()
-            .contains("com.apple.product-type.xpc-service"),
+            .contains("com.apple.product-type.watchkit2-extension"),
         "the offending productType is quoted: {diag:?}"
     );
     assert!(
