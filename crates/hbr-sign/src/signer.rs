@@ -12,7 +12,7 @@ use crate::blob::{
     CSSLOT_CODEDIRECTORY, CSSLOT_DER_ENTITLEMENTS, CSSLOT_ENTITLEMENTS, CSSLOT_REQUIREMENTS,
     CSSLOT_SIGNATURESLOT, Slot, SuperBlob, empty_adhoc_wrapper,
 };
-use crate::code_directory::{CS_RUNTIME, CodeDirectory, SpecialSlot, page_hashes};
+use crate::code_directory::{CS_ADHOC, CS_RUNTIME, CodeDirectory, SpecialSlot, page_hashes};
 use crate::embedded::{self, MachOImageInfo, SealMechanism};
 use crate::error::{SignError, SignResult};
 use crate::verify::VerifyReport;
@@ -84,9 +84,11 @@ impl SigningIdentity {
     }
 
     /// The `SuperBlob` slots of one seal: the encoded directory, the
-    /// requirements set, the optional entitlement slots and the empty
-    /// ad-hoc CMS wrapper (never a signed timestamp — A2).
-    fn slots(&self, directory: &CodeDirectory) -> SuperBlob {
+    /// requirements set, the optional entitlement slots and the
+    /// signature slot payload (the empty ad-hoc wrapper for
+    /// [`AdhocSigner`], the real CMS wrapper for identity seals — never
+    /// a signed timestamp in the ad-hoc case, A2).
+    fn slots_with(&self, directory: &CodeDirectory, signature: &[u8]) -> SuperBlob {
         let mut slots = vec![
             Slot {
                 kind: CSSLOT_CODEDIRECTORY,
@@ -111,18 +113,25 @@ impl SigningIdentity {
         }
         slots.push(Slot {
             kind: CSSLOT_SIGNATURESLOT,
-            bytes: empty_adhoc_wrapper(),
+            bytes: signature.to_vec(),
         });
         SuperBlob { slots }
     }
 
-    /// The exact blob length [`Self::slots`] emits for a directory
-    /// covering `code_len` bytes: the reserve the re-append path needs
+    /// The `SuperBlob` slots of one ad-hoc seal (the empty wrapper in
+    /// the signature slot).
+    fn slots(&self, directory: &CodeDirectory) -> SuperBlob {
+        self.slots_with(directory, &empty_adhoc_wrapper())
+    }
+
+    /// The exact blob length [`Self::slots_with`] emits for a directory
+    /// covering `code_len` bytes with a signature slot payload of
+    /// `signature_len` bytes: the reserve the re-append path needs
     /// before the page hashes exist (the header edit carries `datasize`,
     /// so the size must be known first; the arithmetic mirrors
     /// `SuperBlob::emit` exactly — each slot start is aligned on the
     /// running total, never the slot length alone).
-    fn reserve_len(&self, code_len: usize) -> usize {
+    fn reserve_len_with(&self, code_len: usize, signature_len: usize) -> usize {
         let ident_len = self.identifier.len() + 1; // NUL-terminated
         let special_count = self
             .special_hashes()
@@ -141,12 +150,17 @@ impl SigningIdentity {
         if let Some(der) = &self.der_entitlements {
             slot_lens.push(der.len());
         }
-        slot_lens.push(empty_adhoc_wrapper().len());
+        slot_lens.push(signature_len);
         let mut total = 12 + 8 * slot_lens.len();
         for len in slot_lens {
             total = align8(total) + len;
         }
         total
+    }
+
+    /// The exact blob length [`Self::slots`] emits (the ad-hoc seal).
+    fn reserve_len(&self, code_len: usize) -> usize {
+        self.reserve_len_with(code_len, empty_adhoc_wrapper().len())
     }
 }
 
@@ -341,5 +355,238 @@ impl AdhocSigner {
             image_info,
             mechanism,
         }
+    }
+}
+
+/// The identity signer (HM-80 scope: "CMS signature with optional RFC
+/// 3161 timestamp; hardened runtime flags"): seals with a real
+/// [`crate::identity::CodeSignIdentity`] instead of the ad-hoc flag.
+/// The signature slot carries the CMS BlobWrapper (never the empty
+/// ad-hoc wrapper), the directory drops `CS_ADHOC`, and the signing
+/// time rides the clock seam (injected in tests, wall clock otherwise).
+pub struct IdentitySigner {
+    /// The loaded identity (chain + key).
+    identity: crate::identity::CodeSignIdentity,
+    /// The signing-time clock (A4: two builds differ in the CMS
+    /// signing-time; tests inject fixed clocks).
+    clock: Box<dyn Fn() -> u64 + Send + Sync>,
+}
+
+impl std::fmt::Debug for IdentitySigner {
+    /// Never renders the identity's key (A5).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IdentitySigner")
+            .field("identity", &self.identity)
+            .finish_non_exhaustive()
+    }
+}
+
+impl IdentitySigner {
+    /// Builds an identity signer over the wall clock.
+    #[must_use]
+    pub fn new(identity: crate::identity::CodeSignIdentity) -> Self {
+        Self {
+            identity,
+            clock: Box::new(|| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs()
+            }),
+        }
+    }
+
+    /// Builds an identity signer over an injected clock (the A4 diff
+    /// test drives two fixed instants).
+    #[must_use]
+    pub fn with_clock(
+        identity: crate::identity::CodeSignIdentity,
+        clock: Box<dyn Fn() -> u64 + Send + Sync>,
+    ) -> Self {
+        Self { identity, clock }
+    }
+
+    /// Builds the identity directory: the ad-hoc shape minus `CS_ADHOC`
+    /// (an identity seal is never ad-hoc), plus `CS_RUNTIME` when the
+    /// identity asks for it (the hardened-runtime flag, HM-80 scope).
+    fn directory(
+        identity: &SigningIdentity,
+        code_limit: u32,
+        code_hashes: Vec<[u8; 32]>,
+    ) -> CodeDirectory {
+        let mut directory = CodeDirectory::adhoc(
+            identity.identifier.clone(),
+            code_limit,
+            identity.special_hashes(),
+            code_hashes,
+        );
+        directory.flags &= !CS_ADHOC;
+        if identity.runtime {
+            directory.flags |= CS_RUNTIME;
+        }
+        directory
+    }
+
+    /// The CMS signature slot for the directory (the signing time from
+    /// the clock seam).
+    fn cms_slot(&self, directory: &CodeDirectory) -> SignResult<Vec<u8>> {
+        let directory_bytes = directory.encode();
+        let digest = Sha256::digest(&directory_bytes).into();
+        let cms = crate::cms::emit_cms(&self.identity, &digest, (self.clock)())?;
+        Ok(crate::cms::blob_wrapper(&cms))
+    }
+
+    /// The fixture path: non-Mach-O bytes compose freely, the CMS slot
+    /// is built over the real directory (no length reservation).
+    fn seal_fixture(
+        &self,
+        executable: &[u8],
+        signing: &SigningIdentity,
+    ) -> SignResult<SealedImage> {
+        let region = embedded::resolve(executable)?;
+        let code_hashes = page_hashes(&executable[..region.code_len as usize]);
+        let directory = Self::directory(signing, region.code_len, code_hashes);
+        let cms_slot = self.cms_slot_for(&directory)?;
+        let blob = signing.slots_with(&directory, &cms_slot).emit();
+        let sealed = embedded::compose(&region, executable, &blob)?;
+        Ok(Self::report(
+            sealed,
+            None,
+            region.mechanism,
+            &blob,
+            &directory,
+        ))
+    }
+
+    /// The re-append path with the CMS length settled: the CMS length
+    /// does not depend on the code hashes (only on the identity, the
+    /// 32-byte digest shape and the signing time), but the code hashes
+    /// depend on the reserved length through the load-command edit — the
+    /// loop re-seals at the settled length until the emitted wrapper
+    /// matches the reservation exactly (RSA settles in one pass; ECDSA's
+    /// DER signature length may wobble a few bytes).
+    fn seal_by_append(
+        &self,
+        executable: &[u8],
+        signing: &SigningIdentity,
+        cms_slot_len: usize,
+    ) -> SignResult<SealedImage> {
+        let mut slot_len = cms_slot_len;
+        for _ in 0..8 {
+            let dataoff = embedded::narrow(executable.len())?;
+            let reserve = signing.reserve_len_with(executable.len(), slot_len);
+            let placeholder = vec![0_u8; reserve];
+            let mut sealed = embedded::append_signature(executable, &placeholder)?;
+            let code_hashes = page_hashes(&sealed[..dataoff as usize]);
+            let directory = Self::directory(signing, dataoff, code_hashes);
+            let cms_slot = self.cms_slot_for(&directory)?;
+            if cms_slot.len() == slot_len {
+                let start = dataoff as usize;
+                sealed[start..start + reserve].copy_from_slice(&cms_slot);
+                let info = embedded::image_info(&sealed)?;
+                return Ok(Self::report(
+                    sealed,
+                    Some(info),
+                    SealMechanism::ReAppended,
+                    &directory.encode(),
+                    &directory,
+                ));
+            }
+            slot_len = cms_slot.len();
+        }
+        Err(SignError::BlobSpaceExhausted {
+            detail: "the CMS slot length did not settle within the re-seal iteration budget"
+                .to_owned(),
+        })
+    }
+
+    /// The CMS slot for one directory (the fixed-point helper above).
+    fn cms_slot_for(&self, directory: &CodeDirectory) -> SignResult<Vec<u8>> {
+        let directory_bytes = directory.encode();
+        let digest: [u8; 32] = Sha256::digest(&directory_bytes).into();
+        let cms = crate::cms::emit_cms(&self.identity, &digest, (self.clock)())?;
+        Ok(crate::cms::blob_wrapper(&cms))
+    }
+
+    /// Assembles the report from the sealed bytes and the directory.
+    fn report(
+        sealed: Vec<u8>,
+        image_info: Option<MachOImageInfo>,
+        mechanism: SealMechanism,
+        blob: &[u8],
+        directory: &CodeDirectory,
+    ) -> SealedImage {
+        SealedImage {
+            blob_sha256: crate::hex(&Sha256::digest(blob)),
+            code_slots: embedded::narrow(directory.code_slots.len())
+                .expect("code slot count fits u32"),
+            special_slots: embedded::narrow(directory.special.len())
+                .expect("special slot count fits u32"),
+            sealed,
+            image_info,
+            mechanism,
+        }
+    }
+}
+
+impl Signer for IdentitySigner {
+    fn seal(&self, executable: &[u8], identity: &SigningIdentity) -> SignResult<SealedImage> {
+        let Some(shape) = embedded::image_shape(executable)? else {
+            // Not a Mach-O image: the HM-13 fixture path, the CMS slot
+            // built over the real directory.
+            return self.seal_fixture(executable, identity);
+        };
+        if let Some(signature) = shape.signature {
+            // A declared region: the code extent is [0, dataoff) over
+            // the unmodified image; when the settled CMS fits the
+            // reservation the seal patches in place, otherwise it strips
+            // and re-appends (the HM-78 semantics with the CMS length in
+            // the reserve).
+            let code_hashes = page_hashes(&executable[..signature.dataoff as usize]);
+            let directory = Self::directory(identity, signature.dataoff, code_hashes);
+            let settled = self.cms_slot_for(&directory)?;
+            if settled.len() <= signature.datasize as usize {
+                let blob = identity.slots_with(&directory, &settled).emit();
+                let region = crate::embedded::CodeRegion {
+                    code_len: signature.dataoff,
+                    stripped: None,
+                    mechanism: SealMechanism::Patched {
+                        dataoff: signature.dataoff,
+                        datasize: signature.datasize,
+                    },
+                };
+                let sealed = embedded::compose(&region, executable, &blob)?;
+                return Ok(Self::report(
+                    sealed,
+                    None,
+                    region.mechanism,
+                    &blob,
+                    &directory,
+                ));
+            }
+            let stripped = embedded::strip_signature(executable)?;
+            return self.seal_by_append(&stripped, identity, settled.len());
+        }
+        if shape.execute_family {
+            return self.seal_by_append(executable, identity, self.cms_slot_estimate());
+        }
+        self.seal_fixture(executable, identity)
+    }
+
+    fn verify(&self, executable: &[u8]) -> SignResult<crate::verify::VerifyReport> {
+        crate::verify::verify_image(executable)
+    }
+}
+
+impl IdentitySigner {
+    /// The CMS slot length estimate (a CMS over a zero digest: the real
+    /// digest has the same 32-byte shape, so the estimate is exact up to
+    /// the ECDSA signature-length wobble).
+    fn cms_slot_estimate(&self) -> usize {
+        let zero_digest = [0_u8; 32];
+        let Ok(cms) = crate::cms::emit_cms(&self.identity, &zero_digest, (self.clock)()) else {
+            return 0;
+        };
+        crate::cms::blob_wrapper(&cms).len()
     }
 }
