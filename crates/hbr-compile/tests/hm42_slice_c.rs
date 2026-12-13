@@ -16,6 +16,9 @@
 
 mod common;
 
+#[path = "common/exec.rs"]
+mod exec;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -69,11 +72,11 @@ const SCAN_JSON: &str = r#"{
 
 /// The fixture files the graph digests.
 fn fixture(root: &std::path::Path) {
-    common::put(root, "bridging.m", "#import <Foundation/Foundation.h>\n");
-    common::put(root, "Sources/app/main.swift", "let main = 1\n");
-    common::put(root, "Sources/util/util.swift", "let util = 2\n");
-    common::put(root, "Include/shared_core/shared.h", "int shared;\n");
-    common::put(
+    exec::put(root, "bridging.m", "#import <Foundation/Foundation.h>\n");
+    exec::put(root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(root, "Sources/util/util.swift", "let util = 2\n");
+    exec::put(root, "Include/shared_core/shared.h", "int shared;\n");
+    exec::put(
         root,
         "Include/shared_core/module.modulemap",
         "module shared_core { header \"shared.h\" }\n",
@@ -116,7 +119,7 @@ fn a1_a_header_edit_invalidates_exactly_the_dependent_tus() {
     };
     let before = tu(&config);
 
-    common::put(&root, "Include/shared_core/shared.h", "int shared = 2;\n");
+    exec::put(&root, "Include/shared_core/shared.h", "int shared = 2;\n");
     let after = tu(&config);
     assert_ne!(
         before, after,
@@ -125,7 +128,7 @@ fn a1_a_header_edit_invalidates_exactly_the_dependent_tus() {
     );
 
     // An unrelated edit (a file no scanned module reads) moves nothing.
-    common::put(&root, "Sources/app/main.swift", "let main = 9\n");
+    exec::put(&root, "Sources/app/main.swift", "let main = 9\n");
     let untouched = tu(&config);
     assert_eq!(
         after, untouched,
@@ -284,7 +287,7 @@ fn the_tu_with_module_inputs_runs_over_the_seam() {
     )
     .expect("the TU action builds");
     run_tu
-        .run(&common::exec_ctx(&root))
+        .run(&exec::exec_ctx(&root))
         .expect("the TU runs over the seam");
 }
 
@@ -373,7 +376,7 @@ fn a4_real_explicit_module_builds_touch_no_implicit_cache_path() {
         },
     )
     .expect("the explicit TU builds");
-    let ctx = common::exec_ctx(&root);
+    let ctx = exec::exec_ctx(&root);
     let _ = tu.run(&ctx).expect("the real swift TU compiles");
     assert!(
         !cache_abs.exists(),
@@ -388,8 +391,8 @@ fn a4_real_explicit_module_builds_touch_no_implicit_cache_path() {
 #[test]
 fn prebuilt_externals_stay_out_of_the_tu_module_inputs() {
     let root = common::scratch("c-prebuilt");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
-    common::put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit\n");
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, "Vendor/ExtKit/ExtKit.swiftmodule", "extkit\n");
     let config = common::config(&root, Arc::new(FakeDriver::new(Vec::new())));
     let json = r#"{
       "mainModuleName": "app",
