@@ -84,6 +84,8 @@ fn request() -> LinkRequest {
             .expect("known flags"),
         platform_flags: Vec::new(),
         mergeable_libraries: false,
+        bundle_loader: None,
+        sectcreate_plist: None,
     }
 }
 
