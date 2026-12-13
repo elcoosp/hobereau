@@ -8,11 +8,14 @@
 
 #[path = "common/mod.rs"]
 mod common;
+#[path = "common/fixtures.rs"]
+mod fixtures;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use common::{PLIST_XML, PRIVACY_XML, scratch, write_file};
+use common::{scratch, write_file};
+use fixtures::{PLIST_XML, PRIVACY_XML};
 use hbr_resources::{
     CatalogCompileOptions, Engine, NativeEngine, PlistValue, ResourceError, ResourceOutputPlan,
     ResourceRule, ResourceRuleSet, ToolEngine, audit_development_region, compile_catalog,
@@ -25,7 +28,7 @@ use hbr_resources::{
 #[test]
 fn strings_reader_decodes_pairs_escapes_and_comments() {
     let path = Path::new("Localizable.strings");
-    let pairs = parse_strings(common::LOCALIZABLE_STRINGS, path).expect("parses");
+    let pairs = parse_strings(fixtures::LOCALIZABLE_STRINGS, path).expect("parses");
     assert_eq!(
         pairs,
         vec![
@@ -63,7 +66,7 @@ fn strings_reader_refuses_positioned() {
 #[test]
 fn compiled_strings_is_sorted_binary_plist() {
     let path = Path::new("Localizable.strings");
-    let bytes = compile_strings(common::LOCALIZABLE_STRINGS, path).expect("compiles");
+    let bytes = compile_strings(fixtures::LOCALIZABLE_STRINGS, path).expect("compiles");
     assert_eq!(&bytes[..8], b"bplist00");
     let value = parse_binary_plist(&bytes, path).expect("round-trips");
     let PlistValue::Dictionary(table) = value else {
