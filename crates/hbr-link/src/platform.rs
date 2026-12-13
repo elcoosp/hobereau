@@ -14,6 +14,7 @@
 //! table cites).
 
 use crate::error::{LinkError, LinkResult};
+use crate::request::SearchPathKind;
 
 /// The rpath a macOS (Contents-tree) app's executable needs to resolve
 /// its embedded frameworks (`Contents/Frameworks/`).
@@ -29,7 +30,9 @@ pub const RPATH_FRAMEWORKS_FLAT: &str = "@executable_path/Frameworks";
 /// first release). `(major, minor)`; `None` = every version qualifies.
 fn chained_fixups_floor(platform: &str) -> Option<(u64, u64)> {
     match platform {
-        "macos" => Some((11, 0)),
+        // Catalyst binaries are macOS-platform binaries (HM-71): the
+        // macos chained-fixups floor applies to ios-macabi too.
+        "macos" | "ios-macabi" => Some((11, 0)),
         // ios and tvos share the 14.0 floor; xros qualifies everywhere.
         "ios" | "ios-simulator" | "tvos" | "tvos-simulator" => Some((14, 0)),
         "watchos" | "watchos-simulator" => Some((7, 0)),
@@ -40,8 +43,9 @@ fn chained_fixups_floor(platform: &str) -> Option<(u64, u64)> {
 
 /// The linker platform names the policy knows (the `-platform_version`
 /// spellings; Mac Catalyst is deliberately absent — HM-71 owns it).
-pub const KNOWN_PLATFORMS: [&str; 9] = [
+pub const KNOWN_PLATFORMS: [&str; 10] = [
     "macos",
+    "ios-macabi",
     "ios",
     "ios-simulator",
     "tvos",
@@ -90,14 +94,10 @@ fn parse_version(min_os: &str) -> Result<(u64, u64), LinkError> {
 /// policy) or an unparsable deployment target.
 pub fn platform_flags(platform: &str, min_os: &str, arch: &str) -> LinkResult<Vec<String>> {
     if !KNOWN_PLATFORMS.contains(&platform) {
-        let fix = if platform == "ios-macabi" {
-            "Mac Catalyst's link policy is a later milestone (HM-71); refuse, never a \
-             macOS-shaped guess"
-        } else {
-            "use a canonical linker platform name from the policy table (macos, ios, \
-             ios-simulator, tvos, tvos-simulator, watchos, watchos-simulator, xros, \
-             xros-simulator) or extend the table with its owning milestone"
-        };
+        let fix = "use a canonical linker platform name from the policy table (macos, \
+             ios-macabi, ios, ios-simulator, tvos, tvos-simulator, watchos, \
+             watchos-simulator, xros, xros-simulator) or extend the table with its \
+             owning milestone";
         return Err(LinkError::PlatformFlagsRefused {
             detail: format!("{platform:?} is outside the per-platform link policy; {fix}"),
         });
@@ -115,6 +115,22 @@ pub fn platform_flags(platform: &str, min_os: &str, arch: &str) -> LinkResult<Ve
     Ok(flags)
 }
 
+/// The iOSSupport SDK-relative search paths a Catalyst link derives
+/// from the macOS SDK (HM-71 A1): the frameworks and lib directories
+/// under `System/iOSSupport/` (the iOS-availability overlay inside the
+/// macOS SDK), in canonical order. `build_ld64_argv` emits them as
+/// `-F`/`-L` value pairs against the request's SDK root — SDK-absolute,
+/// so the key argv drops the pairs (the `-syslibroot` contract). The
+/// include overlay (`System/iOSSupport/usr/include`) rides the same
+/// SDK-relative table for the compile-side consults.
+pub const IOSSUPPORT_SEARCH_PATHS: [(&str, SearchPathKind); 2] = [
+    (
+        "System/iOSSupport/System/Library/Frameworks",
+        SearchPathKind::Framework,
+    ),
+    ("System/iOSSupport/usr/lib", SearchPathKind::Library),
+];
+
 /// The app-frameworks rpath for one linker platform name (HM-67 scope:
 /// "Frameworks rpaths"): the flat iOS-family app resolves its embedded
 /// frameworks at `@executable_path/Frameworks` (the executable sits at
@@ -126,7 +142,9 @@ pub fn platform_flags(platform: &str, min_os: &str, arch: &str) -> LinkResult<Ve
 #[must_use]
 pub fn app_frameworks_rpath(platform: &str) -> Option<&'static str> {
     match platform {
-        "macos" => Some(RPATH_FRAMEWORKS_CONTENTS),
+        // Catalyst apps are Contents-tree .app bundles (HM-71): the
+        // executable sits in Contents/MacOS/ like macOS.
+        "macos" | "ios-macabi" => Some(RPATH_FRAMEWORKS_CONTENTS),
         // The canonical platform names and the linker spellings both
         // resolve (visionos spells xros in the linker table).
         "ios" | "ios-simulator" | "tvos" | "tvos-simulator" | "watchos" | "watchos-simulator"
@@ -158,7 +176,10 @@ mod tests {
                 .expect("policy")
                 .contains(&"-fixup_chains".to_owned())
         );
-        let error = platform_flags("ios-macabi", "13.0", "arm64").expect_err("HM-71 owns it");
+        // HM-71 admitted ios-macabi with the macOS floor; a genuinely
+        // unknown platform still refuses.
+        let error = platform_flags("ios-macabi-unknown", "13.0", "arm64")
+            .expect_err("outside the policy table");
         assert_eq!(error.diagnostic().code().to_string(), "HBR-0734");
     }
 
@@ -172,6 +193,10 @@ mod tests {
             app_frameworks_rpath("macos"),
             Some("@executable_path/../Frameworks")
         );
-        assert_eq!(app_frameworks_rpath("ios-macabi"), None);
+        // HM-71: Catalyst apps are Contents-tree shapes too.
+        assert_eq!(
+            app_frameworks_rpath("ios-macabi"),
+            Some("@executable_path/../Frameworks")
+        );
     }
 }
