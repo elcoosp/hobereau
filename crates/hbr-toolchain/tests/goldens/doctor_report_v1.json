@@ -79,6 +79,14 @@
       "note": "metal toolchain 26.0",
       "remediation": null,
       "status": "ok"
+    },
+    {
+      "code": null,
+      "message": null,
+      "name": "secrets",
+      "note": "security 5.9",
+      "remediation": null,
+      "status": "ok"
     }
   ],
   "healthy": true,
