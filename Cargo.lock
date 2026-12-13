@@ -610,6 +610,7 @@ dependencies = [
  "blake3",
  "criterion",
  "hbr-cas",
+ "hbr-compile",
  "hbr-diag",
  "hbr-exec",
  "hbr-fixtures",
