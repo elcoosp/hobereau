@@ -38,6 +38,10 @@ pub enum PlistEntry {
     /// A dict of entries, keys rendered sorted (`UILaunchScreen`,
     /// `UIApplicationSceneManifest`, HM-67). Empty renders `<dict/>`.
     Dictionary(BTreeMap<String, PlistEntry>),
+    /// An ordered array of dicts (`AvailableLibraries`, HM-69 — the
+    /// append-only subset widening; the writer carries it, the
+    /// `INFOPLIST_FILE` reader subset is unchanged).
+    DictionaryArray(Vec<BTreeMap<String, PlistEntry>>),
 }
 
 impl PlistEntry {
@@ -113,6 +117,36 @@ impl PlistEntry {
                     out.push_str("  ");
                 }
                 out.push_str("</dict>\n");
+            }
+            PlistEntry::DictionaryArray(items) => {
+                if items.is_empty() {
+                    out.push_str("<array/>\n");
+                    return Ok(());
+                }
+                out.push_str("<array>\n");
+                for item in items {
+                    for _ in 0..=(depth + 1) {
+                        out.push_str("  ");
+                    }
+                    out.push_str("<dict>\n");
+                    // BTreeMap iteration is sorted: canonical nested key
+                    // order per dict.
+                    for (key, value) in item {
+                        for _ in 0..=(depth + 2) {
+                            out.push_str("  ");
+                        }
+                        write_tag(out, "key", &xml_escape(key));
+                        value.write_xml(out, depth + 3)?;
+                    }
+                    for _ in 0..=(depth + 1) {
+                        out.push_str("  ");
+                    }
+                    out.push_str("</dict>\n");
+                }
+                for _ in 0..depth {
+                    out.push_str("  ");
+                }
+                out.push_str("</array>\n");
             }
         }
         Ok(())
