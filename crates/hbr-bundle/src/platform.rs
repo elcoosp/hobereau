@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 
-use hbr_model::{Arch, Destination, Environment, Platform};
+use hbr_model::{Arch, CatalystVersionMap, Destination, Environment, Platform};
 
 use crate::error::{BundleError, BundleResult};
 use crate::plist::PlistEntry;
@@ -147,14 +147,19 @@ pub fn parse_device_family(value: &str) -> BundleResult<PlistEntry> {
 
 /// One platform bundle policy consult: the derived bundle shape and
 /// plist keys for one destination. Construct through
-/// [`PlatformBundlePolicy::new`]; consult through
-/// [`PlatformBundlePolicy::plist_entries`].
+/// [`PlatformBundlePolicy::new`] (the macOS + iOS family) or
+/// [`PlatformBundlePolicy::new_catalyst`] (the HM-71 Catalyst consult);
+/// consult through [`PlatformBundlePolicy::plist_entries`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlatformBundlePolicy {
     destination: Destination,
     layout: BundleLayout,
     min_os: String,
     device_family: Option<PlistEntry>,
+    /// The Catalyst plan's SDK-derived `LSMinimumSystemVersion` (HM-71
+    /// A3): the macOS row the supplied version map records for the iOS
+    /// deployment minimum. `None` off Catalyst.
+    catalyst_ls_min: Option<String>,
 }
 
 impl PlatformBundlePolicy {
@@ -183,8 +188,9 @@ impl PlatformBundlePolicy {
     ) -> BundleResult<Self> {
         if destination.platform == Platform::Catalyst {
             return Err(BundleError::CompanionInvalid {
-                detail: "the Mac Catalyst bundle policy is not taught yet (HM-71); \
-                         refuse, never a macOS-shaped guess"
+                detail: "the Mac Catalyst bundle policy consults through \
+                         PlatformBundlePolicy::new_catalyst with the SDK-supplied version \
+                         map (HM-71); refuse, never a macOS-shaped guess"
                     .to_owned(),
             });
         }
@@ -203,7 +209,72 @@ impl PlatformBundlePolicy {
             layout: BundleLayout::for_platform(destination.platform),
             min_os: min_os.into(),
             device_family,
+            catalyst_ls_min: None,
         })
+    }
+
+    /// Consults the policy for one Mac Catalyst destination (HM-71): the
+    /// Contents-tree layout and the Catalyst plist keys — the
+    /// `LSMinimumSystemVersion` is the macOS row the SDK-supplied
+    /// [`CatalystVersionMap`] records for the plan's iOS deployment
+    /// minimum (A3: SDK data, never a built-in constant), and
+    /// `MinimumOSVersion` keeps the iOS value. The consult fails closed
+    /// at construction (`HBR-0829`) when no map is supplied or the map
+    /// carries no row for the minimum — an unrecorded pair never guesses.
+    ///
+    /// # Errors
+    ///
+    /// [`BundleError::CatalystVersionMapIncomplete`] (`HBR-0829`) when
+    /// the destination is not Catalyst (the map consult is
+    /// Catalyst-only; build the other platforms through
+    /// [`PlatformBundlePolicy::new`]) or the map lacks the row for
+    /// `min_os`; [`BundleError::DeviceFamilyInvalid`] when a
+    /// ride-through `TARGETED_DEVICE_FAMILY` setting is unparsable.
+    pub fn new_catalyst(
+        destination: Destination,
+        min_os: impl Into<String>,
+        targeted_device_family: Option<&str>,
+        version_map: &CatalystVersionMap,
+    ) -> BundleResult<Self> {
+        if destination.platform != Platform::Catalyst {
+            return Err(BundleError::CatalystVersionMapIncomplete {
+                detail: format!(
+                    "{} is not the Catalyst destination; consult the platform policy \
+                     through PlatformBundlePolicy::new",
+                    destination.platform
+                ),
+            });
+        }
+        let min_os = min_os.into();
+        let ls_min = version_map.ios_to_macos(&min_os).ok_or_else(|| {
+            BundleError::CatalystVersionMapIncomplete {
+                detail: format!(
+                    "the SDK-supplied map records no macOS row for the iOS deployment \
+                     minimum {min_os}"
+                ),
+            }
+        })?;
+        let device_family = if let Some(value) = targeted_device_family {
+            Some(parse_device_family(value)?)
+        } else {
+            // Catalyst's default family is empty: a Catalyst app carries
+            // no UIDeviceFamily (the macOS-family convention).
+            None
+        };
+        Ok(PlatformBundlePolicy {
+            destination,
+            layout: BundleLayout::for_platform(destination.platform),
+            catalyst_ls_min: Some(ls_min.to_owned()),
+            min_os,
+            device_family,
+        })
+    }
+
+    /// The destination the policy consults for (the lowering reads the
+    /// platform/environment pair to name the plan's platform).
+    #[must_use]
+    pub const fn destination(&self) -> &Destination {
+        &self.destination
     }
 
     /// The layout this destination assembles into.
@@ -285,8 +356,23 @@ impl PlatformBundlePolicy {
         if self.destination.platform == Platform::MacOs {
             return entries;
         }
+        // The Catalyst consult (HM-71): the synthesized
+        // `LSMinimumSystemVersion` carries the target's iOS deployment
+        // minimum — the plan's macOS floor is the SDK-supplied map's row
+        // for it (A3), recorded at `new_catalyst` construction.
+        if self.destination.platform == Platform::Catalyst {
+            let ls_min = self.catalyst_ls_min.as_ref().expect(
+                "a Catalyst policy is constructed only through new_catalyst, which \
+                 records the mapped row",
+            );
+            entries.insert(
+                "LSMinimumSystemVersion".to_owned(),
+                PlistEntry::String(ls_min.clone()),
+            );
+        }
         // `MinimumOSVersion` is the iOS-family spelling (macOS carries
-        // `LSMinimumSystemVersion` from the synthesis).
+        // `LSMinimumSystemVersion` from the synthesis); on Catalyst it
+        // keeps the iOS value beside the mapped macOS floor.
         entries.insert(
             "MinimumOSVersion".to_owned(),
             PlistEntry::String(self.min_os.clone()),
