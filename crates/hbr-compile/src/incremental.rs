@@ -114,11 +114,19 @@ pub(crate) enum SwiftIncrementalDecision {
 /// state dir's files: repo-relative, a pure function of the source list.
 #[must_use]
 pub fn swiftdeps_paths(module_name: &str, sources: &[String]) -> Vec<String> {
+    swiftdeps_paths_in(&format!("build/{module_name}"), sources)
+}
+
+/// The prefix-aware `.swiftdeps` paths (HM-71 A2): the same layout under
+/// `module_dir` (`build/<platform>/<module>`), matching the per-platform
+/// output-file map the planner renders.
+#[must_use]
+pub fn swiftdeps_paths_in(module_dir: &str, sources: &[String]) -> Vec<String> {
     sources
         .iter()
         .map(|source| {
             let stem = source.trim_end_matches(".swift");
-            format!("build/{module_name}/{stem}.swiftdeps")
+            format!("{module_dir}/{stem}.swiftdeps")
         })
         .collect()
 }
