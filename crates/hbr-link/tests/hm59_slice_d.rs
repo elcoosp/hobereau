@@ -36,8 +36,19 @@ fn scratch(label: &str) -> PathBuf {
 /// The rich config: EVERY field of the v1–v83 tail set (the conformance
 /// subject). The head fields carry the same values the slice-a fixtures
 /// pin; the tail fields exercise every alphabet byte and every
-/// count-prefixed list in peregrine's encode order.
+/// count-prefixed list in peregrine's encode order. Built by the
+/// head/middle/tail helpers (the split keeps each under the
+/// function-size budget; the field set is identical).
 fn rich_config() -> PgrdLinkConfig {
+    let mut config = rich_config_head();
+    rich_config_middle(&mut config);
+    rich_config_tail(&mut config);
+    config
+}
+
+/// The head fields (ident through the dylibs); the rest stay at their
+/// defaults until the middle and tail helpers fill them.
+fn rich_config_head() -> PgrdLinkConfig {
     PgrdLinkConfig {
         ident: "build/bin/app".to_owned(),
         filetype: PgrdFiletype::Dylib,
@@ -104,124 +115,133 @@ fn rich_config() -> PgrdLinkConfig {
                 hidden: 1,
             },
         ],
-        chain_word_format: PgrdChainWordFormat::Arm64e,
-        pagezero_vmsize: 0x1_0000_0000,
-        init_offsets: 1,
-        seg_prots: vec![
-            PgrdSegProt {
-                name: "__TEXT".to_owned(),
-                maxprot: 5,
-                initprot: 5,
-            },
-            PgrdSegProt {
-                name: "__DATA".to_owned(),
-                maxprot: 7,
-                initprot: 3,
-            },
-        ],
-        stack_size: Some(0x80_0000),
-        image_base: Some(0x1_0000_0000),
-        umbrella: vec![
-            PgrdUmbrellaMember {
-                kind: PgrdUmbrellaKind::SubUmbrella,
-                name: "Sub.framework".to_owned(),
-            },
-            PgrdUmbrellaMember {
-                kind: PgrdUmbrellaKind::SubLibrary,
-                name: "Old.framework".to_owned(),
-            },
-        ],
-        sub_clients: vec!["ClientA".to_owned(), "ClientB".to_owned()],
-        dyld_envs: vec!["DYLD_PRINT_LIBRARIES=1".to_owned()],
-        aliases: vec![PgrdAlias {
-            alias: "_new".to_owned(),
-            definition: "_old".to_owned(),
-        }],
-        bundle_loader: Some(PgrdBundleLoader {
-            name: "build/bin/host".to_owned(),
-            exports: vec!["_host_export".to_owned()],
-        }),
-        dylinker: Some("/usr/lib/dyld1".to_owned()),
-        no_pie: 1,
-        sect_aligns: vec![
-            PgrdSectAlign {
-                segment: "__TEXT".to_owned(),
-                section: "__text".to_owned(),
-                align_log2: 4,
-            },
-            PgrdSectAlign {
-                segment: "__DATA".to_owned(),
-                section: "__data".to_owned(),
-                align_log2: 3,
-            },
-        ],
-        header_pad: Some(4096),
-        data_in_code_drop: 1,
-        function_starts_drop: 1,
-        uuid_source: PgrdUuidSource::Random,
-        objc_category_merging_off: 1,
-        warn_commons: 1,
-        no_inits: 1,
-        dtrace: 1,
-        module_policy: PgrdModulePolicy::SingleModule,
-        executable: 1,
-        warn_duplicate: 1,
-        pie: 1,
-        weak_reference_mismatches: PgrdWeakReferenceMismatches::NonWeak,
-        seg1addr: Some(0x2_0000_0000),
-        force_cpusubtype_all: 1,
-        subsections_via_symbols: 1,
-        interposable: 1,
-        application_extension: 1,
-        keep_private_externs: 1,
-        compact_unwind_drop: 1,
-        header_pad_max_install_names: 1,
-        make_undefined: vec!["_undef1".to_owned(), "_undef2".to_owned()],
-        exported_symbols_drop: 1,
-        deduplicate_off: 1,
-        dead_strip_dylibs: 1,
-        objc: 1,
-        export_dynamic: 1,
-        branch_islands_drop: 1,
-        init_symbol: Some("_my_init".to_owned()),
-        term_symbol: Some("_my_term".to_owned()),
-        named_uuid: Some([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
-        no_weak_imports: 1,
-        allow_stack_execute: 1,
-        no_dead_strip_inits_and_terms: 1,
-        renames: vec![PgrdSectionRename {
-            from_seg: "__TEXT".to_owned(),
-            from_sect: "__old".to_owned(),
-            to_seg: "__TEXT".to_owned(),
-            to_sect: "__new".to_owned(),
-        }],
-        symbol_order: Some(vec![
-            PgrdOrderEntry {
-                object: None,
-                symbol: "_first".to_owned(),
-                line: 1,
-            },
-            PgrdOrderEntry {
-                object: Some("obj/a.o".to_owned()),
-                symbol: "_second".to_owned(),
-                line: 42,
-            },
-        ]),
-        cstring_order: Some(vec![b"alpha".to_vec(), b"beta".to_vec()]),
-        bind_at_load: 1,
-        keep_local_symbols: 0,
-        strip_debug: 1,
-        commons: PgrdCommonsPolicy::UseExtern,
-        multiply_defined: PgrdMultiplyDefinedPolicy::Warning,
-        fatal_warnings: 1,
-        suppress_warnings: 1,
-        whats_loaded: 1,
-        warn_unused_dylibs: 1,
-        read_only_relocs: PgrdReadOnlyRelocs::Warning,
-        print_statistics: 1,
-        trace_refs: 1,
-        cpu: PgrdCpuFamily::X86_64,
+        ..Default::default()
     }
+}
+
+/// The middle fields (chain word format through the header pad floor).
+fn rich_config_middle(config: &mut PgrdLinkConfig) {
+    config.chain_word_format = PgrdChainWordFormat::Arm64e;
+    config.pagezero_vmsize = 0x1_0000_0000;
+    config.init_offsets = 1;
+    config.seg_prots = vec![
+        PgrdSegProt {
+            name: "__TEXT".to_owned(),
+            maxprot: 5,
+            initprot: 5,
+        },
+        PgrdSegProt {
+            name: "__DATA".to_owned(),
+            maxprot: 7,
+            initprot: 3,
+        },
+    ];
+    config.stack_size = Some(0x80_0000);
+    config.image_base = Some(0x1_0000_0000);
+    config.umbrella = vec![
+        PgrdUmbrellaMember {
+            kind: PgrdUmbrellaKind::SubUmbrella,
+            name: "Sub.framework".to_owned(),
+        },
+        PgrdUmbrellaMember {
+            kind: PgrdUmbrellaKind::SubLibrary,
+            name: "Old.framework".to_owned(),
+        },
+    ];
+    config.sub_clients = vec!["ClientA".to_owned(), "ClientB".to_owned()];
+    config.dyld_envs = vec!["DYLD_PRINT_LIBRARIES=1".to_owned()];
+    config.aliases = vec![PgrdAlias {
+        alias: "_new".to_owned(),
+        definition: "_old".to_owned(),
+    }];
+    config.bundle_loader = Some(PgrdBundleLoader {
+        name: "build/bin/host".to_owned(),
+        exports: vec!["_host_export".to_owned()],
+    });
+    config.dylinker = Some("/usr/lib/dyld1".to_owned());
+    config.no_pie = 1;
+    config.sect_aligns = vec![
+        PgrdSectAlign {
+            segment: "__TEXT".to_owned(),
+            section: "__text".to_owned(),
+            align_log2: 4,
+        },
+        PgrdSectAlign {
+            segment: "__DATA".to_owned(),
+            section: "__data".to_owned(),
+            align_log2: 3,
+        },
+    ];
+    config.header_pad = Some(4096);
+}
+
+/// The tail fields (data-in-code drop through the CPU family).
+fn rich_config_tail(config: &mut PgrdLinkConfig) {
+    config.data_in_code_drop = 1;
+    config.function_starts_drop = 1;
+    config.uuid_source = PgrdUuidSource::Random;
+    config.objc_category_merging_off = 1;
+    config.warn_commons = 1;
+    config.no_inits = 1;
+    config.dtrace = 1;
+    config.module_policy = PgrdModulePolicy::SingleModule;
+    config.executable = 1;
+    config.warn_duplicate = 1;
+    config.pie = 1;
+    config.weak_reference_mismatches = PgrdWeakReferenceMismatches::NonWeak;
+    config.seg1addr = Some(0x2_0000_0000);
+    config.force_cpusubtype_all = 1;
+    config.subsections_via_symbols = 1;
+    config.interposable = 1;
+    config.application_extension = 1;
+    config.keep_private_externs = 1;
+    config.compact_unwind_drop = 1;
+    config.header_pad_max_install_names = 1;
+    config.make_undefined = vec!["_undef1".to_owned(), "_undef2".to_owned()];
+    config.exported_symbols_drop = 1;
+    config.deduplicate_off = 1;
+    config.dead_strip_dylibs = 1;
+    config.objc = 1;
+    config.export_dynamic = 1;
+    config.branch_islands_drop = 1;
+    config.init_symbol = Some("_my_init".to_owned());
+    config.term_symbol = Some("_my_term".to_owned());
+    config.named_uuid = Some([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+    config.no_weak_imports = 1;
+    config.allow_stack_execute = 1;
+    config.no_dead_strip_inits_and_terms = 1;
+    config.renames = vec![PgrdSectionRename {
+        from_seg: "__TEXT".to_owned(),
+        from_sect: "__old".to_owned(),
+        to_seg: "__TEXT".to_owned(),
+        to_sect: "__new".to_owned(),
+    }];
+    config.symbol_order = Some(vec![
+        PgrdOrderEntry {
+            object: None,
+            symbol: "_first".to_owned(),
+            line: 1,
+        },
+        PgrdOrderEntry {
+            object: Some("obj/a.o".to_owned()),
+            symbol: "_second".to_owned(),
+            line: 42,
+        },
+    ]);
+    config.cstring_order = Some(vec![b"alpha".to_vec(), b"beta".to_vec()]);
+    config.bind_at_load = 1;
+    config.keep_local_symbols = 0;
+    config.strip_debug = 1;
+    config.commons = PgrdCommonsPolicy::UseExtern;
+    config.multiply_defined = PgrdMultiplyDefinedPolicy::Warning;
+    config.fatal_warnings = 1;
+    config.suppress_warnings = 1;
+    config.whats_loaded = 1;
+    config.warn_unused_dylibs = 1;
+    config.read_only_relocs = PgrdReadOnlyRelocs::Warning;
+    config.print_statistics = 1;
+    config.trace_refs = 1;
+    config.cpu = PgrdCpuFamily::X86_64;
 }
 
 /// A cold IMAGE reply with the v40–v64 tails (the real server shape: the
@@ -380,7 +400,7 @@ fn the_full_v1_v83_config_encodes_the_recorded_wire_tail() {
 
 /// The default config encodes the default tail (the head the real daemon
 /// reads on every request): peregrine's `LinkConfig::default()` wire bytes
-/// (the keep_local_symbols=1, pagezero 4 GiB, sdk 14.4 defaults).
+/// (the `keep_local_symbols`=1, pagezero 4 GiB, sdk 14.4 defaults).
 #[test]
 fn the_default_config_encodes_the_peregrine_default_tail() {
     let frame = PgrdFrame::Link(Box::new(PgrdLinkRequest {
