@@ -488,6 +488,7 @@ fn scratch_helper_is_used() {
     assert!(dir.is_dir());
 }
 
+#[cfg(feature = "corpus")]
 const CATALOG_JSON: &str = r#"{
   "sourceLanguage" : "en",
   "strings" : {
