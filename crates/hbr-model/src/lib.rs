@@ -40,6 +40,7 @@ mod manifest;
 mod phase;
 mod platform;
 mod product;
+mod product_type;
 mod project;
 mod provenance;
 mod scheme;
@@ -65,8 +66,12 @@ pub use phase::{
     CopyDestination, CopyToken, FileSettings, HeaderVisibility, Linkage, PhasePayload, ScriptPhase,
     ScriptRule,
 };
-pub use platform::{Arch, Destination, Environment, Platform};
+pub use platform::{Arch, CatalystVersionMap, Destination, Environment, Platform};
 pub use product::Product;
+pub use product_type::{
+    MachOType, ProductTypeSpec, SUPPORTED, UNIVERSAL_BUNDLE_PLIST_KEYS, UNSUPPORTED,
+    UnsupportedProductType, from_product_type, spec,
+};
 pub use project::Project;
 pub use provenance::{ImportProvenance, Importer, Span};
 pub use scheme::{
