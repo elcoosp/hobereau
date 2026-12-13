@@ -21,6 +21,7 @@ hbr-model = { path = "../hbr-model" }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+hbr-compile = { path = "../hbr-compile" }
 hbr-exec = { path = "../hbr-exec" }
 hbr-link = { path = "../hbr-link" }
 criterion = { workspace = true }
