@@ -8,6 +8,9 @@
 
 mod common;
 
+#[path = "common/exec.rs"]
+mod exec;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -55,30 +58,30 @@ const SCAN_JSON: &str = r#"{
 /// includes the generated `-Swift.h`, one `ObjC` source that does not, and
 /// the framework headers (public, private, module map).
 fn fixture(root: &std::path::Path) {
-    common::put(root, "Sources/MyKit/MyKit.swift", "public let kit = 1\n");
-    common::put(
+    exec::put(root, "Sources/MyKit/MyKit.swift", "public let kit = 1\n");
+    exec::put(
         root,
         "Sources/MyKit/ObjcUser.m",
         "#import \"MyKit-Swift.h\"\nint user(void) { return 1; }\n",
     );
-    common::put(
+    exec::put(
         root,
         "Sources/MyKit/PlainObjc.m",
         "#import <Foundation/Foundation.h>\nint plain(void) { return 2; }\n",
     );
-    common::put(root, "Sources/MyKit/Headers/MyKit.h", "int kit_header;\n");
-    common::put(
+    exec::put(root, "Sources/MyKit/Headers/MyKit.h", "int kit_header;\n");
+    exec::put(
         root,
         "Sources/MyKit/PrivateHeaders/Secret.h",
         "int secret_header;\n",
     );
-    common::put(
+    exec::put(
         root,
         "Sources/MyKit/Headers/module.modulemap",
         "framework module MyKit { umbrella header \"MyKit.h\" }\n",
     );
-    common::put(root, "Sources/MyKitCore/Core.h", "int core;\n");
-    common::put(
+    exec::put(root, "Sources/MyKitCore/Core.h", "int core;\n");
+    exec::put(
         root,
         "Sources/MyKitCore/module.modulemap",
         "module MyKitCore { header \"Core.h\" }\n",
@@ -238,7 +241,7 @@ fn a3_a_swift_h_change_invalidates_exactly_the_objc_tus_that_include_it() {
 
     let before = keys(&config);
     // A swift source edit regenerates the -Swift.h.
-    common::put(&root, "Sources/MyKit/MyKit.swift", "public let kit = 2\n");
+    exec::put(&root, "Sources/MyKit/MyKit.swift", "public let kit = 2\n");
     let after = keys(&config);
     assert_ne!(
         before["clang:Sources/MyKit/ObjcUser.m"], after["clang:Sources/MyKit/ObjcUser.m"],
@@ -333,7 +336,7 @@ fn a3_a_swift_h_change_invalidates_exactly_the_objc_tus_that_include_it() {
 fn the_bridging_header_is_a_swift_module_key_input_and_refuses_without_swift() {
     let root = common::scratch("a-bridging");
     fixture(&root);
-    common::put(
+    exec::put(
         &root,
         "Sources/MyKit/Bridging-Header.h",
         "#import <Foundation/Foundation.h>\n",
@@ -368,7 +371,7 @@ fn the_bridging_header_is_a_swift_module_key_input_and_refuses_without_swift() {
         "the swift compile loads the bridging header: {argv}"
     );
     let before = action.key().to_string();
-    common::put(
+    exec::put(
         &root,
         "Sources/MyKit/Bridging-Header.h",
         "#import <UIKit/UIKit.h>\n",
@@ -575,7 +578,7 @@ fn drive_overlay_write(
     let run_config = common::config(root, scripted);
     let run_plan = mixed_target_plan(&run_config, target, None).expect("the plan rebuilds");
     let tu = &run_plan.clang_units()[0];
-    tu.run(&common::exec_ctx(root)).expect("the TU runs");
+    tu.run(&exec::exec_ctx(root)).expect("the TU runs");
     let written =
         std::fs::read_to_string(root.join(&overlay.path)).expect("the overlay file is written");
     assert_eq!(written, overlay.content, "the written overlay bytes");
@@ -593,7 +596,7 @@ fn drive_overlay_write(
 fn a4_cxx_interop_flags_propagate_across_module_boundaries_per_swifts_rules() {
     let root = common::scratch("c4-interop");
     fixture(&root);
-    common::put(
+    exec::put(
         &root,
         "Sources/MyKit/ObjcxxUser.mm",
         "#import \"MyKit-Swift.h\"\nint cxx_user(void) { return 3; }\n",
