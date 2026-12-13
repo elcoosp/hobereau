@@ -46,6 +46,12 @@ mod codes {
     /// `HBR-0819`: a back-deployment dylib path is not a repo-relative
     /// `.dylib` token (HM-67).
     pub const BACKDEPLOY_DYLIB_INVALID: u16 = 819;
+    /// `HBR-0828`: two per-platform bundle plans collide on the same
+    /// output location (HM-71 A2).
+    pub const PLATFORM_PLAN_COLLISION: u16 = 828;
+    /// `HBR-0829`: the Catalyst version map is incomplete — no SDK-data
+    /// row for the target's iOS deployment minimum (HM-71 A3).
+    pub const CATALYST_VERSION_MAP_INCOMPLETE: u16 = 829;
     /// `HBR-0820`: an embedded extension bundle is invalid — the wrong
     /// host or extension product, a platform mismatch or a nested embed
     /// (HM-68).
@@ -245,6 +251,23 @@ pub enum BundleError {
         /// What the selection consult could not resolve.
         detail: String,
     },
+    /// `HBR-0828`: two per-platform bundle plans derive the same output
+    /// location — a collision the multi-platform planner refuses (HM-71
+    /// A2; fail closed, never a merged guess).
+    #[error("the per-platform bundle plan collides: {detail}")]
+    PlatformPlanCollision {
+        /// What collided (the plans' platforms and the shared location).
+        detail: String,
+    },
+    /// `HBR-0829`: the Catalyst version map is incomplete — no map was
+    /// supplied or the SDK-supplied map carries no row for the target's
+    /// iOS deployment minimum, so the plan's `LSMinimumSystemVersion`
+    /// has no SDK-data answer (HM-71 A3; fail closed, never a constant).
+    #[error("the Catalyst version map is incomplete: {detail}")]
+    CatalystVersionMapIncomplete {
+        /// What the consult could not resolve.
+        detail: String,
+    },
 }
 
 impl BundleError {
@@ -331,6 +354,7 @@ impl BundleError {
                     .or_else(|| Self::hm67_diagnostic(other))
                     .or_else(|| Self::hm68_diagnostic(other))
                     .or_else(|| Self::hm69_diagnostic(other))
+                    .or_else(|| Self::hm71_diagnostic(other))
                     .map_or_else(
                         || unreachable!("every variant maps to a registered code"),
                         |(code, message, remediation, detail)| {
@@ -383,6 +407,33 @@ impl BundleError {
                 "a resource bundle must be a repo-relative directory ending in .bundle (the \
                  <Pkg>_<Target>.bundle SwiftPM record); assemble it before bundling so the \
                  whole directory installs into Contents/Resources",
+                detail.clone(),
+            ),
+            _ => return None,
+        };
+        Some((code, message, remediation, detail))
+    }
+
+    /// The HM-71 multi-platform arms of the diagnostic mapping (the
+    /// per-platform collision refusal and the Catalyst version-map
+    /// consult; the registry block continues the bundle allocation at
+    /// 0828..0829).
+    fn hm71_diagnostic(error: &BundleError) -> Option<(u16, String, &'static str, String)> {
+        let (code, message, remediation, detail) = match error {
+            BundleError::PlatformPlanCollision { detail } => (
+                codes::PLATFORM_PLAN_COLLISION,
+                format!("the per-platform bundle plan collides: {detail}"),
+                "a multi-platform target plans one bundle per supported platform with \
+                 distinct build dirs; check the platforms list and the planner's build-dir \
+                 derivation so no two products share a location (HM-71 A2)",
+                detail.clone(),
+            ),
+            BundleError::CatalystVersionMapIncomplete { detail } => (
+                codes::CATALYST_VERSION_MAP_INCOMPLETE,
+                format!("the Catalyst version map is incomplete: {detail}"),
+                "supply the SDK-probed Catalyst version map (the iOS-to-macOS pairs the \
+                 SDK records) covering the target's iOS deployment minimum; the plan \
+                 never guesses LSMinimumSystemVersion from constants (HM-71 A3)",
                 detail.clone(),
             ),
             _ => return None,
@@ -660,6 +711,18 @@ mod tests {
                     detail: "watchos".to_owned(),
                 },
                 "HBR-0827",
+            ),
+            (
+                BundleError::PlatformPlanCollision {
+                    detail: "build/ios".to_owned(),
+                },
+                "HBR-0828",
+            ),
+            (
+                BundleError::CatalystVersionMapIncomplete {
+                    detail: "14.0".to_owned(),
+                },
+                "HBR-0829",
             ),
         ];
         assert_codes(&cases);
