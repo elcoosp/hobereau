@@ -392,6 +392,17 @@ crate = "hbr-toolchain"
 message = "the Metal toolchain component is not installed: {detail}"
 remediation = "install the Metal toolchain component with xcodebuild -downloadComponent metalToolchain (Xcode Settings > Components installs the same package), then rerun hobereau doctor"
 
+# Note (HM-79): the doctor `secrets` check probes the macOS `security`
+# CLI the Keychain credential source resolves through; a missing one is a
+# WARN (file and env sources need no host tool), not a build block.
+# Append-only.
+[[diag]]
+code = "HBR-0316"
+name = "keychain_cli_missing"
+crate = "hbr-toolchain"
+message = "the macOS security CLI is unavailable: {detail}"
+remediation = "use file or env credential sources on this host (the file source enforces mode 0600); keychain sources resolve only where the macOS security CLI is present, then rerun hobereau doctor"
+
 [[diag]]
 code = "HBR-0401"
 name = "manifest_invalid"
@@ -2321,6 +2332,24 @@ crate = "hbr-model"
 message = "unsupported product type: {detail}"
 remediation = "hobereau builds no kernel extensions (kext) or DriverKit drivers (dext) — the A.1 non-goals and the HM-70 FENCE; drop the target from the workspace or keep it building with the Apple toolchain"
 
+# Note (HM-79): the model's 04xx block is exhausted through 0419 (HM-19's
+# settings cycle and HM-20's config keys), so the credential diagnostics
+# continue the second block 3201..3299 — the same boundary-amendment
+# precedent HM-35/HM-44/HM-66 set. Append-only.
+[[diag]]
+code = "HBR-3205"
+name = "credential_mode_refused"
+crate = "hbr-model"
+message = "credential file mode is permissive: {origin} carries mode {mode}"
+remediation = "restrict the credential file to the owner only (chmod 0600 on the named file) and re-run; group, other and executable bits refuse the read"
+
+[[diag]]
+code = "HBR-3206"
+name = "credential_source_unreadable"
+crate = "hbr-model"
+message = "credential source is unreadable: {origin}: {detail}"
+remediation = "create the credential source and make it readable by the owner only; file sources must exist with mode 0600"
+
 # Data-driven crate-to-range ownership (HM-06 A3): validation reads the
 # crate-to-block table from this registry, never from hard-coded Rust.
 # Blocks are append-only allocations: extending one is a registry edit,
@@ -2487,6 +2516,17 @@ last = "HBR-1299"
 crate = "hbr-resources"
 first = "HBR-1301"
 last = "HBR-1399"
+
+# Note (HM-78): the milestone front matter assigns hbr-sign the HBR-14xx
+# block for the sealing/verify diagnostics (the 0830..0899 reservation
+# stays reserved — no code was renumbered or reused, the same
+# boundary-amendment precedent HM-07/HM-29/HM-67 set). 1401 page-hash
+# mismatch, 1402 special-slot mismatch, 1403 Mach-O signature edit
+# failure. Append-only.
+[[block]]
+crate = "hbr-sign"
+first = "HBR-1401"
+last = "HBR-1499"
 
 # Note (HM-35): the ROADMAP A.5 table allocates hbr-pbxproj the
 # "HBR-04xx+30xx" blocks. The v1-heritage codes 0405..0408 carry the parse
