@@ -40,6 +40,12 @@ use crate::error::{CompileError, CompileResult};
 pub struct SwiftCompilePlan<'a> {
     /// The module (target) name (`-module-name`).
     pub module_name: &'a str,
+    /// The module output dir the `output-file-map` and the ObjC interface
+    /// header ride (HM-71 A2): `build/<platform>/<module>` under the
+    /// multi-platform planner, `build/<module>` in the phase-1 layout.
+    /// The argv's `-output-file-map` and `-emit-objc-header-path` are the
+    /// same function of this dir as the declared action outputs.
+    pub module_dir: &'a str,
     /// Every source of the module (the output-file-map and the argv's
     /// inputs), repo-relative.
     pub sources: &'a [String],
@@ -155,26 +161,23 @@ pub(crate) fn driver_mode(
     }
 }
 
-/// The deterministic interface header path for one module
-/// (`-emit-objc-header-path`), repo-relative.
-fn objc_header_path(module_name: &str, header_name: &str) -> String {
-    format!("build/{module_name}/{header_name}")
+/// The prefix-aware interface header path (HM-71 A2): the same layout
+/// under `module_dir` (`build/<platform>/<module>`), matching the
+/// per-platform plan's module dir.
+fn objc_header_path_in(module_dir: &str, header_name: &str) -> String {
+    format!("{module_dir}/{header_name}")
 }
 
-/// The `ObjC` interface header one swift module emits, from the settings:
-/// the `SWIFT_OBJC_INTERFACE_HEADER_NAME` path under the module's build
-/// directory, `None` when the setting is absent or empty (HM-43: the
-/// generated `-Swift.h` is a declared [`SwiftcAction`](crate::SwiftcAction)
-/// output — the declared path and the argv's `-emit-objc-header-path` are
-/// the same function of the settings).
-pub(crate) fn objc_interface_header_path(
-    module_name: &str,
+/// The prefix-aware consult (HM-71 A2): the header path under
+/// `module_dir`, the same function of the settings as the phase-1 form.
+pub(crate) fn objc_interface_header_path_in(
+    module_dir: &str,
     settings: &BTreeMap<String, String>,
 ) -> Option<String> {
     settings
         .get("SWIFT_OBJC_INTERFACE_HEADER_NAME")
         .filter(|name| !name.is_empty())
-        .map(|name| objc_header_path(module_name, name))
+        .map(|name| objc_header_path_in(module_dir, name))
 }
 
 /// The C++ interop flags (HM-43 A4: "C++ interop flags propagate across
@@ -307,8 +310,8 @@ pub fn swift_compile_argv(
     argv.push(format!("-debug-prefix-map={}=@repo", root.display()));
     argv.push("-emit-dependencies".to_owned());
     argv.push("-output-file-map".to_owned());
-    argv.push(format!("build/{}/output-file-map.json", plan.module_name));
-    if let Some(header) = objc_interface_header_path(plan.module_name, settings) {
+    argv.push(format!("{}/output-file-map.json", plan.module_dir));
+    if let Some(header) = objc_interface_header_path_in(plan.module_dir, settings) {
         argv.push("-emit-objc-header".to_owned());
         argv.push("-emit-objc-header-path".to_owned());
         argv.push(header);
