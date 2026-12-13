@@ -1,5 +1,5 @@
 //! The `hbr-resources` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-1301`…`HBR-1316`, docs/ARCHITECTURE.md §A.10, HM-72).
+//! (`HBR-1301`…`HBR-1325`, docs/ARCHITECTURE.md §A.10, HM-72/HM-73/HM-75).
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -53,6 +53,34 @@ mod codes {
     /// `HBR-1316`: a device variation key is not a known Apple device
     /// modifier (`iphone`/`ipad`/`mac`/`tv`/`watch`).
     pub const DEVICE_VARIATION_UNKNOWN: u16 = 1316;
+    /// `HBR-1317` (A4): an asset catalog fails the Contents.json
+    /// pre-validation (a malformed manifest, a referenced file that is
+    /// missing, or a reference escaping the catalog directory).
+    pub const ASSET_CONTENTS_INVALID: u16 = 1317;
+    /// `HBR-1318` (A3): the delegated asset tool is unavailable on this
+    /// host — actool exists only on macOS (or via remote execution).
+    pub const ASSET_TOOL_UNAVAILABLE: u16 = 1318;
+    /// `HBR-1319` (A1): the tool's XML diagnostics carry a fatal entry
+    /// (an `error` severity, or an unknown severity — fail closed).
+    pub const ASSET_TOOL_DIAGNOSTICS: u16 = 1319;
+    /// `HBR-1320`: the tool run failed on its own terms — a non-zero
+    /// exit, an unparseable stdout, or no output files.
+    pub const ASSET_TOOL_RUN_FAILED: u16 = 1320;
+    /// `HBR-1321`: the partial Info.plist merge refused (a non-dictionary
+    /// document).
+    pub const ASSET_PLIST_MERGE_INVALID: u16 = 1321;
+    /// `HBR-1322`: an Interface Builder input is unplannable (unknown
+    /// extension, missing file, missing strings import).
+    pub const IB_PLAN_INVALID: u16 = 1322;
+    /// `HBR-1323` (A4): the delegated IB tool is unavailable on this
+    /// host — ibtool exists only on macOS (or via remote execution).
+    pub const IB_TOOL_UNAVAILABLE: u16 = 1323;
+    /// `HBR-1324` (A3): the tool's XML diagnostics carry an errors
+    /// document (the spans ride the detail).
+    pub const IB_TOOL_DIAGNOSTICS: u16 = 1324;
+    /// `HBR-1325`: the IB tool run failed on its own terms — a non-zero
+    /// exit, an unparseable stdout or a malformed options field.
+    pub const IB_TOOL_RUN_FAILED: u16 = 1325;
 }
 
 /// The resource-stage error: every variant maps to a registered
@@ -193,6 +221,77 @@ pub enum ResourceError {
         /// The unknown device key.
         device: String,
     },
+    /// An asset catalog fails the Contents.json pre-validation (HM-73
+    /// A4): a malformed manifest, a referenced file that is missing, or a
+    /// reference escaping the catalog directory.
+    #[error("asset catalog is invalid: {path}: {detail}")]
+    AssetContentsInvalid {
+        /// The repo-relative catalog token.
+        path: String,
+        /// The validation refusal, listing every offending file.
+        detail: String,
+    },
+    /// The delegated asset tool is unavailable on this host (HM-73 A3):
+    /// actool exists only on macOS hosts or through remote execution.
+    #[error("asset tool is unavailable on this host: {tool}: {detail}")]
+    AssetToolUnavailable {
+        /// The tool the delegation runs (`actool`).
+        tool: String,
+        /// The spawn refusal the seam surfaced.
+        detail: String,
+    },
+    /// The tool's XML diagnostics carry a fatal entry (HM-73 A1): an
+    /// `error` severity, or an unknown severity — fail closed.
+    #[error("asset tool reported catalog errors: {detail}")]
+    AssetToolDiagnostics {
+        /// The fatal entries, rendered with type, position and message.
+        detail: String,
+    },
+    /// The tool run failed on its own terms: a non-zero exit, an
+    /// unparseable stdout, or no output files.
+    #[error("asset tool run failed: {detail}")]
+    AssetToolRunFailed {
+        /// The run refusal.
+        detail: String,
+    },
+    /// The partial Info.plist merge refused (a non-dictionary document).
+    #[error("asset info plist merge refused: {detail}")]
+    AssetPlistMergeInvalid {
+        /// The merge refusal.
+        detail: String,
+    },
+    /// An Interface Builder input is unplannable (HM-75): an unknown
+    /// extension, a missing file or a missing strings import.
+    #[error("interface builder plan is invalid: {input}: {detail}")]
+    IbPlanInvalid {
+        /// The input token the plan refused.
+        input: String,
+        /// The planning refusal.
+        detail: String,
+    },
+    /// The delegated IB tool is unavailable on this host (HM-75 A4):
+    /// ibtool exists only on macOS hosts or through remote execution.
+    #[error("interface builder tool is unavailable on this host: {tool}: {detail}")]
+    IbToolUnavailable {
+        /// The tool the delegation runs (`ibtool`).
+        tool: String,
+        /// The spawn refusal the seam surfaced.
+        detail: String,
+    },
+    /// The tool's XML diagnostics carry an errors document (HM-75 A3):
+    /// the entries' file and line spans ride the detail.
+    #[error("interface builder tool reported document errors: {detail}")]
+    IbToolDiagnostics {
+        /// The fatal entries, rendered with their spans.
+        detail: String,
+    },
+    /// The IB tool run failed on its own terms: a non-zero exit, an
+    /// unparseable stdout or a malformed options field.
+    #[error("interface builder tool run failed: {detail}")]
+    IbToolRunFailed {
+        /// The run refusal.
+        detail: String,
+    },
 }
 
 /// The resource-stage result alias.
@@ -210,6 +309,7 @@ impl ResourceError {
         let (code, message, remediation, detail) = Self::compiler_diagnostic(self)
             .or_else(|| Self::catalog_diagnostic(self))
             .or_else(|| Self::consult_diagnostic(self))
+            .or_else(|| Self::delegated_diagnostic(self))
             .unwrap_or_else(|| unreachable!("every variant maps to a registered code"));
         Diagnostic::new(Code::new(code), message, remediation)
             .with_context("origin", "hbr-resources")
@@ -342,6 +442,89 @@ impl ResourceError {
                 "use one of the Apple device modifiers iphone, ipad, mac, tv or watch \
                  for the variations.device keys; unknown devices fail closed",
                 format!("{path}: {device}"),
+            ),
+            _ => return None,
+        };
+        Some((code, message, remediation, detail))
+    }
+
+    /// The delegated-tool arms (`HBR-1317`…`HBR-1321` for the actool
+    /// delegation, `HBR-1322`…`HBR-1325` for the ibtool delegation).
+    fn delegated_diagnostic(error: &Self) -> Option<Mapping> {
+        let (code, message, remediation, detail) = match error {
+            Self::AssetContentsInvalid { path, detail } => (
+                codes::ASSET_CONTENTS_INVALID,
+                format!("asset catalog is invalid: {path}: {detail}"),
+                "restore every file the catalog's Contents.json sets reference (the \
+                 detail lists each missing or offending file), keep every Contents.json \
+                 a valid JSON object and every reference inside the catalog directory; \
+                 the pre-validation runs before actool is ever invoked",
+                format!("{path}: {detail}"),
+            ),
+            Self::AssetToolUnavailable { tool, detail } => (
+                codes::ASSET_TOOL_UNAVAILABLE,
+                format!("asset tool is unavailable on this host: {tool}: {detail}"),
+                "compile asset catalogs on a macOS host with Xcode's actool, or route \
+                 the action through remote execution once that lane is wired; actool \
+                 ships with the Xcode toolchain and hobereau never simulates a tool run",
+                format!("{tool}: {detail}"),
+            ),
+            Self::AssetToolDiagnostics { detail } => (
+                codes::ASSET_TOOL_DIAGNOSTICS,
+                format!("asset tool reported catalog errors: {detail}"),
+                "fix the catalog issues the tool listed (the detail carries each \
+                 entry's type, position and message); an unknown diagnostic severity \
+                 fails closed, it is never downgraded to a warning",
+                detail.clone(),
+            ),
+            Self::AssetToolRunFailed { detail } => (
+                codes::ASSET_TOOL_RUN_FAILED,
+                format!("asset tool run failed: {detail}"),
+                "check that the tool exists on the host and that its stdout is the \
+                 xml1 plist document the documented argv requests; the consult is \
+                 retried only after the catalog tree or the tool fingerprint changes",
+                detail.clone(),
+            ),
+            Self::AssetPlistMergeInvalid { detail } => (
+                codes::ASSET_PLIST_MERGE_INVALID,
+                format!("asset info plist merge refused: {detail}"),
+                "merge plist documents whose top level is a dictionary; the merge \
+                 keeps the base's value on a collision (the build settings are \
+                 authoritative) and records every collision in the report",
+                detail.clone(),
+            ),
+            Self::IbPlanInvalid { input, detail } => (
+                codes::IB_PLAN_INVALID,
+                format!("interface builder plan is invalid: {input}: {detail}"),
+                "plan only .xib and .storyboard inputs that exist under the workspace \
+                 root, with every associated strings import present; the plan is \
+                 validated before ibtool is ever invoked",
+                format!("{input}: {detail}"),
+            ),
+            Self::IbToolUnavailable { tool, detail } => (
+                codes::IB_TOOL_UNAVAILABLE,
+                format!("interface builder tool is unavailable on this host: {tool}: {detail}"),
+                "compile and link interface builder files on a macOS host with Xcode's \
+                 ibtool, or route the action through remote execution once that lane is \
+                 wired; ibtool ships with the Xcode toolchain and hobereau never \
+                 simulates a tool run",
+                format!("{tool}: {detail}"),
+            ),
+            Self::IbToolDiagnostics { detail } => (
+                codes::IB_TOOL_DIAGNOSTICS,
+                format!("interface builder tool reported document errors: {detail}"),
+                "fix the document issues the tool listed (the detail carries each \
+                 entry's message and its file and line span where the XML provided \
+                 them); the errors document is never downgraded to a warning",
+                detail.clone(),
+            ),
+            Self::IbToolRunFailed { detail } => (
+                codes::IB_TOOL_RUN_FAILED,
+                format!("interface builder tool run failed: {detail}"),
+                "check that the tool exists on the host and that its stdout is the \
+                 xml1 plist document the documented argv requests; the consult is \
+                 retried only after the input or the tool fingerprint changes",
+                detail.clone(),
             ),
             _ => return None,
         };
