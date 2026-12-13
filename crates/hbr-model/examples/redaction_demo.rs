@@ -10,6 +10,15 @@ use hbr_model::{CredentialSource, Secret, SigningCredential, read_credential_fil
 use std::sync::{Arc, Mutex};
 
 fn main() {
+    #[derive(Default, Clone)]
+    struct Capture(Arc<Mutex<Vec<String>>>);
+    impl EventSink for Capture {
+        fn emit(&self, event: hbr_events::Event) {
+            let rendered = serde_json::to_string(&event.to_map()).expect("events render");
+            self.0.lock().expect("lock").push(rendered);
+        }
+    }
+
     // The credential wrapper: no Display, no Debug, no Serialize — every
     // revealing use fails to compile (A1's compile-fail doctests).
     let key = Secret::new(b"private-key-material-hunter2".to_vec());
@@ -67,15 +76,6 @@ fn main() {
     Secret::new(file_text)
         .register_with_redactor(&mut redactor)
         .expect("the file value registers");
-
-    #[derive(Default, Clone)]
-    struct Capture(Arc<Mutex<Vec<String>>>);
-    impl EventSink for Capture {
-        fn emit(&self, event: hbr_events::Event) {
-            let rendered = serde_json::to_string(&event.to_map()).expect("events render");
-            self.0.lock().expect("lock").push(rendered);
-        }
-    }
     let capture = Capture::default();
     let sink = RedactingSink::new(Arc::new(capture.clone()), redactor.clone());
 
@@ -104,8 +104,7 @@ fn main() {
     );
     let scrubbed = redactor.redact_diagnostic(&diagnostic);
     println!(
-        "diagnostic render: {} — scrubbed to {}",
-        "…credential <url-form>…",
+        "diagnostic render: …credential <url-form>… — scrubbed to {}",
         scrubbed.message()
     );
     assert!(scrubbed.message().contains(REDACTED));
