@@ -20,6 +20,9 @@
 
 mod common;
 
+#[path = "common/exec.rs"]
+mod exec;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc as StdArc;
@@ -95,13 +98,13 @@ use hbr_diag::Diagnostic;
 /// Lowers the fixture package at `root` through the real swiftpm seams and
 /// returns the lowered targets.
 fn lower_fixture(root: &std::path::Path) -> hbr_swiftpm::LoweredPackage {
-    common::put(root, "Package.swift", PACKAGE_SWIFT);
-    common::put(
+    exec::put(root, "Package.swift", PACKAGE_SWIFT);
+    exec::put(
         root,
         "Sources/MyMacros/MyMacros.swift",
         "@freestanding(expression)\npublic func count() -> Int { 1 }\n",
     );
-    common::put(root, "Sources/App/App.swift", "let app = 1\n");
+    exec::put(root, "Sources/App/App.swift", "let app = 1\n");
     let manifest = parse_manifest(PACKAGE_SWIFT).expect("the fixture package parses");
     lower_package_at(root, &manifest, None).expect("the fixture package lowers")
 }
@@ -279,7 +282,7 @@ fn a1_dependents_pass_load_plugin_executable() {
     };
     let with_first = swiftc_action(&config, &dependent_unit(macro_action.key()))
         .expect("the dependent plans over the first macro build");
-    common::put(&root, "Sources/MyMacros/MyMacros.swift", "let macro = 2\n");
+    exec::put(&root, "Sources/MyMacros/MyMacros.swift", "let macro = 2\n");
     let macro_edited =
         macro_executable_action(&config, &macro_unit("MacroSample", "MyMacros"), &trust)
             .expect("the edited macro plans");
@@ -302,8 +305,8 @@ fn a1_dependents_pass_load_plugin_executable() {
 #[test]
 fn a1_macro_and_dependent_execute_end_to_end() {
     let root = common::scratch("a1-e2e");
-    common::put(&root, "Sources/MyMacros/MyMacros.swift", "let macro = 1\n");
-    common::put(&root, "Sources/App/App.swift", "let app = 1\n");
+    exec::put(&root, "Sources/MyMacros/MyMacros.swift", "let macro = 1\n");
+    exec::put(&root, "Sources/App/App.swift", "let app = 1\n");
 
     let trust = MacroTrust::from_manifest(
         &hbr_model::Manifest::from_toml_str(MANIFEST_TOML_TRUSTED).expect("manifest parses"),
@@ -416,7 +419,7 @@ fn a2_macro_builds_across_roots_are_r0_stable() {
     assert_ne!(root_a, root_b, "the two planning roots differ");
     // Identical fixture bytes at both roots: the R0 premise.
     for root in [&root_a, &root_b] {
-        common::put(root, "Sources/MyMacros/MyMacros.swift", "let macro = 1\n");
+        exec::put(root, "Sources/MyMacros/MyMacros.swift", "let macro = 1\n");
     }
 
     let trust = MacroTrust::from_manifest(
@@ -471,7 +474,7 @@ fn a2_macro_builds_across_roots_are_r0_stable() {
             ),
         )
         .expect("plans");
-        let ctx = common::exec_ctx(root);
+        let ctx = exec::exec_ctx(root);
         action.run(&ctx).expect("the faked macro build runs")
     };
     let payload_a = run(&root_a).payload;
@@ -489,7 +492,7 @@ fn a3_untrusted_macro_package_fails_closed_naming_the_trust_setting() {
     let root = common::scratch("a3-untrusted");
     // The positive control needs the source on disk; the refusal itself
     // happens before any digesting.
-    common::put(&root, "Sources/MyMacros/MyMacros.swift", "let macro = 1\n");
+    exec::put(&root, "Sources/MyMacros/MyMacros.swift", "let macro = 1\n");
     let trust = MacroTrust::from_manifest(
         &hbr_model::Manifest::from_toml_str(MANIFEST_TOML_UNTRUSTED).expect("manifest parses"),
     );
@@ -584,7 +587,7 @@ fn a4_toolchain_plugins_are_discovered_via_the_toolchain_model() {
         bridging_header: None,
         overlay: None,
     };
-    common::put(&root, "Sources/App/App.swift", "let app = 1\n");
+    exec::put(&root, "Sources/App/App.swift", "let app = 1\n");
     let action = swiftc_action(&config, &unit).expect("the dependent plans");
     let argv = action.argv();
     // Every discovered plugin rides one `-external-plugin-path <path>#<name>`
