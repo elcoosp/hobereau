@@ -164,8 +164,10 @@ pub enum PbxprojError {
         /// The object id and the missing or wrong-shaped field.
         detail: String,
     },
-    /// A `productType` outside the seven §5.6 products — unknown product
-    /// types produce a diagnostic, never a silent skip (HM-07 A3).
+    /// A `productType` outside the registry's registered spellings —
+    /// unknown product types produce a diagnostic, never a silent skip
+    /// (HM-07 A3); the refusal names deliberately-unsupported types
+    /// (kext, dext — HM-70 A3).
     #[error("unsupported product type: {detail}")]
     UnsupportedProductType {
         /// The offending `productType` string (or its absence).
