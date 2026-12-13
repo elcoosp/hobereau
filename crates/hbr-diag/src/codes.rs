@@ -1334,6 +1334,100 @@ pub const XCCONFIG_XCCONFIG_UNREADABLE: u16 = 1204;
 /// The message template of `HBR-1204` from the registry.
 pub const XCCONFIG_XCCONFIG_UNREADABLE_MESSAGE: &str = "xcconfig file is unreadable: {detail}";
 
+/// `HBR-1301` message template.
+pub const RESOURCES_RESOURCE_RULE_INVALID: u16 = 1301;
+/// The message template of `HBR-1301` from the registry.
+pub const RESOURCES_RESOURCE_RULE_INVALID_MESSAGE: &str =
+    "resource rule is invalid: {rule}: {detail}";
+
+/// `HBR-1302` message template.
+pub const RESOURCES_RESOURCE_INPUT_MISSING: u16 = 1302;
+/// The message template of `HBR-1302` from the registry.
+pub const RESOURCES_RESOURCE_INPUT_MISSING_MESSAGE: &str =
+    "resource input is missing or unreadable: {path}: {detail}";
+
+/// `HBR-1303` message template.
+pub const RESOURCES_RESOURCE_PLIST_INVALID: u16 = 1303;
+/// The message template of `HBR-1303` from the registry.
+pub const RESOURCES_RESOURCE_PLIST_INVALID_MESSAGE: &str = "xml plist is invalid: {path}: {detail}";
+
+/// `HBR-1304` message template.
+pub const RESOURCES_RESOURCE_PLIST_COMPILE_FAILED: u16 = 1304;
+/// The message template of `HBR-1304` from the registry.
+pub const RESOURCES_RESOURCE_PLIST_COMPILE_FAILED_MESSAGE: &str =
+    "binary plist compile refused: {detail}";
+
+/// `HBR-1305` message template.
+pub const RESOURCES_RESOURCE_STRINGS_INVALID: u16 = 1305;
+/// The message template of `HBR-1305` from the registry.
+pub const RESOURCES_RESOURCE_STRINGS_INVALID_MESSAGE: &str =
+    ".strings syntax error: {path}:{line}: {detail}";
+
+/// `HBR-1306` message template.
+pub const RESOURCES_RESOURCE_STRINGSDICT_INVALID: u16 = 1306;
+/// The message template of `HBR-1306` from the registry.
+pub const RESOURCES_RESOURCE_STRINGSDICT_INVALID_MESSAGE: &str =
+    ".stringsdict is invalid: {path}: {detail}";
+
+/// `HBR-1307` message template.
+pub const RESOURCES_RESOURCE_CATALOG_INVALID: u16 = 1307;
+/// The message template of `HBR-1307` from the registry.
+pub const RESOURCES_RESOURCE_CATALOG_INVALID_MESSAGE: &str =
+    ".xcstrings is invalid: {path}: {detail}";
+
+/// `HBR-1308` message template.
+pub const RESOURCES_RESOURCE_CATALOG_LOCALIZATION_INVALID: u16 = 1308;
+/// The message template of `HBR-1308` from the registry.
+pub const RESOURCES_RESOURCE_CATALOG_LOCALIZATION_INVALID_MESSAGE: &str =
+    ".xcstrings localization is invalid: {path}: {locale}/{key}: {detail}";
+
+/// `HBR-1309` message template.
+pub const RESOURCES_RESOURCE_DEVELOPMENT_REGION_STRINGS_MISSING: u16 = 1309;
+/// The message template of `HBR-1309` from the registry.
+pub const RESOURCES_RESOURCE_DEVELOPMENT_REGION_STRINGS_MISSING_MESSAGE: &str =
+    "development region {development_region} is missing strings keys: {missing_keys}";
+
+/// `HBR-1310` message template.
+pub const RESOURCES_RESOURCE_PRIVACY_INVALID: u16 = 1310;
+/// The message template of `HBR-1310` from the registry.
+pub const RESOURCES_RESOURCE_PRIVACY_INVALID_MESSAGE: &str =
+    ".xcprivacy is invalid: {path}: {detail}";
+
+/// `HBR-1311` message template.
+pub const RESOURCES_RESOURCE_PRIVACY_REASON_UNKNOWN: u16 = 1311;
+/// The message template of `HBR-1311` from the registry.
+pub const RESOURCES_RESOURCE_PRIVACY_REASON_UNKNOWN_MESSAGE: &str =
+    ".xcprivacy declares unknown required-reason code {reason} for {category}";
+
+/// `HBR-1312` message template.
+pub const RESOURCES_RESOURCE_OUTPUT_WRITE_FAILED: u16 = 1312;
+/// The message template of `HBR-1312` from the registry.
+pub const RESOURCES_RESOURCE_OUTPUT_WRITE_FAILED_MESSAGE: &str =
+    "resource output write failed: {path}: {detail}";
+
+/// `HBR-1313` message template.
+pub const RESOURCES_RESOURCE_CACHE_UNUSABLE: u16 = 1313;
+/// The message template of `HBR-1313` from the registry.
+pub const RESOURCES_RESOURCE_CACHE_UNUSABLE_MESSAGE: &str =
+    "cached resource consult is unusable: {detail}";
+
+/// `HBR-1314` message template.
+pub const RESOURCES_RESOURCE_KEY_INVALID: u16 = 1314;
+/// The message template of `HBR-1314` from the registry.
+pub const RESOURCES_RESOURCE_KEY_INVALID_MESSAGE: &str = "resource action key is invalid: {detail}";
+
+/// `HBR-1315` message template.
+pub const RESOURCES_RESOURCE_ENGINE_UNSUPPORTED: u16 = 1315;
+/// The message template of `HBR-1315` from the registry.
+pub const RESOURCES_RESOURCE_ENGINE_UNSUPPORTED_MESSAGE: &str =
+    "resource engine is not available natively: {engine}: {detail}";
+
+/// `HBR-1316` message template.
+pub const RESOURCES_RESOURCE_DEVICE_VARIATION_UNKNOWN: u16 = 1316;
+/// The message template of `HBR-1316` from the registry.
+pub const RESOURCES_RESOURCE_DEVICE_VARIATION_UNKNOWN_MESSAGE: &str =
+    ".xcstrings device variation is unknown: {path}: {device}";
+
 /// `HBR-1801` message template.
 pub const DAEMON_DAEMON_PROTOCOL_MISMATCH: u16 = 1801;
 /// The message template of `HBR-1801` from the registry.
@@ -1570,12 +1664,6 @@ pub const MODEL_DESTINATION_ENVIRONMENT_UNSUPPORTED_MESSAGE: &str =
 pub const MODEL_UNKNOWN_ARCH: u16 = 3203;
 /// The message template of `HBR-3203` from the registry.
 pub const MODEL_UNKNOWN_ARCH_MESSAGE: &str = "unknown architecture: {detail}";
-
-/// `HBR-3102` message template.
-pub const COMPILE_MULTI_PLATFORM_PLAN_INVALID: u16 = 3102;
-/// The message template of `HBR-3102` from the registry.
-pub const COMPILE_MULTI_PLATFORM_PLAN_INVALID_MESSAGE: &str =
-    "multi-platform compile plan is invalid: {detail}";
 
 /// `HBR-3204` message template.
 pub const MODEL_PRODUCT_TYPE_UNSUPPORTED: u16 = 3204;
