@@ -1,0 +1,26 @@
+momc model:
+   0 momc
+   1 Resources/Model.xcdatamodeld
+   2 build/resources/Model.momd
+mapc mapping model:
+   0 mapc
+   1 Resources/Migration.xcmappingmodel
+   2 build/resources/Migration.cdmappingmodel
+app intents extraction:
+   0 appintentsmetadataprocessor
+   1 --module-name
+   2 HelloApp
+   3 --platform-family
+   4 macOS
+   5 --deployment-target
+   6 13.5
+   7 --target-triple
+   8 arm64-apple-macos13.5
+   9 --swift-const-vals-list
+  10 build/HelloApp/Sources/HelloApp/Hello.swiftconstvalues
+  11 --output
+  12 build/resources/HelloApp.appintents
+  13 --force
+  14 --deployment-aware-processing
+  15 --validate-assistant-intents
+  16 --no-app-shortcuts-localization
