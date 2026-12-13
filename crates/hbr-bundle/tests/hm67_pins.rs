@@ -14,6 +14,7 @@
 //! - A2: "R0 holds for device and simulator outputs built from two roots
 //!   (T2 fake and T3)." (the assemble-level half: root-invariant digests)
 //! - A4: "iOS bundles are flat and contain no macOS-style Contents tree."
+//!
 //! (A3's fake-driver fixture build lives in `crates/hbr-compile/tests/
 //! hm67_pins.rs` — the row's compile/link nouns.)
 
@@ -27,7 +28,7 @@ use std::path::{Path, PathBuf};
 use common::{scratch, write_inputs};
 use hbr_bundle::{
     BundleIdentity, BundleKeyInput, BundlePlan, CompanionKeyInput, PlatformBundlePolicy, assemble,
-    bundle_digest, parse_device_family, parse_info_plist_xml,
+    parse_device_family, parse_info_plist_xml,
 };
 use hbr_fixtures::golden_check_str;
 use hbr_fs::FileCopy;
@@ -214,17 +215,24 @@ fn a1_device_and_simulator_plists_are_distinct_and_golden() {
 }
 
 /// A4: "iOS bundles are flat and contain no macOS-style Contents tree."
-/// The assembled iOS app carries the executable, Info.plist and PkgInfo
+/// The assembled iOS app carries the executable, `Info.plist` and `PkgInfo`
 /// at the bundle root, resources at their source-relative paths, and no
 /// `Contents` entry anywhere.
 #[test]
 fn a4_ios_bundles_assemble_flat_without_a_contents_tree() {
     let root = scratch("hm67-flat");
     let target = ios_target();
-    let executable = write_inputs(&root, &target);
+    let _ = write_inputs(&root, &target);
+    // The §5.4 seam stays clean through the flat assembly: the scripted
+    // driver's invocation log is empty after assembly (no tool runs).
+    let driver = common::driver();
     let device = Destination::new(Platform::Ios, Environment::Device).expect("admitted");
     let plan = plan_for(&root, &target, device, "build/bin/HelloApp");
     let output = assemble(&plan, &root, &FileCopy::default()).expect("assembles");
+    assert!(
+        driver.invocations().is_empty(),
+        "bundle assembly never invokes a tool"
+    );
     let listing = tree_listing(&output.app_dir);
     for token in &listing {
         assert!(
@@ -320,7 +328,7 @@ fn the_watch_companion_embeds_at_watch_and_refuses_wrong_shapes() {
     let ios = ios_target();
     let _ = write_inputs(&root, &ios);
     let device = Destination::new(Platform::Ios, Environment::Device).expect("admitted");
-    let mut host = plan_for(&root, &ios, device, "build/bin/HelloApp");
+    let host = plan_for(&root, &ios, device, "build/bin/HelloApp");
     let watch_target = Target {
         name: "HelloWatch".to_owned(),
         product: Product::Application,
@@ -341,7 +349,6 @@ fn the_watch_companion_embeds_at_watch_and_refuses_wrong_shapes() {
         hbr_fixtures::macho_object(b"HelloWatch __TEXT").expect("fixture"),
     )
     .expect("watch exe written");
-    let watchos = Destination::new(Platform::WatchOs, Environment::Device).expect("admitted");
     let companion = BundlePlan::for_target(&watch_target, "build/bin/HelloWatch")
         .expect("the watch plan lowers")
         .with_backdeploy_dylibs(Vec::new())
@@ -456,7 +463,7 @@ fn targeted_device_family_rides_and_refuses_typed() {
     );
 }
 
-/// The scene-manifest generation pin (HM-67 scope: "INFOPLIST_KEY_*
+/// The scene-manifest generation pin (HM-67 scope: "`INFOPLIST_KEY_*`
 /// generation (launch screen, scene manifest)"): the
 /// `UIApplicationSceneManifest_Generation` setting synthesizes the dict
 /// with `UIApplicationSupportsMultipleScenes` false, and the generation
@@ -527,7 +534,14 @@ fn backdeploy_dylibs_install_into_the_frameworks_directory() {
     let plan = plan_for(&root, &target, device, "build/bin/HelloApp")
         .with_backdeploy_dylibs(vec!["build/libswift_Concurrency.dylib".to_owned()])
         .expect("dylibs accepted");
+    // The §5.4 seam stays clean through the back-deploy install (no tool
+    // runs in assembly).
+    let driver = common::driver();
     let output = assemble(&plan, &root, &FileCopy::default()).expect("assembles");
+    assert!(
+        driver.invocations().is_empty(),
+        "bundle assembly never invokes a tool"
+    );
     let listing = tree_listing(&output.app_dir);
     assert!(
         listing
@@ -599,6 +613,7 @@ fn the_companion_edit_changes_the_bundle_state_key() {
             product: "Application".to_owned(),
             platform: "watchos".to_owned(),
         }),
+        embeds: Vec::new(),
     };
     let first = hbr_bundle::state_key(&key_input("d".repeat(64).as_str())).expect("key");
     let second = hbr_bundle::state_key(&key_input("e".repeat(64).as_str())).expect("key");
