@@ -252,6 +252,8 @@ pub(crate) fn probe_fixture_link(
         flags: crate::request::LinkFlags::empty(),
         platform_flags: Vec::new(),
         mergeable_libraries: false,
+        bundle_loader: None,
+        sectcreate_plist: None,
     };
     link_request(tool, &request, root, driver)?;
 
