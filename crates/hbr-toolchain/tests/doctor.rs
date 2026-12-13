@@ -30,7 +30,8 @@ fn scratch(label: &str) -> PathBuf {
     dir
 }
 
-/// The doctor driver script: license accepted, peregrine present.
+/// The doctor driver script: license accepted, peregrine present, Metal
+/// toolchain present (HM-76's `metal` check probes `metal --version`).
 fn doctor_driver() -> FakeDriver {
     FakeDriver::new(vec![
         ScriptStep::new(
@@ -40,6 +41,10 @@ fn doctor_driver() -> FakeDriver {
         ScriptStep::new(
             &["pgr", "--version"],
             ToolResponse::plain(0, b"peregrine 0.22.0\n".to_vec(), Vec::new()),
+        ),
+        ScriptStep::new(
+            &["metal", "--version"],
+            ToolResponse::plain(0, b"metal toolchain 26.0\n".to_vec(), Vec::new()),
         ),
     ])
 }
@@ -93,7 +98,9 @@ fn healthy_clt_layout_reports_warn_free_checks() {
     let statuses: Vec<&str> = report.checks().iter().map(|c| c.status.name()).collect();
     assert_eq!(
         statuses,
-        ["warn", "warn", "ok", "ok", "ok", "ok", "ok", "ok", "ok"],
+        [
+            "warn", "warn", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok"
+        ],
         "CLT layout: xcode/license warn, everything else ok"
     );
 }
@@ -187,7 +194,7 @@ fn unresolvable_developer_dir_fails_every_probe_check() {
     );
     assert_eq!(
         report.checks().len(),
-        9,
+        10,
         "every check still renders (never a panic)"
     );
 }
