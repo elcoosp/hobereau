@@ -543,6 +543,32 @@ impl Destination {
         Ok(destination)
     }
 
+    /// The generic per-platform destination (HM-71): the device
+    /// destination for every platform that admits one, the Mac Catalyst
+    /// environment for [`Platform::Catalyst`] (which admits no device).
+    /// Total — every platform admits exactly one of the two — so the
+    /// multi-platform planners (compile, bundle) consult this instead of
+    /// branching on the environment themselves.
+    ///
+    /// # Panics
+    ///
+    /// Never on the crate's own `Platform` values: every non-Catalyst
+    /// platform admits the device environment, so the internal
+    /// `Destination::generic` consult is total. The panic guards a
+    /// future platform added without a device environment.
+    #[must_use]
+    pub fn for_platform(platform: Platform) -> Self {
+        match platform {
+            Platform::Catalyst => Destination {
+                platform,
+                environment: Environment::MacCatalyst,
+                generic: true,
+            },
+            _ => Destination::generic(platform)
+                .expect("every non-Catalyst platform admits the device environment"),
+        }
+    }
+
     /// Resolves a parsed [`DestinationSpec`] record into a typed
     /// destination (the importers parse the `-destination` text; the
     /// model resolves the record). The simulator destination names
