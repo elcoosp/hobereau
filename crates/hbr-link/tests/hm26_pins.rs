@@ -117,6 +117,8 @@ fn full_request() -> LinkRequest {
             .expect("known flags"),
         platform_flags: Vec::new(),
         mergeable_libraries: false,
+        bundle_loader: None,
+        sectcreate_plist: None,
     }
 }
 
@@ -423,6 +425,8 @@ fn session_journals_the_link_key() {
         flags: LinkFlags::empty(),
         platform_flags: Vec::new(),
         mergeable_libraries: false,
+        bundle_loader: None,
+        sectcreate_plist: None,
     };
     let expected = link_key(&request, &key_config(&common.root)).expect("the request keys");
     let session = LinkSession {
