@@ -46,6 +46,32 @@ mod codes {
     /// `HBR-0819`: a back-deployment dylib path is not a repo-relative
     /// `.dylib` token (HM-67).
     pub const BACKDEPLOY_DYLIB_INVALID: u16 = 819;
+    /// `HBR-0820`: an embedded extension bundle is invalid — the wrong
+    /// host or extension product, a platform mismatch or a nested embed
+    /// (HM-68).
+    pub const EXTENSION_INVALID: u16 = 820;
+    /// `HBR-0821`: an extension point is not in the catalog (the HM-68
+    /// canary — unknown points refuse, never guess).
+    pub const EXTENSION_POINT_UNKNOWN: u16 = 821;
+    /// `HBR-0822`: an embedded bundle's `CFBundleIdentifier` is not
+    /// prefixed by the host's (HM-68 A2).
+    pub const IDENTIFIER_PREFIX_INVALID: u16 = 822;
+    /// `HBR-0823`: an embedded App Clip is invalid — the wrong host
+    /// platform, product, or a second App Clip slot (HM-68).
+    pub const APP_CLIP_INVALID: u16 = 823;
+    /// `HBR-0824`: an embedded XPC service is invalid — the wrong host
+    /// platform or product (HM-68).
+    pub const XPC_SERVICE_INVALID: u16 = 824;
+    /// `HBR-0825`: an `XCFramework` plan is structurally invalid — an
+    /// empty name, a non-token library path, an unknown platform or a
+    /// duplicate (platform, variant) slot (HM-69).
+    pub const XCFRAMEWORK_INVALID: u16 = 825;
+    /// `HBR-0826`: a declared `swiftinterface` is missing, unreadable or
+    /// marker-less — the library-evolution verify failed (HM-69 A2).
+    pub const SWIFT_INTERFACE_INVALID: u16 = 826;
+    /// `HBR-0827`: no xcframework slice matches the requested
+    /// platform/arch/variant (HM-69 A4).
+    pub const SLICE_NOT_FOUND: u16 = 827;
 }
 
 /// Errors raised by `hbr-bundle` while planning and assembling bundles.
@@ -163,6 +189,62 @@ pub enum BundleError {
         /// What is wrong with the dylib path.
         detail: String,
     },
+    /// An embedded extension bundle is invalid: the wrong host or
+    /// extension product, a platform mismatch, or a nested embed (HM-68,
+    /// fail-closed).
+    #[error("the embedded extension bundle is invalid: {detail}")]
+    ExtensionInvalid {
+        /// What is wrong with the embed.
+        detail: String,
+    },
+    /// An extension point is not in the catalog (HM-68 canary,
+    /// fail-closed: unknown points never guess).
+    #[error("the extension point is unknown: {detail}")]
+    ExtensionPointUnknown {
+        /// The identifier the catalog refused.
+        detail: String,
+    },
+    /// An embedded bundle's `CFBundleIdentifier` is not prefixed by the
+    /// host's (HM-68 A2, fail-closed).
+    #[error("the embedded bundle identifier is not prefixed by the host's: {detail}")]
+    IdentifierPrefixInvalid {
+        /// What is wrong with the identifier pair.
+        detail: String,
+    },
+    /// An embedded App Clip is invalid: the wrong host platform or
+    /// product, or a second App Clip slot (HM-68, fail-closed).
+    #[error("the embedded App Clip is invalid: {detail}")]
+    AppClipInvalid {
+        /// What is wrong with the clip embed.
+        detail: String,
+    },
+    /// An embedded XPC service is invalid: the wrong host platform or
+    /// product (HM-68, fail-closed).
+    #[error("the embedded XPC service is invalid: {detail}")]
+    XpcServiceInvalid {
+        /// What is wrong with the service embed.
+        detail: String,
+    },
+    /// An `XCFramework` plan is structurally invalid (HM-69, fail-closed).
+    #[error("the XCFramework plan is invalid: {detail}")]
+    XcFrameworkInvalid {
+        /// What is wrong with the plan.
+        detail: String,
+    },
+    /// A declared `swiftinterface` is missing, unreadable or marker-less
+    /// (HM-69 A2, fail-closed).
+    #[error("the swiftinterface is invalid: {detail}")]
+    SwiftInterfaceInvalid {
+        /// What the evolution verify rejected.
+        detail: String,
+    },
+    /// No xcframework slice matches the requested platform/arch/variant
+    /// (HM-69 A4, fail-closed).
+    #[error("no xcframework slice matches the request: {detail}")]
+    SliceNotFound {
+        /// What the selection consult could not resolve.
+        detail: String,
+    },
 }
 
 impl BundleError {
@@ -247,6 +329,8 @@ impl BundleError {
             other => {
                 return Self::hm47_diagnostic(other)
                     .or_else(|| Self::hm67_diagnostic(other))
+                    .or_else(|| Self::hm68_diagnostic(other))
+                    .or_else(|| Self::hm69_diagnostic(other))
                     .map_or_else(
                         || unreachable!("every variant maps to a registered code"),
                         |(code, message, remediation, detail)| {
@@ -341,6 +425,97 @@ impl BundleError {
         };
         Some((code, message, remediation, detail))
     }
+
+    /// The HM-68 extension arms of the diagnostic mapping (the embed
+    /// refusals, the catalog canary and the identifier prefix rule; the
+    /// registry block amendment continues the bundle allocation at
+    /// 0820..0824 — the HM-07/HM-29/HM-67 boundary-amendment precedent).
+    fn hm68_diagnostic(error: &BundleError) -> Option<(u16, String, &'static str, String)> {
+        let (code, message, remediation, detail) = match error {
+            BundleError::ExtensionInvalid { detail } => (
+                codes::EXTENSION_INVALID,
+                format!("the embedded extension bundle is invalid: {detail}"),
+                "an extension embeds only into an application host on the same platform, as \
+                 an AppExtension-shaped .appex bundle carrying no embeds of its own; \
+                 assemble the extension plan first and give it an extension point (HM-68)",
+                detail.clone(),
+            ),
+            BundleError::ExtensionPointUnknown { detail } => (
+                codes::EXTENSION_POINT_UNKNOWN,
+                format!("the extension point is unknown: {detail}"),
+                "use one of the catalog's NSExtensionPointIdentifier spellings (see \
+                 hbr-bundle's extension module); a new Apple extension point enters the \
+                 catalog append-only through a docs milestone, never as a guessed row",
+                detail.clone(),
+            ),
+            BundleError::IdentifierPrefixInvalid { detail } => (
+                codes::IDENTIFIER_PREFIX_INVALID,
+                format!("the embedded bundle identifier is not prefixed by the host's: {detail}"),
+                "give the embedded bundle a CFBundleIdentifier that starts with the \
+                 host's identifier plus a dot-separated suffix (the host \
+                 dev.example.app embeds dev.example.app.widget); check the \
+                 PRODUCT_BUNDLE_IDENTIFIER settings of the host and the embed",
+                detail.clone(),
+            ),
+            BundleError::AppClipInvalid { detail } => (
+                codes::APP_CLIP_INVALID,
+                format!("the embedded App Clip is invalid: {detail}"),
+                "an App Clip embeds only into an iOS application host, as an \
+                 Application-shaped iOS bundle carrying no embeds of its own, one slot \
+                 per app; plan the clip with its own target and prefix its identifier \
+                 with the host's (HM-68)",
+                detail.clone(),
+            ),
+            BundleError::XpcServiceInvalid { detail } => (
+                codes::XPC_SERVICE_INVALID,
+                format!("the embedded XPC service is invalid: {detail}"),
+                "an XPC service embeds only into an application host on the same \
+                 platform, as a Bundle-shaped service bundle; plan the service target \
+                 first and install it through with_xpc_service (HM-68)",
+                detail.clone(),
+            ),
+            _ => return None,
+        };
+        Some((code, message, remediation, detail))
+    }
+
+    /// The HM-69 xcframework arms of the diagnostic mapping (the plan
+    /// refusals, the evolution verify and the selection consult; the
+    /// registry block amendment continues the bundle allocation at
+    /// 0825..0827 — the boundary-amendment precedent).
+    fn hm69_diagnostic(error: &BundleError) -> Option<(u16, String, &'static str, String)> {
+        let (code, message, remediation, detail) = match error {
+            BundleError::XcFrameworkInvalid { detail } => (
+                codes::XCFRAMEWORK_INVALID,
+                format!("the XCFramework plan is invalid: {detail}"),
+                "every slice must carry a repo-relative library path, a canonical platform, \
+                 at least one architecture and a unique (platform, variant) slot, and the \
+                 framework name must be non-empty; assemble each slice's library first \
+                 (HM-69)",
+                detail.clone(),
+            ),
+            BundleError::SwiftInterfaceInvalid { detail } => (
+                codes::SWIFT_INTERFACE_INVALID,
+                format!("the swiftinterface is invalid: {detail}"),
+                "a library-evolution slice must declare a swiftinterface the evolution \
+                 build emitted (carrying the // swift-module- marker header); re-run the \
+                 swift compile with library evolution enabled before the xcframework stage \
+                 (HM-69)",
+                detail.clone(),
+            ),
+            BundleError::SliceNotFound { detail } => (
+                codes::SLICE_NOT_FOUND,
+                format!("no xcframework slice matches the request: {detail}"),
+                "consume a platform the xcframework includes (the AvailableLibraries \
+                 entries list the SupportedPlatform, SupportedArchitectures and Variant \
+                 slots); create the xcframework with the missing platform's slice first \
+                 (HM-69)",
+                detail.clone(),
+            ),
+            _ => return None,
+        };
+        Some((code, message, remediation, detail))
+    }
 }
 
 /// Convenience alias for `hbr-bundle` results.
@@ -350,8 +525,16 @@ pub type BundleResult<T> = Result<T, BundleError>;
 mod tests {
     use super::*;
 
+    /// Asserts every `(error, code)` pair maps through
+    /// [`BundleError::diagnostic`] to its registered registry code.
+    fn assert_codes(cases: &[(BundleError, &str)]) {
+        for (error, code) in cases {
+            assert_eq!(error.diagnostic().code().to_string(), *code);
+        }
+    }
+
     #[test]
-    fn every_variant_maps_to_its_registered_code() {
+    fn the_phase1_variants_map_to_their_registered_codes() {
         let cases = [
             (
                 BundleError::PlanInvalid {
@@ -391,6 +574,19 @@ mod tests {
                 },
                 "HBR-0806",
             ),
+        ];
+        assert_codes(&cases);
+        // A2: the missing-keys diagnostic lists every key in one message.
+        let missing = BundleError::MissingInfoPlistKeys {
+            keys: vec!["CFBundleName".to_owned(), "CFBundleVersion".to_owned()],
+        };
+        let message = missing.diagnostic().message().to_owned();
+        assert!(message.contains("CFBundleName") && message.contains("CFBundleVersion"));
+    }
+
+    #[test]
+    fn the_hm47_and_hm67_variants_map_to_their_registered_codes() {
+        let cases = [
             (
                 BundleError::PlistFileInvalid {
                     path: "Sources/HelloApp/Info.plist".to_owned(),
@@ -447,15 +643,25 @@ mod tests {
                 },
                 "HBR-0819",
             ),
+            (
+                BundleError::XcFrameworkInvalid {
+                    detail: "empty".to_owned(),
+                },
+                "HBR-0825",
+            ),
+            (
+                BundleError::SwiftInterfaceInvalid {
+                    detail: "missing".to_owned(),
+                },
+                "HBR-0826",
+            ),
+            (
+                BundleError::SliceNotFound {
+                    detail: "watchos".to_owned(),
+                },
+                "HBR-0827",
+            ),
         ];
-        for (error, code) in cases {
-            assert_eq!(error.diagnostic().code().to_string(), code);
-        }
-        // A2: the missing-keys diagnostic lists every key in one message.
-        let missing = BundleError::MissingInfoPlistKeys {
-            keys: vec!["CFBundleName".to_owned(), "CFBundleVersion".to_owned()],
-        };
-        let message = missing.diagnostic().message().to_owned();
-        assert!(message.contains("CFBundleName") && message.contains("CFBundleVersion"));
+        assert_codes(&cases);
     }
 }
