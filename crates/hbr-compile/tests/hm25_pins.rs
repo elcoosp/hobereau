@@ -15,6 +15,9 @@
 
 mod common;
 
+#[path = "common/exec.rs"]
+mod exec;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -31,9 +34,9 @@ use hbr_model::{Platform, Product, Target};
 /// The two-module fixture: `app` carries two sources, `util` one — the A1
 /// invalidation target and its unrelated control.
 fn fixture(root: &Path) {
-    common::put(root, "Sources/App/First.swift", "let first = 1\n");
-    common::put(root, "Sources/App/Second.swift", "let second = 2\n");
-    common::put(root, "Sources/Util/Util.swift", "let util = 3\n");
+    exec::put(root, "Sources/App/First.swift", "let first = 1\n");
+    exec::put(root, "Sources/App/Second.swift", "let second = 2\n");
+    exec::put(root, "Sources/Util/Util.swift", "let util = 3\n");
 }
 
 /// One per-module swift unit for `module_name` over `sources`.
@@ -150,7 +153,7 @@ fn a1_one_source_edit_reruns_exactly_the_owning_modules_compile_action() {
     let before = key_of(&units);
 
     // The one-source edit: only the owning module's key moves.
-    common::put(&root, "Sources/App/First.swift", "let first = 41\n");
+    exec::put(&root, "Sources/App/First.swift", "let first = 41\n");
     let after = key_of(&units);
     assert_ne!(
         before["swiftc:App"], after["swiftc:App"],
@@ -163,7 +166,7 @@ fn a1_one_source_edit_reruns_exactly_the_owning_modules_compile_action() {
 
     // Fake-tool proof through the scheduler: the second build re-runs
     // exactly the owning module's action.
-    common::put(&root, "Sources/App/First.swift", "let first = 1\n");
+    exec::put(&root, "Sources/App/First.swift", "let first = 1\n");
     let first_units = modules();
     let first_actions: Vec<Arc<dyn hbr_graph::Action>> = first_units
         .iter()
@@ -179,7 +182,7 @@ fn a1_one_source_edit_reruns_exactly_the_owning_modules_compile_action() {
         "the first build runs both module actions"
     );
 
-    common::put(&root, "Sources/App/First.swift", "let first = 41\n");
+    exec::put(&root, "Sources/App/First.swift", "let first = 41\n");
     let second_actions: Vec<Arc<dyn hbr_graph::Action>> = units
         .iter()
         .map(|unit| {
@@ -278,7 +281,7 @@ fn a3_outputs_contain_no_checkout_root_substring() {
         .iter()
         .map(|unit| swiftc_action(&config, unit).expect("module unit plans"))
         .collect();
-    let ctx = common::exec_ctx(&root);
+    let ctx = exec::exec_ctx(&root);
     for action in &actions {
         let output = action.run(&ctx).expect("fake swiftc run succeeds");
         let product =
@@ -764,7 +767,7 @@ fn scope_run_payload_is_the_module_product_bundle() {
     let driver: Arc<dyn hbr_exec::ToolDriver> = Arc::new(swift_script(&root, &units));
     let config = common::config(&root, Arc::clone(&driver));
     let action = swiftc_action(&config, &units[0]).expect("module unit plans");
-    let ctx = common::exec_ctx(&root);
+    let ctx = exec::exec_ctx(&root);
     let output = action.run(&ctx).expect("fake swiftc run succeeds");
     let product = ModuleProduct::decode(&output.payload).expect("the payload decodes");
     assert_eq!(
@@ -789,7 +792,7 @@ fn scope_run_payload_is_the_module_product_bundle() {
 #[test]
 fn scope_failed_swiftc_runs_attach_parsed_diagnostics() {
     let root = common::scratch("fail-diag");
-    common::put(&root, "Sources/App/main.swift", "let x: Int = \"s\"\n");
+    exec::put(&root, "Sources/App/main.swift", "let x: Int = \"s\"\n");
     let script: Arc<dyn hbr_exec::ToolDriver> = Arc::new(FakeDriver::new(vec![ScriptStep::new(
         &["swiftc"],
         ToolResponse::plain(
@@ -804,7 +807,7 @@ fn scope_failed_swiftc_runs_attach_parsed_diagnostics() {
         &unit("App", &["Sources/App/main.swift"], BTreeMap::new()),
     )
     .expect("module unit plans");
-    let ctx = common::exec_ctx(&root);
+    let ctx = exec::exec_ctx(&root);
     let diagnostic = action
         .run(&ctx)
         .expect_err("non-zero exit fails the action");
@@ -823,9 +826,9 @@ fn scope_failed_swiftc_runs_attach_parsed_diagnostics() {
 #[test]
 fn wiring_swift_targets_lower_one_module_action() {
     let root = common::scratch("wiring");
-    common::put(&root, "Sources/App/First.swift", "let first = 1\n");
-    common::put(&root, "Sources/App/Second.swift", "let second = 2\n");
-    common::put(
+    exec::put(&root, "Sources/App/First.swift", "let first = 1\n");
+    exec::put(&root, "Sources/App/Second.swift", "let second = 2\n");
+    exec::put(
         &root,
         "Sources/App/legacy.c",
         "int legacy(void) { return 1; }\n",
