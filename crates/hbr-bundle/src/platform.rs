@@ -350,6 +350,13 @@ impl PlatformBundlePolicy {
     ///
     /// [`BundleError::DeviceFamilyInvalid`] when a ride-through setting
     /// is unparsable (surfaced from the constructor).
+    ///
+    /// # Panics
+    ///
+    /// Never for a plan built through the public constructors: the
+    /// Catalyst consult's mapped row is recorded by [`Self::new_catalyst`]
+    /// (HM-71 A3), so the `expect` below documents an invariant that the
+    /// constructors enforce rather than a reachable panic.
     #[must_use]
     pub fn plist_entries(&self) -> BTreeMap<String, PlistEntry> {
         let mut entries = BTreeMap::new();
