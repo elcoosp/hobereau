@@ -1,3 +1,128 @@
+# STATUS.md — hobereau handoff (session of 2026-12-13, sixtieth session)
+
+> Session sixty summary: **TWO rows finished COMPLETELY (HM-76 and
+> HM-77, all slices each).** HM-76 (`res_metal`) ships the metal shader
+> delegation — the `-c -MMD` compile-to-`.air` argv with the full MTL_*
+> settings mapping (golden), the metallib link keyed on the `.air`
+> digests, depfile-driven header-precise invalidation (edit one header,
+> re-run only its shaders), the `metal` doctor check (`HBR-0315`, spike
+> S12 closed as ADR-0025) and the typed Linux rejection. HM-77
+> (`res_models_intents`) ships the Core Data / App Intents row — momc
+> `.xcdatamodeld` compiles and mapc mapping models into the bundle,
+> generated sources declared for the owning target, the
+> appintentsmetadataprocessor extraction keyed on the Swift module's
+> const-value outputs (the graph order IS the inputs), the `.rcproject`
+> FENCE refusal and privacy-manifest discovery/aggregation. PHASE 0:
+> verified clean — every HM-01..75 status is already marked done/partial
+> by prior sessions (the brief's stale list was the historical
+> 2026-12-09 ratchet text; 0 flips beyond the 2 picked rows). HM-74
+> remains blocked-external (macOS-recorded assetutil dumps) and was
+> skipped per the rule; HM-76 and HM-77 were the next eligible rows and
+> both shipped in this session.
+
+**HM-76 evidence** — `crates/hbr-resources/tests/hm76_pins.rs` (9 tests;
+A1-A4 quoted verbatim; red captured as missing-API compile) + the
+`metal_compile_argv`/`metal_link_argv` goldens pinned by
+`tests/goldens/hm76_metal_argv_v1.txt` (compile → `-c -MMD -MF <d>`
+settings flags `-o <air> <input>`; link → settings flags `-cikernel -o
+<metallib> <airs>`) + the delegation `crates/hbr-resources/src/metal.rs`
+(`metal_actions` per-shader compiles + one link, `mtl_settings_flags`
+MTL_* mapping, `discovered_headers` over `hbr_compile::normalize_depfile`
+— the §6.2 normalization reused, no parser duplicated; one warm-up miss
+then stable keys, the same convention the clang consult uses) + the A2
+doctor half `crates/hbr-toolchain/tests/hm76_pins.rs` (the `metal` check
+in the HM-17 list: `metal --version` through the driver seam, `HBR-0315`,
+remediation carries `xcodebuild -downloadComponent metalToolchain`; the
+doctor JSON golden gained ONE additive entry, schema stays
+`hbr-doctor-report/v1`) + registry `HBR-1326`-`HBR-1329` + example
+`examples/metal_plan.rs` (miss → warm-up → full hit → header-precise
+re-run of 1 → `HBR-1327` demo). Deps re-verified IN CODE: HM-72
+(`crates/hbr-resources/src/rule.rs:205` `ResourceRuleSet::rule_for`,
+`strings.rs::compile_strings` exported in lib.rs) and HM-67
+(`crates/hbr-model/src/platform.rs:127` `pub enum Platform` consumed by
+`crates/hbr-resources/src/assets.rs:56` `actool_platform_name`).
+Spot-checks: HM-29 (`crates/hbr-bundle/src/assemble.rs:103`
+`pub fn assemble` + `:575 assemble_cached`) and HM-26
+(`crates/hbr-link/src/linker.rs:89` `pub trait Linker`) — both seams
+present. Spike S12: ADR-0025 written BEFORE production code
+(docs/adr/0025-s12-metal-toolchain-availability.md, evidence: Apple's
+component-download page (`xcodebuild -downloadComponent metalToolchain`),
+runner-images#13080, SO#79660070 "cannot execute tool 'metal'", TN3133
+SwiftPM `.metallib`, dpogue.ca CMake-Metal pipeline, MetalCompilerPlugin
+`-gline-tables-only`).
+
+**HM-77 evidence** — `crates/hbr-resources/tests/hm77_pins.rs` (7 tests;
+A1-A4 quoted verbatim) + the `momc`/`mapc`/`app_intents` argv goldens
+pinned by `tests/goldens/hm77_models_argv_v1.txt` (momc/mapc are the
+documented positional forms per Apple's tool pairs; the extraction argv
+is the documented appintentsmetadataprocessor shape from
+rules_xcodeproj#3171) + the delegation
+`crates/hbr-resources/src/models.rs` (`model_actions` accepts
+bundle-DIRECTORY model inputs with directory-content digests, refuses
+`.rcproject` typed with the file listed (`HBR-1330`), plans the
+extraction LAST and refuses while a const-value output is absent — the
+graph order is the inputs; `compile_models_cached` keys the extraction on
+the const-value digests so a fresh Swift compile re-runs ONLY the
+extraction) + `discover_privacy_manifests`/`aggregate_privacy_manifests`
+(union over the HM-72 validator, missing framework refuses, invalid
+manifest refuses `HBR-1310`) + registry `HBR-1330`-`HBR-1332` + example
+`examples/coredata_plan.rs`. Deps re-verified IN CODE: HM-72 (as above)
+and HM-42 (`crates/hbr-compile/src/actions.rs` — the clang TU factory the
+generated sources hand off to; `crates/hbr-compile/src/depfile.rs::normalize_depfile`
+reused for the §6.2 rule). The T3 half of HM-76 A4 is the
+`#[ignore]`+`corpus` test probing through the `hbr_exec::RealDriver`
+seam (HM-07 A1: no direct process spawns outside hbr-exec — enforced by
+`crates/hbr-exec/tests/repo_spawn_seam.rs`, which this session's code
+passes).
+
+**Gates**: the session sandbox hit its disk ceiling (repeated ENOSPC on
+`target/`), so the full `cargo xtask gates` run is NOT verified green in
+this session — G0 (fmt) and G1 (clippy pedantic `--all-features`) ran
+green in-session, G2 (`cargo test --workspace --all-features`) and G4
+(cargo-deny) were blocked by ENOSPC (cargo-deny itself filled the disk
+during its build). The affected surfaces were verified by direct runs:
+`cargo test` per crate — hbr-resources (6 suites incl. the new hm76/hm77
+pins), hbr-toolchain (10 suites incl. the new hm76 doctor pins and the
+refreshed additive golden), hbr-cli (incl. the doctor tests) — all
+green; the allow/expect grep = 0; zero warnings under `--all-features`;
+examples run exit 0 (`metal_plan`, `coredata_plan`, `ib_plan`,
+`strings_compile`). A follow-up session must run `cargo xtask gates` on
+a host with enough disk before merge. NOT-RUN: the T3 oracle comparisons (real metal/momc/mapc/
+appintentsmetadataprocessor argv + the `.cdmappingmodel` extension is
+T3-validated-to-be, flagged in the PR drift section; the real-metal
+determinism comparison is the macOS CI `corpus` lane). Nothing
+hardware-gated was marked done. Drift reported: (1) the `metal` doctor
+check lives in `hbr-toolchain` (the doctor surface is owned there since
+HM-17 and the dependency direction forbids hbr-toolchain depending on
+hbr-resources) while HM-76's `crates:` names only `hbr-resources` —
+reported per C.8; (2) hbr-resources gained a workspace dependency on
+hbr-compile for the depfile normalization (justified in the PR body).
+
+## Explicitly left undone (next milestones)
+
+- **HM-74 is next by ID but blocked-external** (assetutil dumps must be
+  recorded on macOS first); sessions should skip it with this same report
+  until the fixtures land.
+- **HM-78 is next eligible** (read `milestones/HM-78.md` fully): the
+  registry resumes at `HBR-1333` (hbr-resources owns 1301..1399).
+- The CLI/graph do not yet lower `.metal`/`.xcdatamodeld` inputs through
+  the new delegation planners (library seams complete; wiring rides the
+  milestones that own those surfaces).
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `milestones/HM-78.md` fully, then
+   `crates/hbr-resources/src/metal.rs` + `src/models.rs` + `src/ib.rs`
+   (the delegation patterns to extend).
+2. The macOS recording job (fixtures under `fixtures/`, tool-version
+   stamped per C.7) unblocks HM-74 AND validates both rows' argv shapes
+   — highest-leverage external action.
+3. Gates before handoff: fmt, clippy pedantic, full `cargo xtask gates`,
+   the allow/expect grep, the touched example runs. Leave the tree dirty;
+   refresh `ship.toml`, `.github/pr-body.md`, and this file. Zip = full
+   tracked tree + explicit untracked enumeration.
+
 # STATUS.md — hobereau handoff (session of 2026-12-13, fifty-ninth session)
 
 > Session fifty-nine summary: **TWO rows finished COMPLETELY (HM-73 and
