@@ -18,7 +18,7 @@
 //! contracts: the zeroize drop contract, the A3 refusal with its fix and
 //! the A4 keying projection.
 
-use hbr_model::{CredentialSource, ModelError, Secret, SigningCredential, read_credential_file};
+use hbr_model::{CredentialSource, Secret, SigningCredential, read_credential_file};
 
 /// The value every fixture credential carries.
 const SECRET_VALUE: &str = "hunter2-signing-key-material";
