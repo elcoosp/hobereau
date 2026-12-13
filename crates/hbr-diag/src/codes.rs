@@ -1542,6 +1542,62 @@ pub const RESOURCES_RESOURCE_MODELS_TOOL_RUN_FAILED: u16 = 1332;
 pub const RESOURCES_RESOURCE_MODELS_TOOL_RUN_FAILED_MESSAGE: &str =
     "models tool run failed: {detail}";
 
+/// `HBR-1404` message template.
+pub const SIGN_SIGNING_IDENTITY_UNREADABLE: u16 = 1404;
+/// The message template of `HBR-1404` from the registry.
+pub const SIGN_SIGNING_IDENTITY_UNREADABLE_MESSAGE: &str =
+    "signing identity is unreadable: {detail}";
+
+/// `HBR-1405` message template.
+pub const SIGN_SIGNING_IDENTITY_KEY_UNSUPPORTED: u16 = 1405;
+/// The message template of `HBR-1405` from the registry.
+pub const SIGN_SIGNING_IDENTITY_KEY_UNSUPPORTED_MESSAGE: &str =
+    "signing identity key algorithm is unsupported: {detail}";
+
+/// `HBR-1406` message template.
+pub const SIGN_CMS_MALFORMED: u16 = 1406;
+/// The message template of `HBR-1406` from the registry.
+pub const SIGN_CMS_MALFORMED_MESSAGE: &str = "the CMS signature blob is malformed: {detail}";
+
+/// `HBR-1407` message template.
+pub const SIGN_CMS_SIGNATURE_INVALID: u16 = 1407;
+/// The message template of `HBR-1407` from the registry.
+pub const SIGN_CMS_SIGNATURE_INVALID_MESSAGE: &str = "the CMS signature does not verify: {detail}";
+
+/// `HBR-1408` message template.
+pub const SIGN_CMS_CHAIN_UNVERIFIED: u16 = 1408;
+/// The message template of `HBR-1408` from the registry.
+pub const SIGN_CMS_CHAIN_UNVERIFIED_MESSAGE: &str =
+    "the CMS certificate chain does not verify: {detail}";
+
+/// `HBR-1409` message template.
+pub const SIGN_CERTIFICATE_EXPIRED: u16 = 1409;
+/// The message template of `HBR-1409` from the registry.
+pub const SIGN_CERTIFICATE_EXPIRED_MESSAGE: &str = "certificate expired or not yet valid: {detail}";
+
+/// `HBR-1410` message template.
+pub const SIGN_TIMESTAMP_UNREACHABLE: u16 = 1410;
+/// The message template of `HBR-1410` from the registry.
+pub const SIGN_TIMESTAMP_UNREACHABLE_MESSAGE: &str =
+    "the timestamp authority is unreachable: {detail}";
+
+/// `HBR-1411` message template.
+pub const SIGN_TIMESTAMP_REFUSED: u16 = 1411;
+/// The message template of `HBR-1411` from the registry.
+pub const SIGN_TIMESTAMP_REFUSED_MESSAGE: &str =
+    "the timestamp authority refused the request: {detail}";
+
+/// `HBR-1412` message template.
+pub const SIGN_DESIGNATED_REQUIREMENT_INVALID: u16 = 1412;
+/// The message template of `HBR-1412` from the registry.
+pub const SIGN_DESIGNATED_REQUIREMENT_INVALID_MESSAGE: &str =
+    "the designated requirement is invalid: {detail}";
+
+/// `HBR-1413` message template.
+pub const SIGN_ENTITLEMENTS_INVALID: u16 = 1413;
+/// The message template of `HBR-1413` from the registry.
+pub const SIGN_ENTITLEMENTS_INVALID_MESSAGE: &str = "the entitlements payload is invalid: {detail}";
+
 /// `HBR-1801` message template.
 pub const DAEMON_DAEMON_PROTOCOL_MISMATCH: u16 = 1801;
 /// The message template of `HBR-1801` from the registry.
