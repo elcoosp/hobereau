@@ -146,6 +146,7 @@ fn compile_config(root: &Path, driver: &Arc<FakeDriver>) -> CompileConfig {
         min_os: "13.0".to_owned(),
         destination: None,
         arch: None,
+        build_dir_prefix: None,
     }
 }
 
