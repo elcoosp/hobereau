@@ -31,6 +31,10 @@ pub(crate) mod codes {
     /// `HBR-0315`: the Metal toolchain component is not installed (HM-76
     /// spike S12 / ADR-0025).
     pub const METAL_TOOLCHAIN: u16 = 315;
+    /// `HBR-0316`: the macOS `security` CLI is unavailable, so Keychain
+    /// credential sources cannot resolve (HM-79; the doctor `secrets`
+    /// check).
+    pub const KEYCHAIN_CLI: u16 = 316;
 }
 
 /// Errors raised by `hbr-toolchain` operations. Every variant maps to a
@@ -123,6 +127,14 @@ pub enum ToolchainError {
     #[error("the Metal toolchain component is not installed: {detail}")]
     MetalToolchain {
         /// The scripted `metal --version` probe's failure detail.
+        detail: String,
+    },
+    /// The macOS `security` CLI is unavailable (HM-79): Keychain
+    /// credential sources cannot resolve; the file and env sources are
+    /// unaffected.
+    #[error("the macOS security CLI is unavailable: {detail}")]
+    KeychainCli {
+        /// The scripted `security --version` probe's failure detail.
         detail: String,
     },
 }
@@ -260,6 +272,14 @@ impl ToolchainError {
                  -downloadComponent metalToolchain (Xcode Settings > Components installs the \
                  same package), then rerun hobereau doctor",
                 format!("the Metal toolchain component is not installed: {detail}"),
+                vec![("detail", detail.clone())],
+            ),
+            ToolchainError::KeychainCli { detail } => (
+                codes::KEYCHAIN_CLI,
+                "use file or env credential sources on this host (the file source enforces \
+                 mode 0600); keychain sources resolve only where the macOS security CLI \
+                 is present, then rerun hobereau doctor",
+                format!("the macOS security CLI is unavailable: {detail}"),
                 vec![("detail", detail.clone())],
             ),
             _ => return None,
