@@ -15,6 +15,7 @@ members = [
   "crates/hbr-compile",
   "crates/hbr-link",
   "crates/hbr-bundle",
+  "crates/hbr-resources",
   "crates/hbr-sign",
   "crates/hbr-trust",
   "crates/hbr-import",
