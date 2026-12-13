@@ -1,0 +1,16 @@
+locales: de, en, ru
+== de.lproj/Catalog.strings (blake3 1edb2738841c9d87029404591d03b536af785e9973c360506a7feb5c4e81ff27)
+  app.title = "Hobereau"
+  needs.review = "Änderungen speichern?"
+  run.on~iphone = "Auf dem iPhone ausführen"
+  run.on~mac = "Auf dem Mac ausführen"
+== en.lproj/Catalog.strings (blake3 a5eaed3597c9744a288d942a70cf94f05cf74ea2000f6fcb873768ab17e271e1)
+  app.title = "Hobereau"
+  needs.review = "Save changes?"
+  run.on~iphone = "Run on iPhone"
+  run.on~mac = "Run on Mac"
+  source.only = "internal id"
+== en.lproj/Catalog.stringsdict (blake3 204bcb6eaa6d6db96b26a2530d64e29185881c35ee7ac968801e2abc94f320fd)
+  cart.items = {NSStringLocalizedFormatKey: "%#@cart.items@", cart.items: {NSStringFormatSpecTypeKey: "NSStringPluralRuleType", NSStringFormatValueTypeKey: "lld", one: "%lld item", other: "%lld items"}}
+== ru.lproj/Catalog.stringsdict (blake3 7c42f2e39fbcb4a3ef23d29b5beda4cecbb287b06dc86d6e6ca4e45cf34c14f3)
+  cart.items = {NSStringLocalizedFormatKey: "%#@cart.items@", cart.items: {NSStringFormatSpecTypeKey: "NSStringPluralRuleType", NSStringFormatValueTypeKey: "lld", few: "%lld позиции", many: "%lld позиций", one: "%lld позиция", other: "%lld позиции"}}
