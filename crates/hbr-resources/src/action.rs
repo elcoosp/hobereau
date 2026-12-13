@@ -17,6 +17,7 @@ use std::str::FromStr;
 
 use hbr_cas::{ActionCache, ActionKey, Digest, Domain, KeyBuilder, ManifestEntry, OutputManifest};
 use hbr_fs::PathToken;
+use hbr_toolchain::ToolDriver;
 
 use crate::catalog::compile_catalog;
 use crate::error::{ResourceError, ResourceResult};
@@ -155,7 +156,8 @@ pub struct CachedResources {
 /// Compiles the inputs through the rule registry into `out_dir` (A4:
 /// native engines only, in-process). The output token of a single-output
 /// rule is `<input>.<output-name>`; a catalog rule emits its per-locale
-/// layout under the input's directory.
+/// layout under the input's directory. A tool-engine rule refuses typed
+/// (no driver is supplied, so nothing spawns — A4).
 ///
 /// # Errors
 ///
@@ -170,6 +172,67 @@ pub fn compile_resources(
     inputs: &[String],
     out_dir: &Path,
 ) -> ResourceResult<ResourceOutput> {
+    compile_resources_inner(&Delegation::None, rules, root, inputs, out_dir)
+}
+
+/// Compiles the inputs through the rule registry with the HM-73
+/// delegation available (HM-73: the actool wrapper slots into this
+/// dispatch): a tool-engine rule naming `actool` compiles through the
+/// [`crate::assets::compile_asset_catalog`] wrapper (the catalog tree
+/// lands in the same `out_dir` tree), every other tool still refuses
+/// typed (`HBR-1315` — this row wires actool only). Native engines run
+/// exactly as in [`compile_resources`].
+///
+/// # Errors
+///
+/// [`compile_resources`]'s errors, plus the delegation wrapper's own
+/// (`HBR-1317`…`HBR-1321`) on the actool arm.
+pub fn compile_resources_with_driver(
+    rules: &ResourceRuleSet,
+    root: &Path,
+    inputs: &[String],
+    out_dir: &Path,
+    driver: &dyn ToolDriver,
+    options: &crate::assets::AssetsCompileOptions,
+    raw_env: &BTreeMap<String, String>,
+) -> ResourceResult<ResourceOutput> {
+    compile_resources_inner(
+        &Delegation::Assets {
+            driver,
+            options,
+            raw_env,
+        },
+        rules,
+        root,
+        inputs,
+        out_dir,
+    )
+}
+
+/// The delegation availability of one consult: the plain native consult
+/// ([`compile_resources`]) has none, the HM-73 consult carries the driver
+/// plus the actool options and the raw env the §6 scrub starts from.
+enum Delegation<'a> {
+    /// No delegation: tool rules refuse typed.
+    None,
+    /// The actool delegation is wired.
+    Assets {
+        driver: &'a dyn ToolDriver,
+        options: &'a crate::assets::AssetsCompileOptions,
+        raw_env: &'a BTreeMap<String, String>,
+    },
+}
+
+/// The shared compile loop: one input at a time, native engines in
+/// process (bytes read only here — a delegated input may be a directory,
+/// never read), tool rules per the delegation.
+fn compile_resources_inner(
+    delegation: &Delegation<'_>,
+    rules: &ResourceRuleSet,
+    root: &Path,
+    inputs: &[String],
+    out_dir: &Path,
+) -> ResourceResult<ResourceOutput> {
     let mut written: Vec<String> = Vec::new();
     for token in inputs {
         let path = PathToken::new(token).map_err(|error| ResourceError::InputMissing {
@@ -177,16 +240,6 @@ pub fn compile_resources(
             detail: error.to_string(),
         })?;
         let full = root.join(path.as_path());
-        let bytes = std::fs::read(&full).map_err(|error| ResourceError::InputMissing {
-            path: token.clone(),
-            detail: error.to_string(),
-        })?;
-        let source = std::str::from_utf8(&bytes)
-            .map_err(|error| ResourceError::PlistInvalid {
-                path: token.clone(),
-                detail: format!("the input is not UTF-8: {error}"),
-            })?
-            .to_owned();
         let rule = rules
             .rule_for(token)
             .ok_or_else(|| ResourceError::RuleInvalid {
@@ -194,66 +247,58 @@ pub fn compile_resources(
                 detail: "no rule matches this input".to_owned(),
             })?;
         match &rule.engine {
-            Engine::Tool(tool) => {
-                return Err(ResourceError::EngineUnsupported {
-                    engine: tool.tool.clone(),
-                    detail: format!(
-                        "the rule for {token} delegates to a tool; native compilation \
-                         refuses until the delegation milestone wires it"
-                    ),
-                });
-            }
-            Engine::Native(engine) => match engine {
-                crate::rule::NativeEngine::Catalog => {
-                    let output = compile_catalog(
-                        &source,
-                        &full,
-                        &crate::catalog::CatalogCompileOptions::default(),
+            Engine::Tool(tool) => match delegation {
+                Delegation::None => {
+                    return Err(ResourceError::EngineUnsupported {
+                        engine: tool.tool.clone(),
+                        detail: format!(
+                            "the rule for {token} delegates to a tool; native compilation \
+                             refuses until the delegation milestone wires it"
+                        ),
+                    });
+                }
+                Delegation::Assets {
+                    driver,
+                    options,
+                    raw_env,
+                } if tool.tool == crate::assets::ACTOOL_TOOL => {
+                    let compiled = crate::assets::compile_asset_catalog(
+                        *driver, root, token, out_dir, options, raw_env,
                     )?;
-                    // The catalog's per-locale layout lands under the
-                    // input's own directory, mirrored inside `out_dir`.
-                    let parent = Path::new(token).parent().unwrap_or(Path::new(""));
-                    let parent_prefix = parent.display().to_string();
-                    for (relative, compiled) in output.files {
-                        let target = if parent_prefix.is_empty() {
-                            out_dir.join(&relative)
-                        } else {
-                            out_dir.join(&parent_prefix).join(&relative)
-                        };
-                        write_output(&target, &compiled)?;
-                        written.push(if parent_prefix.is_empty() {
-                            relative
-                        } else {
-                            format!("{parent_prefix}/{relative}")
-                        });
-                    }
+                    written.extend(compiled.files);
                 }
-                crate::rule::NativeEngine::Plist => {
-                    let compiled = compile_plist(&source, &full)?;
-                    let name = format!("{token}.{}", plan_suffix(&rule.outputs));
-                    write_output(&out_dir.join(&name), &compiled)?;
-                    written.push(name);
-                }
-                crate::rule::NativeEngine::Strings => {
-                    let compiled = compile_strings(&source, &full)?;
-                    let name = format!("{token}.{}", plan_suffix(&rule.outputs));
-                    write_output(&out_dir.join(&name), &compiled)?;
-                    written.push(name);
-                }
-                crate::rule::NativeEngine::Stringsdict => {
-                    let compiled = compile_stringsdict(&source, &full)?;
-                    let name = format!("{token}.{}", plan_suffix(&rule.outputs));
-                    write_output(&out_dir.join(&name), &compiled)?;
-                    written.push(name);
-                }
-                crate::rule::NativeEngine::Privacy => {
-                    let report = validate_xcprivacy(&source, &full)?;
-                    let rendered = render_report(&report);
-                    let name = format!("{token}.{}", plan_suffix(&rule.outputs));
-                    write_output(&out_dir.join(&name), rendered.as_bytes())?;
-                    written.push(name);
+                Delegation::Assets { .. } => {
+                    return Err(ResourceError::EngineUnsupported {
+                        engine: tool.tool.clone(),
+                        detail: format!(
+                            "the rule for {token} delegates to {tool_name}; this row \
+                             wires the actool delegation only",
+                            tool_name = tool.tool
+                        ),
+                    });
                 }
             },
+            Engine::Native(engine) => {
+                let bytes = std::fs::read(&full).map_err(|error| ResourceError::InputMissing {
+                    path: token.clone(),
+                    detail: error.to_string(),
+                })?;
+                let source = std::str::from_utf8(&bytes)
+                    .map_err(|error| ResourceError::PlistInvalid {
+                        path: token.clone(),
+                        detail: format!("the input is not UTF-8: {error}"),
+                    })?
+                    .to_owned();
+                compile_native_input(
+                    engine,
+                    &source,
+                    token,
+                    &full,
+                    out_dir,
+                    &plan_suffix(&rule.outputs),
+                    &mut written,
+                )?;
+            }
         }
     }
     written.sort();
@@ -263,6 +308,80 @@ pub fn compile_resources(
         files: written,
         tree_digest: manifest.tree_digest(),
     })
+}
+
+/// Compiles one native-engine input in process (A4): the engine's own
+/// compiler runs over the input bytes and its output lands in the shared
+/// tree (a single-output rule appends the suffix to the token; a catalog
+/// rule emits its per-locale layout under the input's directory).
+///
+/// # Errors
+///
+/// [`ResourceError::InputMissing`] when the bytes are unreadable (the
+/// caller already read them, so only the engine internals remain);
+/// the engines' own refusals on malformed inputs;
+/// [`ResourceError::OutputWriteFailed`] when a write fails.
+fn compile_native_input(
+    engine: &crate::rule::NativeEngine,
+    source: &str,
+    token: &str,
+    full: &Path,
+    out_dir: &Path,
+    output_suffix: &str,
+    written: &mut Vec<String>,
+) -> ResourceResult<()> {
+    match engine {
+        crate::rule::NativeEngine::Catalog => {
+            let output = compile_catalog(
+                source,
+                full,
+                &crate::catalog::CatalogCompileOptions::default(),
+            )?;
+            // The catalog's per-locale layout lands under the input's own
+            // directory, mirrored inside `out_dir`.
+            let parent = Path::new(token).parent().unwrap_or(Path::new(""));
+            let parent_prefix = parent.display().to_string();
+            for (relative, compiled) in output.files {
+                let target = if parent_prefix.is_empty() {
+                    out_dir.join(&relative)
+                } else {
+                    out_dir.join(&parent_prefix).join(&relative)
+                };
+                write_output(&target, &compiled)?;
+                written.push(if parent_prefix.is_empty() {
+                    relative
+                } else {
+                    format!("{parent_prefix}/{relative}")
+                });
+            }
+        }
+        crate::rule::NativeEngine::Plist => {
+            let compiled = compile_plist(source, full)?;
+            let name = format!("{token}.{output_suffix}");
+            write_output(&out_dir.join(&name), &compiled)?;
+            written.push(name);
+        }
+        crate::rule::NativeEngine::Strings => {
+            let compiled = compile_strings(source, full)?;
+            let name = format!("{token}.{output_suffix}");
+            write_output(&out_dir.join(&name), &compiled)?;
+            written.push(name);
+        }
+        crate::rule::NativeEngine::Stringsdict => {
+            let compiled = compile_stringsdict(source, full)?;
+            let name = format!("{token}.{output_suffix}");
+            write_output(&out_dir.join(&name), &compiled)?;
+            written.push(name);
+        }
+        crate::rule::NativeEngine::Privacy => {
+            let report = validate_xcprivacy(source, full)?;
+            let rendered = render_report(&report);
+            let name = format!("{token}.{output_suffix}");
+            write_output(&out_dir.join(&name), rendered.as_bytes())?;
+            written.push(name);
+        }
+    }
+    Ok(())
 }
 
 /// The single-output rule's output suffix (the first declared output).
@@ -326,7 +445,7 @@ fn render_report(report: &crate::privacy::PrivacyReport) -> String {
 /// Walks the output tree (sorted) and builds its manifest, optionally
 /// storing every file as a content blob (the miss path does; the replay
 /// path already materialized the bytes).
-fn tree_manifest(
+pub(crate) fn tree_manifest(
     out_dir: &Path,
     store: Option<&hbr_cas::CasStore>,
 ) -> ResourceResult<OutputManifest> {
@@ -371,7 +490,7 @@ fn tree_manifest(
 }
 
 /// The relative tokens of a recursive walk (unsorted).
-fn walk_all(root: &Path) -> ResourceResult<Vec<String>> {
+pub(crate) fn walk_all(root: &Path) -> ResourceResult<Vec<String>> {
     let mut tokens = Vec::new();
     let mut stack = vec![String::new()];
     while let Some(prefix) = stack.pop() {
@@ -416,7 +535,7 @@ fn walk_all(root: &Path) -> ResourceResult<Vec<String>> {
 /// The unix mode of one entry (0755 directories, source modes for
 /// files).
 #[cfg(unix)]
-fn entry_mode(metadata: &std::fs::Metadata) -> u32 {
+pub(crate) fn entry_mode(metadata: &std::fs::Metadata) -> u32 {
     use std::os::unix::fs::PermissionsExt;
     metadata.permissions().mode() & 0o777
 }
