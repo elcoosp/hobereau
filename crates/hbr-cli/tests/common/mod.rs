@@ -133,5 +133,9 @@ pub fn driver(ld: &Path) -> Arc<FakeDriver> {
             &["metal", "--version"],
             ToolResponse::plain(0, b"metal toolchain 26.0\n".to_vec(), Vec::new()),
         ),
+        ScriptStep::new(
+            &["security", "--version"],
+            ToolResponse::plain(0, b"security 5.9\n".to_vec(), Vec::new()),
+        ),
     ]))
 }
