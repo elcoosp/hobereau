@@ -1,5 +1,5 @@
 {
-  "blob_sha256": "919e54554313258834a65cac0c6ca192e971d7dea8485ef1ec5902eae7b8de85",
+  "blob_sha256": "424f8d5d1403fffd50eb1d92decfaa3c55070edd806752bc8026cc1103a0cdb4",
   "code_directory": {
     "code_limit": 197,
     "code_slot_count": 1,
@@ -29,9 +29,9 @@
   "code_slots": 1,
   "identifier": "dev.elcoosp.hello",
   "slots": [
-    65536,
-    65538,
-    65541
+    0,
+    2,
+    65536
   ],
   "special_slots": 3
 }
