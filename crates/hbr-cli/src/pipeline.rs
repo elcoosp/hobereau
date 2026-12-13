@@ -1697,6 +1697,7 @@ fn bundle_key_input(
         resource_bundles,
         info_plist_digest,
         companion: None,
+        embeds: Vec::new(),
         product: target.product.to_string(),
         platform: plan.platform.clone(),
         min_os: plan.min_os.clone(),
