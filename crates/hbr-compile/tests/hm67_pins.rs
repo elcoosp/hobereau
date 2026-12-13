@@ -353,12 +353,25 @@ fn backdeploy_swift_libraries_follow_the_os_tables() {
 /// The compile+link+bundle fixture build for one destination: compile
 /// actions run through the §5.4 driver, the link runs through the REAL
 /// [`hbr_link::LinkSession`] seam (the fake ld answers), the bundle
-/// assembles. Returns (bundle digest, tree listing).
-#[allow(clippy::too_many_lines)]
+/// assembles. Returns (bundle digest, tree listing). The phases live in
+/// [`compile_fixture`], [`link_fixture`] and [`bundle_fixture`].
 fn build_fixture(root: &Path, destination: Destination, target: &Target) -> (String, Vec<String>) {
-    let platform_name = linker_platform_name(destination);
-    let driver = build_driver(destination.platform.as_str(), &["swiftc", "/fake/ld"]);
-    let config = config(root, Arc::clone(&driver) as Arc<dyn ToolDriver>)
+    let driver: Arc<dyn ToolDriver> =
+        build_driver(destination.platform.as_str(), &["swiftc", "/fake/ld"]);
+    let plan = compile_fixture(root, destination, target, &driver);
+    link_fixture(root, destination, target, &driver, &plan);
+    bundle_fixture(root, destination, target)
+}
+
+/// The compile phase of the fixture: the plan's actions run green through
+/// the scheduler over the fake driver (§5.4).
+fn compile_fixture(
+    root: &Path,
+    destination: Destination,
+    target: &Target,
+    driver: &Arc<dyn ToolDriver>,
+) -> hbr_compile::TargetCompilePlan {
+    let config = config(root, Arc::clone(driver))
         .destination(Some(destination))
         .arch(Some(destination.archs()[0]))
         .platform(destination.platform.as_str().to_owned())
@@ -391,7 +404,7 @@ fn build_fixture(root: &Path, destination: Destination, target: &Target) -> (Str
                 build_id,
                 &root.join("build/tmp"),
             )
-            .with_driver(Arc::clone(&driver) as Arc<dyn ToolDriver>)
+            .with_driver(Arc::clone(driver))
             .run(),
         )
         .expect("the fixture build runs");
@@ -400,7 +413,19 @@ fn build_fixture(root: &Path, destination: Destination, target: &Target) -> (Str
         "the compile actions run green: {:?}",
         report.diagnostics
     );
+    plan
+}
 
+/// The link phase of the fixture: the compiled objects link through the
+/// REAL [`hbr_link::LinkSession`] seam (the fake ld answers).
+fn link_fixture(
+    root: &Path,
+    destination: Destination,
+    target: &Target,
+    driver: &Arc<dyn ToolDriver>,
+    plan: &hbr_compile::TargetCompilePlan,
+) {
+    let platform_name = linker_platform_name(destination);
     // The link stage: the compiled objects link through the REAL link
     // session seam (the fake ld answers the invocation).
     let objects: Vec<hbr_link::LinkInput> = plan
@@ -455,7 +480,7 @@ fn build_fixture(root: &Path, destination: Destination, target: &Target) -> (Str
         ld64: hbr_link::Ld64Linker::new(
             PathBuf::from("/fake/ld"),
             root.to_path_buf(),
-            Arc::clone(&driver) as Arc<dyn ToolDriver>,
+            Arc::clone(driver),
         ),
         peregrine: None,
         journal: &link_journal,
@@ -470,7 +495,11 @@ fn build_fixture(root: &Path, destination: Destination, target: &Target) -> (Str
     let _output = session
         .link(hbr_link::BackendConfig::Ld64, &request, &fixtures)
         .expect("the link runs through the fake driver");
+}
 
+/// The bundle phase of the fixture: the flat layout with the destination
+/// policy. Returns (bundle digest, tree listing).
+fn bundle_fixture(root: &Path, destination: Destination, target: &Target) -> (String, Vec<String>) {
     // The bundle stage: the flat layout with the destination policy.
     let bundle_plan =
         BundlePlan::for_destination(target, destination, "build/bin/HelloApp", root, None)
