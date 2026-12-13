@@ -1,0 +1,15 @@
+{
+  "code_slots": 2,
+  "dataoff": 4121,
+  "datasize": 336,
+  "identifier": "dev.elcoosp.hello",
+  "linkedit": {
+    "fileoff": 4096,
+    "filesize": 361,
+    "vmsize": 16384
+  },
+  "mechanism": "ReAppended",
+  "ncmds": 3,
+  "sizeofcmds": 160,
+  "special_slots": 3
+}
