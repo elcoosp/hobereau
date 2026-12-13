@@ -28,22 +28,41 @@ const MODULE_OUT_PREFIX: &str = "build";
 /// collide and the layout is a pure function of the source list.
 #[must_use]
 pub fn output_file_map(module_name: &str, sources: &[String], interface: Option<&str>) -> String {
+    output_file_map_in(
+        &format!("{MODULE_OUT_PREFIX}/{module_name}"),
+        sources,
+        interface
+            .map(|module| format!("{MODULE_OUT_PREFIX}/{module}"))
+            .as_deref(),
+    )
+}
+
+/// The prefix-aware output-file map (HM-71 A2): the same per-source paths
+/// as [`output_file_map`] under `module_dir` (the planner's
+/// `build/<platform>/<module>`), the primary source's `.swiftmodule`
+/// under `interface_module_dir` when present — the per-platform plans
+/// render per-platform maps without blending with the legacy layout.
+#[must_use]
+pub fn output_file_map_in(
+    module_dir: &str,
+    sources: &[String],
+    interface_module_dir: Option<&str>,
+) -> String {
     let mut map = BTreeMap::new();
     let primary = sources.iter().min();
     for source in sources {
         let stem = source.trim_end_matches(".swift");
         let mut entry = json!({
-            "object": format!("{MODULE_OUT_PREFIX}/{module_name}/{stem}.o"),
-            "swiftdeps": format!("{MODULE_OUT_PREFIX}/{module_name}/{stem}.swiftdeps"),
-            "dependencies": format!("{MODULE_OUT_PREFIX}/{module_name}/{stem}.d"),
-            "diagnostics": format!("{MODULE_OUT_PREFIX}/{module_name}/{stem}.dia"),
+            "object": format!("{module_dir}/{stem}.o"),
+            "swiftdeps": format!("{module_dir}/{stem}.swiftdeps"),
+            "dependencies": format!("{module_dir}/{stem}.d"),
+            "diagnostics": format!("{module_dir}/{stem}.dia"),
         });
         if Some(source) == primary
-            && let Some(interface_module) = interface
+            && let Some(interface_dir) = interface_module_dir
         {
-            entry["swiftmodule"] = json!(format!(
-                "{MODULE_OUT_PREFIX}/{interface_module}/{interface_module}.swiftmodule"
-            ));
+            let interface_module = interface_dir.rsplit('/').next().unwrap_or(interface_dir);
+            entry["swiftmodule"] = json!(format!("{interface_dir}/{interface_module}.swiftmodule"));
         }
         map.insert(source.clone(), entry);
     }
