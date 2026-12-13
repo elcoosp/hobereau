@@ -1,0 +1,36 @@
+compile storyboard:
+   0 ibtool
+   1 --errors
+   2 --warnings
+   3 --notices
+   4 --output-format
+   5 xml1
+   6 --output-partial-info-plist
+   7 build/resources/IBTool_generated_info.plist
+   8 --import
+   9 Resources/en.lproj/Main.strings
+  10 --compile
+  11 build/resources/.ib/Resources/Base.lproj/Main.storyboardc
+  12 Resources/Base.lproj/Main.storyboard
+link storyboard:
+   0 ibtool
+   1 --errors
+   2 --warnings
+   3 --notices
+   4 --output-format
+   5 xml1
+   6 --link
+   7 build/resources
+   8 .ib/Resources/Base.lproj/Main.storyboardc
+compile xib:
+   0 ibtool
+   1 --errors
+   2 --warnings
+   3 --notices
+   4 --output-format
+   5 xml1
+   6 --output-partial-info-plist
+   7 build/resources/IBTool_generated_info.plist
+   8 --compile
+   9 build/resources/Resources/View.nib
+  10 Resources/View.xib
