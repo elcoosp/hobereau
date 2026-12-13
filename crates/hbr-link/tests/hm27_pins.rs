@@ -81,6 +81,8 @@ fn request() -> LinkRequest {
         flags: LinkFlags::parse(&["-dead_strip".to_owned()]).expect("known flag"),
         platform_flags: Vec::new(),
         mergeable_libraries: false,
+        bundle_loader: None,
+        sectcreate_plist: None,
     }
 }
 
