@@ -2017,6 +2017,81 @@ crate = "hbr-resources"
 message = "models tool run failed: {detail}"
 remediation = "check that the tool resolves on the host and that the model source compiles; the consult is retried only after the model, its const-value inputs or the tool fingerprint changes"
 
+# HM-80 (hbr-sign II): the identity-signing surface. The 14xx block was
+# reserved at HM-78 (1401 page-hash mismatch, 1402 special-slot mismatch,
+# 1403 Mach-O signature edit failure live in code as constant codes);
+# HM-80 continues the allocation at 1404. Append-only: nothing renumbered
+# or reused.
+[[diag]]
+code = "HBR-1404"
+name = "signing_identity_unreadable"
+crate = "hbr-sign"
+message = "signing identity is unreadable: {detail}"
+remediation = "check the PKCS#12 container or PEM chain and the password; the container must decode as PFX (RFC 7292) with a PBES2-protected key bag, or the PEM must carry a PKCS#8 key and certificate chain"
+
+[[diag]]
+code = "HBR-1405"
+name = "signing_identity_key_unsupported"
+crate = "hbr-sign"
+message = "signing identity key algorithm is unsupported: {detail}"
+remediation = "the identity key must be an ECDSA P-256 key (OID 1.2.840.10045.2.1 with the prime256v1 curve) or an RSA key (OID 1.2.840.113549.1.1.1); re-encode the PKCS#12 or PEM with a supported algorithm"
+
+[[diag]]
+code = "HBR-1406"
+name = "cms_malformed"
+crate = "hbr-sign"
+message = "the CMS signature blob is malformed: {detail}"
+remediation = "the signature slot must carry a BlobWrapper over a detached CMS SignedData (RFC 5652) with a signerInfos entry; re-seal the image"
+
+[[diag]]
+code = "HBR-1407"
+name = "cms_signature_invalid"
+crate = "hbr-sign"
+message = "the CMS signature does not verify: {detail}"
+remediation = "the signed attributes must be signed by the signer certificate's public key with the named signature algorithm; the seal was mutated or the identity does not match, re-seal"
+
+[[diag]]
+code = "HBR-1408"
+name = "cms_chain_unverified"
+crate = "hbr-sign"
+message = "the CMS certificate chain does not verify: {detail}"
+remediation = "the CMS must embed the full chain and each certificate must be signed by its issuer; append the issuer certificates to the identity or the container"
+
+[[diag]]
+code = "HBR-1409"
+name = "certificate_expired"
+crate = "hbr-sign"
+message = "certificate expired or not yet valid: {detail}"
+remediation = "renew the signing certificate; the verification still reports the cryptographic checks, the expiry is a warning, never a silent pass"
+
+[[diag]]
+code = "HBR-1410"
+name = "timestamp_unreachable"
+crate = "hbr-sign"
+message = "the timestamp authority is unreachable: {detail}"
+remediation = "the RFC 3161 timestamp request is explicit network I/O; check the authority URL and connectivity, or sign without a timestamp"
+
+[[diag]]
+code = "HBR-1411"
+name = "timestamp_refused"
+crate = "hbr-sign"
+message = "the timestamp authority refused the request: {detail}"
+remediation = "the authority returned a non-granted PKIStatus; check the request nonce, policy and certificate requirement against the authority's policy"
+
+[[diag]]
+code = "HBR-1412"
+name = "designated_requirement_invalid"
+crate = "hbr-sign"
+message = "the designated requirement is invalid: {detail}"
+remediation = "the requirement program must compile to the codesign opcode set (RFC-mirrored codesign requirement syntax); check the template fields (team identifier, bundle identifier, anchor)"
+
+[[diag]]
+code = "HBR-1413"
+name = "entitlements_invalid"
+crate = "hbr-sign"
+message = "the entitlements payload is invalid: {detail}"
+remediation = "the XML entitlements must parse as a plist dictionary of string, bool, integer or array-of-strings values before the DER form is derived; fix the payload and re-seal"
+
 # HM-56 (hbr-daemon): the resident process protocol and lifecycle. The
 # block starts the crate's HBR-18xx range (A.5: hbr-daemon <- diag, graph,
 # model, events). Append-only: nothing renumbered or reused.
