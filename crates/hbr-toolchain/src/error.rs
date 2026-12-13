@@ -28,6 +28,9 @@ pub(crate) mod codes {
     /// `HBR-0314`: `SDKROOT=auto` resolved no SDK for the requested
     /// platform (HM-66).
     pub const SDK_UNRESOLVED: u16 = 314;
+    /// `HBR-0315`: the Metal toolchain component is not installed (HM-76
+    /// spike S12 / ADR-0025).
+    pub const METAL_TOOLCHAIN: u16 = 315;
 }
 
 /// Errors raised by `hbr-toolchain` operations. Every variant maps to a
@@ -113,7 +116,20 @@ pub enum ToolchainError {
         /// The developer dir that was searched.
         developer_dir: PathBuf,
     },
+    /// The Metal toolchain component is not installed (HM-76 spike S12 /
+    /// ADR-0025): since Xcode 26 the `metal` tool ships as a separately
+    /// downloadable component, and a missing one is a doctor failure with
+    /// the documented fix command, never a crash.
+    #[error("the Metal toolchain component is not installed: {detail}")]
+    MetalToolchain {
+        /// The scripted `metal --version` probe's failure detail.
+        detail: String,
+    },
 }
+
+/// The mapping type every diagnostic arm yields: the code, the message,
+/// the remediation and the context pairs.
+type DiagnosticMapping = (u16, String, &'static str, Vec<(&'static str, String)>);
 
 impl ToolchainError {
     /// Maps this error into its registered [`Diagnostic`].
@@ -122,10 +138,24 @@ impl ToolchainError {
     /// `HBR-0305` probe, `HBR-0306` missing tool, `HBR-0307` SDK missing,
     /// `HBR-0308` fingerprint, `HBR-0309` SDK settings, `HBR-0310` license
     /// not accepted, `HBR-0311` first-launch incomplete, `HBR-0312` disk
-    /// space low, `HBR-0313` cache dir unwritable.
+    /// space low, `HBR-0313` cache dir unwritable, `HBR-0314` SDK
+    /// unresolved, `HBR-0315` Metal toolchain missing.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
-        let (code, remediation, message, context) = match self {
+        let (code, message, remediation, context) = Self::probe_diagnostic(self)
+            .or_else(|| Self::doctor_diagnostic(self))
+            .unwrap_or_else(|| unreachable!("every variant maps to a registered code"));
+        let mut diagnostic = Diagnostic::new(Code::new(code), message, remediation)
+            .with_context("origin", "hbr-toolchain");
+        for (key, value) in context {
+            diagnostic = diagnostic.with_context(key, value);
+        }
+        diagnostic
+    }
+
+    /// The probe and model arms (`HBR-0305`…`HBR-0309`).
+    fn probe_diagnostic(error: &Self) -> Option<DiagnosticMapping> {
+        let (code, remediation, message, context) = match error {
             ToolchainError::Probe { detail } => (
                 codes::PROBE,
                 "set DEVELOPER_DIR to an existing Xcode/CLT directory or install the Command \
@@ -167,6 +197,15 @@ impl ToolchainError {
                     ("detail", detail.clone()),
                 ],
             ),
+            _ => return None,
+        };
+        // The arms name the tuple (code, remediation, message, …); the alias order is (code, message, remediation, …).
+        Some((code, message, remediation, context))
+    }
+
+    /// The doctor-check arms (`HBR-0310`…`HBR-0315`).
+    fn doctor_diagnostic(error: &Self) -> Option<DiagnosticMapping> {
+        let (code, remediation, message, context) = match error {
             ToolchainError::License { detail } => (
                 codes::LICENSE_NOT_ACCEPTED,
                 "accept the Xcode license with xcodebuild -license accept, then rerun hobereau \
@@ -215,13 +254,18 @@ impl ToolchainError {
                     ("developer_dir", developer_dir.display().to_string()),
                 ],
             ),
+            ToolchainError::MetalToolchain { detail } => (
+                codes::METAL_TOOLCHAIN,
+                "install the Metal toolchain component with xcodebuild \
+                 -downloadComponent metalToolchain (Xcode Settings > Components installs the \
+                 same package), then rerun hobereau doctor",
+                format!("the Metal toolchain component is not installed: {detail}"),
+                vec![("detail", detail.clone())],
+            ),
+            _ => return None,
         };
-        let mut diagnostic = Diagnostic::new(Code::new(code), message, remediation)
-            .with_context("origin", "hbr-toolchain");
-        for (key, value) in context {
-            diagnostic = diagnostic.with_context(key, value);
-        }
-        diagnostic
+        // The arms name the tuple (code, remediation, message, …); the alias order is (code, message, remediation, …).
+        Some((code, message, remediation, context))
     }
 }
 
@@ -267,8 +311,15 @@ mod tests {
                 path: PathBuf::from("/fake/cache"),
                 detail: "read-only".to_owned(),
             },
+            ToolchainError::SdkUnresolved {
+                platform: "MacOSX".to_owned(),
+                developer_dir: PathBuf::from("/fake/Xcode"),
+            },
+            ToolchainError::MetalToolchain {
+                detail: "spawn".to_owned(),
+            },
         ];
-        let expected = [305, 306, 307, 308, 309, 310, 311, 312, 313];
+        let expected = [305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315];
         for (error, code) in variants.iter().zip(expected) {
             assert_eq!(error.diagnostic().code(), Code::new(code));
         }
