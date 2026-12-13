@@ -11,9 +11,9 @@ use std::sync::Arc;
 
 use hbr_cas::ActionKey;
 use hbr_graph::Action;
-use hbr_model::Target;
+use hbr_model::{Platform, Target};
 
-use crate::actions::{ClangUnit, CompileConfig, PchInput, PchUnit};
+use crate::actions::{ClangUnit, CompileConfig, PchInput, PchUnit, module_output_dir};
 use crate::actions::{
     PchAction, SwiftUnit, clang_action, pch_action, sanitizer_embed_action, swiftc_action,
 };
@@ -252,10 +252,7 @@ pub fn target_compile_plan(
         .collect();
     // The module output dir (HM-71 A2): the planner prefixes the
     // platform dir so no two platforms' outputs collide.
-    let module_dir = match &config.build_dir_prefix {
-        Some(prefix) => format!("build/{prefix}/{}", target.name),
-        None => format!("build/{}", target.name),
-    };
+    let module_dir = module_output_dir(config, &target.name);
     let mut actions: Vec<Arc<dyn Action>> = Vec::with_capacity(target.sources.len());
     let mut objects: Vec<ObjectArtifact> = Vec::new();
     let mut swift_lowered = false;
@@ -423,6 +420,97 @@ fn action_out_path(action: &PchAction) -> String {
         .and_then(|index| argv.get(index + 1))
         .cloned()
         .unwrap_or_default()
+}
+
+/// One platform's slice of a multi-platform target's compile plan (HM-71
+/// A2): the canonical platform, the distinct build dir its outputs live
+/// under (`build/<platform>`), and the per-platform plan (the module
+/// outputs under `build/<platform>/<target>`, the destination-derived
+/// triple).
+#[derive(Clone)]
+pub struct PlatformCompilePlan {
+    /// The canonical platform this plan compiles for (one entry per
+    /// supported platform, in `Target::multi_platform_set` order).
+    pub platform: Platform,
+    /// The repo-relative build dir this platform's outputs live under —
+    /// distinct across the plan set, so no two platforms collide.
+    pub build_dir: String,
+    /// The per-platform compile plan.
+    pub plan: TargetCompilePlan,
+}
+
+impl std::fmt::Debug for PlatformCompilePlan {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PlatformCompilePlan")
+            .field("platform", &self.platform)
+            .field("build_dir", &self.build_dir)
+            .field("objects", &self.plan.objects)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Plans one compile plan per supported platform (HM-71 A2): the
+/// planner consults [`Target::multi_platform_set`] (the declared
+/// platforms, duplicates collapsed, the `SUPPORTS_MACCATALYST`
+/// expansion) and lowers the target once per platform — each slice
+/// carries its own destination (`Destination::for_platform`), its own
+/// platform settings context (`KEY[platform=…]` conditionals resolve
+/// against the slice's platform) and its own `build/<platform>/` build
+/// dir, so the per-platform outputs never collide.
+///
+/// # Errors
+///
+/// [`CompileError::MultiPlatformPlanInvalid`] (`HBR-3102`) when the
+/// target declares no platform to plan for or the derived build dirs
+/// collide (a defensive guard — the canonical names are distinct);
+/// [`CompileError::SourceUnsupported`], [`CompileError::SettingUnresolved`]
+/// and the other target-plan errors as in [`target_compile_plan`].
+pub fn multi_platform_compile_plans(
+    config: &CompileConfig,
+    target: &Target,
+) -> CompileResult<Vec<PlatformCompilePlan>> {
+    let set = target.multi_platform_set();
+    if set.is_empty() {
+        return Err(CompileError::MultiPlatformPlanInvalid {
+            detail: format!("target {} declares no platform to compile for", target.name),
+        });
+    }
+    let mut plans = Vec::with_capacity(set.len());
+    for platform in &set {
+        let slice = Target {
+            platforms: vec![*platform],
+            ..target.clone()
+        };
+        let per_platform = config
+            .clone()
+            .destination(Some(hbr_model::Destination::for_platform(*platform)))
+            .platform(platform.as_str())
+            .build_dir_prefix(Some(platform.as_str().to_owned()));
+        let plan = target_compile_plan(&per_platform, &slice)?;
+        let build_dir = format!("build/{}", platform.as_str());
+        if plans
+            .iter()
+            .any(|p: &PlatformCompilePlan| p.build_dir == build_dir)
+        {
+            return Err(CompileError::MultiPlatformPlanInvalid {
+                detail: format!(
+                    "platforms {:?} and {} derive the same build dir {build_dir}",
+                    plans
+                        .iter()
+                        .map(|p| p.platform.as_str())
+                        .collect::<Vec<_>>(),
+                    platform.as_str(),
+                ),
+            });
+        }
+        plans.push(PlatformCompilePlan {
+            platform: *platform,
+            build_dir,
+            plan,
+        });
+    }
+    Ok(plans)
 }
 
 /// `true` when the source routes to clang (the HM-24 language set).
