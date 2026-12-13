@@ -1428,6 +1428,60 @@ pub const RESOURCES_RESOURCE_DEVICE_VARIATION_UNKNOWN: u16 = 1316;
 pub const RESOURCES_RESOURCE_DEVICE_VARIATION_UNKNOWN_MESSAGE: &str =
     ".xcstrings device variation is unknown: {path}: {device}";
 
+/// `HBR-1317` message template.
+pub const RESOURCES_RESOURCE_ASSET_CONTENTS_INVALID: u16 = 1317;
+/// The message template of `HBR-1317` from the registry.
+pub const RESOURCES_RESOURCE_ASSET_CONTENTS_INVALID_MESSAGE: &str =
+    "asset catalog is invalid: {path}: {detail}";
+
+/// `HBR-1318` message template.
+pub const RESOURCES_RESOURCE_ASSET_TOOL_UNAVAILABLE: u16 = 1318;
+/// The message template of `HBR-1318` from the registry.
+pub const RESOURCES_RESOURCE_ASSET_TOOL_UNAVAILABLE_MESSAGE: &str =
+    "asset tool is unavailable on this host: {tool}: {detail}";
+
+/// `HBR-1319` message template.
+pub const RESOURCES_RESOURCE_ASSET_TOOL_DIAGNOSTICS: u16 = 1319;
+/// The message template of `HBR-1319` from the registry.
+pub const RESOURCES_RESOURCE_ASSET_TOOL_DIAGNOSTICS_MESSAGE: &str =
+    "asset tool reported catalog errors: {detail}";
+
+/// `HBR-1320` message template.
+pub const RESOURCES_RESOURCE_ASSET_TOOL_RUN_FAILED: u16 = 1320;
+/// The message template of `HBR-1320` from the registry.
+pub const RESOURCES_RESOURCE_ASSET_TOOL_RUN_FAILED_MESSAGE: &str =
+    "asset tool run failed: {detail}";
+
+/// `HBR-1321` message template.
+pub const RESOURCES_RESOURCE_ASSET_PLIST_MERGE_INVALID: u16 = 1321;
+/// The message template of `HBR-1321` from the registry.
+pub const RESOURCES_RESOURCE_ASSET_PLIST_MERGE_INVALID_MESSAGE: &str =
+    "asset info plist merge refused: {detail}";
+
+/// `HBR-1322` message template.
+pub const RESOURCES_RESOURCE_IB_PLAN_INVALID: u16 = 1322;
+/// The message template of `HBR-1322` from the registry.
+pub const RESOURCES_RESOURCE_IB_PLAN_INVALID_MESSAGE: &str =
+    "interface builder plan is invalid: {input}: {detail}";
+
+/// `HBR-1323` message template.
+pub const RESOURCES_RESOURCE_IB_TOOL_UNAVAILABLE: u16 = 1323;
+/// The message template of `HBR-1323` from the registry.
+pub const RESOURCES_RESOURCE_IB_TOOL_UNAVAILABLE_MESSAGE: &str =
+    "interface builder tool is unavailable on this host: {tool}: {detail}";
+
+/// `HBR-1324` message template.
+pub const RESOURCES_RESOURCE_IB_TOOL_DIAGNOSTICS: u16 = 1324;
+/// The message template of `HBR-1324` from the registry.
+pub const RESOURCES_RESOURCE_IB_TOOL_DIAGNOSTICS_MESSAGE: &str =
+    "interface builder tool reported document errors: {detail}";
+
+/// `HBR-1325` message template.
+pub const RESOURCES_RESOURCE_IB_TOOL_RUN_FAILED: u16 = 1325;
+/// The message template of `HBR-1325` from the registry.
+pub const RESOURCES_RESOURCE_IB_TOOL_RUN_FAILED_MESSAGE: &str =
+    "interface builder tool run failed: {detail}";
+
 /// `HBR-1801` message template.
 pub const DAEMON_DAEMON_PROTOCOL_MISMATCH: u16 = 1801;
 /// The message template of `HBR-1801` from the registry.
