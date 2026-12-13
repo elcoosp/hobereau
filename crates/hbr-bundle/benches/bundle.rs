@@ -164,6 +164,7 @@ fn bench_key_input(root: &std::path::Path, plan: &BundlePlan) -> BundleKeyInput 
         resource_bundles: BTreeMap::new(),
         info_plist_digest: plan.info_plist.digest_hex().expect("plist digest"),
         companion: None,
+        embeds: Vec::new(),
         product: plan.product.to_string(),
         platform: plan.platform.clone(),
         min_os: plan.min_os.clone(),
