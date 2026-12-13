@@ -91,6 +91,7 @@ fn demo_config(
         min_os: "13.0".to_owned(),
         destination: None,
         arch: None,
+        build_dir_prefix: None,
     };
     config.swift_incremental = policy;
     config
