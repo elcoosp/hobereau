@@ -1474,6 +1474,20 @@ message = "no xcframework slice matches the request: {detail}"
 remediation = "consume a platform the xcframework includes (the AvailableLibraries entries list the SupportedPlatform, SupportedArchitectures and Variant slots); create the xcframework with the missing platform's slice first (HM-68)"
 
 [[diag]]
+code = "HBR-0828"
+name = "platform_plan_collision"
+crate = "hbr-bundle"
+message = "the per-platform bundle plan collides: {detail}"
+remediation = "declare each platform once in the target's platforms list; the multi-platform planner plans one bundle per supported platform into its own build/<platform>/ dir (HM-71 A2)"
+
+[[diag]]
+code = "HBR-0829"
+name = "catalyst_version_map_incomplete"
+crate = "hbr-bundle"
+message = "the Catalyst version map is incomplete: {detail}"
+remediation = "supply the SDK probe's recorded (macos, ios) version pairs — the mapping is SDK data, never a built-in constant (HM-71 A3); a Catalyst plan without its recorded macOS row refuses"
+
+[[diag]]
 code = "HBR-0901"
 name = "manifest_invalid"
 crate = "hbr-cli"
@@ -2039,6 +2053,13 @@ name = "unknown_arch"
 crate = "hbr-model"
 message = "unknown architecture: {detail}"
 remediation = "use one of arm64, arm64e, x86_64 or arm64_32; unknown architectures fail closed, never a silent skip"
+
+[[diag]]
+code = "HBR-3204"
+name = "product_type_unsupported"
+crate = "hbr-model"
+message = "unsupported product type: {detail}"
+remediation = "hobereau builds no kernel extensions (kext) or DriverKit drivers (dext) — the A.1 non-goals and the HM-70 FENCE; drop the target from the workspace or keep it building with the Apple toolchain"
 
 # Data-driven crate-to-range ownership (HM-06 A3): validation reads the
 # crate-to-block table from this registry, never from hard-coded Rust.
