@@ -66,6 +66,8 @@ fn request_with(inputs: Vec<LinkInput>) -> LinkRequest {
         flags: LinkFlags::empty(),
         platform_flags: Vec::new(),
         mergeable_libraries: false,
+        bundle_loader: None,
+        sectcreate_plist: None,
     }
 }
 
@@ -186,6 +188,8 @@ fn demo_autolink(root: &Path) {
     let mergeable_req = LinkRequest {
         platform_flags: Vec::new(),
         mergeable_libraries: true,
+        bundle_loader: None,
+        sectcreate_plist: None,
         ..request_with(vec![input("build/obj/plain.o", 4)])
     };
     let refusal = mergeable_decision(&mergeable_req, LinkerId::Ld64)
