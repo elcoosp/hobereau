@@ -20,11 +20,14 @@
 
 mod common;
 
+#[path = "common/hello.rs"]
+mod hello;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use common::{driver, hello_target, scratch, write_inputs};
+use common::{driver, scratch, write_inputs};
 use hbr_bundle::{
     BundleIdentity, BundleKeyInput, BundlePlan, assemble, assemble_cached, bundle_digest,
     fixed_mtime, parse_info_plist_xml,
@@ -32,6 +35,7 @@ use hbr_bundle::{
 use hbr_cas::{ActionCache, CasStore};
 use hbr_fixtures::golden_check_str;
 use hbr_fs::{FileCopy, PathToken};
+use hello::hello_target;
 
 /// The `BundleIdentity` a fingerprinted probe (HM-16/HM-17) would hand to
 /// the bundle stage: every DT* key derives from these probe outputs —
@@ -76,6 +80,7 @@ fn hello_key_input(
             .as_str()
             .to_owned(),
         companion: None,
+        embeds: Vec::new(),
         min_os: target.min_os.clone(),
     }
 }
