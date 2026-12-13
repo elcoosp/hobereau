@@ -884,6 +884,8 @@ dependencies = [
  "hbr-diag",
  "hbr-fixtures",
  "hbr-fs",
+ "hbr-model",
+ "hbr-toolchain",
  "serde",
  "serde_json",
  "thiserror",
