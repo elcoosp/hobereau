@@ -86,11 +86,13 @@ impl BundleIdentity {
 
 /// The `CFBundlePackageType` per bundle-shaped product (§A.6 model):
 /// `APPL` for application-style bundles, `FMWK` for frameworks, `BNDL`
-/// for loadable bundles and test bundles. Static and dynamic libraries
+/// for loadable bundles and test bundles, `XPC!` for app extensions
+/// (HM-68: the `.appex` package signature). Static and dynamic libraries
 /// carry no `Contents` layout and fail closed with `HBR-0804`.
 fn package_type(product: Product) -> BundleResult<&'static str> {
     match product {
-        Product::Application | Product::AppExtension => Ok("APPL"),
+        Product::Application => Ok("APPL"),
+        Product::AppExtension => Ok("XPC!"),
         Product::Framework => Ok("FMWK"),
         Product::Bundle | Product::TestBundle => Ok("BNDL"),
         // Non-bundle products fail closed; the product set is
@@ -256,53 +258,10 @@ impl InfoPlist {
         );
         // The deployment-minimum key follows the platform family (HM-67):
         // macOS carries `LSMinimumSystemVersion`, the iOS family carries
-        // `MinimumOSVersion` plus the platform-specific keys — the device
-        // spellings (the target path lowers the device destination; the
-        // destination-aware constructor replaces them per destination).
+        // `MinimumOSVersion` plus the platform-specific keys (the target
+        // path lowers the generic device destination).
         let platform = target.primary_platform().unwrap_or(Platform::MacOs);
-        match platform {
-            Platform::MacOs | Platform::Catalyst => {
-                entries.insert(
-                    "LSMinimumSystemVersion".to_owned(),
-                    PlistEntry::String(target.min_os.clone()),
-                );
-            }
-            Platform::Ios | Platform::TvOs | Platform::WatchOs | Platform::VisionOs => {
-                entries.insert(
-                    "MinimumOSVersion".to_owned(),
-                    PlistEntry::String(target.min_os.clone()),
-                );
-                let family_setting = target.settings.get("TARGETED_DEVICE_FAMILY");
-                let family = match family_setting {
-                    Some(value) => parse_device_family(value)?,
-                    None => {
-                        let default = crate::platform::default_targeted_device_family(platform);
-                        parse_device_family(default).expect("the platform default parses")
-                    }
-                };
-                entries.insert("UIDeviceFamily".to_owned(), family);
-                entries.insert("DTPlatformName".to_owned(), {
-                    let destination = ModelDestination::generic(platform).map_err(|error| {
-                        BundleError::PlanInvalid {
-                            detail: error.to_string(),
-                        }
-                    })?;
-                    PlistEntry::String(dt_platform_name(destination).to_owned())
-                });
-                entries.insert("CFBundleSupportedPlatforms".to_owned(), {
-                    let destination = ModelDestination::generic(platform).map_err(|error| {
-                        BundleError::PlanInvalid {
-                            detail: error.to_string(),
-                        }
-                    })?;
-                    PlistEntry::Array(vec![supported_platforms_key(destination).to_owned()])
-                });
-                entries.insert(
-                    "UIRequiredDeviceCapabilities".to_owned(),
-                    PlistEntry::Array(vec![device_capabilities_arch(platform).as_str().to_owned()]),
-                );
-            }
-        }
+        insert_platform_keys(&mut entries, platform, target)?;
         // Highest precedence: the probe-derived DT* identity.
         if let Some(identity) = identity {
             for (key, value) in identity.dt_entries() {
@@ -409,6 +368,18 @@ pub struct BundlePlan {
     /// (`Frameworks/` flat, `Contents/Frameworks/` in the tree), by
     /// basename.
     pub backdeploy_dylibs: Vec<String>,
+    /// The embedded extensions (HM-68): `.appex` plans installed under
+    /// the layout's `PlugIns` directory; sorted by bundle name at
+    /// construction.
+    pub extensions: Vec<Box<BundlePlan>>,
+    /// The embedded App Clip (HM-68): the `<Name>.app` installed under
+    /// `AppClips/` — `Some` only on an iOS host, one slot per app, per
+    /// [`BundlePlan::with_app_clip`]'s validation.
+    pub app_clip: Option<Box<BundlePlan>>,
+    /// The embedded XPC services (HM-68): `<name>.xpc` service bundles
+    /// installed under the layout's `XPCServices` directory; sorted by
+    /// name at construction.
+    pub xpc_services: Vec<Box<BundlePlan>>,
 }
 
 impl BundlePlan {
@@ -561,6 +532,9 @@ impl BundlePlan {
             layout,
             companion: None,
             backdeploy_dylibs: Vec::new(),
+            extensions: Vec::new(),
+            app_clip: None,
+            xpc_services: Vec::new(),
         })
     }
 
@@ -640,7 +614,7 @@ impl BundlePlan {
             InfoPlist::synthesized_from_workspace(target, plist_file_entries, identity)?
                 .with_platform_keys(policy.plist_entries());
         let mut plan = Self::lower_plan(target, executable_source, info_plist)?;
-        plan.platform = destination.platform.as_str().to_owned();
+        plan.platform = destination.platform.as_str().into();
         Ok(plan)
     }
 }
@@ -659,6 +633,63 @@ impl InfoPlist {
             self.entries.insert(key, value);
         }
         self
+    }
+}
+
+/// The deployment-minimum and platform-specific keys of one target's
+/// primary platform (HM-67): macOS and Catalyst carry
+/// `LSMinimumSystemVersion`; the iOS family carries `MinimumOSVersion`
+/// plus the platform keys derived from the generic device destination
+/// (the destination-aware constructor replaces them per destination).
+///
+/// # Errors
+///
+/// [`BundleError::DeviceFamilyInvalid`] (`HBR-0818`) for an unparsable
+/// `TARGETED_DEVICE_FAMILY`; [`BundleError::PlanInvalid`] (`HBR-0801`)
+/// when the generic destination derivation fails.
+fn insert_platform_keys(
+    entries: &mut BTreeMap<String, PlistEntry>,
+    platform: Platform,
+    target: &Target,
+) -> BundleResult<()> {
+    match platform {
+        Platform::MacOs | Platform::Catalyst => {
+            entries.insert(
+                "LSMinimumSystemVersion".to_owned(),
+                PlistEntry::String(target.min_os.clone()),
+            );
+            Ok(())
+        }
+        Platform::Ios | Platform::TvOs | Platform::WatchOs | Platform::VisionOs => {
+            entries.insert(
+                "MinimumOSVersion".to_owned(),
+                PlistEntry::String(target.min_os.clone()),
+            );
+            let family = if let Some(value) = target.settings.get("TARGETED_DEVICE_FAMILY") {
+                parse_device_family(value)?
+            } else {
+                let default = crate::platform::default_targeted_device_family(platform);
+                parse_device_family(default).expect("the platform default parses")
+            };
+            entries.insert("UIDeviceFamily".to_owned(), family);
+            let destination =
+                ModelDestination::generic(platform).map_err(|error| BundleError::PlanInvalid {
+                    detail: error.to_string(),
+                })?;
+            entries.insert(
+                "DTPlatformName".to_owned(),
+                PlistEntry::String(dt_platform_name(destination).to_owned()),
+            );
+            entries.insert(
+                "CFBundleSupportedPlatforms".to_owned(),
+                PlistEntry::Array(vec![supported_platforms_key(destination).to_owned()]),
+            );
+            entries.insert(
+                "UIRequiredDeviceCapabilities".to_owned(),
+                PlistEntry::Array(vec![device_capabilities_arch(platform).as_str().to_owned()]),
+            );
+            Ok(())
+        }
     }
 }
 
@@ -743,25 +774,146 @@ impl BundlePlan {
         Ok(self)
     }
 
+    /// Embeds an extension (HM-68): the embed must be an
+    /// `AppExtension`-shaped bundle on the host's platform carrying no
+    /// embeds of its own, its `CFBundleIdentifier` must be prefixed by
+    /// the host's (A2, fail-closed), and the host must be an application.
+    /// The extension installs at the layout's `PlugIns` directory
+    /// (`Contents/PlugIns/` in the tree, `PlugIns/` flat); the list sorts
+    /// by bundle name at construction.
+    ///
+    /// # Errors
+    ///
+    /// [`BundleError::ExtensionInvalid`] (`HBR-0820`) for a refused
+    /// shape; [`BundleError::IdentifierPrefixInvalid`] (`HBR-0822`) when
+    /// the prefix rule fails.
+    pub fn with_extension(mut self, extension: BundlePlan) -> BundleResult<Self> {
+        crate::extension::validate_extension_embed(self.product, &self.platform, &extension)?;
+        crate::extension::validate_identifier_prefix(
+            crate::extension::bundle_identifier_of(self.info_plist.entries()),
+            crate::extension::bundle_identifier_of(extension.info_plist.entries()),
+        )?;
+        self.extensions.push(Box::new(extension));
+        self.extensions.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(self)
+    }
+
+    /// Embeds the App Clip (HM-68): the clip must be an
+    /// `Application`-shaped iOS bundle on an iOS application host, its
+    /// identifier must be prefixed by the host's (the documented App Clip
+    /// identifier rule), and the host must carry no clip yet — one slot
+    /// per app. The clip installs at `AppClips/<clip>.app`.
+    ///
+    /// # Errors
+    ///
+    /// [`BundleError::AppClipInvalid`] (`HBR-0823`) for a refused shape
+    /// or a second slot; [`BundleError::IdentifierPrefixInvalid`]
+    /// (`HBR-0822`) when the prefix rule fails.
+    pub fn with_app_clip(mut self, clip: BundlePlan) -> BundleResult<Self> {
+        crate::extension::validate_app_clip_embed(self.product, &self.platform, &clip)?;
+        if self.app_clip.is_some() {
+            return Err(BundleError::AppClipInvalid {
+                detail: "the host already embeds an App Clip; one slot per app".to_owned(),
+            });
+        }
+        crate::extension::validate_identifier_prefix(
+            crate::extension::bundle_identifier_of(self.info_plist.entries()),
+            crate::extension::bundle_identifier_of(clip.info_plist.entries()),
+        )?;
+        self.app_clip = Some(Box::new(clip));
+        Ok(self)
+    }
+
+    /// Embeds an XPC service (HM-68): the service must be a
+    /// `Bundle`-shaped bundle on the host's platform carrying no embeds
+    /// of its own, and the host must be an application. The service
+    /// installs at the layout's `XPCServices` directory
+    /// (`Contents/XPCServices/<name>.xpc` in the tree,
+    /// `XPCServices/<name>.xpc` flat); the list sorts by name at
+    /// construction.
+    ///
+    /// # Errors
+    ///
+    /// [`BundleError::XpcServiceInvalid`] (`HBR-0824`) for a refused
+    /// shape.
+    pub fn with_xpc_service(mut self, service: BundlePlan) -> BundleResult<Self> {
+        crate::extension::validate_xpc_service_embed(self.product, &self.platform, &service)?;
+        self.xpc_services.push(Box::new(service));
+        self.xpc_services.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(self)
+    }
+
+    /// Names the extension point (HM-68): consults the catalog
+    /// (`HBR-0821` canary for an unknown identifier) and synthesizes the
+    /// `NSExtension` dict into the plan's plist — the catalog is the
+    /// source of truth, so a generated `NSExtension` replaces any
+    /// `NSExtension` the `INFOPLIST_FILE` tier carried (additional
+    /// attributes ride the file's other keys). Only an
+    /// `AppExtension`-shaped plan names a point.
+    ///
+    /// # Errors
+    ///
+    /// [`BundleError::ExtensionInvalid`] (`HBR-0820`) when the plan is
+    /// not an extension; [`BundleError::ExtensionPointUnknown`]
+    /// (`HBR-0821`) for an identifier outside the catalog.
+    pub fn with_extension_point(mut self, identifier: &str) -> BundleResult<Self> {
+        if self.product != Product::AppExtension {
+            return Err(BundleError::ExtensionInvalid {
+                detail: format!(
+                    "the product is {}; only an AppExtension plan names an extension point",
+                    self.product
+                ),
+            });
+        }
+        let point = crate::extension::extension_point(identifier)?;
+        for (key, value) in crate::extension::nsextension_entries(point) {
+            self.info_plist.entries.insert(key, value);
+        }
+        Ok(self)
+    }
+
     /// The tree-relative executable tokens the mode normalization pins to
     /// `0755` (A4): the plan's own executable at its layout position plus
-    /// every companion's executable inside the `Watch/` directory.
+    /// every embedded bundle's executable inside its install directory
+    /// (the `Watch/` companion, the `PlugIns/` extensions, the
+    /// `AppClips/` App Clip and the `XPCServices/` services).
     #[must_use]
     pub fn executable_tokens(&self) -> Vec<String> {
         let mut tokens = vec![match self.layout {
             BundleLayout::ContentsTree => format!("Contents/MacOS/{}", self.name),
             BundleLayout::Flat => self.name.clone(),
         }];
+        let embeds_root = |dir: &str| match self.layout {
+            BundleLayout::ContentsTree => format!("Contents/{dir}"),
+            BundleLayout::Flat => dir.to_owned(),
+        };
         if let Some(companion) = &self.companion {
             let dir = crate::platform::companion_install_dir(&self.platform).unwrap_or("Watch");
             for token in companion.executable_tokens() {
                 tokens.push(format!("{dir}/{}/{token}", companion.app_dir_name()));
             }
         }
+        let plugins = embeds_root("PlugIns");
+        for extension in &self.extensions {
+            for token in extension.executable_tokens() {
+                tokens.push(format!("{plugins}/{}/{token}", extension.app_dir_name()));
+            }
+        }
+        if let Some(clip) = &self.app_clip {
+            for token in clip.executable_tokens() {
+                tokens.push(format!("AppClips/{}/{token}", clip.app_dir_name()));
+            }
+        }
+        let services = embeds_root("XPCServices");
+        for service in &self.xpc_services {
+            for token in service.executable_tokens() {
+                tokens.push(format!("{services}/{}.xpc/{token}", service.name));
+            }
+        }
         tokens
     }
 
-    /// The bundle directory name (`HelloApp.app`).
+    /// The bundle directory name (`HelloApp.app`, `HelloWidget.appex`).
     ///
     /// # Panics
     ///
@@ -771,7 +923,8 @@ impl BundlePlan {
     #[must_use]
     pub fn app_dir_name(&self) -> String {
         match self.product {
-            Product::Application | Product::AppExtension => format!("{}.app", self.name),
+            Product::Application => format!("{}.app", self.name),
+            Product::AppExtension => format!("{}.appex", self.name),
             Product::Framework => format!("{}.framework", self.name),
             Product::Bundle => format!("{}.bundle", self.name),
             Product::TestBundle => format!("{}.xctest", self.name),
@@ -857,6 +1010,7 @@ impl BundlePlan {
             }
             companion.validate()?;
         }
+        crate::extension::validate_embeds(self)?;
         self.info_plist.validate()
     }
 }
