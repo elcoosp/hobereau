@@ -101,7 +101,11 @@ const DIR_MODE: u32 = 0o755;
 /// fails, [`BundleError::TreeUnreadable`] (`HBR-0805`) when the assembled
 /// tree cannot be re-read for digesting.
 pub fn assemble(plan: &BundlePlan, root: &Path, copy: &FileCopy) -> BundleResult<BundleOutput> {
-    let app_dir = root.join("build").join(plan.app_dir_name());
+    // The build-dir consult (HM-71 A2): the multi-platform planner's
+    // per-platform dir (`build/<platform>`) when one rides the plan, the
+    // phase-1 `build/` parent otherwise.
+    let build_dir = plan.build_dir.as_deref().unwrap_or("build");
+    let app_dir = root.join(build_dir).join(plan.app_dir_name());
     assemble_at(plan, &app_dir, root, copy)?;
     let digest = bundle_digest(&app_dir)?;
     Ok(BundleOutput { app_dir, digest })
