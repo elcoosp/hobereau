@@ -1,17 +1,20 @@
 //! The re-seal operation (docs/HM-13-SIGN.md §4): read the assembled
-//! bundle tree, synthesize `CodeResources`, rebuild the `CodeDirectory`
-//! and write the sealed executable — deterministically, idempotently and
-//! with zero tool invocations (the §5.4 `FakeDriver` proves it in tests).
+//! bundle tree, synthesize `CodeResources`, and hand the executable to
+//! the [`crate::Signer`] seam (HM-78) — deterministically, idempotently
+//! and with zero tool invocations (the §5.4 `FakeDriver` proves it in
+//! tests).
 
 use std::path::Path;
 
 use hbr_fs::{walk_sorted, write_atomic};
 use sha2::{Digest, Sha256};
 
-use crate::code_directory::{CodeDirectory, SpecialSlot, page_hashes, special_hash};
+use crate::code_directory::special_hash;
 use crate::code_resources::{ResourceEntry, render as render_code_resources};
-use crate::embedded::{self, SealMechanism};
+use crate::embedded::SealMechanism;
 use crate::error::{SignError, SignResult};
+use crate::hex;
+use crate::signer::{AdhocSigner, Signer, SigningIdentity};
 
 /// The executable-prefix exclusion of the resource walk.
 const MACOS_PREFIX: &str = "Contents/MacOS/";
@@ -40,10 +43,11 @@ pub struct ResealReport {
 
 /// Re-seals the assembled bundle at `app_dir` (docs/HM-13-SIGN.md §4):
 /// extracts the identifier and executable from `Contents/Info.plist`,
-/// resolves the code region of `Contents/MacOS/<executable>`, writes a
-/// fresh `CodeResources` and rebuilds the embedded `SuperBlob`. Sealing an
-/// already-sealed tree is idempotent: the trailing blob is stripped
-/// before hashing, so identical trees re-seal to identical bytes.
+/// renders a fresh `CodeResources`, and seals the executable through the
+/// [`crate::Signer`] seam (`AdhocSigner`, HM-78) with the identity the
+/// tree defines. Sealing an already-sealed tree is idempotent: the
+/// trailing blob is stripped before hashing, so identical trees re-seal
+/// to identical bytes.
 ///
 /// # Errors
 ///
@@ -52,7 +56,9 @@ pub struct ResealReport {
 /// (`HBR-0810`) when `CFBundleIdentifier` is absent,
 /// [`SignError::MalformedSignature`] (`HBR-0808`) when an existing
 /// signature cannot be parsed, [`SignError::BlobSpaceExhausted`]
-/// (`HBR-0809`) when the blob exceeds the reserved space.
+/// (`HBR-0809`) when the blob exceeds the reserved space,
+/// [`SignError::MachOEdit`] (`HBR-1403`) when the executable image
+/// cannot take the load-command edit.
 pub fn reseal(app_dir: &Path) -> SignResult<ResealReport> {
     let info_plist_path = app_dir.join(INFO_PLIST);
     let info_plist =
@@ -78,42 +84,19 @@ pub fn reseal(app_dir: &Path) -> SignResult<ResealReport> {
             detail: error.to_string(),
         })?;
 
-    let region = embedded::resolve(&executable)?;
     let entries = resource_entries(app_dir)?;
     let info_hash = special_hash(&info_plist);
     let resources_xml = render_code_resources(&entries, info_hash)?;
-    let requirements = crate::blob::empty_requirements();
-
-    let directory = CodeDirectory::adhoc(
-        identifier.clone(),
-        region.code_len,
-        vec![
-            (SpecialSlot::Info, info_hash),
-            (SpecialSlot::Requirements, special_hash(&requirements)),
-            (
-                SpecialSlot::Resources,
-                special_hash(resources_xml.as_bytes()),
-            ),
-        ],
-        page_hashes(&executable[..region.code_len as usize]),
-    );
-    let superblob = crate::blob::SuperBlob {
-        slots: vec![
-            crate::blob::Slot {
-                kind: crate::blob::CSSLOT_CODEDIRECTORY,
-                bytes: directory.encode(),
-            },
-            crate::blob::Slot {
-                kind: crate::blob::CSSLOT_REQUIREMENTS,
-                bytes: requirements,
-            },
-            crate::blob::Slot {
-                kind: crate::blob::CSSLOT_SIGNATURESLOT,
-                bytes: crate::blob::empty_adhoc_wrapper(),
-            },
-        ],
+    let identity = SigningIdentity {
+        identifier: identifier.clone(),
+        info_plist: info_plist.clone(),
+        requirements: crate::blob::empty_requirements(),
+        code_resources: Some(resources_xml.clone().into_bytes()),
+        entitlements: None,
+        der_entitlements: None,
+        runtime: false,
     };
-    let blob = superblob.emit();
+    let output = AdhocSigner.seal(&executable, &identity)?;
 
     let resources_path = app_dir.join(SIGNATURE_DIR).join("CodeResources");
     let resources_dir = resources_path
@@ -132,19 +115,20 @@ pub fn reseal(app_dir: &Path) -> SignResult<ResealReport> {
             detail: error.to_string(),
         }
     })?;
-    let sealed = embedded::compose(&region, &executable, &blob)?;
-    write_atomic(&executable_path, &sealed).map_err(|error| SignError::InputsUnreadable {
-        path: format!("Contents/MacOS/{executable_name}"),
-        detail: error.to_string(),
+    write_atomic(&executable_path, &output.sealed).map_err(|error| {
+        SignError::InputsUnreadable {
+            path: format!("Contents/MacOS/{executable_name}"),
+            detail: error.to_string(),
+        }
     })?;
 
     Ok(ResealReport {
         identifier,
-        blob_sha256: hex(&Sha256::digest(&blob)),
+        blob_sha256: output.blob_sha256,
         code_resources_sha256: hex(&Sha256::digest(resources_xml.as_bytes())),
-        code_slots: embedded::narrow(directory.code_slots.len())?,
-        special_slots: embedded::narrow(directory.special.len())?,
-        mechanism: region.mechanism,
+        code_slots: output.code_slots,
+        special_slots: output.special_slots,
+        mechanism: output.mechanism,
     })
 }
 
@@ -231,16 +215,6 @@ fn plist_string(info_plist: &[u8], key: &str) -> Option<String> {
     Some(body[..close].to_owned())
 }
 
-/// Lowercase hex of a digest.
-fn hex(digest: &[u8]) -> String {
-    use std::fmt::Write as _;
-    let mut out = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,6 +238,6 @@ mod tests {
 
     #[test]
     fn hex_is_lowercase_and_zero_padded() {
-        assert_eq!(hex(&[0x00, 0xAB]), "00ab");
+        assert_eq!(crate::hex(&[0x00, 0xAB]), "00ab");
     }
 }
