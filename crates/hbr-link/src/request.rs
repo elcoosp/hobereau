@@ -469,8 +469,8 @@ impl LinkRequest {
 /// 6. the output-kind flag (`-dylib`/`-bundle`/`-r`; executables need
 ///    none);
 /// 7. the typed flags in the fixed order `-dead_strip`, `-ObjC`,
-///    `-all_load`;
-/// (7.5) the per-platform policy flags (HM-67, `crate::platform_flags`), request order;
+///    `-all_load`; (7.5) the per-platform policy flags (HM-67,
+///    `crate::platform_flags`), request order;
 /// 8. `-install_name <name>` when set;
 /// 9. one `-rpath <path>` per rpath, request order;
 /// 10. `-L<dir>` for every library search path, then `-F<dir>` for every
