@@ -86,6 +86,7 @@ fn bench_clang_key_build(c: &mut Criterion) {
         min_os: "13.0".to_owned(),
         destination: None,
         arch: None,
+        build_dir_prefix: None,
     };
     let unit = ClangUnit {
         module_name: "app".to_owned(),
@@ -202,6 +203,7 @@ fn bench_swift_key_build(c: &mut Criterion) {
         min_os: "13.0".to_owned(),
         destination: None,
         arch: None,
+        build_dir_prefix: None,
     };
     let unit = SwiftUnit {
         module_name: "App".to_owned(),
