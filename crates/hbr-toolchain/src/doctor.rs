@@ -78,7 +78,7 @@ impl CheckStatus {
 #[derive(Debug)]
 pub struct DoctorCheck {
     /// The stable check name (`xcode`, `license`, `first_launch`, `sdk`,
-    /// `clt`, `disk_space`, `cache_dir`, `reflink`, `peregrine`).
+    /// `clt`, `disk_space`, `cache_dir`, `reflink`, `peregrine`, `metal`).
     pub name: String,
     /// The verdict.
     pub status: CheckStatus,
@@ -140,8 +140,10 @@ pub struct DoctorReport {
 }
 
 /// The fixed check order (deterministic renders and the HM-17 check list
-/// rely on it).
-const CHECK_NAMES: [&str; 9] = [
+/// rely on it). The `metal` check rides HM-76 (spike S12, ADR-0025): the
+/// Metal toolchain is a separately downloadable Xcode 26 component and a
+/// missing one must surface here, before any shader compile runs.
+const CHECK_NAMES: [&str; 10] = [
     "xcode",
     "license",
     "first_launch",
@@ -151,6 +153,7 @@ const CHECK_NAMES: [&str; 9] = [
     "cache_dir",
     "reflink",
     "peregrine",
+    "metal",
 ];
 
 impl DoctorReport {
@@ -198,6 +201,7 @@ impl DoctorReport {
                 cache_dir_check(context),
                 reflink_check(&context.cache_dir, &volumes),
                 peregrine_check(context),
+                metal_check(context),
             ],
         }
     }
@@ -565,5 +569,61 @@ fn peregrine_check(context: &DoctorContext<'_>) -> DoctorCheck {
             note: "peregrine not found (link falls back to ld64)".to_owned(),
             diagnostic: None,
         },
+    }
+}
+
+/// The Metal toolchain check (HM-76 spike S12, ADR-0025): one scripted
+/// `metal --version` call through the driver. Since Xcode 26 the Metal
+/// toolchain is a separately downloadable component; a missing one is a
+/// FAIL with the documented fix command (`HBR-0315`) — shader compiles
+/// cannot proceed without it, and the failure must surface here before any
+/// build runs, never as a crash.
+fn metal_check(context: &DoctorContext<'_>) -> DoctorCheck {
+    let request = ToolRequest::new(&["metal", "--version"], context.tmp_dir, "doctor-metal");
+    match context.driver.run(&request) {
+        Ok(response) if response.exit == 0 => {
+            let version = String::from_utf8_lossy(&response.stdout)
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
+            DoctorCheck {
+                name: "metal".to_owned(),
+                status: CheckStatus::Ok,
+                note: if version.is_empty() {
+                    "Metal toolchain present (no version line)".to_owned()
+                } else {
+                    version
+                },
+                diagnostic: None,
+            }
+        }
+        Ok(response) => {
+            let error = ToolchainError::MetalToolchain {
+                detail: format!(
+                    "metal --version exited {} (stderr: {})",
+                    response.exit,
+                    String::from_utf8_lossy(&response.stderr).trim()
+                ),
+            };
+            DoctorCheck {
+                name: "metal".to_owned(),
+                status: CheckStatus::Fail,
+                note: String::new(),
+                diagnostic: Some(error.diagnostic()),
+            }
+        }
+        Err(diagnostic) => {
+            let error = ToolchainError::MetalToolchain {
+                detail: format!("metal could not be spawned: {}", diagnostic.message()),
+            };
+            DoctorCheck {
+                name: "metal".to_owned(),
+                status: CheckStatus::Fail,
+                note: String::new(),
+                diagnostic: Some(error.diagnostic()),
+            }
+        }
     }
 }
