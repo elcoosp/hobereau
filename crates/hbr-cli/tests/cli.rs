@@ -76,9 +76,10 @@ fn demo_resource(root: &Path) -> std::path::PathBuf {
 }
 
 /// The doctor is healthy against the fake layout (HM-17 contract at the
-/// CLI level): nine named checks, none failing — the warn paths (CLT-only
+/// CLI level): ten named checks, none failing — the warn paths (CLT-only
 /// xcode/license, unknown disk space, absent peregrine, host reflink) do
-/// not fail the report.
+/// not fail the report; the HM-76 `metal` check rides the scripted
+/// `metal --version` step in the shared driver.
 #[test]
 fn doctor_reports_per_check_and_exits_zero_when_healthy() {
     let root = scratch("doctor");
@@ -89,7 +90,7 @@ fn doctor_reports_per_check_and_exits_zero_when_healthy() {
     let report = pipeline::doctor(&pipeline, false).expect("doctor");
     assert_eq!(report["command"], "doctor");
     let checks = report["checks"].as_array().expect("checks");
-    assert_eq!(checks.len(), 9, "the HM-17 nine-check list");
+    assert_eq!(checks.len(), 10, "the HM-17 list plus HM-76's metal check");
     let names: Vec<&str> = checks
         .iter()
         .map(|check| check["name"].as_str().expect("named"))
@@ -105,7 +106,8 @@ fn doctor_reports_per_check_and_exits_zero_when_healthy() {
             "disk_space",
             "cache_dir",
             "reflink",
-            "peregrine"
+            "peregrine",
+            "metal"
         ]
     );
     assert!(
