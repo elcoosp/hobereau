@@ -163,7 +163,7 @@ fn run_compile(
 /// A1 (the triples half): "An iOS device and an iOS simulator app of the
 /// same sources produce distinct, platform-correct … triples". The
 /// destination-driven config lowers `-target` per (platform, environment,
-/// arch) — the device triple, the simulator triple and the x86_64
+/// arch) — the device triple, the simulator triple and the `x86_64`
 /// simulator slice are all distinct; the destination-less config keeps
 /// the legacy macOS argv byte-for-byte.
 #[test]
@@ -180,47 +180,26 @@ fn a1_destination_triples_reach_the_compile_argv() {
         argv[at + 1].clone()
     };
 
-    let device_root = common::scratch("hm67-a1-device");
-    stage_sources(&device_root, &target);
-    let device_driver = build_driver("device", &["swiftc"]);
-    let device_config = config(
-        &device_root,
-        Arc::clone(&device_driver) as Arc<dyn ToolDriver>,
-    )
-    .destination(Some(device))
-    .arch(Some(hbr_model::Arch::Arm64))
-    .platform("ios".to_owned())
-    .min_os("18.0".to_owned());
-    let device_argv = run_compile(&device_root, &device_config, &device_driver, &target)
-        .into_iter()
-        .find(|argv| argv.first().map(String::as_str) == Some("swiftc"))
-        .expect("the swift module compiles");
+    let device_argv = swift_argv_for(
+        "hm67-a1-device",
+        &target,
+        "ios",
+        Some(device),
+        Some(hbr_model::Arch::Arm64),
+    );
     assert_eq!(
         target_of(&device_argv),
         "arm64-apple-ios18.0",
         "the device triple"
     );
 
-    let simulator_root = common::scratch("hm67-a1-sim");
-    stage_sources(&simulator_root, &target);
-    let simulator_driver = build_driver("sim", &["swiftc"]);
-    let simulator_config = config(
-        &simulator_root,
-        Arc::clone(&simulator_driver) as Arc<dyn ToolDriver>,
-    )
-    .destination(Some(simulator))
-    .arch(Some(hbr_model::Arch::Arm64))
-    .platform("ios".to_owned())
-    .min_os("18.0".to_owned());
-    let simulator_argv = run_compile(
-        &simulator_root,
-        &simulator_config,
-        &simulator_driver,
+    let simulator_argv = swift_argv_for(
+        "hm67-a1-sim",
         &target,
-    )
-    .into_iter()
-    .find(|argv| argv.first().map(String::as_str) == Some("swiftc"))
-    .expect("the swift module compiles");
+        "ios",
+        Some(simulator),
+        Some(hbr_model::Arch::Arm64),
+    );
     assert_eq!(
         target_of(&simulator_argv),
         "arm64-apple-ios18.0-simulator",
@@ -228,21 +207,13 @@ fn a1_destination_triples_reach_the_compile_argv() {
     );
     assert_ne!(device_argv, simulator_argv, "distinct triples");
 
-    let slice_root = common::scratch("hm67-a1-x86");
-    stage_sources(&slice_root, &target);
-    let slice_driver = build_driver("x86", &["swiftc"]);
-    let slice_config = config(
-        &slice_root,
-        Arc::clone(&slice_driver) as Arc<dyn ToolDriver>,
-    )
-    .destination(Some(simulator))
-    .arch(Some(hbr_model::Arch::X86_64))
-    .platform("ios".to_owned())
-    .min_os("18.0".to_owned());
-    let slice_argv = run_compile(&slice_root, &slice_config, &slice_driver, &target)
-        .into_iter()
-        .find(|argv| argv.first().map(String::as_str) == Some("swiftc"))
-        .expect("the swift module compiles");
+    let slice_argv = swift_argv_for(
+        "hm67-a1-x86",
+        &target,
+        "ios",
+        Some(simulator),
+        Some(hbr_model::Arch::X86_64),
+    );
     assert_eq!(
         target_of(&slice_argv),
         "x86_64-apple-ios18.0-simulator",
@@ -295,23 +266,36 @@ fn a1_destination_triples_reach_the_compile_argv() {
 
     // The legacy (destination-less) config stays byte-identical to the
     // phase-1 macOS argv.
-    let legacy_root = common::scratch("hm67-a1-legacy");
-    stage_sources(&legacy_root, &target);
-    let legacy_driver = build_driver("legacy", &["swiftc"]);
-    let legacy_config = config(
-        &legacy_root,
-        Arc::clone(&legacy_driver) as Arc<dyn ToolDriver>,
-    )
-    .min_os("18.0".to_owned());
-    let legacy_argv = run_compile(&legacy_root, &legacy_config, &legacy_driver, &target)
-        .into_iter()
-        .find(|argv| argv.first().map(String::as_str) == Some("swiftc"))
-        .expect("the swift module compiles");
+    let legacy_argv = swift_argv_for("hm67-a1-legacy", &target, "macos", None, None);
     assert_eq!(
         target_of(&legacy_argv),
         "arm64-apple-macos18.0",
         "the legacy macOS triple is untouched"
     );
+}
+
+/// Runs one swift-module compile for the destination slice over a staged
+/// scratch root and returns the recorded swiftc argv (the A1 helper: the
+/// device, simulator, `x86_64` slice and legacy paths share the staging).
+fn swift_argv_for(
+    label: &str,
+    target: &Target,
+    platform: &str,
+    destination: Option<Destination>,
+    arch: Option<hbr_model::Arch>,
+) -> Vec<String> {
+    let root = common::scratch(label);
+    stage_sources(&root, target);
+    let driver = build_driver(label, &["swiftc"]);
+    let config = config(&root, Arc::clone(&driver) as Arc<dyn ToolDriver>)
+        .destination(destination)
+        .arch(arch)
+        .platform(platform.to_owned())
+        .min_os("18.0".to_owned());
+    run_compile(&root, &config, &driver, target)
+        .into_iter()
+        .find(|argv| argv.first().map(String::as_str) == Some("swiftc"))
+        .expect("the swift module compiles")
 }
 
 /// The Swift back-deployment table (HM-67 scope: "backdeploy Swift
@@ -327,10 +311,9 @@ fn backdeploy_swift_libraries_follow_the_os_tables() {
         concurrency,
         "iOS below 15.0 back-deploys the concurrency library"
     );
-    assert!(
-        backdeploy_swift_libraries(Platform::Ios, "15.0")
-            .expect("table")
-            .is_empty()
+    assert_eq!(
+        backdeploy_swift_libraries(Platform::Ios, "15.0").expect("table"),
+        &[] as &[&str]
     );
     assert_eq!(
         backdeploy_swift_libraries(Platform::TvOs, "14.0").expect("table"),
@@ -341,20 +324,18 @@ fn backdeploy_swift_libraries_follow_the_os_tables() {
         concurrency,
         "watchOS below 8.0"
     );
-    assert!(
-        backdeploy_swift_libraries(Platform::WatchOs, "8.0")
-            .expect("table")
-            .is_empty()
+    assert_eq!(
+        backdeploy_swift_libraries(Platform::WatchOs, "8.0").expect("table"),
+        &[] as &[&str]
     );
     assert_eq!(
         backdeploy_swift_libraries(Platform::MacOs, "11.0").expect("table"),
         concurrency,
         "macOS below 12.0"
     );
-    assert!(
-        backdeploy_swift_libraries(Platform::MacOs, "12.0")
-            .expect("table")
-            .is_empty()
+    assert_eq!(
+        backdeploy_swift_libraries(Platform::MacOs, "12.0").expect("table"),
+        &[] as &[&str]
     );
     assert!(
         backdeploy_swift_libraries(Platform::VisionOs, "1.0")
