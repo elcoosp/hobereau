@@ -19,6 +19,9 @@
 
 mod common;
 
+#[path = "common/exec.rs"]
+mod exec;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -312,9 +315,9 @@ fn a3_parse_round_trips_a_hand_built_hit_and_miss_stream() {
 #[test]
 fn common_fixture_module_compiles_over_a_fake_driver() {
     let root = common::scratch("hm61-common");
-    common::put(&root, "Sources/App/App.swift", "print(\"hi\")\n");
+    exec::put(&root, "Sources/App/App.swift", "print(\"hi\")\n");
     let _config = common::config(&root, Arc::new(FakeDriver::new(Vec::new())));
-    let _ctx = common::exec_ctx(&root);
+    let _ctx = exec::exec_ctx(&root);
 }
 
 // ===========================================================================
