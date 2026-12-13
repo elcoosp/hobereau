@@ -881,7 +881,9 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "hbr-cas",
+ "hbr-compile",
  "hbr-diag",
+ "hbr-exec",
  "hbr-fixtures",
  "hbr-fs",
  "hbr-model",
