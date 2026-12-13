@@ -1129,21 +1129,7 @@ fn incremental_module_pieces(
 /// happen: the id prefix guarantees it is non-empty.
 pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<SwiftcAction> {
     let root = &config.root;
-    let mut inputs = BTreeMap::new();
-    for source in &unit.sources {
-        let token = PathToken::new(source).map_err(|_| CompileError::DepPathOutside {
-            path: source.clone(),
-        })?;
-        inputs.insert(token.clone(), digest_input(root, &token)?);
-    }
-    // HM-43: the bridging header's digest rides the swift module's key
-    // inputs — a bridging-header edit moves the module's key.
-    if let Some(header) = &unit.bridging_header {
-        let token = PathToken::new(header).map_err(|_| CompileError::DepPathOutside {
-            path: header.clone(),
-        })?;
-        inputs.insert(token.clone(), digest_input(root, &token)?);
-    }
+    let inputs = swift_module_inputs(root, unit)?;
 
     let output_map_rel = format!("build/{}/output-file-map.json", unit.module_name);
     let interface_rel = format!(
@@ -1255,6 +1241,29 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
 fn swift_object_path(module_name: &str, source: &str) -> String {
     let stem = source.trim_end_matches(".swift");
     format!("build/{module_name}/{stem}.o")
+}
+
+/// The sorted key inputs of one swift module compile: every module
+/// source's digest plus the bridging header's when present (HM-43: a
+/// bridging-header edit moves the module's key).
+fn swift_module_inputs(
+    root: &Path,
+    unit: &SwiftUnit,
+) -> CompileResult<BTreeMap<PathToken, Digest>> {
+    let mut inputs = BTreeMap::new();
+    for source in &unit.sources {
+        let token = PathToken::new(source).map_err(|_| CompileError::DepPathOutside {
+            path: source.clone(),
+        })?;
+        inputs.insert(token.clone(), digest_input(root, &token)?);
+    }
+    if let Some(header) = &unit.bridging_header {
+        let token = PathToken::new(header).map_err(|_| CompileError::DepPathOutside {
+            path: header.clone(),
+        })?;
+        inputs.insert(token.clone(), digest_input(root, &token)?);
+    }
+    Ok(inputs)
 }
 
 /// The `-Xcc -fmodule-file=` tokens and the `dep:<name>` key settings of
