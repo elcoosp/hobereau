@@ -49,6 +49,9 @@ pub(crate) mod codes {
     pub const DESTINATION_ENVIRONMENT_UNSUPPORTED: u16 = 3202;
     /// `HBR-3203`: an architecture outside the four-arch set (HM-66).
     pub const UNKNOWN_ARCH: u16 = 3203;
+    /// `HBR-3204`: a product type hobereau deliberately refuses — kernel
+    /// extensions and `DriverKit` drivers (HM-70 A3; the FENCE).
+    pub const PRODUCT_TYPE_UNSUPPORTED: u16 = 3204;
 }
 
 /// Errors raised by `hbr-model` lowering and expansion. Every variant maps
@@ -108,6 +111,14 @@ pub enum ModelError {
     #[error("unknown product type: {detail}")]
     UnknownProduct {
         /// The offending product name.
+        detail: String,
+    },
+    /// A product type hobereau deliberately refuses — kernel extensions
+    /// and `DriverKit` drivers (the A.1 non-goals; the HM-70 FENCE). The
+    /// refusal names the type (HM-70 A3), never reading like a typo.
+    #[error("unsupported product type: {detail}")]
+    ProductTypeUnsupported {
+        /// The offending spelling and the type's Apple name.
         detail: String,
     },
     /// A platform outside the platform set (HM-66 widened the set from
@@ -207,6 +218,14 @@ impl ModelError {
                 "use one of Application, Framework, StaticLib, DynamicLib, Bundle, \
                  AppExtension, TestBundle, CommandLineTool or XCFramework; unknown product \
                  types fail closed"
+                    .to_owned(),
+            ),
+            ModelError::ProductTypeUnsupported { detail } => (
+                codes::PRODUCT_TYPE_UNSUPPORTED,
+                format!("unsupported product type: {detail}"),
+                "hobereau builds no kernel extensions (kext) or DriverKit drivers (dext) — \
+                 the A.1 non-goals and the HM-70 FENCE; drop the target from the workspace \
+                 or keep it building with the Apple toolchain"
                     .to_owned(),
             ),
             ModelError::UnknownPlatform { detail } => (
@@ -459,6 +478,14 @@ mod tests {
                     detail: "99 > 1".to_owned(),
                 },
                 "HBR-0418",
+            ),
+            (
+                ModelError::ProductTypeUnsupported {
+                    detail: "productType \"com.apple.product-type.kernel-extension\" \
+                             is a kext"
+                        .to_owned(),
+                },
+                "HBR-3204",
             ),
         ];
         for (error, code) in cases {
