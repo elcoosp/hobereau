@@ -607,8 +607,10 @@ pub fn planned_invocations(
         hbr_model::resolved_settings(&project, &target, &context, &BTreeMap::new(), &keys)
             .map_err(|error| resolution_error("plan", &error.diagnostic()))?;
     let sdk_root = capture.roots.sdk.as_deref().map(PathBuf::from);
+    let module_dir = format!("build/{}", target.name);
     let plan = SwiftCompilePlan {
         module_name: target.name.as_str(),
+        module_dir: &module_dir,
         sources: &target.sources,
         // The oracle replays the recorded macOS captures (HM-40): the
         // legacy stem is the recorded triple shape.
