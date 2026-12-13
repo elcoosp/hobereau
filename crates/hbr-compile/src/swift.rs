@@ -40,7 +40,7 @@ use crate::error::{CompileError, CompileResult};
 pub struct SwiftCompilePlan<'a> {
     /// The module (target) name (`-module-name`).
     pub module_name: &'a str,
-    /// The module output dir the `output-file-map` and the ObjC interface
+    /// The module output dir the `output-file-map` and the `ObjC` interface
     /// header ride (HM-71 A2): `build/<platform>/<module>` under the
     /// multi-platform planner, `build/<module>` in the phase-1 layout.
     /// The argv's `-output-file-map` and `-emit-objc-header-path` are the
