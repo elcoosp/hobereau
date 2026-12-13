@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use hbr_exec::ToolResponse;
 use hbr_fixtures::{FakeDriver, ScriptStep, macho_object};
-use hbr_model::{Platform, Product, Target};
+use hbr_model::Target;
 
 /// A fresh scratch worktree rooted at `std::env::temp_dir()`.
 pub fn scratch(label: &str) -> PathBuf {
@@ -16,36 +16,6 @@ pub fn scratch(label: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("scratch dir is creatable");
     dir
-}
-
-/// The canonical demo target (`HelloApp`, an `.app` application with one
-/// source, two resources and a framework dependency).
-pub fn hello_target() -> Target {
-    Target {
-        name: "HelloApp".to_owned(),
-        product: Product::Application,
-        platforms: vec![Platform::MacOs],
-        headers: Vec::new(),
-        phases: Vec::new(),
-        build_rules: Vec::new(),
-        provenance: None,
-        min_os: "13.0".to_owned(),
-        sources: vec!["Sources/HelloApp/main.swift".to_owned()],
-        resources: vec![
-            "Sources/HelloApp/Assets/carrot.txt".to_owned(),
-            "Sources/HelloApp/Assets/docs/readme.md".to_owned(),
-        ],
-        deps: vec![hbr_model::Dependency::target("FruitKit")],
-        settings: [
-            (
-                "INFOPLIST_KEY_CFBundleIdentifier".to_owned(),
-                "dev.elcoosp.hello".to_owned(),
-            ),
-            ("MARKETING_VERSION".to_owned(), "1.2.0".to_owned()),
-        ]
-        .into_iter()
-        .collect(),
-    }
 }
 
 /// Writes the linked executable fixture (a tiny Mach-O object) plus the
