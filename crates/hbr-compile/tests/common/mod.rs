@@ -1,14 +1,14 @@
 //! Shared T2 fixtures for the `hbr-compile` fake-tool tests (§10): a
-//! scratch worktree, source writers and the [`CompileConfig`] built over the
-//! `hbr-fixtures` [`FakeDriver`] — zero real tool invocations.
+//! scratch worktree and the [`CompileConfig`] built over the driver seam —
+//! zero real tool invocations. The direct-run helpers live in
+//! `common/exec.rs` (files opt in with `#[path = "common/exec.rs"]
+//! mod exec;` so a scheduler-only binary compiles no dead fixtures).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use hbr_compile::CompileConfig;
-use hbr_events::{Event, EventSink};
-use hbr_fixtures::FakeDriver;
 
 static SCRATCH_SEQ: AtomicU32 = AtomicU32::new(0);
 
@@ -19,13 +19,6 @@ pub fn scratch(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!("hbr-compile-{label}-{}-{seq}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("scratch dir is creatable");
     dir
-}
-
-/// Writes `root`/`rel` with `text`, creating parent directories.
-pub fn put(root: &Path, rel: &str, text: &str) {
-    let path = root.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap_or(&path)).expect("parent dir is creatable");
-    std::fs::write(&path, text).expect("fixture file is writable");
 }
 
 /// A `CompileConfig` over the given root and driver with fixed test
@@ -50,25 +43,5 @@ pub fn config(root: &Path, driver: Arc<dyn hbr_exec::ToolDriver>) -> CompileConf
         min_os: "13.0".to_owned(),
         destination: None,
         arch: None,
-    }
-}
-
-/// The no-op sink for direct `Action::run` drives: the assertions read
-/// tool behavior, not journal output.
-struct NullSink;
-
-impl EventSink for NullSink {
-    fn emit(&self, _event: Event) {}
-}
-
-/// A minimal `ExecCtx` for driving `Action::run` directly (HM-13: the
-/// context carries the driver, the sink and the cancellation token).
-pub fn exec_ctx(root: &Path) -> hbr_graph::ExecCtx {
-    hbr_graph::ExecCtx {
-        build_id: "compile-test".to_owned(),
-        scratch_dir: root.join("build/tmp"),
-        driver: Arc::new(FakeDriver::new(Vec::new())),
-        sink: Arc::new(NullSink),
-        cancel: hbr_graph::CancelToken::new(),
     }
 }
