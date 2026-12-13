@@ -226,7 +226,7 @@ fn the_policy_refuses_unowned_platforms_typed() {
 
 /// A2 (the argv root-invariance half): "R0 holds for device and
 /// simulator outputs built from two roots" — the policy flags are
-/// content-derived (platform, min_os, arch), so two roots' requests
+/// content-derived (platform, `min_os`, arch), so two roots' requests
 /// carry identical argvs and the same key preimage.
 #[test]
 fn a2_policy_flags_are_root_invariant() {
