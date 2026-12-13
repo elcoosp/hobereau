@@ -33,6 +33,7 @@
 #![deny(missing_docs)]
 
 mod config;
+mod credential;
 mod dependency;
 mod error;
 mod linkflags;
@@ -44,6 +45,7 @@ mod product_type;
 mod project;
 mod provenance;
 mod scheme;
+pub mod secret;
 mod settings;
 mod target;
 mod workspace;
@@ -54,6 +56,7 @@ pub use config::{
     EffectiveConfig, EffectiveEntry, LayeredConfig, MigrationChange, MigrationReport,
     MigrationStep, RESERVED_TABLES, config_json_schema, migrate_config, schema_config_keys,
 };
+pub use credential::{CredentialSource, SigningCredential, read_credential_file};
 pub use dependency::{Dependency, DependencyKind};
 pub use error::{ModelError, ModelResult};
 pub use linkflags::{LinkFlag, LinkFlags, LinkFlagsRefusal};
@@ -79,6 +82,7 @@ pub use scheme::{
     EnvironmentVariable, LaunchAction, SanitizerKind, Sanitizers, Scheme, SchemeAction,
     SchemeBuildEntry, TestAction, Testable,
 };
+pub use secret::Secret;
 pub use settings::{
     CANONICAL_LAYERS, SettingSpec, SettingType, SettingsCatalog, SettingsContext, SettingsLayer,
     SettingsStack, layer_names, resolved_settings, target_settings_stack,
