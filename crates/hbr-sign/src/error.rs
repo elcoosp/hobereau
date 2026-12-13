@@ -16,6 +16,26 @@ mod codes {
     pub const MISSING_IDENTIFIER: u16 = 810;
     /// `HBR-1403`: the Mach-O signature edit (strip / re-append) failed.
     pub const MACH_O_EDIT: u16 = 1403;
+    /// `HBR-1404`: the signing identity (PKCS#12/PEM) is unreadable.
+    pub const IDENTITY_UNREADABLE: u16 = 1404;
+    /// `HBR-1405`: the identity key algorithm is unsupported.
+    pub const IDENTITY_KEY_UNSUPPORTED: u16 = 1405;
+    /// `HBR-1406`: the CMS signature blob is malformed.
+    pub const CMS_MALFORMED: u16 = 1406;
+    /// `HBR-1407`: the CMS signature does not verify.
+    pub const CMS_SIGNATURE_INVALID: u16 = 1407;
+    /// `HBR-1408`: the CMS certificate chain does not verify.
+    pub const CMS_CHAIN_UNVERIFIED: u16 = 1408;
+    /// `HBR-1409`: a certificate is expired or not yet valid (warning).
+    pub const CERTIFICATE_EXPIRED: u16 = 1409;
+    /// `HBR-1410`: the RFC 3161 timestamp authority is unreachable.
+    pub const TIMESTAMP_UNREACHABLE: u16 = 1410;
+    /// `HBR-1411`: the timestamp authority refused the request.
+    pub const TIMESTAMP_REFUSED: u16 = 1411;
+    /// `HBR-1412`: the designated requirement is invalid.
+    pub const DESIGNATED_REQUIREMENT_INVALID: u16 = 1412;
+    /// `HBR-1413`: the entitlements payload is invalid.
+    pub const ENTITLEMENTS_INVALID: u16 = 1413;
 }
 
 /// Errors raised by `hbr-sign` while re-sealing an assembled bundle.
@@ -56,6 +76,72 @@ pub enum SignError {
     #[error("the Mach-O signature edit failed: {detail}")]
     MachOEdit {
         /// The concrete edit that could not be applied.
+        detail: String,
+    },
+    /// The signing identity (PKCS#12 container or PEM chain) does not
+    /// decode, its MAC does not verify, or its packing is unsupported
+    /// (HM-80).
+    #[error("signing identity is unreadable: {detail}")]
+    IdentityUnreadable {
+        /// The concrete decode step that failed.
+        detail: String,
+    },
+    /// The identity key algorithm is not ECDSA P-256 or RSA (HM-80).
+    #[error("signing identity key algorithm is unsupported: {detail}")]
+    IdentityKeyUnsupported {
+        /// The unsupported algorithm or shape.
+        detail: String,
+    },
+    /// The CMS signature blob does not parse as a detached SignedData
+    /// (HM-80).
+    #[error("the CMS signature blob is malformed: {detail}")]
+    CmsMalformed {
+        /// The concrete parse step that failed.
+        detail: String,
+    },
+    /// The CMS signature does not verify under the signer certificate
+    /// (HM-80).
+    #[error("the CMS signature does not verify: {detail}")]
+    CmsSignatureInvalid {
+        /// The concrete verification step that failed.
+        detail: String,
+    },
+    /// The CMS certificate chain does not verify (HM-80).
+    #[error("the CMS certificate chain does not verify: {detail}")]
+    CmsChainUnverified {
+        /// The concrete chain step that failed.
+        detail: String,
+    },
+    /// A certificate's validity window does not cover the current time
+    /// (HM-80; a warning surfaced through the error for the refusal
+    /// paths).
+    #[error("certificate expired or not yet valid: {detail}")]
+    CertificateExpired {
+        /// The certificate and its window.
+        detail: String,
+    },
+    /// The RFC 3161 timestamp authority is unreachable (HM-80).
+    #[error("the timestamp authority is unreachable: {detail}")]
+    TimestampUnreachable {
+        /// The transport failure detail.
+        detail: String,
+    },
+    /// The RFC 3161 timestamp authority refused the request (HM-80).
+    #[error("the timestamp authority refused the request: {detail}")]
+    TimestampRefused {
+        /// The PKIStatus failure detail.
+        detail: String,
+    },
+    /// The designated requirement does not compile (HM-80).
+    #[error("the designated requirement is invalid: {detail}")]
+    DesignatedRequirementInvalid {
+        /// The concrete compile step that failed.
+        detail: String,
+    },
+    /// The entitlements payload does not parse (HM-80).
+    #[error("the entitlements payload is invalid: {detail}")]
+    EntitlementsInvalid {
+        /// The concrete parse step that failed.
         detail: String,
     },
 }
@@ -104,6 +190,71 @@ impl SignError {
                 "the executable must be a Mach-O execute-family image with a __LINKEDIT \
                  segment and header-page room for an LC_CODE_SIGNATURE load command; \
                  re-link the binary, or strip its declared signature region first",
+            ),
+            SignError::IdentityUnreadable { detail } => (
+                codes::IDENTITY_UNREADABLE,
+                format!("signing identity is unreadable: {detail}"),
+                "check the PKCS#12 container or PEM chain and the password; the container \
+                 must decode as PFX (RFC 7292) with a PBES2-protected key bag, or the PEM \
+                 must carry a PKCS#8 key and certificate chain",
+            ),
+            SignError::IdentityKeyUnsupported { detail } => (
+                codes::IDENTITY_KEY_UNSUPPORTED,
+                format!("signing identity key algorithm is unsupported: {detail}"),
+                "the identity key must be an ECDSA P-256 key (OID 1.2.840.10045.2.1 with the \
+                 prime256v1 curve) or an RSA key (OID 1.2.840.113549.1.1.1); re-encode the \
+                 PKCS#12 or PEM with a supported algorithm",
+            ),
+            SignError::CmsMalformed { detail } => (
+                codes::CMS_MALFORMED,
+                format!("the CMS signature blob is malformed: {detail}"),
+                "the signature slot must carry a BlobWrapper over a detached CMS SignedData \
+                 (RFC 5652) with a signerInfos entry; re-seal the image",
+            ),
+            SignError::CmsSignatureInvalid { detail } => (
+                codes::CMS_SIGNATURE_INVALID,
+                format!("the CMS signature does not verify: {detail}"),
+                "the signed attributes must be signed by the signer certificate's public \
+                 key with the named signature algorithm; the seal was mutated or the \
+                 identity does not match, re-seal",
+            ),
+            SignError::CmsChainUnverified { detail } => (
+                codes::CMS_CHAIN_UNVERIFIED,
+                format!("the CMS certificate chain does not verify: {detail}"),
+                "the CMS must embed the full chain and each certificate must be signed by \
+                 its issuer; append the issuer certificates to the identity or the container",
+            ),
+            SignError::CertificateExpired { detail } => (
+                codes::CERTIFICATE_EXPIRED,
+                format!("certificate expired or not yet valid: {detail}"),
+                "renew the signing certificate; the verification still reports the \
+                 cryptographic checks, the expiry is a warning, never a silent pass",
+            ),
+            SignError::TimestampUnreachable { detail } => (
+                codes::TIMESTAMP_UNREACHABLE,
+                format!("the timestamp authority is unreachable: {detail}"),
+                "the RFC 3161 timestamp request is explicit network I/O; check the \
+                 authority URL and connectivity, or sign without a timestamp",
+            ),
+            SignError::TimestampRefused { detail } => (
+                codes::TIMESTAMP_REFUSED,
+                format!("the timestamp authority refused the request: {detail}"),
+                "the authority returned a non-granted PKIStatus; check the request nonce, \
+                 policy and certificate requirement against the authority's policy",
+            ),
+            SignError::DesignatedRequirementInvalid { detail } => (
+                codes::DESIGNATED_REQUIREMENT_INVALID,
+                format!("the designated requirement is invalid: {detail}"),
+                "the requirement program must compile to the codesign opcode set \
+                 (RFC-mirrored codesign requirement syntax); check the template fields \
+                 (team identifier, bundle identifier, anchor)",
+            ),
+            SignError::EntitlementsInvalid { detail } => (
+                codes::ENTITLEMENTS_INVALID,
+                format!("the entitlements payload is invalid: {detail}"),
+                "the XML entitlements must parse as a plist dictionary of string, bool, \
+                 integer or array-of-strings values before the DER form is derived; fix \
+                 the payload and re-seal",
             ),
         };
         Diagnostic::new(Code::new(code), message, remediation)
