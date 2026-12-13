@@ -381,6 +381,17 @@ crate = "hbr-toolchain"
 message = "SDKROOT=auto resolved no SDK for {platform} under {developer_dir}"
 remediation = "install the platform's SDK (Xcode carries every Apple platform) or pin the SDK root explicitly instead of SDKROOT=auto"
 
+# HM-76 (hbr-toolchain): the `metal` doctor check (spike S12, ADR-0025) —
+# the Metal toolchain is a separately downloadable Xcode 26 component; a
+# missing one fails the check with the documented fix command. Appended
+# after HM-66's row. Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-0315"
+name = "metal_toolchain_missing"
+crate = "hbr-toolchain"
+message = "the Metal toolchain component is not installed: {detail}"
+remediation = "install the Metal toolchain component with xcodebuild -downloadComponent metalToolchain (Xcode Settings > Components installs the same package), then rerun hobereau doctor"
+
 [[diag]]
 code = "HBR-0401"
 name = "manifest_invalid"
@@ -1927,6 +1938,66 @@ name = "resource_ib_tool_run_failed"
 crate = "hbr-resources"
 message = "interface builder tool run failed: {detail}"
 remediation = "check that the tool exists on the host and that its stdout is the xml1 plist document the documented argv requests; the consult is retried only after the input or the tool fingerprint changes"
+
+# HM-76 (hbr-resources): the metal shader delegation — per-shader compile
+# to .air with -MMD depfiles, the metallib link, the MTL_* settings
+# mapping, header-precise invalidation keyed on the discovered headers and
+# the per-family cached consult. Same crate block, appended after HM-75's
+# rows. Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-1326"
+name = "resource_metal_plan_invalid"
+crate = "hbr-resources"
+message = "metal plan is invalid: {input}: {detail}"
+remediation = "plan only .metal inputs that exist under the workspace root, with MTL_* settings the documented mapping accepts (MTL_ENABLE_DEBUG_INFO is NO, YES, WITH_SOURCE or INCLUDE_SOURCE) and a non-empty library output token; the plan is validated before metal is ever invoked"
+
+[[diag]]
+code = "HBR-1327"
+name = "resource_metal_tool_unavailable"
+crate = "hbr-resources"
+message = "metal tool is unavailable on this host: {tool}: {detail}"
+remediation = "compile and link metal shaders on a macOS host with Xcode's metal (the Metal toolchain component installs with xcodebuild -downloadComponent metalToolchain), or route the action through remote execution once that lane is wired; hobereau never simulates a tool run"
+
+[[diag]]
+code = "HBR-1328"
+name = "resource_metal_depfile_invalid"
+crate = "hbr-resources"
+message = "metal depfile is invalid: {path}: {detail}"
+remediation = "regenerate the depfile by re-running the shader compile; the depfile must be the documented GCC subset (target: dependencies rules, backslash continuations, no variable references) so the header invalidation keys on real inputs"
+
+[[diag]]
+code = "HBR-1329"
+name = "resource_metal_tool_run_failed"
+crate = "hbr-resources"
+message = "metal tool run failed: {detail}"
+remediation = "check that the metal tool resolves on the host and that the shader sources compile; the consult is retried only after the shader, a discovered header or the tool fingerprint changes"
+
+# HM-77 (hbr-resources): the Core Data / App Intents / privacy-aggregation
+# delegation — momc .xcdatamodeld compiles and mapc mapping models into the
+# bundle, the appintentsmetadataprocessor extraction keyed on the Swift
+# module's const-value outputs, the typed unsupported-kind refusal and the
+# privacy-manifest discovery/aggregation. Same crate block, appended after
+# HM-76's rows. Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-1330"
+name = "resource_models_plan_invalid"
+crate = "hbr-resources"
+message = "models plan is invalid: {input}: {detail}"
+remediation = "plan only .xcdatamodeld and .xcmappingmodel inputs that exist under the workspace root — .rcproject is the Reality Composer FENCE and is never compiled — with the App Intents extraction fields set and every const-value output present (the extraction runs after the Swift module compile, so its inputs must exist first)"
+
+[[diag]]
+code = "HBR-1331"
+name = "resource_models_tool_unavailable"
+crate = "hbr-resources"
+message = "models tool is unavailable on this host: {tool}: {detail}"
+remediation = "compile core data models and extract app intents metadata on a macOS host with Xcode's momc, mapc and appintentsmetadataprocessor, or route the action through remote execution once that lane is wired; hobereau never simulates a tool run"
+
+[[diag]]
+code = "HBR-1332"
+name = "resource_models_tool_run_failed"
+crate = "hbr-resources"
+message = "models tool run failed: {detail}"
+remediation = "check that the tool resolves on the host and that the model source compiles; the consult is retried only after the model, its const-value inputs or the tool fingerprint changes"
 
 # HM-56 (hbr-daemon): the resident process protocol and lifecycle. The
 # block starts the crate's HBR-18xx range (A.5: hbr-daemon <- diag, graph,
