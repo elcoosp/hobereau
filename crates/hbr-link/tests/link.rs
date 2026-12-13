@@ -53,6 +53,8 @@ fn request(_root: &Path, output_rel: &str) -> LinkRequest {
         flags: LinkFlags::empty(),
         platform_flags: Vec::new(),
         mergeable_libraries: false,
+        bundle_loader: None,
+        sectcreate_plist: None,
     }
 }
 
