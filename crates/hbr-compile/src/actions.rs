@@ -25,7 +25,7 @@ use hbr_graph::{Action, ActionId, ActionKind, ActionOutput, ExecCtx};
 use crate::clang::{ARCH, ClangCompilePlan, clang_compile_argv, source_language};
 use crate::diagnostics::parse_tool_diagnostics;
 use crate::error::{CompileError, CompileResult};
-use crate::filemap::{module_map_file, output_file_map};
+use crate::filemap::module_map_file;
 use crate::scan::{ModuleScanGraph, ModuleScanNode, ScanModuleKind};
 use crate::swift::{ModuleProduct, SwiftCompilePlan, swift_compile_argv};
 
@@ -92,6 +92,12 @@ pub struct CompileConfig {
     /// The arch the compile plans for (HM-67, the simulator arm64 and
     /// `x86_64` slices): `None` lowers the phase-1 `arm64` constant.
     pub arch: Option<hbr_model::Arch>,
+    /// The platform build-dir prefix (HM-71 A2): when `Some`, the
+    /// module output dir becomes `build/<prefix>/<target>` instead of
+    /// `build/<target>` — the multi-platform planner sets it to the
+    /// canonical platform name so no two platforms' outputs collide.
+    /// `None` keeps the phase-1 `build/<target>` layout byte-for-byte.
+    pub build_dir_prefix: Option<String>,
 }
 
 impl CompileConfig {
@@ -107,6 +113,14 @@ impl CompileConfig {
     #[must_use]
     pub fn arch(mut self, arch: Option<hbr_model::Arch>) -> Self {
         self.arch = arch;
+        self
+    }
+
+    /// Sets the platform build-dir prefix (HM-71 A2) — the builder the
+    /// multi-platform planner composes.
+    #[must_use]
+    pub fn build_dir_prefix(mut self, prefix: Option<String>) -> Self {
+        self.build_dir_prefix = prefix;
         self
     }
 
@@ -1098,7 +1112,10 @@ fn incremental_module_pieces(
         crate::incremental::SwiftIncrementalDecision::Delegate => {
             argv.push("-incremental".to_owned());
             Ok((
-                crate::incremental::swiftdeps_paths(&unit.module_name, &unit.sources),
+                crate::incremental::swiftdeps_paths_in(
+                    &module_output_dir(config, &unit.module_name),
+                    &unit.sources,
+                ),
                 None,
             ))
         }
@@ -1130,18 +1147,21 @@ fn incremental_module_pieces(
 pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<SwiftcAction> {
     let root = &config.root;
     let inputs = swift_module_inputs(root, unit)?;
+    // HM-71 A2: every swift output rides the (possibly prefixed) module
+    // dir, so a per-platform plan's outputs never collide with the
+    // phase-1 layout or with another platform's.
+    let module_dir = module_output_dir(config, &unit.module_name);
 
-    let output_map_rel = format!("build/{}/output-file-map.json", unit.module_name);
-    let interface_rel = format!(
-        "build/{}/{}.swiftmodule",
-        unit.module_name, unit.module_name
-    );
-    let map_content = output_file_map(&unit.module_name, &unit.sources, Some(&unit.module_name));
+    let output_map_rel = format!("{module_dir}/output-file-map.json");
+    let interface_rel = format!("{module_dir}/{}.swiftmodule", unit.module_name);
+    let map_content =
+        crate::filemap::output_file_map_in(&module_dir, &unit.sources, Some(&module_dir));
     let mut argv = swift_compile_argv(
         root,
         config.sdk_root.as_deref(),
         SwiftCompilePlan {
             module_name: &unit.module_name,
+            module_dir: &module_dir,
             sources: &unit.sources,
             triple: &config.triple_for(&unit.min_os),
             min_os: &unit.min_os,
@@ -1171,7 +1191,8 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
     for module in &unit.imported_modules {
         argv.push("-Xcc".to_owned());
         argv.push(format!(
-            "-fmodule-file={module}=build/{module}/{module}.swiftmodule"
+            "-fmodule-file={module}={}/{module}.swiftmodule",
+            module_output_dir(config, module)
         ));
     }
     let mut settings = base_settings(&unit.module_name, &unit.platform, &unit.min_os);
@@ -1210,12 +1231,12 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
     let objects: Vec<String> = unit
         .sources
         .iter()
-        .map(|source| swift_object_path(&unit.module_name, source))
+        .map(|source| swift_object_path(&module_dir, source))
         .collect();
     // HM-43 A1: the generated ObjC interface header is a declared action
     // output — the same function of the settings the argv's
     // `-emit-objc-header-path` rides.
-    let objc_header = crate::swift::objc_interface_header_path(&unit.module_name, &unit.settings);
+    let objc_header = crate::swift::objc_interface_header_path_in(&module_dir, &unit.settings);
     Ok(SwiftcAction {
         id,
         key,
@@ -1236,11 +1257,24 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
     })
 }
 
+/// The module output dir (HM-71 A2): the planner's platform prefix
+/// (`build/<platform>/<module>`) when one rides the config, the phase-1
+/// `build/<module>` layout otherwise. Every swift path synthesis (the
+/// output-file map, the interface, the objects, the imported-module
+/// flags) consults this one helper so a prefixed plan cannot blend with
+/// the legacy layout.
+pub(crate) fn module_output_dir(config: &CompileConfig, module_name: &str) -> String {
+    match &config.build_dir_prefix {
+        Some(prefix) => format!("build/{prefix}/{module_name}"),
+        None => format!("build/{module_name}"),
+    }
+}
+
 /// The deterministic per-file object path, mirroring
 /// [`crate::filemap::output_file_map`].
-fn swift_object_path(module_name: &str, source: &str) -> String {
+fn swift_object_path(module_dir: &str, source: &str) -> String {
     let stem = source.trim_end_matches(".swift");
-    format!("build/{module_name}/{stem}.o")
+    format!("{module_dir}/{stem}.o")
 }
 
 /// The sorted key inputs of one swift module compile: every module
