@@ -12,10 +12,27 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+aes = "0.8.4"
+cbc = { version = "0.1.2", features = ["alloc"] }
+cms = "0.2.3"
+der = { version = "0.7.10", features = ["oid", "time"] }
 hbr-diag = { path = "../hbr-diag" }
 hbr-fs = { path = "../hbr-fs" }
-sha2 = { workspace = true }
+hbr-model = { path = "../hbr-model" }
+hmac = "0.12.1"
+p256 = { version = "0.13.2", features = ["ecdsa"] }
+pbkdf2 = "0.12.2"
+pem-rfc7468 = "0.7.0"
+pkcs12 = { version = "0.1.0", features = ["kdf"] }
+pkcs5 = { version = "0.7.1", features = ["pbes2"] }
+pkcs8 = { version = "0.10.2", features = ["encryption"] }
+rsa = "0.9.9"
+sha1 = "0.10.6"
+sha2 = { workspace = true, features = ["oid"] }
+signature = "2.2.0"
+spki = "0.7.3"
 thiserror = { workspace = true }
+x509-cert = "0.2.5"
 
 [features]
 corpus = []
@@ -27,6 +44,7 @@ hbr-bundle = { path = "../hbr-bundle" }
 hbr-fixtures = { path = "../hbr-fixtures" }
 hbr-model = { path = "../hbr-model" }
 serde_json = { workspace = true }
+hbr-events = { path = "../hbr-events" }
 
 [[bench]]
 name = "sign"
