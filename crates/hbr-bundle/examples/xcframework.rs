@@ -1,4 +1,4 @@
-//! The HM-69 demo (`examples/xcframework.rs`): an XCFramework from an iOS
+//! The HM-69 demo (`examples/xcframework.rs`): an `XCFramework` from an iOS
 //! device framework slice and an iOS simulator library slice (the fat
 //! binary rides the real `hbr_link::lipo_create`), the library-evolution
 //! swiftinterface verify, the deterministic store-only zip and the
