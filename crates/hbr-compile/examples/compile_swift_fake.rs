@@ -102,6 +102,7 @@ fn fake_script(root: &Path, targets: &[Target]) -> FakeDriver {
             None,
             SwiftCompilePlan {
                 module_name: &target.name,
+                module_dir: "build/App",
                 triple: &format!("arm64-apple-macos{}", target.min_os),
                 sources: &sources,
                 min_os: &target.min_os,
