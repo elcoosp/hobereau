@@ -2,7 +2,7 @@
 //! verbatim above the test that encodes it, over the real seams — the
 //! xcframework create ([`hbr_bundle::create_xcframework`]), the
 //! swiftinterface evolution verify ([`hbr_bundle::verify_swiftinterfaces`]),
-//! the deterministic zip ([`hbr_bundle::zip_xcframework`]) with the SwiftPM
+//! the deterministic zip ([`hbr_bundle::zip_xcframework`]) with the `SwiftPM`
 //! checksum ([`hbr_bundle::swiftpm_checksum`]) and the slice selection
 //! ([`hbr_bundle::select_slice`]). The multi-arch library slice rides the
 //! real [`hbr_link::lipo_create`] fat writer (HM-28's seam, this row's
@@ -42,7 +42,7 @@ fn stage_framework(root: &Path, name: &str, platform: Platform) -> PathBuf {
         sources: vec![format!("Sources/{name}/lib.swift")],
         resources: Vec::new(),
         deps: Vec::new(),
-        settings: Default::default(),
+        settings: std::collections::BTreeMap::default(),
     };
     let _ = write_inputs(root, &target);
     let binary = macho_object(format!("{name} __TEXT").as_bytes()).expect("fixture");
@@ -54,7 +54,7 @@ fn stage_framework(root: &Path, name: &str, platform: Platform) -> PathBuf {
 }
 
 /// A1: "xcframework create produces an Info.plist listing every slice
-/// with correct LibraryIdentifier, platform, arch and variant (golden)."
+/// with correct `LibraryIdentifier`, platform, arch and variant (golden)."
 /// The device and simulator slices produce distinct identifiers and the
 /// canonical plist carries `AvailableLibraries` with the
 /// `CFBundlePackageType` `XFWK` signature — golden-pinned.
@@ -179,9 +179,9 @@ fn a2_evolution_interfaces_emit_and_verify_typed() {
 }
 
 /// A3: "The deterministic zip has identical bytes across runs and roots
-/// and its SHA-256 equals SwiftPM's checksum algorithm." Two roots, two
+/// and its SHA-256 equals `SwiftPM`'s checksum algorithm." Two roots, two
 /// runs: identical zip bytes; the checksum equals the raw SHA-256 hex of
-/// the zip bytes (the SwiftPM `.binaryTarget` checksum value).
+/// the zip bytes (the `SwiftPM` `.binaryTarget` checksum value).
 #[test]
 fn a3_the_zip_is_deterministic_and_the_checksum_is_swiftpm_sha256() {
     let build = |root: &Path| {
