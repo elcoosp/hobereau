@@ -50,6 +50,11 @@ pedantic = "deny"
 result_large_err = { level = "allow", priority = -1 }
 
 [workspace.dependencies]
+# `zeroize` is justified in the HM-79 PR body: the milestone's scope line
+# requires "zeroize on drop" for Secret<T>, and a first-party
+# implementation would need unsafe (forbidden) to survive optimization —
+# zeroize is the audited, no-unsafe-calls-on-our-side standard.
+zeroize = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
