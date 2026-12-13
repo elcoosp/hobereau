@@ -248,6 +248,45 @@ impl Target {
     pub fn primary_platform(&self) -> Option<Platform> {
         self.platforms.first().copied()
     }
+
+    /// The supported-platform set of the target (HM-71 A2): the declared
+    /// platforms in order, duplicates collapsed, plus the Catalyst
+    /// expansion — `SUPPORTS_MACCATALYST=YES` on a target carrying an
+    /// iOS product appends [`Platform::Catalyst`], one product per
+    /// supported platform. The multi-platform planners (compile, bundle)
+    /// consult exactly this set, never a fresh branch on the settings.
+    #[must_use]
+    pub fn multi_platform_set(&self) -> Vec<Platform> {
+        let mut set = Vec::new();
+        for platform in &self.platforms {
+            if !set.contains(platform) {
+                set.push(*platform);
+            }
+        }
+        let supports_maccatalyst = self
+            .settings
+            .get("SUPPORTS_MACCATALYST")
+            .map(String::as_str)
+            == Some("YES");
+        if supports_maccatalyst
+            && set.contains(&Platform::Ios)
+            && !set.contains(&Platform::Catalyst)
+        {
+            set.push(Platform::Catalyst);
+        }
+        set
+    }
+
+    /// The Designed-for-iPad detection (HM-71 scope): an iOS target
+    /// whose supported set carries NO Catalyst expansion ships the iOS
+    /// product macOS can run — the iOS product doubles as the macOS
+    /// product. `false` for a Catalyst-expanded target (a dedicated
+    /// macOS product ships instead) and for non-iOS targets.
+    #[must_use]
+    pub fn designed_for_ipad(&self) -> bool {
+        self.platforms.contains(&Platform::Ios)
+            && !self.multi_platform_set().contains(&Platform::Catalyst)
+    }
 }
 
 #[cfg(test)]
