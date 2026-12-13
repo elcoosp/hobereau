@@ -57,8 +57,12 @@ pub struct LinkKeyConfig {
 pub fn link_key(req: &LinkRequest, config: &LinkKeyConfig) -> LinkResult<ActionKey> {
     let argv = build_ld64_argv(Path::new("ld"), req)?;
     let rewriter = KeyRewriter::new(&config.root);
+    // The SDK-absolute pairs (-syslibroot and the HM-71 Catalyst
+    // iOSSupport -F/-L search pairs) never enter the preimage: SDK
+    // identity rides sdk_fingerprint, and an out-of-root absolute path
+    // is refused by the rewriter — the drop list is the contract.
     let tokens = rewriter
-        .rewrite_argv(&key_argv(&argv, &["-syslibroot"]))
+        .rewrite_argv(&key_argv(&argv, &["-syslibroot", "-F", "-L"]))
         .map_err(|e| LinkError::KeyInvalid {
             detail: e.to_string(),
         })?;
