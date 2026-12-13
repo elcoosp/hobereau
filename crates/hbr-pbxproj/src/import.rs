@@ -322,20 +322,18 @@ fn lower_target(
     })
 }
 
-/// Maps the seven §5.6 `productType` strings; everything else fails closed.
+/// Lowers the registered `productType` spellings through the
+/// `hbr-model` registry consult (HM-70 A1); everything else fails
+/// closed — kext and dext with the type named (A3).
 fn product_from_type(product_type: &str) -> PbxprojResult<Product> {
-    match product_type {
-        "com.apple.product-type.application" => Ok(Product::Application),
-        "com.apple.product-type.framework" => Ok(Product::Framework),
-        "com.apple.product-type.library.static" => Ok(Product::StaticLib),
-        "com.apple.product-type.library.dynamic" => Ok(Product::DynamicLib),
-        "com.apple.product-type.bundle" => Ok(Product::Bundle),
-        "com.apple.product-type.app-extension" => Ok(Product::AppExtension),
-        "com.apple.product-type.bundle.unit-test" => Ok(Product::TestBundle),
-        other => Err(PbxprojError::UnsupportedProductType {
-            detail: format!("productType {other:?} is not one of the lowered products"),
-        }),
-    }
+    // The registry consult (HM-70 A1): the supported spellings, the
+    // verified alias and the deliberate refusals (kext, dext — named,
+    // A3) are `hbr-model` data; the importer carries no match arms.
+    hbr_model::from_product_type(product_type)
+        .map(|row| row.product)
+        .map_err(|error| PbxprojError::UnsupportedProductType {
+            detail: format!("productType {product_type:?} does not lower: {error}"),
+        })
 }
 
 /// Maps the phase-1 SDK root; anything but `macosx` fails closed.
@@ -352,12 +350,67 @@ fn platform_from_sdkroot(sdk_root: &str) -> PbxprojResult<Platform> {
 mod tests {
     use super::*;
 
+    // HM-70 A1 (the importer half): "Each supported product type is
+    // described by a ProductTypeSpec record and no importer or builder
+    // branches on raw product-type strings." The mapping consults the
+    // `hbr-model` registry — every registered spelling lowers, and the
+    // mapping function carries no match arms of its own.
     #[test]
-    fn product_types_cover_exactly_the_section_5_6_set() {
+    fn product_types_lower_through_the_registry_consult() {
+        let cases = [
+            ("com.apple.product-type.application", Product::Application),
+            ("com.apple.product-type.framework", Product::Framework),
+            ("com.apple.product-type.library.static", Product::StaticLib),
+            (
+                "com.apple.product-type.library.dynamic",
+                Product::DynamicLib,
+            ),
+            ("com.apple.product-type.bundle", Product::Bundle),
+            (
+                "com.apple.product-type.app-extension",
+                Product::AppExtension,
+            ),
+            (
+                "com.apple.product-type.bundle.unit-test",
+                Product::TestBundle,
+            ),
+            ("com.apple.product-type.tool", Product::CommandLineTool),
+        ];
+        for (spelling, expected) in cases {
+            assert_eq!(
+                product_from_type(spelling),
+                Ok(expected),
+                "the registered spelling lowers"
+            );
+        }
+        // The verified alias: XPC services are bundles (the HM-68 embed
+        // policy installs them through the XPCServices slot).
         assert_eq!(
-            product_from_type("com.apple.product-type.application"),
-            Ok(Product::Application)
+            product_from_type("com.apple.product-type.xpc-service"),
+            Ok(Product::Bundle)
         );
-        assert!(product_from_type("com.apple.product-type.xpc-service").is_err());
+    }
+
+    // HM-70 A3 (the importer half): "Unsupported product types (dext,
+    // kext) fail with a typed diagnostic naming the type." The registry
+    // consult's refusal carries the Apple name and the spelling.
+    #[test]
+    fn unsupported_product_types_refuse_naming_the_type() {
+        for (spelling, name) in [
+            ("com.apple.product-type.kernel-extension", "kext"),
+            ("com.apple.product-type.driverkit", "dext"),
+        ] {
+            let error = product_from_type(spelling).expect_err("unsupported type");
+            assert_eq!(error.diagnostic().code().to_string(), "HBR-0408");
+            let message = error.diagnostic().message().to_owned();
+            assert!(message.contains(name), "names the type: {message}");
+            assert!(
+                message.contains(spelling),
+                "carries the spelling: {message}"
+            );
+        }
+        // A spelling outside the registry fails closed too — typed,
+        // never a silent skip.
+        assert!(product_from_type("com.apple.product-type.widget-extension").is_err());
     }
 }
