@@ -217,11 +217,9 @@ pub fn target_compile_plan(
     target: &Target,
 ) -> CompileResult<TargetCompilePlan> {
     let settings = expanded_settings(config, target)?;
-    // HM-45 A2: the not-supported notices ride the plan — a known
-    // compile-affecting setting with no mapping is named, never silent.
     let notices = target_setting_notices(config, target);
-    // HM-45 A3: the LTO decision refuses at plan time when the selected
-    // backend lacks support (peregrine, or the ambiguous `auto` policy).
+    // HM-45 A2/A3: the notices ride the plan; the LTO decision refuses
+    // at plan time when the backend lacks support.
     if let crate::flags::LtoDecision::Refuse { backend, detail } =
         crate::flags::lto_decision(&settings, config.link_backend)?
     {
@@ -252,6 +250,12 @@ pub fn target_compile_plan(
         .filter(|s| swift_extension(s))
         .cloned()
         .collect();
+    // The module output dir (HM-71 A2): the planner prefixes the
+    // platform dir so no two platforms' outputs collide.
+    let module_dir = match &config.build_dir_prefix {
+        Some(prefix) => format!("build/{prefix}/{}", target.name),
+        None => format!("build/{}", target.name),
+    };
     let mut actions: Vec<Arc<dyn Action>> = Vec::with_capacity(target.sources.len());
     let mut objects: Vec<ObjectArtifact> = Vec::new();
     let mut swift_lowered = false;
@@ -267,8 +271,8 @@ pub fn target_compile_plan(
                     path: action_out_path(action),
                     key: action.key(),
                 }),
-                out_object: format!("build/{}/{stem}.o", target.name),
-                dep_file: format!("build/{}/{stem}.d", target.name),
+                out_object: format!("{module_dir}/{stem}.o"),
+                dep_file: format!("{module_dir}/{stem}.d"),
                 platform: platform.clone(),
                 min_os: min_os.clone(),
                 // HM-42 slice 3: target-level TU module wiring rides the
