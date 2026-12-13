@@ -286,6 +286,12 @@ pub const TOOLCHAIN_METAL_TOOLCHAIN_MISSING: u16 = 315;
 pub const TOOLCHAIN_METAL_TOOLCHAIN_MISSING_MESSAGE: &str =
     "the Metal toolchain component is not installed: {detail}";
 
+/// `HBR-0316` message template.
+pub const TOOLCHAIN_KEYCHAIN_CLI_MISSING: u16 = 316;
+/// The message template of `HBR-0316` from the registry.
+pub const TOOLCHAIN_KEYCHAIN_CLI_MISSING_MESSAGE: &str =
+    "the macOS security CLI is unavailable: {detail}";
+
 /// `HBR-0401` message template.
 pub const MODEL_MANIFEST_INVALID: u16 = 401;
 /// The message template of `HBR-0401` from the registry.
@@ -990,6 +996,12 @@ pub const LINK_PLATFORM_FLAGS_REFUSED: u16 = 734;
 /// The message template of `HBR-0734` from the registry.
 pub const LINK_PLATFORM_FLAGS_REFUSED_MESSAGE: &str =
     "the per-platform link policy refused the request: {detail}";
+
+/// `HBR-0735` message template.
+pub const LINK_PGRD_DYLIB_UNRESOLVED: u16 = 735;
+/// The message template of `HBR-0735` from the registry.
+pub const LINK_PGRD_DYLIB_UNRESOLVED_MESSAGE: &str =
+    "the pgrd path could not resolve the dylib reference: {detail}";
 
 /// `HBR-0801` message template.
 pub const BUNDLE_PLAN_INVALID: u16 = 801;
@@ -1771,3 +1783,15 @@ pub const MODEL_UNKNOWN_ARCH_MESSAGE: &str = "unknown architecture: {detail}";
 pub const MODEL_PRODUCT_TYPE_UNSUPPORTED: u16 = 3204;
 /// The message template of `HBR-3204` from the registry.
 pub const MODEL_PRODUCT_TYPE_UNSUPPORTED_MESSAGE: &str = "unsupported product type: {detail}";
+
+/// `HBR-3205` message template.
+pub const MODEL_CREDENTIAL_MODE_REFUSED: u16 = 3205;
+/// The message template of `HBR-3205` from the registry.
+pub const MODEL_CREDENTIAL_MODE_REFUSED_MESSAGE: &str =
+    "credential file mode is permissive: {origin} carries mode {mode}";
+
+/// `HBR-3206` message template.
+pub const MODEL_CREDENTIAL_SOURCE_UNREADABLE: u16 = 3206;
+/// The message template of `HBR-3206` from the registry.
+pub const MODEL_CREDENTIAL_SOURCE_UNREADABLE_MESSAGE: &str =
+    "credential source is unreadable: {origin}: {detail}";

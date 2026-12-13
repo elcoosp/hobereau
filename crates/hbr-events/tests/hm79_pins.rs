@@ -124,7 +124,7 @@ fn a2_t2_every_registered_secret_and_its_encoded_forms_are_replaced_by_a_placeho
         )
         .with_context("leak", format!("hex: {}", forms[2]))
         .with_note(format!("url form: {}", forms[3]));
-        let scrubbed = redactor.redact_diagnostic(diagnostic);
+        let scrubbed = redactor.redact_diagnostic(&diagnostic);
         let rendered = hbr_diag::render_human(&scrubbed);
         for form in &forms {
             assert!(

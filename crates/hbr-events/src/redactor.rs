@@ -125,7 +125,7 @@ impl Redactor {
     /// and diagnostic render"): the structural fields pass through, every
     /// string field is scrubbed.
     #[must_use]
-    pub fn redact_diagnostic(&self, diagnostic: Diagnostic) -> Diagnostic {
+    pub fn redact_diagnostic(&self, diagnostic: &Diagnostic) -> Diagnostic {
         diagnostic.redacted(&|text| self.redact_text(text))
     }
 
@@ -165,6 +165,7 @@ const BASE64_ALPHABET: &[u8; 64] =
 /// The encoded forms of one secret (HM-79 A2): standard base64 with
 /// padding, lowercase and uppercase hex, and the percent-encoded (URL)
 /// form over the UTF-8 bytes. Empty secrets yield no forms.
+#[must_use]
 pub fn encoded_forms(secret: &str) -> Vec<String> {
     let bytes = secret.as_bytes();
     if bytes.is_empty() {
@@ -224,13 +225,15 @@ fn hex_encoded(bytes: &[u8], upper: bool) -> String {
 /// The percent-encoded (URL) form of `bytes`: unreserved RFC 3986
 /// characters pass, every other byte becomes `%XX`.
 fn url_encoded(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+
     let mut out = String::with_capacity(bytes.len());
     for byte in bytes {
         let unreserved = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~');
         if unreserved {
             out.push(char::from(*byte));
         } else {
-            out.push_str(&format!("%{byte:02X}"));
+            let _ = write!(out, "%{byte:02X}");
         }
     }
     out

@@ -2,9 +2,12 @@
 #
 # The canonical encoding of the contracted codec's wire frames, stamped
 # with the peregrine target the capture must match. These are the
-# CONTRACTED codec's canonical bytes — authored, not captured from a real
-# pgrd (no pgrd in the Linux sandbox). A real capture is the T3
-# `real-pgrd` follow-up; the stamps below name the target.
+# CONTRACTED codec's canonical bytes — SPEC-AUTHORED canonical bytes (slice d, 2026-12-13): the full
+# v1–v83 config and the real reply shape, authored by the independent
+# encoder `scripts/pgrd_wire_spec.py` from peregrine's wire spec at the
+# pinned commit — two implementations of one spec agree byte-for-byte.
+# The REAL daemon lane (`tests/real_pgrd.rs`, the CI daemon job) proves
+# them against a real `pgrd` built from the pinned commit.
 #
 # The conformance test (`crates/hbr-link/tests/hm59_pins.rs`) encodes each
 # contracted frame and asserts the hex matches the recorded file (or

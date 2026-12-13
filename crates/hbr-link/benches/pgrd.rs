@@ -40,6 +40,7 @@ fn sample_request() -> PgrdLinkRequest {
             load_symbols: Vec::new(),
             icf: PgrdIcf::Safe,
             dylibs: Vec::new(),
+            ..PgrdLinkConfig::default()
         },
         force_load: Vec::new(),
         inputs: vec![PgrdInputEntry {
@@ -60,6 +61,34 @@ fn sample_request() -> PgrdLinkRequest {
         why_load: 0,
         map: 0,
         why_live: Vec::new(),
+    }
+}
+
+/// The image reply's report/advisory tails, all absent/empty (the
+/// minimal reply a plain relink receives).
+fn minimal_reply_tails() -> PgrdImage {
+    PgrdImage {
+        entryoff: 0,
+        fixup_slots: 0,
+        hits: 0,
+        misses: 0,
+        patch: None,
+        record: None,
+        audit: None,
+        body: PgrdImageBody::Cold { bytes: Vec::new() },
+        time_report: None,
+        trace_json: None,
+        verify_report: None,
+        provenance: None,
+        map_text: None,
+        policy_warnings: Vec::new(),
+        multiply_warnings: Vec::new(),
+        commons_warnings: Vec::new(),
+        duplicate_warnings: Vec::new(),
+        loaded_objects: Vec::new(),
+        unused_dylibs: Vec::new(),
+        statistics: None,
+        references: Vec::new(),
     }
 }
 
@@ -101,6 +130,9 @@ fn bench_pgrd(criterion: &mut Criterion) {
                     fixup_slots: 0,
                     hits: 1,
                     misses: 0,
+                    patch: None,
+                    record: None,
+                    audit: None,
                     body: PgrdImageBody::Warm {
                         final_size: 5,
                         tiles: vec![PgrdTile {
@@ -109,12 +141,13 @@ fn bench_pgrd(criterion: &mut Criterion) {
                         }],
                         image_hash: digest,
                     },
+                    ..minimal_reply_tails()
                 })),
             ]);
             let blobs = VecBlobSource::new().insert(b"hello".to_vec());
             let temp =
                 std::env::temp_dir().join(format!("hbr-link-bench-pgrd-{}", std::process::id()));
-            let _ = client.relink(&mut daemon, &request, &temp, &blobs);
+            let _ = client.relink(&mut daemon, &request, &temp, &blobs, Some(b"hello"));
             let _ = std::fs::remove_file(&temp);
             black_box(());
         });

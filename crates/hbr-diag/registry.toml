@@ -1307,6 +1307,13 @@ message = "the per-platform link policy refused the request: {detail}"
 remediation = "the platform must be a canonical linker platform name (macos, ios, tvos, watchos, xros and the -simulator forms); Mac Catalyst's link policy is a later milestone (HM-71) and every unknown name is refused, never guessed (HM-67)"
 
 [[diag]]
+code = "HBR-0735"
+name = "pgrd_dylib_unresolved"
+crate = "hbr-link"
+message = "the pgrd path could not resolve the dylib reference: {detail}"
+remediation = "resolve the reference against a text-based stub over the request's search paths: the daemon path lowers every dylib row from the tbd's install name, version pair and export surface — a name with no stub (or an unparsable one) refuses instead of linking a silently-dropped reference (HM-59 slice d)"
+
+[[diag]]
 code = "HBR-0801"
 name = "plan_invalid"
 crate = "hbr-bundle"

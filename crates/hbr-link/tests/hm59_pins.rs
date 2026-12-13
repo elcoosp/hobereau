@@ -79,6 +79,36 @@ fn sample_config() -> PgrdLinkConfig {
             needed: 1,
             hidden: 0,
         }],
+        ..PgrdLinkConfig::default()
+    }
+}
+
+/// The image reply's report/advisory tails, all absent/empty (the
+/// minimal reply a plain relink receives; the recorded fixtures pin the
+/// absent shapes).
+fn empty_image_tails() -> PgrdImage {
+    PgrdImage {
+        entryoff: 0,
+        fixup_slots: 0,
+        hits: 0,
+        misses: 0,
+        patch: None,
+        record: None,
+        audit: None,
+        body: PgrdImageBody::Cold { bytes: Vec::new() },
+        time_report: None,
+        trace_json: None,
+        verify_report: None,
+        provenance: None,
+        map_text: None,
+        policy_warnings: Vec::new(),
+        multiply_warnings: Vec::new(),
+        commons_warnings: Vec::new(),
+        duplicate_warnings: Vec::new(),
+        loaded_objects: Vec::new(),
+        unused_dylibs: Vec::new(),
+        statistics: None,
+        references: Vec::new(),
     }
 }
 
@@ -155,9 +185,13 @@ fn cold_image() -> PgrdImage {
         fixup_slots: 0,
         hits: 1,
         misses: 0,
+        patch: None,
+        record: None,
+        audit: None,
         body: PgrdImageBody::Cold {
             bytes: b"hello".to_vec(),
         },
+        ..empty_image_tails()
     }
 }
 
@@ -168,6 +202,9 @@ fn warm_image() -> PgrdImage {
         fixup_slots: 0,
         hits: 2,
         misses: 1,
+        patch: None,
+        record: None,
+        audit: None,
         body: PgrdImageBody::Warm {
             final_size: 5,
             tiles: vec![PgrdTile {
@@ -176,6 +213,7 @@ fn warm_image() -> PgrdImage {
             }],
             image_hash: content_hash(b"hello"),
         },
+        ..empty_image_tails()
     }
 }
 
@@ -325,8 +363,9 @@ fn a2_warm_relink_output_is_byte_identical_to_the_one_shot_link() {
     let one_shot_digest = content_hash(&image_bytes);
     let input_hash = content_hash(&image_bytes);
 
-    // The blob source carries the input by its content hash.
-    let blobs = VecBlobSource::new().insert(image_bytes);
+    // The blob source carries the input by its content hash; the previous
+    // output bytes are the warm reassembly's base (the tiles patch them).
+    let blobs = VecBlobSource::new().insert(image_bytes.clone());
 
     let pin = PeregrinePin {
         version: "0.22.0".to_owned(),
@@ -345,6 +384,9 @@ fn a2_warm_relink_output_is_byte_identical_to_the_one_shot_link() {
             fixup_slots: 0,
             hits: 1,
             misses: 0,
+            patch: None,
+            record: None,
+            audit: None,
             body: PgrdImageBody::Warm {
                 final_size: 5,
                 tiles: vec![PgrdTile {
@@ -353,11 +395,12 @@ fn a2_warm_relink_output_is_byte_identical_to_the_one_shot_link() {
                 }],
                 image_hash: one_shot_digest,
             },
+            ..empty_image_tails()
         })),
     ]);
     let request = warm_request(one_shot_digest, input_hash);
     let outcome = client
-        .relink(&mut daemon, &request, &output, &blobs)
+        .relink(&mut daemon, &request, &output, &blobs, Some(&image_bytes))
         .expect("warm relink");
     assert_eq!(
         outcome.digest, one_shot_digest,
@@ -409,7 +452,7 @@ fn a3_a_daemon_crash_mid_relink_leaves_the_previous_output_intact() {
     }]);
     let request = warm_request(content_hash(b"hello"), content_hash(b"hello"));
     let error = client
-        .relink(&mut daemon, &request, &output, &blobs)
+        .relink(&mut daemon, &request, &output, &blobs, None)
         .expect_err("a crash mid-relink refuses");
     assert_eq!(error.diagnostic().code().to_string(), "HBR-0733");
 
@@ -511,6 +554,7 @@ fn resident_or_fallback_returns_the_journaled_reason_on_refusal() {
         &request,
         std::path::Path::new("/tmp/hm59-resident-refusal-output"),
         &blobs,
+        None,
     );
     match outcome {
         ResidentOutcome::Fallback { reason } => {
@@ -539,6 +583,9 @@ fn resident_or_fallback_returns_the_journaled_reason_on_refusal() {
             fixup_slots: 0,
             hits: 1,
             misses: 0,
+            patch: None,
+            record: None,
+            audit: None,
             body: PgrdImageBody::Warm {
                 final_size: 5,
                 tiles: vec![PgrdTile {
@@ -547,10 +594,12 @@ fn resident_or_fallback_returns_the_journaled_reason_on_refusal() {
                 }],
                 image_hash: digest,
             },
+            ..empty_image_tails()
         })),
     ]);
-    let blobs = VecBlobSource::new().insert(image);
-    let linked = client.resident_or_fallback(&mut matching, &request, &output, &blobs);
+    let blobs = VecBlobSource::new().insert(image.clone());
+    let linked =
+        client.resident_or_fallback(&mut matching, &request, &output, &blobs, Some(&image));
     assert!(
         matches!(linked, ResidentOutcome::Linked(ref outcome) if outcome.digest == digest),
         "a matching warm relink links"

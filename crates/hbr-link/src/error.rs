@@ -90,6 +90,10 @@ mod codes {
     /// platform outside the policy table (Mac Catalyst included) or an
     /// unparsable deployment target (HM-67).
     pub const PLATFORM_FLAGS_REFUSED: u16 = 734;
+    /// `HBR-0735`: the daemon path could not resolve a dylib reference
+    /// over the search paths (or the resolved tbd did not parse) —
+    /// HM-59 slice d: refuse, never a silently-dropped reference.
+    pub const PGRD_DYLIB_UNRESOLVED: u16 = 735;
 }
 
 /// Errors raised by `hbr-link` while locating, probing and driving
@@ -360,6 +364,15 @@ pub enum LinkError {
         /// Where the relink was when the daemon closed.
         detail: String,
     },
+    /// The daemon path could not lower a library reference: the `-l` name
+    /// resolved to no tbd stub over the search paths, or the resolved
+    /// stub did not parse — the daemon path refuses instead of linking a
+    /// silently-dropped reference (HM-59 slice d).
+    #[error("the pgrd path could not resolve the dylib reference: {detail}")]
+    PgrdDylibUnresolved {
+        /// What failed to resolve or parse.
+        detail: String,
+    },
     /// The per-platform link policy refused the request: the platform is
     /// outside the policy table (Mac Catalyst included — HM-71 owns it) or
     /// the deployment target is unparsable (HM-67, fail-closed).
@@ -512,7 +525,8 @@ fn milestone_parts(error: &LinkError) -> Option<Diagnostic> {
         | LinkError::PgrdFrameMalformed { .. }
         | LinkError::PgrdTagUnknown { .. }
         | LinkError::PgrdImageHashMismatch { .. }
-        | LinkError::PgrdDaemonCrash { .. } => hm59_parts(error),
+        | LinkError::PgrdDaemonCrash { .. }
+        | LinkError::PgrdDylibUnresolved { .. } => hm59_parts(error),
         LinkError::PlatformFlagsRefused { .. } => hm67_parts(error),
         _ => return None,
     };
@@ -787,6 +801,15 @@ fn hm59_parts(error: &LinkError) -> (u16, String, &'static str, String) {
             "the resident daemon closed the connection (or the transport errored) after LINK; the \
              previous output is intact — the client wrote nothing to the final path — and falls \
              back to the one-shot pgr then ld64 (HM-59 A3; never a partial output)",
+            detail.clone(),
+        ),
+        LinkError::PgrdDylibUnresolved { detail } => (
+            codes::PGRD_DYLIB_UNRESOLVED,
+            format!("the pgrd path could not resolve the dylib reference: {detail}"),
+            "resolve the reference against a text-based stub over the request's search paths: the \
+             daemon path lowers every dylib row from the tbd's install name, version pair and \
+             export surface — a name with no stub (or an unparsable one) refuses instead of \
+             linking a silently-dropped reference (HM-59 slice d)",
             detail.clone(),
         ),
         // `hm59_parts` is only called on the HM-59 variants (see the

@@ -102,7 +102,7 @@ fn main() {
         format!("credential {} rejected", forms[3]),
         "rotate the credential",
     );
-    let scrubbed = redactor.redact_diagnostic(diagnostic);
+    let scrubbed = redactor.redact_diagnostic(&diagnostic);
     println!(
         "diagnostic render: {} — scrubbed to {}",
         "…credential <url-form>…",

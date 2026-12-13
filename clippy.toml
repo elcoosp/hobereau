@@ -1,0 +1,5 @@
+# The model diagnostic table is one exhaustive match (the append-only
+# registry convention); the 100-line default splits a table that must stay
+# one match (HM-06). Raised for the whole workspace, deny stays via -D
+# warnings (G1).
+too-many-lines-threshold = 120

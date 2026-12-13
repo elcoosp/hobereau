@@ -60,3 +60,39 @@ jobs:
         run: cargo test -p hbr-link --features real-pgr --test real_pgr
         env:
           HBR_PGR: ${{ github.workspace }}/peregrine/target/release/pgr
+
+  real-pgrd:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/index
+            target
+          key: real-pgrd-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Build the real pgr and pgrd from the pinned commit
+        env:
+          PGR_SHA: 60f1138bced2a1e8a5e8719f1513ced013d85cc5
+        run: |
+          git clone https://github.com/elcoosp/peregrine peregrine
+          git -C peregrine checkout --detach "$PGR_SHA"
+          CARGO_PROFILE_RELEASE_DEBUG=0 cargo build --release --locked \
+            --manifest-path peregrine/Cargo.toml -p pgr-driver -p pgr-verify -p pgr-daemon
+          echo "PGR_SHA=$PGR_SHA" >> "$GITHUB_ENV"
+          peregrine/target/release/pgr --version
+          peregrine/target/release/pgrd --version
+      - name: Start the resident daemon
+        run: |
+          peregrine/target/release/pgrd --socket "$GITHUB_WORKSPACE/pgrd.sock" --idle-secs 600 &
+          sleep 1
+          test -S "$GITHUB_WORKSPACE/pgrd.sock"
+      - name: The REAL pgrd resident ratchet (handshake + warm relink byte-identity)
+        run: cargo test -p hbr-link --features real-pgrd --test real_pgrd
+        env:
+          HBR_PGRD: ${{ github.workspace }}/pgrd.sock
+          HBR_PGR: ${{ github.workspace }}/peregrine/target/release/pgr

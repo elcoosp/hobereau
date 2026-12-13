@@ -131,10 +131,16 @@ pub use peregrine::{
 #[cfg(feature = "real-pgrd")]
 pub use pgrd::SocketTransport;
 pub use pgrd::{
-    BlobSource, PGRD_PROTO_VERSION, PgrdArchiveEntry, PgrdClient, PgrdDylib, PgrdFiletype,
-    PgrdFrame, PgrdHandshake, PgrdIcf, PgrdImage, PgrdImageBody, PgrdInputEntry, PgrdLinkConfig,
-    PgrdLinkRequest, PgrdRelinkOutcome, PgrdSymbolPattern, PgrdTag, PgrdTile, PgrdTransport,
-    PgrdUndefinedPolicy, ResidentOutcome, ScriptedTransport, VecBlobSource, content_hash, hex,
+    BlobSource, PGRD_PROTO_VERSION, PgrdAlias, PgrdArchiveEntry, PgrdAuditOutcome,
+    PgrdBundleLoader, PgrdChainWordFormat, PgrdClient, PgrdCommonsPolicy, PgrdCpuFamily, PgrdDylib,
+    PgrdFiletype, PgrdFrame, PgrdHandshake, PgrdIcf, PgrdImage, PgrdImageBody, PgrdInputEntry,
+    PgrdLayoutSlack, PgrdLinkConfig, PgrdLinkRequest, PgrdModulePolicy, PgrdMultiplyDefinedPolicy,
+    PgrdOrderEntry, PgrdPatchOutcome, PgrdPhaseEvent, PgrdProvenance, PgrdReadOnlyRelocs,
+    PgrdReference, PgrdRelinkOutcome, PgrdSectAlign, PgrdSectionRename, PgrdSegProt,
+    PgrdSlackAnchor, PgrdStatistics, PgrdSymbolPattern, PgrdTag, PgrdTile, PgrdTimeReport,
+    PgrdTransport, PgrdUmbrellaKind, PgrdUmbrellaMember, PgrdUndefinedPolicy, PgrdUuidSource,
+    PgrdWeakReferenceMismatches, ResidentOutcome, ScriptedTransport, VecBlobSource, content_hash,
+    hex, reassemble_warm,
 };
 pub use pin::PeregrinePin;
 pub use platform::{

@@ -46,6 +46,9 @@ fn main() {
             fixup_slots: 0,
             hits: 1,
             misses: 0,
+            patch: None,
+            record: None,
+            audit: None,
             body: PgrdImageBody::Warm {
                 final_size: u64::try_from(image.len()).unwrap_or(u64::MAX),
                 tiles: vec![PgrdTile {
@@ -54,10 +57,11 @@ fn main() {
                 }],
                 image_hash: digest,
             },
+            ..minimal_reply_tails()
         })),
     ]);
     let request = warm_request(digest);
-    let outcome = client.resident_or_fallback(&mut daemon, &request, &output, &blobs);
+    let outcome = client.resident_or_fallback(&mut daemon, &request, &output, &blobs, Some(&image));
     match &outcome {
         ResidentOutcome::Linked(linked) => {
             println!(
@@ -90,6 +94,7 @@ fn main() {
         &request,
         &root.join("build/bin/fallback"),
         &blobs,
+        None,
     );
     match fallback {
         ResidentOutcome::Fallback { reason } => {
@@ -130,6 +135,7 @@ fn warm_request(prev_output: [u8; 32]) -> PgrdLinkRequest {
             load_symbols: Vec::new(),
             icf: PgrdIcf::Safe,
             dylibs: Vec::new(),
+            ..PgrdLinkConfig::default()
         },
         force_load: Vec::new(),
         inputs: vec![PgrdInputEntry {
@@ -150,6 +156,34 @@ fn warm_request(prev_output: [u8; 32]) -> PgrdLinkRequest {
         why_load: 0,
         map: 0,
         why_live: Vec::new(),
+    }
+}
+
+/// The image reply's report/advisory tails, all absent/empty (the
+/// minimal reply a plain relink receives).
+fn minimal_reply_tails() -> PgrdImage {
+    PgrdImage {
+        entryoff: 0,
+        fixup_slots: 0,
+        hits: 0,
+        misses: 0,
+        patch: None,
+        record: None,
+        audit: None,
+        body: PgrdImageBody::Cold { bytes: Vec::new() },
+        time_report: None,
+        trace_json: None,
+        verify_report: None,
+        provenance: None,
+        map_text: None,
+        policy_warnings: Vec::new(),
+        multiply_warnings: Vec::new(),
+        commons_warnings: Vec::new(),
+        duplicate_warnings: Vec::new(),
+        loaded_objects: Vec::new(),
+        unused_dylibs: Vec::new(),
+        statistics: None,
+        references: Vec::new(),
     }
 }
 

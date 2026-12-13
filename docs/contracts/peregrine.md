@@ -133,3 +133,34 @@ best-effort removed.
 Every refusal is a journaled `Event::Fallback { backend, reason }` with a
 typed `HBR-07xx` diagnostic; `backend = peregrine` fails closed, `auto`
 falls back. hobereau records upstream gaps and never patches peregrine.
+
+
+## Slice d (HM-59, 2026-12-13): the full v1–v83 config and the real reply shape
+
+The contracted `LinkConfig` is the FULL v1–v83 body (every field peregrine's
+`encode_config` writes, in its exact append order — the ADR-0022 v1–v18
+subset deferral is closed): the typed tail alphabets
+(`PgrdChainWordFormat`/`PgrdUuidSource`/`PgrdModulePolicy`/
+`PgrdWeakReferenceMismatches`/`PgrdCommonsPolicy`/
+`PgrdMultiplyDefinedPolicy`/`PgrdReadOnlyRelocs`/`PgrdCpuFamily`) refuse
+unknown bytes. The IMAGE reply is the REAL server shape: the
+patch/record/audit present-bytes (not the self-describing subset's three
+`u32` zero lists), the branch byte, the v40–v64 report/advisory tails, and
+the always-present references byte. The `BLOB` body is the REAL client
+shape: `hash(32) + u64 len + raw bytes` (no inner `put_bytes` prefix — the
+contracted prefix never parsed a real daemon). The warm tile stream patches
+the PREVIOUS output (`reassemble_warm`: resize to `final_size`, apply tiles,
+verify `image_hash`) — never a zeroed buffer. The dylib rows lower from the
+tbd stubs the request resolves (`HBR-0735` on an unresolvable name or an
+unparsable stub; a resolved `.dylib` binary refuses — no export-trie parse).
+The config ident rides EMPTY for byte-parity: the one-shot CLI never names
+the config ident, so the ad-hoc signature's identity string is empty and the
+resident lane must send the same.
+
+Conformance: the recorded frames under `fixtures/pgrd/` are the spec-authored
+bytes (the independent encoder `scripts/pgrd_wire_spec.py` — two
+implementations of one spec agree); the REAL-daemon lane (`pgrd` built from
+the pinned commit on Linux, the CI job's daemon lane) runs the handshake +
+cold link + warm relink byte-identity + crash-intactness pins
+(`crates/hbr-link/tests/real_pgrd.rs`, feature `real-pgrd`, `HBR_PGRD` socket
+path + `HBR_PGR` one-shot binary).

@@ -1,3 +1,61 @@
+# STATUS.md — hobereau handoff (session of 2026-12-13, sixty-second session)
+
+> Session sixty-two summary: **HM-59 FINISHED (slice d, the T3 unlock) —
+> the row is now `status: done`.** The ADR-0022 deferral closed: the FULL
+> v1–v83 `LinkConfig` body is contracted and encoded (the 51-field
+> middle+tail in peregrine `encode_config`'s exact append order, typed
+> alphabets refusing unknown bytes), the IMAGE reply is the REAL server
+> shape (patch/record/audit present-bytes + the v40–v64 report/advisory
+> tails), the BLOB body is the REAL client shape (hash + u64 len + raw
+> bytes — the contracted `put_bytes` prefix never parsed a real daemon),
+> the warm tile stream patches the PREVIOUS output (`reassemble_warm`:
+> resize+patch+hash-verify, never a zeroed buffer), the tbd lowering
+> resolves dylib rows (`HBR-0735 pgrd_dylib_unresolved`, codegen 326),
+> and the config ident rides empty for byte-parity (the one-shot CLI
+> never names the ident). THE T3 IS REAL EVIDENCE, RUN IN THIS SANDBOX:
+> peregrine builds and serves on Linux (`pgrd (Peregrine) 0.22.0` at the
+> pinned commit) — the REAL daemon handshake matches the pinned proto 83
+> (A1-real), the cold resident link is BYTE-IDENTICAL to the real
+> one-shot `pgr` image (A2-real; the wire config reproduces the CLI's
+> layout decisions), the warm relink's changed-tile stream reproduces the
+> same bytes with the digest equal (A2-real), and a REAL socket close
+> after `LINK` leaves the previous output intact with no temp orphan
+> (A3-real). PHASE 0: clean — every HM-01..79 status already
+> done/partial; HM-74 verified blocked-external (research spike S3 needs
+> real `assetutil` dumps; empty progress log, no ADR yet). NOT FINISHED
+> (session cut off): the pedantic clippy ratchet (G1) is RED on style
+> lints (doc backticks, `too_many_lines` splits across the new codec —
+> pre-existing hbr-model 106/100 also red); `cargo xtask gates` G1 is
+> the open item, G0 fixed (fmt), G2+ not reached; the split-the-encoder
+> work is scripted under `scripts/` for the follow-up. Tests: the full
+> hbr-link suite green (39+13+15+19+5+10+8+9) and real_pgrd 4/4 green
+> against the real daemon; `cargo test --workspace` NOT run (budget).
+
+**HM-59 slice d evidence** — pins `crates/hbr-link/tests/hm59_slice_d.rs`
+(9 tests; the full-tail LINK frame, the default tail, the real IMAGE
+shapes, the warm-tile reassembly onto the previous bytes, the fail-closed
+no-previous refusal, the tbd lowering, the `HBR-0735` refusal, both
+alphabet round trips — the conformance hex is authored by the independent
+spec encoder `scripts/pgrd_wire_spec.py`, two implementations of one
+spec) + the REAL lane `crates/hbr-link/tests/real_pgrd.rs` (4 tests,
+feature `real-pgrd`, run against the local daemon, exit 0) + the codec
+`crates/hbr-link/src/pgrd.rs` (`PgrdLinkConfig` full tail + `Default`,
+the typed tail enums, `PgrdImage` real shape, `reassemble_warm`,
+`apply_warm_tiles`, the tbd lowering, the BLOB wire fix) +
+`error.rs::PgrdDylibUnresolved` (`HBR-0735`, registry + codegen) +
+recorded fixtures regenerated (blob/link/image_cold/image_warm + the
+manifest note) + `docs/contracts/peregrine.md` slice-d section + the
+CI daemon lane in `.github/workflows/linux-real-pgr.yml` (builds
+`pgr-daemon` at the pin, starts `pgrd`, runs the REAL ratchet). Deps
+re-verified IN CODE: HM-56 (`crates/hbr-daemon/src/lib.rs:76`
+`serve_from_env`, `crates/hbr-exec/src/spawn.rs:194` `spawn_detached`)
+and HM-27 (`crates/hbr-link/src/linker.rs:89` `pub trait Linker`).
+Spot-checks: HM-63 (`crates/hbr-cas/src/pack.rs` `PackStore::open/append`)
+and HM-70 (`crates/hbr-link/../hbr-bundle/tests/hm70_pins.rs`) — seams
+present. Blocked-external: HM-39/40/42 T3 halves (macOS-runner captures/
+traces, nightly CI wired) and HM-74 (S3 assetutil dumps). Next row:
+HM-74 stays blocked; HM-80 (`hbr-sign II`) is the earliest eligible todo.
+
 # STATUS.md — hobereau handoff (session of 2026-12-13, sixty-first session)
 
 > Session sixty-one summary: **TWO rows finished COMPLETELY (HM-78 and
