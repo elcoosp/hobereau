@@ -1,6 +1,6 @@
 [package]
 name = "hbr-resources"
-description = "Native resource compilers for hobereau: deterministic binary plists, .strings, .stringsdict, .xcstrings string catalogs, .lproj development-region audits and .xcprivacy validation"
+description = "Resource compilers for hobereau: deterministic binary plists, .strings, .stringsdict, .xcstrings string catalogs, .lproj development-region audits, .xcprivacy validation and the actool asset-catalog delegation"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -25,6 +25,8 @@ serde_json = { workspace = true }
 hbr-cas = { path = "../hbr-cas" }
 hbr-diag = { path = "../hbr-diag" }
 hbr-fs = { path = "../hbr-fs" }
+hbr-model = { path = "../hbr-model" }
+hbr-toolchain = { path = "../hbr-toolchain" }
 thiserror = { workspace = true }
 
 [dev-dependencies]
