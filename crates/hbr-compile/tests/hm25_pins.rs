@@ -77,11 +77,13 @@ fn modules() -> Vec<SwiftUnit> {
 fn swift_script(root: &Path, units: &[SwiftUnit]) -> FakeDriver {
     let mut steps = Vec::new();
     for swift_unit in units {
+        let module_dir = format!("build/{}", swift_unit.module_name);
         let argv = swift_compile_argv(
             root,
             None,
             SwiftCompilePlan {
                 module_name: &swift_unit.module_name,
+                module_dir: &module_dir,
                 sources: &swift_unit.sources,
                 triple: &format!("arm64-apple-macos{}", swift_unit.min_os),
                 min_os: &swift_unit.min_os,
@@ -346,6 +348,7 @@ fn a4_swift_6_language_mode_and_strict_concurrency_flags_derive_from_the_model()
             None,
             SwiftCompilePlan {
                 module_name: "App",
+                module_dir: "build/App",
                 triple: "arm64-apple-macos13.0",
                 sources: &["Sources/App/main.swift".to_owned()],
                 min_os: "13.0",
@@ -418,6 +421,7 @@ fn a4_swift_6_language_mode_and_strict_concurrency_flags_derive_from_the_model()
             None,
             SwiftCompilePlan {
                 module_name: "App",
+                module_dir: "build/App",
                 triple: "arm64-apple-macos13.0",
                 sources: &["Sources/App/main.swift".to_owned()],
                 min_os: "13.0",
@@ -458,6 +462,7 @@ fn scope_driver_mode_policy_and_num_threads() {
             None,
             SwiftCompilePlan {
                 module_name: "App",
+                module_dir: "build/App",
                 triple: "arm64-apple-macos13.0",
                 sources: &["Sources/App/main.swift".to_owned()],
                 min_os: "13.0",
