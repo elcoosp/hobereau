@@ -1,6 +1,6 @@
 //! The `hbr-sign` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0807`…`HBR-0810`, docs/ARCHITECTURE.md §8, HM-13; the codes are
-//! appended to the registry, never reused).
+//! (`HBR-0807`…`HBR-0810` from HM-13, `HBR-1401`…`HBR-1403` from HM-78;
+//! the codes are appended to the registry, never reused).
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -14,6 +14,8 @@ mod codes {
     pub const BLOB_SPACE_EXHAUSTED: u16 = 809;
     /// `HBR-0810`: the `Info.plist` carries no `CFBundleIdentifier`.
     pub const MISSING_IDENTIFIER: u16 = 810;
+    /// `HBR-1403`: the Mach-O signature edit (strip / re-append) failed.
+    pub const MACH_O_EDIT: u16 = 1403;
 }
 
 /// Errors raised by `hbr-sign` while re-sealing an assembled bundle.
@@ -48,6 +50,14 @@ pub enum SignError {
     /// `CodeDirectory`'s identity and cannot be invented.
     #[error("Info.plist carries no CFBundleIdentifier")]
     MissingIdentifier,
+    /// The Mach-O strip / re-append edit failed: the image does not take
+    /// load-command edits (no `__LINKEDIT`, no header-page room, wrong
+    /// filetype, or an existing region that must be stripped first).
+    #[error("the Mach-O signature edit failed: {detail}")]
+    MachOEdit {
+        /// The concrete edit that could not be applied.
+        detail: String,
+    },
 }
 
 impl SignError {
@@ -56,7 +66,8 @@ impl SignError {
     /// Codes (append-only registry, `crates/hbr-diag/registry.toml`):
     /// `HBR-0807` unreadable inputs, `HBR-0808` malformed existing
     /// signature, `HBR-0809` blob space exhausted, `HBR-0810` missing
-    /// bundle identifier.
+    /// bundle identifier, `HBR-1403` Mach-O signature edit failure
+    /// (HM-78).
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation) = match self {
@@ -86,6 +97,13 @@ impl SignError {
                 "set the bundle identifier via PRODUCT_BUNDLE_IDENTIFIER / \
                  INFOPLIST_KEY_CFBundleIdentifier or the [project].bundle_identifier \
                  manifest field (HM-12)",
+            ),
+            SignError::MachOEdit { detail } => (
+                codes::MACH_O_EDIT,
+                format!("the Mach-O signature edit failed: {detail}"),
+                "the executable must be a Mach-O execute-family image with a __LINKEDIT \
+                 segment and header-page room for an LC_CODE_SIGNATURE load command; \
+                 re-link the binary, or strip its declared signature region first",
             ),
         };
         Diagnostic::new(Code::new(code), message, remediation)
