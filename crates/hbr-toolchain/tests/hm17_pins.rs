@@ -73,7 +73,8 @@ fn env_with(developer_dir: &Path) -> BTreeMap<String, String> {
 }
 
 /// The scripted doctor driver: license + first-launch accepted, peregrine
-/// present. Zero real processes: everything rides the `FakeDriver`.
+/// present, Metal toolchain present. Zero real processes: everything rides
+/// the `FakeDriver`.
 fn doctor_driver() -> FakeDriver {
     FakeDriver::new(vec![
         ScriptStep::new(
@@ -83,6 +84,10 @@ fn doctor_driver() -> FakeDriver {
         ScriptStep::new(
             &["pgr", "--version"],
             ToolResponse::plain(0, b"peregrine 0.22.0\n".to_vec(), Vec::new()),
+        ),
+        ScriptStep::new(
+            &["metal", "--version"],
+            ToolResponse::plain(0, b"metal toolchain 26.0\n".to_vec(), Vec::new()),
         ),
     ])
 }
@@ -150,8 +155,9 @@ fn a1_doctor_emits_per_check_verdicts_and_a_missing_sdk_fails_without_panicking(
             "cache_dir",
             "reflink",
             "peregrine",
+            "metal",
         ],
-        "the HM-17 check list, in fixed order"
+        "the HM-17 check list (plus HM-76's `metal`), in fixed order"
     );
 
     let by_name = |name: &str| {
@@ -225,6 +231,10 @@ fn a1_license_rejection_fails_its_check_with_a_registered_code() {
         ScriptStep::new(
             &["pgr", "--version"],
             ToolResponse::plain(0, b"peregrine 0.22.0\n".to_vec(), Vec::new()),
+        ),
+        ScriptStep::new(
+            &["metal", "--version"],
+            ToolResponse::plain(0, b"metal toolchain 26.0\n".to_vec(), Vec::new()),
         ),
     ]);
     let tmp = scratch("a1-license-tmp");
