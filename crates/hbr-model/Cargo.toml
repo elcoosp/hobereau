@@ -13,6 +13,8 @@ workspace = true
 
 [dependencies]
 hbr-diag = { path = "../hbr-diag" }
+hbr-events = { path = "../hbr-events" }
+zeroize = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
