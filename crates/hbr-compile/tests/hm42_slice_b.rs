@@ -15,6 +15,9 @@
 
 mod common;
 
+#[path = "common/exec.rs"]
+mod exec;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -81,7 +84,7 @@ fn sdk_external_json(sdk_root: &std::path::Path) -> String {
 #[test]
 fn b_sdk_externals_resolve_through_the_probed_sdk() {
     let root = common::scratch("b-sdk-resolve");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
     let sdk = fixture_sdk(&root);
     let sdk_root = sdk.root.clone();
     let json = sdk_external_json(&sdk_root);
@@ -140,7 +143,7 @@ fn b_sdk_externals_resolve_through_the_probed_sdk() {
 #[test]
 fn b_an_uncovered_sdk_external_fails_closed() {
     let root = common::scratch("b-sdk-uncovered");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
     let sdk = fixture_sdk(&root);
     let json = sdk_external_json(std::path::Path::new("/elsewhere/MacOSX15.0.sdk"));
     let graph = parse_scan_dependencies(&json).expect("scan JSON parses");
@@ -159,7 +162,7 @@ fn b_an_uncovered_sdk_external_fails_closed() {
 #[test]
 fn b_without_a_probed_sdk_externals_stay_toolchain_resolved() {
     let root = common::scratch("b-sdk-none");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
     // A path outside the worktree root; no SDK probed.
     let json = sdk_external_json(std::path::Path::new("/elsewhere/MacOSX15.0.sdk"));
     let graph = parse_scan_dependencies(&json).expect("scan JSON parses");
@@ -187,7 +190,7 @@ fn b_without_a_probed_sdk_externals_stay_toolchain_resolved() {
 #[test]
 fn b_the_scan_key_covers_sources_flags_and_sdk() {
     let root = common::scratch("b-scan-key");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
     let driver = Arc::new(FakeDriver::new(Vec::new()));
     let config = common::config(&root, Arc::clone(&driver) as Arc<dyn ToolDriver>);
     let key_of = |config: &CompileConfig, flags: &[&str]| {
@@ -288,10 +291,10 @@ fn b_the_workspace_scan_expands_into_the_module_batch() {
     use std::sync::Arc as StdArc;
 
     let root = common::scratch("b-expand");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
-    common::put(&root, "Sources/util/util.swift", "let util = 2\n");
-    common::put(&root, "Include/shared_core/shared.h", "int shared;\n");
-    common::put(
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, "Sources/util/util.swift", "let util = 2\n");
+    exec::put(&root, "Include/shared_core/shared.h", "int shared;\n");
+    exec::put(
         &root,
         "Include/shared_core/module.modulemap",
         "module shared_core { header \"shared.h\" }\n",
@@ -396,10 +399,10 @@ fn b_a_no_change_rebuild_expands_with_zero_executions() {
     use std::sync::Arc as StdArc;
 
     let root = common::scratch("b-rebuild");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
-    common::put(&root, "Sources/util/util.swift", "let util = 2\n");
-    common::put(&root, "Include/shared_core/shared.h", "int shared;\n");
-    common::put(
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, "Sources/util/util.swift", "let util = 2\n");
+    exec::put(&root, "Include/shared_core/shared.h", "int shared;\n");
+    exec::put(
         &root,
         "Include/shared_core/module.modulemap",
         "module shared_core { header \"shared.h\" }\n",
@@ -490,10 +493,10 @@ fn b_resolve_dynamic_collects_the_scan_expansion() {
     use std::sync::Arc as StdArc;
 
     let root = common::scratch("b-resolve");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
-    common::put(&root, "Sources/util/util.swift", "let util = 2\n");
-    common::put(&root, "Include/shared_core/shared.h", "int shared;\n");
-    common::put(
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, "Sources/util/util.swift", "let util = 2\n");
+    exec::put(&root, "Include/shared_core/shared.h", "int shared;\n");
+    exec::put(
         &root,
         "Include/shared_core/module.modulemap",
         "module shared_core { header \"shared.h\" }\n",
@@ -571,10 +574,10 @@ fn b_the_scan_action_expands_without_a_scheduler() {
     use hbr_graph::Action;
 
     let root = common::scratch("b-direct");
-    common::put(&root, "Sources/app/main.swift", "let main = 1\n");
-    common::put(&root, "Sources/util/util.swift", "let util = 2\n");
-    common::put(&root, "Include/shared_core/shared.h", "int shared;\n");
-    common::put(
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    exec::put(&root, "Sources/util/util.swift", "let util = 2\n");
+    exec::put(&root, "Include/shared_core/shared.h", "int shared;\n");
+    exec::put(
         &root,
         "Include/shared_core/module.modulemap",
         "module shared_core { header \"shared.h\" }\n",
@@ -591,7 +594,7 @@ fn b_the_scan_action_expands_without_a_scheduler() {
         parse_scan_dependencies(SCAN_JSON).expect("the construction graph parses");
     let scan = WorkspaceScanAction::new(&config, "app", &["Sources/app/main.swift"], &[], graph)
         .expect("the workspace scan action builds");
-    let ctx = common::exec_ctx(&root);
+    let ctx = exec::exec_ctx(&root);
     let output = Action::run(&scan, &ctx).expect("the scan runs");
     let payload = ModuleScanGraph::from_payload(&output.payload).expect("the payload re-parses");
     assert_eq!(payload.len(), 3, "the CAS payload is the canonical graph");
