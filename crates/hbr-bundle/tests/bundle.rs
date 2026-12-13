@@ -14,15 +14,19 @@
 
 mod common;
 
+#[path = "common/hello.rs"]
+mod hello;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use common::{hello_target, scratch, write_inputs};
+use common::{scratch, write_inputs};
 use hbr_bundle::{BundleKeyInput, BundlePlan, PlistEntry, assemble, bundle_digest, state_key};
 use hbr_fixtures::FakeDriver;
 use hbr_fs::{FileCopy, PathToken};
 use hbr_model::Target;
+use hello::hello_target;
 
 /// A plan over the hello target with the executable the fake link pass
 /// produced. Resources sort inside `for_target`, so the plan is stable.
@@ -53,6 +57,7 @@ fn hello_key(
         resource_bundles: BTreeMap::new(),
         info_plist_digest: info_plist_digest.to_owned(),
         companion: None,
+        embeds: Vec::new(),
         product: target.product.to_string(),
         platform: target
             .primary_platform()
