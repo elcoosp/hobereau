@@ -162,6 +162,7 @@ fn main() {
         min_os: "13.0".to_owned(),
         destination: None,
         arch: None,
+        build_dir_prefix: None,
     };
 
     // The canonical IR target (§5.6) lowers into compile actions; the
