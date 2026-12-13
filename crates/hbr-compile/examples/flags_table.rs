@@ -22,11 +22,10 @@ use hbr_compile::{
 };
 use hbr_graph::Action;
 
-fn main() {
-    // 1. A1 — the catalog maps the fixture values through the real
-    //    syntheses. The Debug-tuple values are the documented Xcode
-    //    defaults the HM-39 oracle tuples resolve to.
-    let debug: BTreeMap<String, String> = [
+/// The documented Xcode Debug-tuple defaults (the HM-39 oracle tuples'
+/// documented values) as a map.
+fn debug_map() -> BTreeMap<String, String> {
+    [
         ("SWIFT_VERSION", "5"),
         ("SWIFT_OPTIMIZATION_LEVEL", "-Onone"),
         ("DEBUG_INFORMATION_FORMAT", "dwarf"),
@@ -36,7 +35,14 @@ fn main() {
     ]
     .into_iter()
     .map(|(k, v)| (k.to_owned(), v.to_owned()))
-    .collect();
+    .collect()
+}
+
+fn main() {
+    // 1. A1 — the catalog maps the fixture values through the real
+    //    syntheses. The Debug-tuple values are the documented Xcode
+    //    defaults the HM-39 oracle tuples resolve to.
+    let debug = debug_map();
     let swift_plan = SwiftCompilePlan {
         module_name: "HelloApp",
         module_dir: "build/HelloApp",
