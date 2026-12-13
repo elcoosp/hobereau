@@ -1,3 +1,111 @@
+# STATUS.md — hobereau handoff (session of 2026-12-13, fifty-sixth session)
+
+> Session fifty-six summary: **ONE row finished COMPLETELY (HM-70) plus
+> HM-71 slice a (A1) shipped green; the row stays todo.** HM-70
+> (`products_misc`): product types become data, not branches — three
+> slices in one session. Slice a (`hbr-model`): the `ProductTypeSpec`
+> registry `crates/hbr-model/src/product_type.rs` — 11 rows (one per
+> `Product` kind: the pbxproj spelling, the Mach-O binary type with the
+> loader-header filetypes 0x2/0x6/0x8, the wrapper shape (package
+> signature, extension, install dir), the product-default link-flag
+> column, the required-plist-keys column), the `UNSUPPORTED` table
+> (kernel-extension → kext, driverkit → dext) refusing with the new
+> `HBR-3204` (the model's 3201..3299 block, codegen 287 constants), the
+> verified `xpc-service` alias lowering into the Bundle record, and
+> `from_product_type` as the ONLY string path (A1). Slice b
+> (`hbr-bundle` + `hbr-link`): the bundle stage consults the registry —
+> `crates/hbr-bundle/src/product.rs` (`package_type`,
+> `wrapper_extension`, `install_dir`, `required_plist_keys` consults;
+> `loadable_bundle_link` A2; `cli_info_plist_section` A4) with `plan.rs`
+> refactored off the branch tables (package_type, `app_dir_name`,
+> extension embed dirs, `InfoPlist::validate_against`), and the real
+> link seam grows `LinkRequest.bundle_loader` (argv element 6.5,
+> `-bundle_loader` when a host is declared) and
+> `LinkRequest.sectcreate_plist` (element 6.6, `-sectcreate __TEXT
+> __info_plist <path>` only when requested) — both repo-relative and
+> key-affecting (the tokenized argv carries them; 19 request-literal
+> sites updated). Slice c (`hbr-pbxproj`): the importer lowers through
+> the registry consult (`import.rs` + `lower.rs` match arms GONE; the
+> duplicated mapping is one consult; kext/dext refuse NAMED through
+> `HBR-0408` carrying the `HBR-3204` message; `com.apple.product-type.tool`
+> and the xpc-service alias widen the importer's coverage). PHASE 0: no
+> stale rows (every HM-01..69 `status:` read; the six partials are
+> macOS-gated T3 halves — blocked-external). Registry: `HBR-3204`
+> (hbr-model second block; no boundary amendment needed). No new bundle
+> codes (A2/A4 consults reuse `HBR-0804`/`HBR-0801`); hbr-sign's
+> 0828.. block untouched. Pre-session debt cleared FIRST: HEAD was not
+> gate-green — the `xcframework.rs` doc backtick and the `hm69_pins.rs`
+> doc backticks + `Default::default()` lint.
+
+**HM-70 evidence** — `crates/hbr-model/tests/hm70_pins.rs` (9 tests: A1
+registry coverage + round-trip, A3 kext/dext named, the binary-type and
+bundle-shape and spelling and required-keys tables, the loader-header
+filetypes), `crates/hbr-link/tests/hm70_pins.rs` (4 tests: A2 argv + the
+declared host is key-affecting, A4 argv + the requested plist is
+key-affecting), `crates/hbr-bundle/tests/hm70_pins.rs` (6 tests: A1
+builder consults + the universal-set parity + the validator consult, A2
+consult with refusals, A4 consult with refusals, error mapping) and the
+importer pins (in-file: every registered spelling lowers through the
+consult, the kext/dext refusal names the type). Deps re-verified IN CODE:
+HM-66 (`crates/hbr-model/src/platform.rs` `Platform`/`Destination::plan`),
+HM-47 (`crates/hbr-bundle/src/framework.rs:269 assemble_framework`).
+Spot-checks: HM-29 (`plan.rs:33 REQUIRED_INFO_PLIST_KEYS`) and HM-44
+(`macros.rs:238 MacroPluginInput`) — pass. **Gates**: `cargo xtask gates`
+G0-G7 (see the log at handoff; cargo-deny was missing from the sandbox
+and was installed before the re-run); clippy `-D warnings -W
+clippy::pedantic` clean workspace-wide (`--all-features --all-targets`);
+the allow/expect grep = 0; the example runs
+(`product_specs.rs`: registry walk, consults, refusals). NOT-RUN: nothing
+hardware-gated was touched; the six partials' T3 halves stay
+macOS-CI-owned — nothing was skipped silently.
+
+**HM-71 slice a evidence (A1 complete; row stays todo)** —
+`crates/hbr-link/tests/hm71_pins.rs` (3 tests: the `ios-macabi` policy
+admitted with the macOS floor, the iOSSupport pairs ride the SDK and stay
+out of the key argv, the committed golden
+`tests/goldens/ld64_argv_catalyst_v1.txt`), `crates/hbr-compile/tests/
+hm71_pins.rs` (3 tests: one compile plan per platform with
+`build/<platform>/` dirs and no collisions, the duplicate-platform
+refusal `HBR-3102`, the Catalyst destination deriving
+`arm64-apple-ios18.0-macabi`), `crates/hbr-model/tests/hm71_pins.rs` (4
+tests: the `SUPPORTS_MACCATALYST` expansion, the Designed-for-iPad
+consult, the SDK-supplied `CatalystVersionMap` with no built-in rows, the
+`KEY[platform=…]` condition). The bundle halves of A2/A3 are NOT shipped:
+the session hit its step budget mid-slice-b and the in-progress bundle
+planner/policy/registry additions (`HBR-0828/0829`, the
+`bundle_plans_per_platform` planner, the version-map consult) were
+REVERTED to keep the tree green — `HBR-0828/0829` were never used by any
+shipped code and the sign block resumes at 0828 (nothing renumbered).
+HM-71's `status:` stays todo; the remaining work is the bundle halves of
+A2/A3 plus their pins.
+
+## Explicitly left undone (next milestones)
+
+- **HM-71 slices b/c finish the row** (read `milestones/HM-71.md`): the
+  bundle halves — `bundle_plans_per_platform` (A2, distinct
+  `build/<platform>/` bundle dirs, `HBR-0828`) and the Catalyst
+  `LSMinimumSystemVersion` consult through the SDK-supplied map (A3,
+  `HBR-0829`) — then flip the row. The compile-side planner
+  (`multi_platform_compile_plans`) and the model consults are the wiring
+  points.
+- The CLI does not yet surface product-spec consults (the library seam
+  is complete; real-project commands ride HM-55+).
+- prefPanes/screen savers (HM-70 scope) await recorded `productType`
+  spellings from the corpus job; the unknown-spelling refusal covers
+  them typed until then.
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `milestones/HM-71.md` fully; the
+   Catalyst seam lives in `hbr-link/src/platform.rs` (the `ios-macabi`
+   refusal) and `hbr-model/src/platform.rs`.
+2. The registry is append-only: new product kinds enter
+   `SUPPORTED` with their milestone (prefPane/screen-saver rows need a
+   recorded corpus sample first).
+3. The pgrd backend defers `bundle_loader`/`sectcreate_plist` with the
+   config tail (ADR-0022); a real pgr probe may pin the config fields.
+
 # STATUS.md — hobereau handoff (session of 2026-12-13, fifty-fifth session)
 
 > Session fifty-five summary: **TWO rows finished COMPLETELY.** HM-68
