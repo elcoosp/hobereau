@@ -100,6 +100,8 @@ fn e2e_request() -> LinkRequest {
         flags: hbr_link::LinkFlags::empty(),
         platform_flags: Vec::new(),
         mergeable_libraries: false,
+        bundle_loader: None,
+        sectcreate_plist: None,
     }
 }
 
