@@ -614,8 +614,10 @@ dependencies = [
  "hbr-exec",
  "hbr-fixtures",
  "hbr-fs",
+ "hbr-link",
  "hbr-model",
  "object 0.37.3",
+ "sha2",
  "thiserror",
 ]
 
