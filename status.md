@@ -1,3 +1,70 @@
+# STATUS.md — hobereau handoff (session of 2026-12-13, fifty-fifth session)
+
+> Session fifty-five summary: **TWO rows finished COMPLETELY.** HM-68
+> (`products_ext`): extension product types — the extension-point catalog
+> (`crates/hbr-bundle/src/extension.rs`, canary `HBR-0821`),
+> `nsextension_entries`, `extension_link_policy` (`-application_extension`
+> + `-e` entry point per kind riding the existing `LinkRequest.platform_flags`
+> seam, argv seam test in `crates/hbr-link/tests/hm68_pins.rs`),
+> `validate_identifier_prefix` (`HBR-0822`), the `.appex` product shape with
+> the `XPC!` package signature, `with_extension`/`with_app_clip`/
+> `with_xpc_service` embeds (PlugIns/AppClips/XPCServices installs,
+> `EmbeddedKeyInput` key rides), `PlatformBundlePolicy::embed_dir`, example
+> `widget_app.rs`. HM-69 (`products_xcfw`): the xcframework stage —
+> `crates/hbr-bundle/src/xcframework.rs` (`create_xcframework` +
+> `AvailableLibraries` Info.plist golden, `verify_swiftinterfaces` with the
+> `// swift-module-` capability probe (`HBR-0826`), the deterministic
+> store-only zip + `swiftpm_checksum` (SHA-256, the approved `sha2` dep),
+> `select_slice` (`HBR-0827`)), the `DictionaryArray` plist widening, the
+> multi-arch library slice riding the real `hbr_link::lipo_create` (HM-28,
+> no new dep edge), example `xcframework.rs`. PHASE 0: no stale rows (the
+> brief's list predates sessions 53-54). Registry: 0820..0824 (HM-68) +
+> 0825..0827 (HM-69), hbr-sign resumes 0828; codegen 286 constants.
+> Pre-session debt cleared FIRST (the session-54 handoff was not gate-green):
+> the full clippy tail (swiftc_action budget, hm67 lint residuals, doc
+> backticks, assert_is_empty), the BROKEN compile_clang_fake example, and
+> the dead-code test commons (opt-in `common/exec.rs` / `common/hello.rs`).
+
+**HM-68 + HM-69 evidence** — `crates/hbr-bundle/tests/hm68_pins.rs` (9 tests:
+A1 PlugIns golden, A2 prefix refusals, A3 policy per kind, A4 watch/clip/xpc
+paths + modes, key invalidation, shape refusals, layout dirs) and
+`crates/hbr-bundle/tests/hm69_pins.rs` (5 tests: A1 AvailableLibraries
+golden, A2 evolution emit+verify typed, A3 zip determinism across roots +
+SHA-256 = SwiftPM checksum, A4 selection for every included platform + the
+real lipo fat magic, plan refusals). Deps re-verified IN CODE: HM-67
+(`platform.rs:153 PlatformBundlePolicy`, exercised live by the a4 watch
+embed), HM-50 (`crates/hbr-swiftpm/src/binary.rs:28 Sha256` — the checksum
+precedent), HM-28 (`crates/hbr-link/src/fat.rs:235 lipo_create` — called
+for real in the a4 test). Spot-checks: HM-29 (`plan.rs:33
+REQUIRED_INFO_PLIST_KEYS`) and HM-44 (`macros.rs:238 MacroPluginInput`) —
+pass. **Gates**: `cargo xtask gates` G0-G7 all green (see the log at
+handoff); clippy `-D warnings -W clippy::pedantic` clean; the allow/expect
+grep = 0; every touched example runs (widget_app, xcframework, ios_app,
+bundle_hello, compile_clang_fake). NOT-RUN: the T3 real-toolchain halves
+(this session's rows are T1/T2-only by plan; no macOS oracle exists for
+them — nothing hardware-gated was skipped silently).
+
+## Explicitly left undone (next milestones)
+
+- **HM-70 is next** (read `milestones/HM-70.md` fully). The four partials
+  (HM-42/55/59/61/62) remain macOS-CI-owned T3 halves — blocked-external.
+- The CLI/graph do not yet lower extension targets into `BundlePlan`
+  embeds (the library seam is complete and key-correct); the wiring rides
+  the existing builders.
+- The extension catalog's entry-point column is T2 confidence; the macOS
+  corpus job should cross-check the spellings against recorded real
+  extension links.
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `milestones/HM-70.md` fully; HM-68/69's
+   seams (`extension.rs`, `xcframework.rs`) are the wiring points.
+2. Registry: the bundle block is 0820..0827; the next bundle codes extend
+   it (boundary amendment precedent, hbr-sign resumes above).
+3. The zip writer is store-only 32-bit; a >4GiB framework needs the zip64
+   extension (report in Drift if a corpus slice hits it).
+
 # STATUS.md — hobereau handoff (session of 2026-12-12, fifty-fourth session)
 
 > Session fifty-four summary: **ONE row finished COMPLETELY. HM-67
