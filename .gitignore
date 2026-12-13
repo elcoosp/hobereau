@@ -13,3 +13,8 @@ ship.toml
 # macOS capture builds into (the recorded manifests are captured into
 # tools/argv-oracle/captures/; the build output is disposable).
 /build/
+
+# The session delivery bundle: the PR body and the ship manifest are
+# session artifacts, never repo content (the ship.toml contract).
+/.github/pr-body.md
+/ship.toml
