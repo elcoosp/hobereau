@@ -164,6 +164,52 @@ impl Diagnostic {
     pub fn related(&self) -> &[Diagnostic] {
         &self.related
     }
+
+    /// The redacted copy of this diagnostic (HM-79 A2): every string
+    /// field — message, remediation, context values, notes, label
+    /// messages, the fix title and its replacements, and the related
+    /// diagnostics recursively — passes through `scrub`. The code,
+    /// severity and spans are structural and pass through unchanged.
+    #[must_use]
+    pub fn redacted(&self, scrub: &dyn Fn(&str) -> String) -> Diagnostic {
+        Diagnostic {
+            code: self.code,
+            severity: self.severity,
+            message: scrub(&self.message),
+            remediation: scrub(&self.remediation),
+            context: self
+                .context
+                .iter()
+                .map(|(key, value)| (key.clone(), scrub(value)))
+                .collect(),
+            labels: self
+                .labels
+                .iter()
+                .map(|label| Label {
+                    span: label.span.clone(),
+                    message: scrub(&label.message),
+                    primary: label.primary,
+                })
+                .collect(),
+            notes: self.notes.iter().map(|note| scrub(note)).collect(),
+            fix: self.fix.as_ref().map(|fix| Fix {
+                title: scrub(&fix.title),
+                edits: fix
+                    .edits
+                    .iter()
+                    .map(|edit| TextEdit {
+                        span: edit.span.clone(),
+                        replacement: scrub(&edit.replacement),
+                    })
+                    .collect(),
+            }),
+            related: self
+                .related
+                .iter()
+                .map(|related| related.redacted(scrub))
+                .collect(),
+        }
+    }
 }
 
 impl fmt::Debug for Diagnostic {
