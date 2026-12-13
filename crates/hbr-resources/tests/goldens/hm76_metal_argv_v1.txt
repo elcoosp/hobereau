@@ -1,0 +1,36 @@
+compile shader (full MTL mapping):
+   0 metal
+   1 -c
+   2 -MMD
+   3 -MF
+   4 build/resources/.metal/Resources/Shaders/Main.d
+   5 -std=metal3.1
+   6 -gline-tables-only
+   7 -ffast-math
+   8 -DDEBUG
+   9 -DSHADER_VERSION=2
+  10 -IResources/Shaders
+  11 -Igenerated/include
+  12 -fcikernel
+  13 -o
+  14 build/resources/.metal/Resources/Shaders/Main.air
+  15 Resources/Shaders/Main.metal
+compile shader (default mapping):
+   0 metal
+   1 -c
+   2 -MMD
+   3 -MF
+   4 build/resources/.metal/Resources/Shaders/Kernel.d
+   5 -o
+   6 build/resources/.metal/Resources/Shaders/Kernel.air
+   7 Resources/Shaders/Kernel.metal
+link shaders:
+   0 metal
+   1 -std=metal3.1
+   2 -gline-tables-only
+   3 -ffast-math
+   4 -cikernel
+   5 -o
+   6 build/resources/default.metallib
+   7 .metal/Resources/Shaders/Main.air
+   8 .metal/Resources/Shaders/Kernel.air
