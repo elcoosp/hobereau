@@ -29,7 +29,7 @@ impl Expander<'_> {
     fn condition_values(&self) -> ConditionValues<'_> {
         match self.context {
             Some(context) => context.condition_values(),
-            None => [("sdk", None), ("arch", None)],
+            None => [("sdk", None), ("arch", None), ("platform", None)],
         }
     }
 
