@@ -1856,6 +1856,78 @@ crate = "hbr-resources"
 message = ".xcstrings device variation is unknown: {path}: {device}"
 remediation = "use one of the Apple device modifiers iphone, ipad, mac, tv or watch for the variations.device keys; unknown devices fail closed"
 
+# HM-73 (hbr-resources): the actool asset-catalog delegation — argv shape,
+# XML diagnostics mapping, the (catalog digest, actool fingerprint) cached
+# consult and the Contents.json pre-validation. Same crate block, appended
+# after HM-72's rows. Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-1317"
+name = "resource_asset_contents_invalid"
+crate = "hbr-resources"
+message = "asset catalog is invalid: {path}: {detail}"
+remediation = "restore every file the catalog's Contents.json sets reference (the detail lists each missing or offending file), keep every Contents.json a valid JSON object and every reference inside the catalog directory; the pre-validation runs before actool is ever invoked"
+
+[[diag]]
+code = "HBR-1318"
+name = "resource_asset_tool_unavailable"
+crate = "hbr-resources"
+message = "asset tool is unavailable on this host: {tool}: {detail}"
+remediation = "compile asset catalogs on a macOS host with Xcode's actool, or route the action through remote execution once that lane is wired; actool ships with the Xcode toolchain and hobereau never simulates a tool run"
+
+[[diag]]
+code = "HBR-1319"
+name = "resource_asset_tool_diagnostics"
+crate = "hbr-resources"
+message = "asset tool reported catalog errors: {detail}"
+remediation = "fix the catalog issues the tool listed (the detail carries each entry's type, position and message); an unknown diagnostic severity fails closed, it is never downgraded to a warning"
+
+[[diag]]
+code = "HBR-1320"
+name = "resource_asset_tool_run_failed"
+crate = "hbr-resources"
+message = "asset tool run failed: {detail}"
+remediation = "check that the tool exists on the host and that its stdout is the xml1 plist document the documented argv requests; the consult is retried only after the catalog tree or the tool fingerprint changes"
+
+[[diag]]
+code = "HBR-1321"
+name = "resource_asset_plist_merge_invalid"
+crate = "hbr-resources"
+message = "asset info plist merge refused: {detail}"
+remediation = "merge plist documents whose top level is a dictionary; the merge keeps the base's value on a collision (the build settings are authoritative) and records every collision in the report"
+
+# HM-75 (hbr-resources): the ibtool storyboard/xib delegation — per-file
+# compile/link planning, Base.lproj placement, the strings import, the XML
+# diagnostics with spans and the per-family cached consult. Same crate
+# block, appended after HM-73's rows. Append-only: nothing renumbered or
+# reused.
+[[diag]]
+code = "HBR-1322"
+name = "resource_ib_plan_invalid"
+crate = "hbr-resources"
+message = "interface builder plan is invalid: {input}: {detail}"
+remediation = "plan only .xib and .storyboard inputs that exist under the workspace root, with every associated strings import present; the plan is validated before ibtool is ever invoked"
+
+[[diag]]
+code = "HBR-1323"
+name = "resource_ib_tool_unavailable"
+crate = "hbr-resources"
+message = "interface builder tool is unavailable on this host: {tool}: {detail}"
+remediation = "compile and link interface builder files on a macOS host with Xcode's ibtool, or route the action through remote execution once that lane is wired; ibtool ships with the Xcode toolchain and hobereau never simulates a tool run"
+
+[[diag]]
+code = "HBR-1324"
+name = "resource_ib_tool_diagnostics"
+crate = "hbr-resources"
+message = "interface builder tool reported document errors: {detail}"
+remediation = "fix the document issues the tool listed (the detail carries each entry's message and its file and line span where the XML provided them); the errors document is never downgraded to a warning"
+
+[[diag]]
+code = "HBR-1325"
+name = "resource_ib_tool_run_failed"
+crate = "hbr-resources"
+message = "interface builder tool run failed: {detail}"
+remediation = "check that the tool exists on the host and that its stdout is the xml1 plist document the documented argv requests; the consult is retried only after the input or the tool fingerprint changes"
+
 # HM-56 (hbr-daemon): the resident process protocol and lifecycle. The
 # block starts the crate's HBR-18xx range (A.5: hbr-daemon <- diag, graph,
 # model, events). Append-only: nothing renumbered or reused.
