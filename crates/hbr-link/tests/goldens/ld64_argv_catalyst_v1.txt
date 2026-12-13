@@ -1,0 +1,17 @@
+/fake/ld
+-o
+build/bin/macos/Hello
+-arch
+arm64
+-platform_version
+ios-macabi
+14.0
+14.0
+-syslibroot
+/fake/SDKs/MacOSX15.0.sdk
+-F
+/fake/SDKs/MacOSX15.0.sdk/System/iOSSupport/System/Library/Frameworks
+-L
+/fake/SDKs/MacOSX15.0.sdk/System/iOSSupport/usr/lib
+build/obj/ios/Hello.o
+-lSystem
