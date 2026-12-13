@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use hbr_fs::PathToken;
-use hbr_model::{Destination as ModelDestination, Platform, Product, Target};
+use hbr_model::{CatalystVersionMap, Destination as ModelDestination, Platform, Product, Target};
 
 use crate::error::{BundleError, BundleResult};
 use crate::platform::{
@@ -390,6 +390,12 @@ pub struct BundlePlan {
     /// installed under the layout's `XPCServices` directory; sorted by
     /// name at construction.
     pub xpc_services: Vec<Box<BundlePlan>>,
+    /// The repo-relative build dir the bundle assembles into (HM-71 A2):
+    /// the multi-platform planner sets one distinct dir per platform
+    /// (`build/<platform>`), so a multi-platform target's products never
+    /// share an output location. `None` keeps the phase-1 `build/`
+    /// parent ([`assemble`](crate::assemble)'s default).
+    pub build_dir: Option<String>,
 }
 
 impl BundlePlan {
@@ -545,7 +551,26 @@ impl BundlePlan {
             extensions: Vec::new(),
             app_clip: None,
             xpc_services: Vec::new(),
+            build_dir: None,
         })
+    }
+
+    /// Replaces the bundle's build dir (HM-71 A2): the repo-relative
+    /// parent directory the bundle assembles into
+    /// (`build/<platform>`), distinct across a multi-platform target's
+    /// plans so no two products share an output location.
+    ///
+    /// # Errors
+    ///
+    /// [`BundleError::PlanInvalid`] (`HBR-0801`) when the dir is not a
+    /// valid repo-relative token.
+    pub fn with_build_dir(mut self, dir: impl Into<String>) -> BundleResult<Self> {
+        let dir = dir.into();
+        PathToken::new(&dir).map_err(|_| BundleError::PlanInvalid {
+            detail: format!("build dir {dir:?} is not a repo-relative token"),
+        })?;
+        self.build_dir = Some(dir);
+        Ok(self)
     }
 
     /// Replaces the `SwiftPM` resource-bundle directory list (HM-47): every
@@ -593,6 +618,63 @@ impl BundlePlan {
         workspace_root: &Path,
         identity: Option<&BundleIdentity>,
     ) -> BundleResult<Self> {
+        let policy = PlatformBundlePolicy::new(
+            destination,
+            target.min_os.clone(),
+            target
+                .settings
+                .get("TARGETED_DEVICE_FAMILY")
+                .map(String::as_str),
+        )?;
+        Self::lowered_for_policy(target, executable_source, workspace_root, identity, policy)
+    }
+
+    /// Lowers a canonical [`Target`] into a plan for the Mac Catalyst
+    /// destination (HM-71): the same destination-aware lowering as
+    /// [`BundlePlan::for_destination`], with the Catalyst bundle policy —
+    /// the `LSMinimumSystemVersion` consults the SDK-supplied
+    /// [`CatalystVersionMap`] for the macOS row of the target's iOS
+    /// deployment minimum (A3: SDK data, never a constant) and
+    /// `MinimumOSVersion` keeps the iOS value. The Contents-tree layout
+    /// follows the macOS-family convention.
+    ///
+    /// # Errors
+    ///
+    /// [`BundleError::CatalystVersionMapIncomplete`] (`HBR-0829`) when
+    /// the map carries no row for the target's iOS deployment minimum;
+    /// [`BundleError::DeviceFamilyInvalid`] (`HBR-0818`),
+    /// [`BundleError::PlistFileInvalid`] (`HBR-0811`),
+    /// [`BundleError::ProductNotBundle`] (`HBR-0804`) and
+    /// [`BundleError::PlanInvalid`] (`HBR-0801`) as in the target paths.
+    pub fn for_catalyst(
+        target: &Target,
+        executable_source: impl Into<String>,
+        workspace_root: &Path,
+        identity: Option<&BundleIdentity>,
+        version_map: &CatalystVersionMap,
+    ) -> BundleResult<Self> {
+        let policy = PlatformBundlePolicy::new_catalyst(
+            ModelDestination::for_platform(Platform::Catalyst),
+            target.min_os.clone(),
+            target
+                .settings
+                .get("TARGETED_DEVICE_FAMILY")
+                .map(String::as_str),
+            version_map,
+        )?;
+        Self::lowered_for_policy(target, executable_source, workspace_root, identity, policy)
+    }
+
+    /// The shared destination-aware lowering: the workspace plist read,
+    /// the policy's platform-owned keys merged over the synthesized
+    /// plist, the plan lowered and named after the policy's platform.
+    fn lowered_for_policy(
+        target: &Target,
+        executable_source: impl Into<String>,
+        workspace_root: &Path,
+        identity: Option<&BundleIdentity>,
+        policy: PlatformBundlePolicy,
+    ) -> BundleResult<Self> {
         let mut plist_file_entries = BTreeMap::new();
         if let Some(relative) = target.settings.get("INFOPLIST_FILE") {
             let token = PathToken::new(relative).map_err(|_| BundleError::PlistFileInvalid {
@@ -612,21 +694,126 @@ impl BundlePlan {
                 other => other,
             })?;
         }
-        let policy = PlatformBundlePolicy::new(
-            destination,
-            target.min_os.clone(),
-            target
-                .settings
-                .get("TARGETED_DEVICE_FAMILY")
-                .map(String::as_str),
-        )?;
         let info_plist =
             InfoPlist::synthesized_from_workspace(target, plist_file_entries, identity)?
                 .with_platform_keys(policy.plist_entries());
         let mut plan = Self::lower_plan(target, executable_source, info_plist)?;
-        plan.platform = destination.platform.as_str().into();
+        plan.platform = policy.destination().platform.as_str().into();
         Ok(plan)
     }
+}
+
+/// One platform's slice of a multi-platform target's bundle plan (HM-71
+/// A2): the canonical platform, the distinct build dir the bundle
+/// assembles into (`build/<platform>`), and the per-platform plan.
+#[derive(Clone, Debug)]
+pub struct PlatformBundlePlan {
+    /// The canonical platform this plan bundles for (one entry per
+    /// supported platform, in `Target::multi_platform_set` order).
+    pub platform: Platform,
+    /// The repo-relative build dir this platform's bundle assembles into
+    /// — distinct across the plan set, so no two products collide.
+    pub build_dir: String,
+    /// The per-platform bundle plan (the executable source rides the
+    /// platform's link output convention `build/<platform>/bin/<name>`).
+    pub plan: BundlePlan,
+}
+
+/// The per-platform collision guard (`HBR-0828`): two slices deriving
+/// the same (build dir, bundle dir) pair refuse, never overwrite each
+/// other's product.
+pub(crate) fn refuse_platform_plan_collisions(plans: &[PlatformBundlePlan]) -> BundleResult<()> {
+    for (index, slice) in plans.iter().enumerate() {
+        for previous in &plans[..index] {
+            if previous.build_dir == slice.build_dir
+                && previous.plan.app_dir_name() == slice.plan.app_dir_name()
+            {
+                return Err(BundleError::PlatformPlanCollision {
+                    detail: format!(
+                        "the {} and {} products both assemble at {}/{}",
+                        previous.platform.as_str(),
+                        slice.platform.as_str(),
+                        slice.build_dir,
+                        slice.plan.app_dir_name(),
+                    ),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Plans one bundle per supported platform (HM-71 A2): the planner
+/// consults [`Target::multi_platform_set`] (the declared platforms,
+/// duplicates collapsed, the `SUPPORTS_MACCATALYST` expansion) and
+/// lowers the target once per platform — each plan carries its own
+/// destination, its own executable source (`build/<platform>/bin/<name>`,
+/// the platform's link output) and its own `build/<platform>/` bundle
+/// dir, so the per-platform products never share an output location.
+/// The Catalyst slice consults the SDK-supplied [`CatalystVersionMap`]
+/// for its `LSMinimumSystemVersion` (A3) — `None` or an unrecorded
+/// minimum refuses `HBR-0829`, never a constant guess.
+///
+/// # Errors
+///
+/// [`BundleError::PlanInvalid`] (`HBR-0801`) when the target declares
+/// no platform to bundle for or a build dir is not a repo-relative
+/// token; [`BundleError::PlatformPlanCollision`] (`HBR-0828`) when two
+/// slices derive the same output location (a defensive guard — the
+/// canonical platform names are distinct);
+/// [`BundleError::CatalystVersionMapIncomplete`] (`HBR-0829`) on the
+/// missing Catalyst row; the destination-aware plan errors as in
+/// [`BundlePlan::for_destination`].
+///
+/// # Panics
+///
+/// Never: the per-platform destinations are the model's total
+/// `Destination::for_platform` consult and the plist synthesis
+/// constructs only from recorded data.
+pub fn bundle_plans_per_platform(
+    target: &Target,
+    version_map: Option<&CatalystVersionMap>,
+    workspace_root: &Path,
+) -> BundleResult<Vec<PlatformBundlePlan>> {
+    let set = target.multi_platform_set();
+    if set.is_empty() {
+        return Err(BundleError::PlanInvalid {
+            detail: format!("target {} declares no platform to bundle for", target.name),
+        });
+    }
+    let mut plans: Vec<PlatformBundlePlan> = Vec::with_capacity(set.len());
+    for platform in &set {
+        let slice = Target {
+            platforms: vec![*platform],
+            ..target.clone()
+        };
+        let executable_source = format!("build/{}/bin/{}", platform.as_str(), target.name);
+        let plan = if *platform == Platform::Catalyst {
+            let map = version_map.ok_or_else(|| BundleError::CatalystVersionMapIncomplete {
+                detail: "no SDK-supplied map was probed; the Catalyst \
+                         LSMinimumSystemVersion has no SDK-data answer"
+                    .to_owned(),
+            })?;
+            BundlePlan::for_catalyst(&slice, executable_source, workspace_root, None, map)?
+        } else {
+            BundlePlan::for_destination(
+                &slice,
+                ModelDestination::for_platform(*platform),
+                executable_source,
+                workspace_root,
+                None,
+            )?
+        };
+        let build_dir = format!("build/{}", platform.as_str());
+        let plan = plan.with_build_dir(&build_dir)?;
+        plans.push(PlatformBundlePlan {
+            platform: *platform,
+            build_dir,
+            plan,
+        });
+    }
+    refuse_platform_plan_collisions(&plans)?;
+    Ok(plans)
 }
 
 impl InfoPlist {
@@ -1154,5 +1341,49 @@ mod tests {
         assert_eq!(plan_for(Product::Framework), "Demo.framework");
         assert_eq!(plan_for(Product::Bundle), "Demo.bundle");
         assert_eq!(plan_for(Product::TestBundle), "Demo.xctest");
+    }
+
+    #[test]
+    fn the_platform_plan_collision_guard_refuses_hbr_0828() {
+        let plan = || {
+            BundlePlan::from_entries(
+                "Demo",
+                Product::Application,
+                "macos",
+                "13.0",
+                "build/bin/Demo",
+                Vec::new(),
+                BTreeMap::new(),
+            )
+            .expect("plan")
+        };
+        let colliding = vec![
+            PlatformBundlePlan {
+                platform: Platform::Ios,
+                build_dir: "build/ios".to_owned(),
+                plan: plan(),
+            },
+            PlatformBundlePlan {
+                platform: Platform::MacOs,
+                build_dir: "build/ios".to_owned(),
+                plan: plan(),
+            },
+        ];
+        let error = refuse_platform_plan_collisions(&colliding)
+            .expect_err("two products in one build dir collide");
+        assert_eq!(error.diagnostic().code().to_string(), "HBR-0828");
+        assert!(
+            error
+                .diagnostic()
+                .message()
+                .contains("the ios and macos products"),
+            "the refusal names both colliding platforms"
+        );
+        let distinct = vec![PlatformBundlePlan {
+            platform: Platform::Ios,
+            build_dir: "build/ios".to_owned(),
+            plan: plan(),
+        }];
+        refuse_platform_plan_collisions(&distinct).expect("one plan never collides");
     }
 }
