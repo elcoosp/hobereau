@@ -1,0 +1,16 @@
+ 0 actool
+ 1 --output-format
+ 2 xml1
+ 3 --platform
+ 4 iphoneos
+ 5 --minimum-deployment-target
+ 6 13.0
+ 7 --app-icon
+ 8 AppIcon
+ 9 --accent-color
+10 AccentColor
+11 --output-partial-info-plist
+12 build/resources/AssetCatalog_generated_info.plist
+13 --compile
+14 build/resources
+15 Resources/Assets.xcassets
