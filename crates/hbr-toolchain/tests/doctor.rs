@@ -46,6 +46,10 @@ fn doctor_driver() -> FakeDriver {
             &["metal", "--version"],
             ToolResponse::plain(0, b"metal toolchain 26.0\n".to_vec(), Vec::new()),
         ),
+        ScriptStep::new(
+            &["security", "--version"],
+            ToolResponse::plain(0, b"security 5.9\n".to_vec(), Vec::new()),
+        ),
     ])
 }
 
@@ -99,9 +103,9 @@ fn healthy_clt_layout_reports_warn_free_checks() {
     assert_eq!(
         statuses,
         [
-            "warn", "warn", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok"
+            "warn", "warn", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok"
         ],
-        "CLT layout: xcode/license warn, everything else ok"
+        "CLT layout: xcode/license warn, everything else ok (the secrets check is ok          against the scripted security CLI)"
     );
 }
 
@@ -194,7 +198,7 @@ fn unresolvable_developer_dir_fails_every_probe_check() {
     );
     assert_eq!(
         report.checks().len(),
-        10,
+        11,
         "every check still renders (never a panic)"
     );
 }
