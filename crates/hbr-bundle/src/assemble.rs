@@ -126,7 +126,10 @@ fn assemble_at(
     })?;
     match plan.layout {
         BundleLayout::ContentsTree => create_contents_dirs(app_dir)?,
-        BundleLayout::Flat => create_flat_dirs(app_dir, plan)?,
+        // Flat (HM-67 A4): nothing is mandatory at the bundle root — the
+        // resources, frameworks, embeds and companion directories are
+        // created on demand by their installers.
+        BundleLayout::Flat => {}
     }
     let (resources_dir, plist_relative, exe_relative) = match plan.layout {
         BundleLayout::ContentsTree => (
@@ -199,24 +202,15 @@ fn assemble_at(
             copy_file(root, dylib, &destination, copy)?;
         }
     }
-
     // The watchOS companion (HM-67) assembles whole at `Watch/<c>.app` —
     // a flat watchOS bundle inside the flat iOS bundle.
     if let Some(companion) = &plan.companion {
-        let dir = crate::platform::companion_install_dir(&plan.platform)
-            .expect("with_companion validates the iOS host");
-        let companion_dir = app_dir.join(dir);
-        std::fs::create_dir_all(&companion_dir).map_err(|e| BundleError::AssembleFailed {
-            path: companion_dir.display().to_string(),
-            detail: e.to_string(),
-        })?;
-        assemble_at(
-            companion,
-            &companion_dir.join(companion.app_dir_name()),
-            root,
-            copy,
-        )?;
+        assemble_companion(&plan.platform, companion, app_dir, root, copy)?;
     }
+
+    // The embedded bundles (HM-68) assemble whole at their documented
+    // install paths.
+    assemble_embeds(plan, app_dir, root, copy)?;
 
     let plist_path = app_dir.join(plist_relative);
     write_atomic(&plist_path, plan.info_plist.to_xml()?.as_bytes()).map_err(|e| {
@@ -250,11 +244,90 @@ fn frameworks_dir(plan: &BundlePlan) -> &'static str {
     }
 }
 
-/// Creates the flat layout's directories: nothing is mandatory at the
-/// bundle root — the resources, frameworks and companion directories are
-/// created on demand by their installers.
-fn create_flat_dirs(_app_dir: &Path, _plan: &BundlePlan) -> BundleResult<()> {
+/// The bundle-relative embed root for one plan's layout (`"PlugIns"` and
+/// `"XPCServices"`: `Contents/`-prefixed in the tree, root-position flat;
+/// HM-68).
+fn embeds_root(plan: &BundlePlan, dir: &str) -> String {
+    match plan.layout {
+        BundleLayout::ContentsTree => format!("Contents/{dir}"),
+        BundleLayout::Flat => dir.to_owned(),
+    }
+}
+
+/// Installs the embedded bundles (HM-68): the `.appex` extensions under
+/// the layout's `PlugIns` directory, the App Clip at `AppClips/<clip>.app`
+/// and the XPC services as `<name>.xpc` under the layout's `XPCServices`
+/// directory — each a full recursive [`assemble_at`], so an embed carries
+/// its own normalized plist, `PkgInfo` and modes.
+fn assemble_embeds(
+    plan: &BundlePlan,
+    app_dir: &Path,
+    root: &Path,
+    copy: &FileCopy,
+) -> BundleResult<()> {
+    if !plan.extensions.is_empty() {
+        let plugins = app_dir.join(embeds_root(plan, "PlugIns"));
+        std::fs::create_dir_all(&plugins).map_err(|e| BundleError::AssembleFailed {
+            path: plugins.display().to_string(),
+            detail: e.to_string(),
+        })?;
+        for extension in &plan.extensions {
+            assemble_at(
+                extension,
+                &plugins.join(extension.app_dir_name()),
+                root,
+                copy,
+            )?;
+        }
+    }
+    if let Some(clip) = &plan.app_clip {
+        let clips = app_dir.join("AppClips");
+        std::fs::create_dir_all(&clips).map_err(|e| BundleError::AssembleFailed {
+            path: clips.display().to_string(),
+            detail: e.to_string(),
+        })?;
+        assemble_at(clip, &clips.join(clip.app_dir_name()), root, copy)?;
+    }
+    if !plan.xpc_services.is_empty() {
+        let services = app_dir.join(embeds_root(plan, "XPCServices"));
+        std::fs::create_dir_all(&services).map_err(|e| BundleError::AssembleFailed {
+            path: services.display().to_string(),
+            detail: e.to_string(),
+        })?;
+        for service in &plan.xpc_services {
+            assemble_at(
+                service,
+                &services.join(format!("{}.xpc", service.name)),
+                root,
+                copy,
+            )?;
+        }
+    }
     Ok(())
+}
+
+/// The watchOS companion install (HM-67): assembles the companion whole
+/// at `Watch/<c>.app` — a flat watchOS bundle inside the flat iOS bundle.
+fn assemble_companion(
+    host_platform: &str,
+    companion: &BundlePlan,
+    app_dir: &Path,
+    root: &Path,
+    copy: &FileCopy,
+) -> BundleResult<()> {
+    let dir = crate::platform::companion_install_dir(host_platform)
+        .expect("with_companion validates the iOS host");
+    let companion_dir = app_dir.join(dir);
+    std::fs::create_dir_all(&companion_dir).map_err(|e| BundleError::AssembleFailed {
+        path: companion_dir.display().to_string(),
+        detail: e.to_string(),
+    })?;
+    assemble_at(
+        companion,
+        &companion_dir.join(companion.app_dir_name()),
+        root,
+        copy,
+    )
 }
 
 /// The bundle-tree digest (A1: "Identical inputs produce an identical
@@ -351,6 +424,34 @@ pub struct BundleKeyInput {
     /// key-affecting digests ride the outer preimage. `None` for bundles
     /// without a companion.
     pub companion: Option<CompanionKeyInput>,
+    /// The embedded bundles' key inputs (HM-68): the extensions, the App
+    /// Clip and the XPC services ride the outer cached action, so every
+    /// embed's key-affecting digests ride the outer preimage (a widget
+    /// edit invalidates the app's bundle key).
+    pub embeds: Vec<EmbeddedKeyInput>,
+}
+
+/// The key inputs of one embedded bundle (HM-68): the digests that must
+/// invalidate the outer bundle state key when the embed changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EmbeddedKeyInput {
+    /// The embed slot token (`plugin:HelloWidget`, `app_clip:HelloClip`,
+    /// `xpc:HelloService`) — disambiguates multiple embeds in the key
+    /// settings.
+    pub slot: String,
+    /// The embed's linked executable: `(PathToken, content digest hex)` —
+    /// the token is the embed's tree-relative position
+    /// (`PlugIns/HelloWidget.appex/HelloWidget`).
+    pub executable: (PathToken, String),
+    /// The embed's resources: sorted `(PathToken, content digest hex)`
+    /// pairs (embed tree-relative).
+    pub resources: BTreeMap<PathToken, String>,
+    /// The BLAKE3 digest of the embed's canonical Info.plist.
+    pub info_plist_digest: String,
+    /// The embed's product name (for product-shaped keying).
+    pub product: String,
+    /// The embed's canonical platform name (`"ios"`).
+    pub platform: String,
 }
 
 /// The key inputs of one embedded watchOS companion (HM-67): the digests
@@ -417,6 +518,28 @@ pub fn state_key(input: &BundleKeyInput) -> BundleResult<ActionKey> {
             .setting("companion_product", companion.product.clone())
             .setting("companion_platform", companion.platform.clone())
             .setting("companion_plist", companion.info_plist_digest.clone());
+    }
+    // The embedded bundles (HM-68) ride the outer key: one typed input
+    // per embed executable/resource and one setting per embed digest, so
+    // an embed edit moves exactly the host's bundle key.
+    for embed in &input.embeds {
+        builder = builder.input(embed.executable.0.clone(), digest_of(&embed.executable.1)?);
+        for (token, hex) in &embed.resources {
+            builder = builder.input(token.clone(), digest_of(hex)?);
+        }
+        builder = builder
+            .setting(
+                format!("embed:{}:product", embed.slot),
+                embed.product.clone(),
+            )
+            .setting(
+                format!("embed:{}:platform", embed.slot),
+                embed.platform.clone(),
+            )
+            .setting(
+                format!("embed:{}:plist", embed.slot),
+                embed.info_plist_digest.clone(),
+            );
     }
     builder = builder
         .setting("product", input.product.clone())
