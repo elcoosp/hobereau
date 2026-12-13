@@ -1,5 +1,6 @@
 //! The `hbr-resources` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-1301`…`HBR-1325`, docs/ARCHITECTURE.md §A.10, HM-72/HM-73/HM-75).
+//! (`HBR-1301`…`HBR-1332`, docs/ARCHITECTURE.md §A.10,
+//! HM-72/HM-73/HM-75/HM-76/HM-77).
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -81,6 +82,31 @@ mod codes {
     /// `HBR-1325`: the IB tool run failed on its own terms — a non-zero
     /// exit, an unparseable stdout or a malformed options field.
     pub const IB_TOOL_RUN_FAILED: u16 = 1325;
+    /// `HBR-1326`: a Metal input or options field is unplannable (unknown
+    /// extension, missing file, malformed MTL_* setting, empty library
+    /// token).
+    pub const METAL_PLAN_INVALID: u16 = 1326;
+    /// `HBR-1327` (A2 build half, A4): the Metal toolchain is unavailable
+    /// on this host — the `metal` tool exists only on macOS with the Metal
+    /// toolchain component installed (or via remote execution).
+    pub const METAL_TOOL_UNAVAILABLE: u16 = 1327;
+    /// `HBR-1328` (A1): a compile's depfile is unreadable or not the
+    /// documented GCC subset — header-precise invalidation refuses rather
+    /// than keying on an unparsed file.
+    pub const METAL_DEPFILE_INVALID: u16 = 1328;
+    /// `HBR-1329`: the metal run failed on its own terms — a non-zero
+    /// exit or the driver refusing the request.
+    pub const METAL_TOOL_RUN_FAILED: u16 = 1329;
+    /// `HBR-1330` (A3): a models input is unplannable — an unknown
+    /// extension, a missing file, an unsupported kind (`.rcproject`, the
+    /// FENCE), a missing const-value input or a malformed options field.
+    pub const MODELS_PLAN_INVALID: u16 = 1330;
+    /// `HBR-1331`: the delegated models tool (momc, mapc or
+    /// appintentsmetadataprocessor) is unavailable on this host.
+    pub const MODELS_TOOL_UNAVAILABLE: u16 = 1331;
+    /// `HBR-1332`: the models tool run failed on its own terms — a
+    /// non-zero exit or the driver refusing the request.
+    pub const MODELS_TOOL_RUN_FAILED: u16 = 1332;
 }
 
 /// The resource-stage error: every variant maps to a registered
@@ -292,6 +318,71 @@ pub enum ResourceError {
         /// The run refusal.
         detail: String,
     },
+    /// A Metal input or options field is unplannable (HM-76): an unknown
+    /// extension, a missing file, a malformed MTL_* setting or an empty
+    /// library token.
+    #[error("metal plan is invalid: {input}: {detail}")]
+    MetalPlanInvalid {
+        /// The input or options field the plan refused.
+        input: String,
+        /// The planning refusal.
+        detail: String,
+    },
+    /// The Metal toolchain is unavailable on this host (HM-76 A2 build
+    /// half, A4): the `metal` tool exists only on macOS hosts with the
+    /// Metal toolchain component installed (or through remote execution).
+    #[error("metal tool is unavailable on this host: {tool}: {detail}")]
+    MetalToolUnavailable {
+        /// The tool the delegation runs (`metal`).
+        tool: String,
+        /// The spawn refusal the seam surfaced.
+        detail: String,
+    },
+    /// A compile's depfile is unreadable or not the documented GCC subset
+    /// (HM-76 A1): header-precise invalidation refuses rather than keying
+    /// on an unparsed file.
+    #[error("metal depfile is invalid: {path}: {detail}")]
+    MetalDepfileInvalid {
+        /// The depfile path (relative to the output root).
+        path: String,
+        /// The parse refusal.
+        detail: String,
+    },
+    /// The metal run failed on its own terms: a non-zero exit or the
+    /// driver refusing the request.
+    #[error("metal tool run failed: {detail}")]
+    MetalToolRunFailed {
+        /// The run refusal.
+        detail: String,
+    },
+    /// A models input or options field is unplannable (HM-77): an unknown
+    /// extension, a missing file, an unsupported kind (`.rcproject`), a
+    /// missing const-value input or a malformed options field.
+    #[error("models plan is invalid: {input}: {detail}")]
+    ModelsPlanInvalid {
+        /// The input or options field the plan refused.
+        input: String,
+        /// The planning refusal.
+        detail: String,
+    },
+    /// The delegated models tool is unavailable on this host (HM-77):
+    /// momc, mapc and appintentsmetadataprocessor exist only on macOS
+    /// hosts (or through remote execution).
+    #[error("models tool is unavailable on this host: {tool}: {detail}")]
+    ModelsToolUnavailable {
+        /// The tool the delegation runs (`momc`, `mapc`,
+        /// `appintentsmetadataprocessor`).
+        tool: String,
+        /// The spawn refusal the seam surfaced.
+        detail: String,
+    },
+    /// The models tool run failed on its own terms: a non-zero exit or
+    /// the driver refusing the request.
+    #[error("models tool run failed: {detail}")]
+    ModelsToolRunFailed {
+        /// The run refusal.
+        detail: String,
+    },
 }
 
 /// The resource-stage result alias.
@@ -310,6 +401,7 @@ impl ResourceError {
             .or_else(|| Self::catalog_diagnostic(self))
             .or_else(|| Self::consult_diagnostic(self))
             .or_else(|| Self::delegated_diagnostic(self))
+            .or_else(|| Self::models_diagnostic(self))
             .unwrap_or_else(|| unreachable!("every variant maps to a registered code"));
         Diagnostic::new(Code::new(code), message, remediation)
             .with_context("origin", "hbr-resources")
@@ -449,7 +541,8 @@ impl ResourceError {
     }
 
     /// The delegated-tool arms (`HBR-1317`…`HBR-1321` for the actool
-    /// delegation, `HBR-1322`…`HBR-1325` for the ibtool delegation).
+    /// delegation, `HBR-1322`…`HBR-1325` for the ibtool delegation; the
+    /// metal arms delegate to [`Self::metal_diagnostic`]).
     fn delegated_diagnostic(error: &Self) -> Option<Mapping> {
         let (code, message, remediation, detail) = match error {
             Self::AssetContentsInvalid { path, detail } => (
@@ -524,6 +617,84 @@ impl ResourceError {
                 "check that the tool exists on the host and that its stdout is the \
                  xml1 plist document the documented argv requests; the consult is \
                  retried only after the input or the tool fingerprint changes",
+                detail.clone(),
+            ),
+            _ => return Self::metal_diagnostic(error),
+        };
+        Some((code, message, remediation, detail))
+    }
+
+    /// The metal arms (`HBR-1326`…`HBR-1329`, the HM-76 delegation).
+    fn metal_diagnostic(error: &Self) -> Option<Mapping> {
+        let (code, message, remediation, detail) = match error {
+            Self::MetalPlanInvalid { input, detail } => (
+                codes::METAL_PLAN_INVALID,
+                format!("metal plan is invalid: {input}: {detail}"),
+                "plan only .metal inputs that exist under the workspace root, with \
+                 MTL_* settings the documented mapping accepts (MTL_ENABLE_DEBUG_INFO is \
+                 NO, YES, WITH_SOURCE or INCLUDE_SOURCE) and a non-empty library output \
+                 token; the plan is validated before metal is ever invoked",
+                format!("{input}: {detail}"),
+            ),
+            Self::MetalToolUnavailable { tool, detail } => (
+                codes::METAL_TOOL_UNAVAILABLE,
+                format!("metal tool is unavailable on this host: {tool}: {detail}"),
+                "compile and link metal shaders on a macOS host with Xcode's metal (the \
+                 Metal toolchain component installs with xcodebuild \
+                 -downloadComponent metalToolchain), or route the action through remote \
+                 execution once that lane is wired; hobereau never simulates a tool run",
+                format!("{tool}: {detail}"),
+            ),
+            Self::MetalDepfileInvalid { path, detail } => (
+                codes::METAL_DEPFILE_INVALID,
+                format!("metal depfile is invalid: {path}: {detail}"),
+                "regenerate the depfile by re-running the shader compile; the depfile \
+                 must be the documented GCC subset (target: dependencies rules, \
+                 backslash continuations, no variable references) so the header \
+                 invalidation keys on real inputs",
+                format!("{path}: {detail}"),
+            ),
+            Self::MetalToolRunFailed { detail } => (
+                codes::METAL_TOOL_RUN_FAILED,
+                format!("metal tool run failed: {detail}"),
+                "check that the metal tool resolves on the host and that the shader \
+                 sources compile; the consult is retried only after the shader, a \
+                 discovered header or the tool fingerprint changes",
+                detail.clone(),
+            ),
+            _ => return None,
+        };
+        Some((code, message, remediation, detail))
+    }
+
+    /// The models arms (`HBR-1330`…`HBR-1332`, the HM-77 delegation).
+    fn models_diagnostic(error: &Self) -> Option<Mapping> {
+        let (code, message, remediation, detail) = match error {
+            Self::ModelsPlanInvalid { input, detail } => (
+                codes::MODELS_PLAN_INVALID,
+                format!("models plan is invalid: {input}: {detail}"),
+                "plan only .xcdatamodeld and .xcmappingmodel inputs that exist under the \
+                 workspace root — .rcproject is the Reality Composer FENCE and is never \
+                 compiled — with the App Intents extraction fields set and every \
+                 const-value output present (the extraction runs after the Swift module \
+                 compile, so its inputs must exist first)",
+                format!("{input}: {detail}"),
+            ),
+            Self::ModelsToolUnavailable { tool, detail } => (
+                codes::MODELS_TOOL_UNAVAILABLE,
+                format!("models tool is unavailable on this host: {tool}: {detail}"),
+                "compile core data models and extract app intents metadata on a macOS \
+                 host with Xcode's momc, mapc and appintentsmetadataprocessor, or route \
+                 the action through remote execution once that lane is wired; hobereau \
+                 never simulates a tool run",
+                format!("{tool}: {detail}"),
+            ),
+            Self::ModelsToolRunFailed { detail } => (
+                codes::MODELS_TOOL_RUN_FAILED,
+                format!("models tool run failed: {detail}"),
+                "check that the tool resolves on the host and that the model source \
+                 compiles; the consult is retried only after the model, its const-value \
+                 inputs or the tool fingerprint changes",
                 detail.clone(),
             ),
             _ => return None,
