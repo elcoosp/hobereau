@@ -1,9 +1,9 @@
 //! The identity seam (HM-80 scope: "Identity sources: Keychain via
 //! codesign/security delegation on macOS; PKCS#12 and PEM in Rust
-//! (RustCrypto); remote signer trait for KMS/HSM later"). A
+//! (`RustCrypto`); remote signer trait for KMS/HSM later"). A
 //! [`CodeSignIdentity`] is a certificate chain (leaf first) plus a
 //! signing key, loaded from a PKCS#12 container (RFC 7292, decoded with
-//! the RustCrypto `pkcs12`/`pkcs8` crates) or from PEM (PKCS#8 key +
+//! the `RustCrypto` `pkcs12`/`pkcs8` crates) or from PEM (PKCS#8 key +
 //! concatenated certificates). No Keychain, no tool invocation — every
 //! byte is parsed in Rust. The private key is wrapped in
 //! [`hbr_model::Secret`] the moment it loads (HM-79): it is zeroized on
@@ -38,13 +38,9 @@ const ID_ENCRYPTED_DATA_OID: ObjectIdentifier =
 const ID_DATA_OID: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.7.1");
 /// The SHA-256 digest OID (RFC 5912), the MAC digest this loader accepts.
 const ID_SHA256_OID: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.2.1");
-/// The AES-256-CBC content-encryption OID (RFC 8018).
-const AES_256_CBC_OID: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.1.42");
-/// The AES-128-CBC content-encryption OID (RFC 8018).
-const AES_128_CBC_OID: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.1.2");
 
 /// The signing key of a loaded identity. The plan names ECDSA/RSA via
-/// the RustCrypto stack; other algorithms refuse with
+/// the `RustCrypto` stack; other algorithms refuse with
 /// [`SignError::IdentityKeyUnsupported`] (`HBR-1405`), never silently.
 #[derive(Clone)]
 pub enum IdentityKey {
@@ -53,8 +49,8 @@ pub enum IdentityKey {
     EcdsaP256(p256::ecdsa::SigningKey),
     /// An RSA key over SHA-256 with PKCS#1 v1.5 padding — the shape real
     /// `codesign` identity signing produces for Developer ID
-    /// certificates.
-    RsaPkcs1Sha256(rsa::pkcs1v15::SigningKey<Sha256>),
+    /// certificates. Boxed: the RSA private key dwarfs the EC variant.
+    RsaPkcs1Sha256(Box<rsa::pkcs1v15::SigningKey<Sha256>>),
 }
 
 impl IdentityKey {
@@ -106,8 +102,10 @@ impl Clone for CodeSignIdentity {
                 .to_pkcs8_der()
                 .map(|document| document.as_bytes().to_vec()),
         }
-        .map(|der| Secret::new(der))
-        .unwrap_or_else(|_| Secret::new(self.key_secret.expose().clone()));
+        .map_or_else(
+            |_| Secret::new(self.key_secret.expose().clone()),
+            Secret::new,
+        );
         Self {
             chain: self.chain.clone(),
             key: self.key.clone(),
@@ -124,7 +122,9 @@ impl std::fmt::Debug for CodeSignIdentity {
             .field("chain_len", &self.chain.len())
             .field("leaf_sha1", &self.leaf_fingerprint_sha1())
             .field("key", &"<redacted>")
-            .finish()
+            // The chain and the Secret stay out of the rendering on
+            // purpose (A5): the Debug contract is the fingerprint only.
+            .finish_non_exhaustive()
     }
 }
 
@@ -155,37 +155,10 @@ impl CodeSignIdentity {
         let content_bytes = octet_string_content(&pfx.auth_safe.content).ok_or_else(|| {
             unreadable("the authenticated safe is not an octet-string content".to_owned())
         })?;
-        // The MAC covers the authenticated-safe content octets (RFC 7292
-        // §4); verified when present, with the SHA-256 digest OpenSSL 3
-        // defaults to.
         if let Some(mac_data) = &pfx.mac_data {
-            let algorithm = mac_data.mac.algorithm.oid;
-            if algorithm != ID_SHA256_OID {
-                return Err(unreadable(format!(
-                    "the container MAC digest {algorithm} is unsupported (SHA-256 only)"
-                )));
-            }
-            let mac_key = pkcs12::kdf::derive_key_utf8::<Sha256>(
-                password,
-                mac_data.mac_salt.as_bytes(),
-                pkcs12::kdf::Pkcs12KeyType::Mac,
-                mac_data.iterations,
-                32,
-            )
-            .map_err(|error| unreadable(format!("the MAC key derivation failed: {error}")))?;
-            use hmac::Mac as _;
-            let mut mac = <hmac::Hmac<Sha256> as hmac::Mac>::new_from_slice(&mac_key)
-                .map_err(|_| unreadable("the MAC key length is invalid".to_owned()))?;
-            mac.update(mac_input);
-            let computed = mac.finalize().into_bytes();
-            let expected = mac_data.mac.digest.as_bytes();
-            if computed.as_slice() != expected {
-                return Err(unreadable(
-                    "the container MAC does not verify (wrong password or corrupted container)"
-                        .to_owned(),
-                ));
-            }
+            verify_container_mac(mac_input, mac_data, password, &unreadable)?;
         }
+
         // The authenticated safe: plain data or PBES2-encrypted data.
         let safe_bytes = match pfx.auth_safe.content_type {
             oid if oid == ID_ENCRYPTED_DATA_OID => {
@@ -219,39 +192,7 @@ impl CodeSignIdentity {
         let mut key: Option<IdentityKey> = None;
         let mut key_der: Option<Vec<u8>> = None;
         for content_info in &safe {
-            let contents = match content_info.content_type {
-                oid if oid == ID_ENCRYPTED_DATA_OID => {
-                    // The [0] EXPLICIT content of an encryptedData entry
-                    // is the EncryptedData SEQUENCE itself (not an octet
-                    // string).
-                    let encrypted_tlv = content_info.content.to_der().map_err(|error| {
-                        unreadable(format!("the safe entry does not re-encode: {error}"))
-                    })?;
-                    let encrypted = cms::encrypted_data::EncryptedData::from_der(&encrypted_tlv)
-                        .map_err(|error| {
-                            unreadable(format!("the encrypted safe entry does not parse: {error}"))
-                        })?;
-                    let info = &encrypted.enc_content_info;
-                    let ciphertext = info
-                        .encrypted_content
-                        .as_ref()
-                        .ok_or_else(|| {
-                            unreadable("the encrypted safe entry has no content".to_owned())
-                        })?
-                        .as_bytes();
-                    pbes2_decrypt(&info.content_enc_alg, ciphertext, password, &unreadable)?
-                }
-                oid if oid == ID_DATA_OID => octet_string_content(&content_info.content)
-                    .ok_or_else(|| {
-                        unreadable("the safe entry is not an octet-string content".to_owned())
-                    })?
-                    .to_vec(),
-                oid => {
-                    return Err(unreadable(format!(
-                        "the safe entry {oid} is unsupported (data or encryptedData)"
-                    )));
-                }
-            };
+            let contents = decode_safe_entry(content_info, password, &unreadable)?;
             let bags = decode_sequence_of::<pkcs12::safe_bag::SafeBag>(sequence_body(
                 &contents,
                 &unreadable,
@@ -360,6 +301,12 @@ impl CodeSignIdentity {
     ///
     /// [`SignError::IdentityUnreadable`] when the chain is empty (never
     /// observed through the loaders, which refuse empty chains).
+    ///
+    /// # Panics
+    ///
+    /// Never through the loaders: they refuse an empty chain at
+    /// construction, so the `first` unwrap is unreachable in practice.
+    #[must_use]
     pub fn leaf(&self) -> &Certificate {
         self.chain
             .first()
@@ -399,6 +346,77 @@ impl CodeSignIdentity {
         leaf.to_der()
             .map(|der| crate::cms::sha1_hex(&der))
             .unwrap_or_default()
+    }
+}
+
+/// Verifies the PKCS#12 container MAC over the authSafe content octets
+/// (`RFC 7292` §4): the SHA-256 RFC 7292 KDF, the exact inputs the real
+/// `openssl pkcs12` tool recorded for the committed fixture.
+fn verify_container_mac(
+    mac_input: &[u8],
+    mac_data: &pkcs12::mac_data::MacData,
+    password: &str,
+    unreadable: &dyn Fn(String) -> SignError,
+) -> SignResult<()> {
+    use hmac::Mac as _;
+    let algorithm = mac_data.mac.algorithm.oid;
+    if algorithm != ID_SHA256_OID {
+        return Err(unreadable(format!(
+            "the container MAC digest {algorithm} is unsupported (SHA-256 only)"
+        )));
+    }
+    let mac_key = pkcs12::kdf::derive_key_utf8::<Sha256>(
+        password,
+        mac_data.mac_salt.as_bytes(),
+        pkcs12::kdf::Pkcs12KeyType::Mac,
+        mac_data.iterations,
+        32,
+    )
+    .map_err(|error| unreadable(format!("the MAC key derivation failed: {error}")))?;
+    let mut mac = <hmac::Hmac<Sha256> as hmac::Mac>::new_from_slice(&mac_key)
+        .map_err(|_| unreadable("the MAC key length is invalid".to_owned()))?;
+    mac.update(mac_input);
+    let computed = mac.finalize().into_bytes();
+    let expected = mac_data.mac.digest.as_bytes();
+    if computed.as_slice() != expected {
+        return Err(unreadable(
+            "the container MAC does not verify (wrong password or corrupted container)".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// Decodes one authenticated-safe entry into its bag bytes: plain `data`
+/// (an OCTET STRING) or PBES2 `encryptedData` (the [0] EXPLICIT content
+/// is the `EncryptedData` SEQUENCE itself, not an octet string).
+fn decode_safe_entry(
+    content_info: &cms::content_info::ContentInfo,
+    password: &str,
+    unreadable: &dyn Fn(String) -> SignError,
+) -> SignResult<Vec<u8>> {
+    match content_info.content_type {
+        oid if oid == ID_ENCRYPTED_DATA_OID => {
+            let encrypted_tlv = content_info.content.to_der().map_err(|error| {
+                unreadable(format!("the safe entry does not re-encode: {error}"))
+            })?;
+            let encrypted =
+                cms::encrypted_data::EncryptedData::from_der(&encrypted_tlv).map_err(|error| {
+                    unreadable(format!("the encrypted safe entry does not parse: {error}"))
+                })?;
+            let info = &encrypted.enc_content_info;
+            let ciphertext = info
+                .encrypted_content
+                .as_ref()
+                .ok_or_else(|| unreadable("the encrypted safe entry has no content".to_owned()))?
+                .as_bytes();
+            pbes2_decrypt(&info.content_enc_alg, ciphertext, password, unreadable)
+        }
+        oid if oid == ID_DATA_OID => octet_string_content(&content_info.content)
+            .map(<[u8]>::to_vec)
+            .ok_or_else(|| unreadable("the safe entry is not an octet-string content".to_owned())),
+        oid => Err(unreadable(format!(
+            "the safe entry {oid} is unsupported (data or encryptedData)"
+        ))),
     }
 }
 
@@ -552,7 +570,8 @@ fn pbes2_cbc_decrypt(
     use cbc::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
     type Aes256Cbc = cbc::Decryptor<aes::Aes256>;
     type Aes128Cbc = cbc::Decryptor<aes::Aes128>;
-    let plain = match key.len() {
+
+    match key.len() {
         32 => {
             let decryptor = Aes256Cbc::new_from_slices(key, iv)
                 .map_err(|error| unreadable(format!("the AES-256 key is invalid: {error}")))?;
@@ -575,13 +594,10 @@ fn pbes2_cbc_decrypt(
                     ))
                 })
         }
-        length => {
-            return Err(unreadable(format!(
-                "the PBES2 key length {length} is unsupported (AES-128/256)"
-            )));
-        }
-    };
-    plain
+        length => Err(unreadable(format!(
+            "the PBES2 key length {length} is unsupported (AES-128/256)"
+        ))),
+    }
 }
 
 /// Resolves a PKCS#8 `PrivateKeyInfo` into the [`IdentityKey`] and its
@@ -614,7 +630,9 @@ fn identity_key_from_pkcs8(pkcs8_der: &[u8]) -> SignResult<(IdentityKey, Vec<u8>
         oid if oid == RSA_ENCRYPTION_OID => {
             let private_key = rsa::RsaPrivateKey::from_pkcs8_der(pkcs8_der)
                 .map_err(|error| unsupported(format!("the RSA key does not load: {error}")))?;
-            IdentityKey::RsaPkcs1Sha256(rsa::pkcs1v15::SigningKey::<Sha256>::new(private_key))
+            IdentityKey::RsaPkcs1Sha256(Box::new(rsa::pkcs1v15::SigningKey::<Sha256>::new(
+                private_key,
+            )))
         }
         oid => {
             return Err(unsupported(format!(
@@ -622,7 +640,8 @@ fn identity_key_from_pkcs8(pkcs8_der: &[u8]) -> SignResult<(IdentityKey, Vec<u8>
             )));
         }
     };
-    Ok((key, pkcs8_der.to_vec()))
+    let der = pkcs8_der.to_vec();
+    Ok((key, der))
 }
 
 /// Splits a PEM buffer into its DER payloads (every block in order).
@@ -656,7 +675,7 @@ fn pem_blocks(pem: &[u8], unreadable: &dyn Fn(String) -> SignError) -> Vec<Vec<u
 /// The extra octet-string helper: the CMS `ContentInfo` content is an
 /// `Any`; for `data` and the authenticated safe it is an OCTET STRING.
 /// Extracts the content octets (never re-encodes).
-fn octet_string_content<'a>(any: &'a der::Any) -> Option<&'a [u8]> {
+fn octet_string_content(any: &der::Any) -> Option<&[u8]> {
     if any.tag() != der::Tag::OctetString {
         return None;
     }
@@ -668,10 +687,10 @@ fn octet_string_content<'a>(any: &'a der::Any) -> Option<&'a [u8]> {
 #[cfg(test)]
 mod t1_mac {
     use super::*;
-    use sha2::Digest as _;
+    use hmac::Mac as _;
 
     /// T1: the container MAC reproduces the recorded digest — the RFC
-    /// 7292 KDF (RustCrypto `pkcs12::kdf`, SHA-256 PRF, the BMPString
+    /// 7292 KDF (`RustCrypto` `pkcs12::kdf`, SHA-256 PRF, the `BMPString`
     /// password) over the full authSafe content TLV, the exact inputs
     /// the real `openssl pkcs12` tool used for the committed fixture.
     #[test]
@@ -691,7 +710,6 @@ mod t1_mac {
             32,
         )
         .expect("the MAC key derives");
-        use hmac::Mac as _;
         let mut mac = hmac::Hmac::<Sha256>::new_from_slice(&key).expect("the key length");
         mac.update(pfx.auth_safe.content.value());
         let computed = mac.finalize().into_bytes();
