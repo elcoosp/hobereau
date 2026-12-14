@@ -1,6 +1,6 @@
 [package]
 name = "hbr-device"
-description = "Device orchestration for hobereau: simulator resolution and run — deterministic DestinationSpec resolution over recorded simctl device lists, boot-if-needed, install/launch/terminate with console streaming, os_log JSON lines parsed into structured events, device clones for parallel runs (HM-88)"
+description = "Device orchestration for hobereau: simulator resolution and run — deterministic DestinationSpec resolution over recorded simctl device lists, boot-if-needed, install/launch/terminate with console streaming, os_log JSON lines parsed into structured events, device clones for parallel runs (HM-88) — and the physical-device path: the devicectl backend over the recorded --json-output shapes, name/UDID/ECID selection with ambiguity candidates, the profile-vs-device gate on the real profile reader, and the native usbmuxd/AFC/installation_proxy install path (HM-89)"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -22,6 +22,16 @@ hbr-exec = { path = "../hbr-exec" }
 # platform model (HM-55's -destination text; hbr-model carries no
 # dependency back on hbr-device, so the graph stays acyclic).
 hbr-model = { path = "../hbr-model" }
+# The profile-vs-device gate (HM-89 A4) parses the build's
+# .mobileprovision through the real profile reader (HM-81's seam — no
+# mirror): hbr-sign carries no dependency back on hbr-device, so the
+# edge stays acyclic.
+hbr-sign = { path = "../hbr-sign" }
+# The native install path (HM-89 A3) builds and parses the protocol's
+# binary plists (usbmuxd messages, the installation_proxy statuses)
+# with the deterministic plist writer/reader (HM-72 A2's engine);
+# hbr-resources carries no dependency back on hbr-device.
+hbr-resources = { path = "../hbr-resources" }
 # The simctl device-list and os_log JSON shapes parse as serde_json
 # values; serde_json is on the approved list and already a production
 # dependency of hbr-sign / hbr-daemon / hbr-cli / hbr-dist.
@@ -33,3 +43,9 @@ serde_json = { workspace = true }
 
 [[example]]
 name = "sim_run_fake"
+
+[[example]]
+name = "device_replay"
+
+[[example]]
+name = "lldb_init"
