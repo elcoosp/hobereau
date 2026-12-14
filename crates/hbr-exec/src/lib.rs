@@ -24,6 +24,7 @@
 
 #![deny(missing_docs)]
 
+pub mod dap_process;
 pub mod driver;
 pub mod env;
 pub mod error;
