@@ -1,14 +1,16 @@
-//! The HM-83 slices-a/b demo: archive a fixture app into an `.xcarchive`
-//! (layout, `Info.plist`, dSYM inclusion) and read an
-//! `exportOptions.plist` with the unknown-key warnings (A4). No real
-//! Apple tool runs here (the recorded `xcodebuild` oracle fixtures are
-//! the macOS T3 lane); the demo rides the repo's own plist reader and
-//! fs layer.
+//! The HM-83 demo: archive a fixture app into an `.xcarchive` (layout,
+//! `Info.plist`, dSYM inclusion), read an `exportOptions.plist` with the
+//! unknown-key warnings (A4), plan the export through the real HM-81
+//! matcher (A2) and write the deterministic IPA zip (A3). No real Apple
+//! tool runs here (the recorded `xcodebuild` oracle fixtures are the
+//! macOS lane); the demo rides the repo's own plist reader, fs layer and
+//! the `hbr-sign` matcher.
 
 use std::path::Path;
 
 use hbr_dist::{
-    ArchiveSpec, ExportMethod, archive_info_plist, parse_export_options, write_archive,
+    ArchiveSpec, ExportMethod, ExportRequest, archive_info_plist, parse_export_options,
+    plan_export, write_archive, write_ipa,
 };
 
 /// The fixed demo clock: 2026-01-01T00:00:00Z (the `CreationDate`).
@@ -98,6 +100,51 @@ fn main() {
     for warning in &warnings {
         println!("warning : the exportOptions key {warning:?} is unknown to hobereau");
     }
+
+    // 3. The export flow (A2): the method selects the matching profile
+    //    through the real HM-81 matcher — the fixture profile is the
+    //    unsigned plist form; a real one rides the attached-CMS parser.
+    let profile = br#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>Name</key><string>MyApp Store</string>
+<key>UUID</key><string>DEMO-UUID-0001</string>
+<key>TeamIdentifier</key><array><string>TEAM8Q3K9P</string></array>
+<key>ExpirationDate</key><date>2027-01-01T00:00:00Z</date>
+<key>Entitlements</key><dict>
+<key>get-task-allow</key><false/>
+<key>application-identifier</key><string>TEAM8Q3K9P.dev.elcoosp.myapp</string>
+</dict>
+</dict></plist>"#;
+    let profile = hbr_sign::parse_profile_document(profile).expect("the profile parses");
+    let request = ExportRequest {
+        bundle_id: "dev.elcoosp.myapp".to_owned(),
+        team_id: "TEAM8Q3K9P".to_owned(),
+        entitlements: std::collections::BTreeMap::new(),
+        signing_fingerprint: None,
+        device_udid: None,
+        now_unix: DEMO_NOW_UNIX,
+    };
+    let plan = plan_export(
+        options.method.unwrap_or(ExportMethod::AppStoreConnect),
+        &options,
+        &request,
+        std::slice::from_ref(&profile),
+    )
+    .expect("the export plans");
+    println!(
+        "export  : profile {} ({}), certificate {}, style {}",
+        plan.profile_name, plan.profile_uuid, plan.certificate_type, plan.signing_style
+    );
+
+    // 4. The deterministic IPA (A3): the byte-identical zip of the app
+    //    tree under Payload/<app>.
+    let ipa = root.join("MyApp.ipa");
+    let layout = write_ipa(&ipa, &app).expect("the ipa writes");
+    println!(
+        "ipa     : {} ({} entries)",
+        ipa.display(),
+        layout.entries.len()
+    );
 
     let _ = std::fs::remove_dir_all(&root);
 }
