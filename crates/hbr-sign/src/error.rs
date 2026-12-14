@@ -36,6 +36,12 @@ mod codes {
     pub const DESIGNATED_REQUIREMENT_INVALID: u16 = 1412;
     /// `HBR-1413`: the entitlements payload is invalid.
     pub const ENTITLEMENTS_INVALID: u16 = 1413;
+    /// `HBR-1414`: the provisioning profile container is unreadable.
+    pub const PROFILE_UNREADABLE: u16 = 1414;
+    /// `HBR-1415`: the provisioning profile's CMS wrapper does not verify.
+    pub const PROFILE_CMS_INVALID: u16 = 1415;
+    /// `HBR-1416`: the provisioning profile payload is not a profile plist.
+    pub const PROFILE_PAYLOAD_INVALID: u16 = 1416;
 }
 
 /// Errors raised by `hbr-sign` while re-sealing an assembled bundle.
@@ -144,6 +150,24 @@ pub enum SignError {
         /// The concrete parse step that failed.
         detail: String,
     },
+    /// The provisioning profile container is unreadable (HM-81).
+    #[error("provisioning profile is unreadable: {detail}")]
+    ProfileUnreadable {
+        /// The concrete container step that failed.
+        detail: String,
+    },
+    /// The provisioning profile's CMS wrapper does not verify (HM-81).
+    #[error("provisioning profile signature is invalid: {detail}")]
+    ProfileCmsInvalid {
+        /// The concrete verification step that failed.
+        detail: String,
+    },
+    /// The provisioning profile payload is not a profile plist (HM-81).
+    #[error("provisioning profile payload is invalid: {detail}")]
+    ProfilePayloadInvalid {
+        /// The missing key or the malformed shape.
+        detail: String,
+    },
 }
 
 impl SignError {
@@ -154,6 +178,12 @@ impl SignError {
     /// signature, `HBR-0809` blob space exhausted, `HBR-0810` missing
     /// bundle identifier, `HBR-1403` Mach-O signature edit failure
     /// (HM-78).
+    ///
+    /// # Panics
+    ///
+    /// Never: every `SignError` variant maps to a registered diagnostic
+    /// (the HM-81 profile-container arms ride a helper via the catch-all
+    /// below; the `expect` documents exhaustiveness, it cannot fire).
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation) = match self {
@@ -256,9 +286,46 @@ impl SignError {
                  integer or array-of-strings values before the DER form is derived; fix \
                  the payload and re-seal",
             ),
+            // The HM-81 profile-container arms live in their own helper
+            // (the pedantic line budget; the codes and texts are the
+            // merged form's). Every variant is registered, so the
+            // unwrap never fires.
+            other => profile_diagnostic_parts(other)
+                .expect("every SignError variant maps to a registered diagnostic"),
         };
         Diagnostic::new(Code::new(code), message, remediation)
     }
+}
+
+/// The HM-81 profile-container diagnostic parts (the three arms split
+/// out of `SignError::diagnostic` to keep both halves under the
+/// pedantic line budget; the codes and texts are the merged form's).
+fn profile_diagnostic_parts(error: &SignError) -> Option<(u16, String, &'static str)> {
+    let (code, message, remediation) = match error {
+        SignError::ProfileUnreadable { detail } => (
+            codes::PROFILE_UNREADABLE,
+            format!("provisioning profile is unreadable: {detail}"),
+            "the file must decode as a .mobileprovision/.provisionprofile container: \
+             a CMS SignedData wrapper over an XML plist payload, or the raw XML \
+             plist; re-download the profile from the Apple developer portal",
+        ),
+        SignError::ProfileCmsInvalid { detail } => (
+            codes::PROFILE_CMS_INVALID,
+            format!("provisioning profile signature is invalid: {detail}"),
+            "the profile's CMS wrapper does not verify under its embedded chain (or \
+             the messageDigest does not cover the payload); re-download the profile \
+             from the Apple developer portal and check the system clock",
+        ),
+        SignError::ProfilePayloadInvalid { detail } => (
+            codes::PROFILE_PAYLOAD_INVALID,
+            format!("provisioning profile payload is invalid: {detail}"),
+            "the profile payload must be an XML plist carrying at least Name and \
+             UUID alongside the Entitlements dictionary; re-download the profile \
+             from the Apple developer portal",
+        ),
+        _ => return None,
+    };
+    Some((code, message, remediation))
 }
 
 /// The result alias for `hbr-sign` operations.
