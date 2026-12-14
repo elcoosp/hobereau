@@ -1644,6 +1644,23 @@ pub const DIST_ASC_RESPONSE_INVALID: u16 = 1505;
 pub const DIST_ASC_RESPONSE_INVALID_MESSAGE: &str =
     "the App Store Connect response does not parse: {detail}";
 
+/// `HBR-1506` message template.
+pub const DIST_EXPORT_PROFILE_UNMATCHED: u16 = 1506;
+/// The message template of `HBR-1506` from the registry.
+pub const DIST_EXPORT_PROFILE_UNMATCHED_MESSAGE: &str =
+    "the export found no matching provisioning profile: {detail}";
+
+/// `HBR-1507` message template.
+pub const DIST_PREFLIGHT_INPUT_INVALID: u16 = 1507;
+/// The message template of `HBR-1507` from the registry.
+pub const DIST_PREFLIGHT_INPUT_INVALID_MESSAGE: &str =
+    "the preflight input is not a supported bundle: {detail}";
+
+/// `HBR-1508` message template.
+pub const DIST_IPA_CONTAINER_UNREADABLE: u16 = 1508;
+/// The message template of `HBR-1508` from the registry.
+pub const DIST_IPA_CONTAINER_UNREADABLE_MESSAGE: &str = "the IPA container does not read: {detail}";
+
 /// `HBR-1801` message template.
 pub const DAEMON_DAEMON_PROTOCOL_MISMATCH: u16 = 1801;
 /// The message template of `HBR-1801` from the registry.
