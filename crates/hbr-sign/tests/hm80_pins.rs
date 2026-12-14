@@ -319,7 +319,12 @@ fn base64_string(bytes: &[u8]) -> String {
 }
 
 fn hex_string(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02X}")).collect()
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(out, "{byte:02X}");
+    }
+    out
 }
 
 fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
@@ -385,7 +390,12 @@ fn der_plist_value(value: &hbr_resources::PlistValue) -> hbr_sign::SignResult<De
 }
 
 fn lowercase_hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
 }
 
 /// **A2** (T2): the DER entitlements and the XML entitlements agree for
@@ -475,13 +485,19 @@ fn a2_t2_the_seal_carries_both_entitlements_forms_and_verifies() {
 /// > entitlements (golden)."
 #[test]
 fn a2_t2_unrepresentable_xml_values_refuse_the_der_mapping_typed() {
-    let data =
-        der_plist_value(&hbr_resources::PlistValue::Data(vec![1, 2, 3])).expect_err("data refuses");
-    assert_eq!(data.diagnostic().code().to_string(), "HBR-1413");
-    let date = der_plist_value(&hbr_resources::PlistValue::Date(0.0)).expect_err("date refuses");
-    assert_eq!(date.diagnostic().code().to_string(), "HBR-1413");
-    let real = der_plist_value(&hbr_resources::PlistValue::Real(1.5)).expect_err("real refuses");
-    assert_eq!(real.diagnostic().code().to_string(), "HBR-1413");
+    let refusals = [
+        ("data", hbr_resources::PlistValue::Data(vec![1, 2, 3])),
+        ("date", hbr_resources::PlistValue::Date(0.0)),
+        ("real", hbr_resources::PlistValue::Real(1.5)),
+    ];
+    for (kind, value) in refusals {
+        let error = der_plist_value(&value).expect_err("the unrepresentable value refuses");
+        assert_eq!(
+            error.diagnostic().code().to_string(),
+            "HBR-1413",
+            "{kind} refuses typed"
+        );
+    }
 }
 
 /// **A3** (T2): the designated requirement compiles to the pinned golden
