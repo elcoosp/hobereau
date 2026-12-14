@@ -184,7 +184,13 @@ impl SuperBlob {
     /// Emits the canonical `SuperBlob`: a 12-byte header, the ascending
     /// slot index, and the slot payloads in type order, each starting on
     /// an 8-byte boundary (zero padding between slots, never inside a
-    /// slot). The emitted bytes are exactly `length` long.
+    /// slot). The container total is 8-aligned as well — the trailing
+    /// padding belongs to no slot, and the trailing-blob resolver scans
+    /// for the container magic in 4-byte steps expecting the declared
+    /// length to reach EOF exactly, so an unaligned total would hide the
+    /// signature from `embedded::resolve` (the ad-hoc wrapper is 8 bytes
+    /// and always landed on the boundary; a real CMS wrapper does not).
+    /// The emitted bytes are exactly `length` long.
     ///
     /// # Panics
     ///
@@ -203,6 +209,11 @@ impl SuperBlob {
             offsets.push(length);
             length += slot.bytes.len();
         }
+        // The container total lands on the 8-byte boundary too (see the
+        // doc comment): the trailing padding belongs to no slot, and the
+        // resolver's backwards scan needs the declared length to hit EOF
+        // on a 4-byte-step candidate.
+        length = align_up(length, SLOT_ALIGN);
         let mut out = Vec::with_capacity(length);
         out.extend_from_slice(&CSMAGIC_EMBEDDED_SIGNATURE.to_be_bytes());
         out.extend_from_slice(
@@ -229,6 +240,9 @@ impl SuperBlob {
             }
             out.extend_from_slice(&slot.bytes);
         }
+        // The trailing pad to the 8-byte container boundary (belongs to
+        // no slot).
+        out.resize(length, 0);
         debug_assert_eq!(out.len(), length);
         out
     }
