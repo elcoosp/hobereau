@@ -209,6 +209,37 @@ fn dates_parse_to_the_apple_epoch() {
     );
 }
 
+/// The date render round-trips the parse: the XML text parses to
+/// Apple-epoch seconds and `date_text` renders the same canonical text
+/// back (HM-81 surfaced the one-sided round-trip — the render had been
+/// re-reading the Apple-epoch seconds as UNIX seconds).
+#[test]
+fn date_text_round_trips_the_parsed_apple_epoch() {
+    let value = parse_xml_plist(
+        r#"<?xml version="1.0"?>
+<plist version="1.0">
+<date>2027-01-15T09:30:00Z</date>
+</plist>
+"#,
+        Path::new("d.plist"),
+    )
+    .expect("date parses");
+    assert_eq!(value.date_text().as_deref(), Some("2027-01-15T09:30:00Z"));
+    // The parse→render agreement holds from the epoch itself and across
+    // the fractional-second form.
+    assert_eq!(parse_apple_date("2001-01-01T00:00:00Z"), Some(0.0));
+    let epoch_value = PlistValue::Date(0.0);
+    assert_eq!(
+        epoch_value.date_text().as_deref(),
+        Some("2001-01-01T00:00:00Z")
+    );
+    let fractional = PlistValue::Date(parse_apple_date("2026-12-14T00:00:00.5Z").expect("parses"));
+    assert_eq!(
+        fractional.date_text().as_deref(),
+        Some("2026-12-14T00:00:00.500000Z")
+    );
+}
+
 /// The rule registry: longest-suffix match wins, duplicates refuse, a
 /// tool rule validates its tool name.
 #[test]
