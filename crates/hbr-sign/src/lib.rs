@@ -45,6 +45,8 @@ pub mod embedded;
 pub mod entitlements;
 pub mod error;
 pub mod identity;
+pub mod profile;
+pub mod provisioning;
 pub mod requirements;
 pub mod reseal;
 pub mod signer;
@@ -68,6 +70,14 @@ pub use embedded::{CodeRegion, MachOImageInfo, SealMechanism, append_signature, 
 pub use entitlements::{DerPlistValue, decode_der_entitlements, encode_der_entitlements};
 pub use error::{SignError, SignResult};
 pub use identity::{CodeSignIdentity, IdentityKey};
+pub use profile::{
+    ProfileDocument, parse_profile_document, profile_cms_content, seal_profile_document,
+    verify_profile_cms,
+};
+pub use provisioning::{
+    CandidateReport, MatchRequest, MatchRule, RuleRefusal, explain_json, match_profile,
+    match_profiles, validate_entitlements,
+};
 pub use requirements::{
     DesignatedRequirementTemplate, MatchExpression, RequirementExpression,
     compiled_designated_requirement,
