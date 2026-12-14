@@ -50,6 +50,18 @@ pub(crate) mod codes {
     pub const DMG_UNAVAILABLE: u16 = 1521;
     /// `HBR-1522`: the hdiutil tool itself exited non-zero.
     pub const DMG_FAILED: u16 = 1522;
+    /// `HBR-1523`: the upload source file or spec is invalid.
+    pub const ASC_UPLOAD_SOURCE_INVALID: u16 = 1523;
+    /// `HBR-1524`: an ASC build-processing error (the code is preserved).
+    pub const ASC_PROCESSING_ERROR: u16 = 1524;
+    /// `HBR-1525`: the ASC upload response does not parse.
+    pub const ASC_UPLOAD_RESPONSE_INVALID: u16 = 1525;
+    /// `HBR-1526`: a chunk upload reported a non-2xx status.
+    pub const ASC_CHUNK_UPLOAD_FAILED: u16 = 1526;
+    /// `HBR-1527`: the iTMSTransporter delegation cannot run on this host.
+    pub const ASC_TRANSPORTER_UNAVAILABLE: u16 = 1527;
+    /// `HBR-1528`: the iTMSTransporter tool itself exited non-zero.
+    pub const ASC_TRANSPORTER_FAILED: u16 = 1528;
 }
 
 /// Errors raised by `hbr-dist` while building or sending App Store Connect
@@ -215,6 +227,59 @@ pub enum DistError {
         /// The tool's captured diagnostics text.
         detail: String,
     },
+    /// The upload's source file or spec is invalid (an empty file name
+    /// or platform, empty bytes, or a chunk plan that exceeds the
+    /// source bytes).
+    #[error("the upload source file or spec is invalid: {detail}")]
+    UploadSourceInvalid {
+        /// The refusal detail text.
+        detail: String,
+    },
+    /// App Store Connect reported a build-processing error while
+    /// processing the upload (the documented `AppMediaStateError`
+    /// entry): the ASC error code and description are preserved
+    /// verbatim (A3).
+    #[error("App Store Connect reported a build-processing error (ASC code {code}): {description}")]
+    AscProcessingError {
+        /// The ASC error code (preserved in context).
+        code: i64,
+        /// The ASC error description (preserved verbatim).
+        description: String,
+    },
+    /// An upload response body (recorded fixture or transport payload)
+    /// does not parse as the documented buildUploads/buildUploadFiles
+    /// envelope, or carries an undocumented delivery state.
+    #[error("the App Store Connect upload response does not parse: {detail}")]
+    UploadResponseInvalid {
+        /// The parse failure text.
+        detail: String,
+    },
+    /// A chunk PUT reported a non-2xx status (the presigned upload
+    /// refused that part; the resume retries exactly that chunk).
+    #[error("the chunk upload failed (chunk {index}, status {status})")]
+    ChunkUploadFailed {
+        /// The failed chunk's index in the plan.
+        index: usize,
+        /// The HTTP status the chunk edge observed.
+        status: u16,
+    },
+    /// The iTMSTransporter delegation cannot run on this host: the
+    /// spawn failed (the macOS lane is the only host where the tool
+    /// exists).
+    #[error("the iTMSTransporter delegation cannot run on this host: {detail}")]
+    TransporterUnavailable {
+        /// The spawn-failure detail text.
+        detail: String,
+    },
+    /// The iTMSTransporter tool itself exited non-zero (the detail
+    /// carries the tool's own diagnostics).
+    #[error("the iTMSTransporter tool failed (exit {exit}): {detail}")]
+    TransporterFailed {
+        /// The tool's exit status.
+        exit: i32,
+        /// The tool's captured diagnostics text.
+        detail: String,
+    },
 }
 
 impl DistError {
@@ -235,18 +300,24 @@ impl DistError {
     /// the pkg signature step failed, `HBR-1519` the dmg source or
     /// record unreadable, `HBR-1520` the tree digest mismatch,
     /// `HBR-1521` the dmg delegation unavailable on this host,
-    /// `HBR-1522` the hdiutil tool failed (HM-81 slice d, HM-83 slice
-    /// c, HM-84, HM-85 slices a/b/c, HM-86 slices a/b/c).
+    /// `HBR-1522` the hdiutil tool failed, `HBR-1523` the upload
+    /// source or spec invalid, `HBR-1524` an ASC build-processing
+    /// error (code preserved), `HBR-1525` the upload response
+    /// unparseable, `HBR-1526` the chunk upload failed, `HBR-1527`
+    /// the transporter delegation unavailable on this host,
+    /// `HBR-1528` the transporter tool failed (HM-81 slice d, HM-83
+    /// slice c, HM-84, HM-85 slices a/b/c, HM-86 slices a/b/c, HM-87).
     ///
     /// # Panics
     ///
-    /// Never for the variants this enum defines: both helper matches
-    /// carry a fallback arm, so the `expect` below is the exhaustive
-    /// coverage contract, not a reachable panic.
+    /// Never for the variants this enum defines: all three helper
+    /// matches carry a fallback arm, so the `expect` below is the
+    /// exhaustive coverage contract, not a reachable panic.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         self.client_diagnostic()
             .or_else(|| self.packaging_diagnostic())
+            .or_else(|| self.upload_diagnostic())
             .expect("every DistError variant carries a registered code")
     }
 
@@ -423,6 +494,65 @@ impl DistError {
                 "read the tool's own diagnostics in the detail; hdiutil reports the \
                  failing stage (in-memory image creation, format conversion, \
                  encryption), fix the source tree or the image options and create again",
+            ),
+            _ => return None,
+        };
+        Some(Diagnostic::new(Code::new(code), message, remediation))
+    }
+
+    /// The diagnostics the upload surface carries (HM-87:
+    /// `HBR-1523`..`HBR-1528`).
+    #[must_use]
+    fn upload_diagnostic(&self) -> Option<Diagnostic> {
+        let (code, message, remediation) = match self {
+            DistError::UploadSourceInvalid { detail } => (
+                codes::ASC_UPLOAD_SOURCE_INVALID,
+                format!("the upload source file or spec is invalid: {detail}"),
+                "the reservation declares the file's name, platform and byte size and the \
+                 commit compares the received bytes against the declared size; check the \
+                 spec's fileName and platform values and the bytes that ride the chunk PUTs",
+            ),
+            DistError::AscProcessingError { code, description } => (
+                codes::ASC_PROCESSING_ERROR,
+                format!(
+                    "App Store Connect reported a build-processing error (ASC code {code}): \
+                     {description}"
+                ),
+                "the ASC error code is preserved in this message (A3); look the code up in \
+                 Apple's build-upload documentation, fix what the description names in the \
+                 bundle or the build, and upload a new build — the FAILED delivery state is \
+                 terminal and never re-processes",
+            ),
+            DistError::UploadResponseInvalid { detail } => (
+                codes::ASC_UPLOAD_RESPONSE_INVALID,
+                format!("the App Store Connect upload response does not parse: {detail}"),
+                "the upload responses answer with the JSON:API envelopes the buildUploads \
+                 and buildUploadFiles resources document (the reservation record, the file \
+                 record with its uploadOperations, the delivery state with its errors \
+                 array); verify the recorded fixture or the transport payload against \
+                 those shapes before parsing",
+            ),
+            DistError::ChunkUploadFailed { index, status } => (
+                codes::ASC_CHUNK_UPLOAD_FAILED,
+                format!("the chunk upload failed (chunk {index}, status {status})"),
+                "the presigned PUT for that part reported a non-2xx status; resume the \
+                 upload — the journal records exactly the completed chunks, so the retry \
+                 re-sends only the missing part (Apple: a part can be resent any time \
+                 before the commit) — or restart with a fresh reservation if the URLs \
+                 expired (the Expires timestamp in the upload URL)",
+            ),
+            DistError::TransporterUnavailable { detail } => (
+                codes::ASC_TRANSPORTER_UNAVAILABLE,
+                format!("the iTMSTransporter delegation cannot run on this host: {detail}"),
+                "the legacy transporter is the macOS lane's fallback backend; run the \
+                 upload on a macOS host with the tool installed, or use the asc-api \
+                 backend whose chunked resumable flow runs on every host",
+            ),
+            DistError::TransporterFailed { exit, detail } => (
+                codes::ASC_TRANSPORTER_FAILED,
+                format!("the iTMSTransporter tool failed (exit {exit}): {detail}"),
+                "read the tool's own diagnostics in the detail (the delegation prints the \
+                 tool's log), fix what the transporter reports and upload again",
             ),
             _ => return None,
         };
