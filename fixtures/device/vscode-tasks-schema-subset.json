@@ -1,0 +1,23 @@
+{
+  "$comment": "Structural subset of the schemastore tasks.json schema (https://json.schemastore.org/tasks-vschema.json), recorded 2026-12-14 for the HM-90 T2 validation lane. The subset carries the shape the generated documents ride: the object type, the required version/tasks properties, and the per-task required label/type string pair with the documented command/args/group/problemMatcher properties. The full schema's conditionals (anyOf per task type, command-title unions) stay the T4 canary's job; see fixtures/device/provenance.md.",
+  "type": "object",
+  "required": ["version", "tasks"],
+  "properties": {
+    "version": { "type": "string" },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["label", "type"],
+        "properties": {
+          "label": { "type": "string" },
+          "type": { "type": "string" },
+          "command": { "type": "string" },
+          "args": { "type": "array", "items": { "type": "string" } },
+          "group": { "type": "string" },
+          "problemMatcher": { "type": "string" }
+        }
+      }
+    }
+  }
+}
