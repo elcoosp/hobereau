@@ -1,0 +1,35 @@
+[package]
+name = "hbr-device"
+description = "Device orchestration for hobereau: simulator resolution and run — deterministic DestinationSpec resolution over recorded simctl device lists, boot-if-needed, install/launch/terminate with console streaming, os_log JSON lines parsed into structured events, device clones for parallel runs (HM-88)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hbr-diag = { path = "../hbr-diag" }
+# The simctl verbs ride the repo's sanctioned spawn seam (HM-07 A1: the
+# only process spawns live in hbr-exec) — the real spawn on the macOS
+# lane, the scripted fake in the T2 pins, a typed refusal on hosts
+# without the tool.
+hbr-exec = { path = "../hbr-exec" }
+# The DestinationSpec record the resolver consumes parses through the
+# platform model (HM-55's -destination text; hbr-model carries no
+# dependency back on hbr-device, so the graph stays acyclic).
+hbr-model = { path = "../hbr-model" }
+# The simctl device-list and os_log JSON shapes parse as serde_json
+# values; serde_json is on the approved list and already a production
+# dependency of hbr-sign / hbr-daemon / hbr-cli / hbr-dist.
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[[example]]
+name = "sim_run_fake"
