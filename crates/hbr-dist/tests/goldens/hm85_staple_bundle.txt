@@ -1,0 +1,7 @@
+The staple-pin bundle placeholder (HM-85 A4).
+
+The T2 staple pins point at this path so the scripted driver's argv
+assertions carry a real, existing bundle path; the driver never runs.
+The T3 lane (feature "corpus", #[ignore]) validates a REAL stapled
+bundle: point HBR_STAPLE_BUNDLE at a Developer ID-signed, stapled
+.app/.dmg/.pkg on a macOS host with Xcode's stapler.
