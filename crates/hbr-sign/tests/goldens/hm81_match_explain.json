@@ -1,0 +1,49 @@
+[
+  {
+    "accepted": true,
+    "name": "iOS Team Provisioning Profile: dev.elcoosp.hello",
+    "refusals": [],
+    "uuid": "9d3f4a2b-7c1e-4a5b-8f2d-6e0c9a1b2d3f"
+  },
+  {
+    "accepted": false,
+    "name": "Wildcard Distribution: dev.elcoosp.*",
+    "refusals": [
+      {
+        "detail": "the profile does not grant [\"get-task-allow\"]",
+        "fix_guidance": "drop the ungranted entitlements from the app, or download a profile (or App ID configuration) that grants them",
+        "rule": "entitlements"
+      }
+    ],
+    "uuid": "2b7e1c4a-5d9f-4b3a-a1c8-7e2f0d9b3c4a"
+  },
+  {
+    "accepted": false,
+    "name": "Other Team Profile",
+    "refusals": [
+      {
+        "detail": "the profile teams [\"TEAMOTHER01\"] do not carry TEAM8Q3K9P",
+        "fix_guidance": "match the profile against the team it was issued for, or download the profile from that team's portal page",
+        "rule": "team"
+      },
+      {
+        "detail": "the profile AppID Some(\"TEAMOTHER01.dev.elcoosp.hello\") does not match the bundle id \"dev.elcoosp.hello\"",
+        "fix_guidance": "match the bundle id against the profile's AppID exactly, or download a wildcard profile whose AppID suffix is .* for the bundle prefix",
+        "rule": "bundle-id"
+      }
+    ],
+    "uuid": "7c2d9a1f-3b4e-4c8a-9d0b-2e3f4a5b6c7d"
+  },
+  {
+    "accepted": false,
+    "name": "Expired Development Profile",
+    "refusals": [
+      {
+        "detail": "the profile expired at 2025-01-15T09:30:00Z",
+        "fix_guidance": "renew the profile in the Apple developer portal and re-download it; expired profiles never install",
+        "rule": "expiry"
+      }
+    ],
+    "uuid": "5a1c8e2f-9b3d-4c7a-b6e0-1d2f3a4b5c6d"
+  }
+]
