@@ -2320,6 +2320,142 @@ crate = "hbr-dist"
 message = "the hdiutil tool failed (exit {exit}): {detail}"
 remediation = "read the tool's own diagnostics in the detail; hdiutil reports the failing stage (in-memory image creation, format conversion, encryption), fix the source tree or the image options and create again"
 
+# HM-87 (hbr-dist): the App Store Connect and TestFlight upload flow.
+# The source/spec failures stay typed (HBR-1523), every ASC
+# build-processing error becomes its own diagnostic with the ASC error
+# code preserved verbatim in the message (HBR-1524 — the A3 pin, the
+# same per-entry shape HM-85's log issues carry), the upload responses
+# refuse typed outside the documented envelope (HBR-1525), a failed
+# chunk PUT names its index and status (HBR-1526 — the resume re-sends
+# exactly the missing chunk), and the iTMSTransporter fallback
+# delegation refuses typed on hosts without the tool (HBR-1527) and
+# carries the tool's own failures (HBR-1528). Append-only: nothing
+# renumbered or reused.
+[[diag]]
+code = "HBR-1523"
+name = "asc_upload_source_invalid"
+crate = "hbr-dist"
+message = "the upload source file or spec is invalid: {detail}"
+remediation = "the reservation declares the file's name, platform and byte size and the commit compares the received bytes against the declared size; check the spec's fileName and platform values and the bytes that ride the chunk PUTs"
+
+[[diag]]
+code = "HBR-1524"
+name = "asc_processing_error"
+crate = "hbr-dist"
+message = "App Store Connect reported a build-processing error (ASC code {code}): {description}"
+remediation = "the ASC error code is preserved in this message (A3); look the code up in Apple's build-upload documentation, fix what the description names in the bundle or the build, and upload a new build — the FAILED delivery state is terminal and never re-processes"
+
+[[diag]]
+code = "HBR-1525"
+name = "asc_upload_response_invalid"
+crate = "hbr-dist"
+message = "the App Store Connect upload response does not parse: {detail}"
+remediation = "the upload responses answer with the JSON:API envelopes the buildUploads and buildUploadFiles resources document (the reservation record, the file record with its uploadOperations, the delivery state with its errors array); verify the recorded fixture or the transport payload against those shapes before parsing"
+
+[[diag]]
+code = "HBR-1526"
+name = "asc_chunk_upload_failed"
+crate = "hbr-dist"
+message = "the chunk upload failed (chunk {index}, status {status})"
+remediation = "the presigned PUT for that part reported a non-2xx status; resume the upload — the journal records exactly the completed chunks, so the retry re-sends only the missing part (Apple: a part can be resent any time before the commit) — or restart with a fresh reservation if the URLs expired (the Expires timestamp in the upload URL)"
+
+[[diag]]
+code = "HBR-1527"
+name = "asc_transporter_unavailable"
+crate = "hbr-dist"
+message = "the iTMSTransporter delegation cannot run on this host: {detail}"
+remediation = "the legacy transporter is the macOS lane's fallback backend; run the upload on a macOS host with the tool installed, or use the asc-api backend whose chunked resumable flow runs on every host"
+
+[[diag]]
+code = "HBR-1528"
+name = "asc_transporter_failed"
+crate = "hbr-dist"
+message = "the iTMSTransporter tool failed (exit {exit}): {detail}"
+remediation = "read the tool's own diagnostics in the detail (the delegation prints the tool's log), fix what the transporter reports and upload again"
+
+# Note (HM-88): the milestone front matter allocates hbr-device the
+# "HBR-16xx" block — the numerically free 1601..1699 range follows
+# hbr-dist's 15xx block. Append-only: nothing renumbered or reused.
+# HM-88 (hbr-device): the simulator run flow. The list and stream
+# readers refuse typed outside the documented JSON shapes (HBR-1601,
+# HBR-1606), the resolution names what it searched (HBR-1602) and the
+# invalid specs refuse before any verb (HBR-1609), every verb's own
+# failure carries the tool's captured diagnostics (HBR-1603 boot,
+# HBR-1604 install, HBR-1605 launch, HBR-1607 terminate, HBR-1608
+# clone/delete) and the spawn seam's refusal is its own diagnostic
+# (HBR-1610 — the macOS lane is the only host with simctl).
+
+[[diag]]
+code = "HBR-1601"
+name = "device_list_unreadable"
+crate = "hbr-device"
+message = "the simctl device list does not read: {detail}"
+remediation = "the device list answers with the {devices: {runtime: [records]}} envelope `xcrun simctl list devices --json` emits (per-device udid, name, state, isAvailable, deviceTypeIdentifier); verify the recorded fixture or the tool output against that shape before resolving"
+
+[[diag]]
+code = "HBR-1602"
+name = "device_unmatched"
+crate = "hbr-device"
+message = "the destination spec matches no simulator device: {detail}"
+remediation = "list the available simulators (`simctl list devices`), align the destination's name, id and OS values with a device that exists and is available, or install the missing runtime"
+
+[[diag]]
+code = "HBR-1603"
+name = "device_boot_failed"
+crate = "hbr-device"
+message = "the simulator boot failed: {detail}"
+remediation = "read the tool's own diagnostics in the detail (bootstatus reports the failing state), free the CoreSimulator caches if the device stuck in Booting, and retry; the run only boots a device the resolution says is not already Booted"
+
+[[diag]]
+code = "HBR-1604"
+name = "device_install_failed"
+crate = "hbr-device"
+message = "the app install failed: {detail}"
+remediation = "the install rides `simctl install <udid> <app-path>`; check the app bundle exists, is built for the simulator platform and is signed the way the toolchain produced it, then retry"
+
+[[diag]]
+code = "HBR-1605"
+name = "device_launch_failed"
+crate = "hbr-device"
+message = "the app launch failed: {detail}"
+remediation = "read the tool's own diagnostics in the detail (launch reports the failing bundle or the missing binary), check the bundle identifier matches the installed app, then retry"
+
+[[diag]]
+code = "HBR-1606"
+name = "device_stream_unreadable"
+crate = "hbr-device"
+message = "the log stream does not read: {detail}"
+remediation = "each streamed line must be the JSON object `log stream --style json` emits (traceID, eventType, timestamp, eventMessage, messageType, category, processImagePath, pid); a line outside that shape refuses typed instead of being silently dropped"
+
+[[diag]]
+code = "HBR-1607"
+name = "device_terminate_failed"
+crate = "hbr-device"
+message = "the app terminate failed: {detail}"
+remediation = "read the tool's own diagnostics in the detail (terminate reports the failing bundle); the process may already be gone — rerun the terminate once and continue, the detach contract needs one clean terminate, not a loop"
+
+[[diag]]
+code = "HBR-1608"
+name = "device_clone_failed"
+crate = "hbr-device"
+message = "the device clone or delete failed: {detail}"
+remediation = "the parallel runs clone the resolved device (`simctl clone`) and delete their clones on exit (`simctl delete`); check the disk space and the CoreSimulator device limit, then retry — a leftover clone from a crashed run deletes by its udid"
+
+[[diag]]
+code = "HBR-1609"
+name = "device_spec_invalid"
+crate = "hbr-device"
+message = "the run spec is invalid: {detail}"
+remediation = "the destination must name a device (a name or an id) and the run must name the bundle identifier to launch; fill both before resolving"
+
+[[diag]]
+code = "HBR-1610"
+name = "simctl_unavailable"
+crate = "hbr-device"
+message = "the simctl delegation cannot run on this host: {detail}"
+remediation = "orchestrating simulators delegates to the macOS simctl (Xcode's toolchain); run the flow on a macOS host, or let the corpus lane carry it — the resolution, the log parser and the recorded-fixture replay run on every host"
+
+
 # HM-56 (hbr-daemon): the resident process protocol and lifecycle. The
 # block starts the crate's HBR-18xx range (A.5: hbr-daemon <- diag, graph,
 # model, events). Append-only: nothing renumbered or reused.
@@ -2919,3 +3055,13 @@ crate = "hbr-model"
 first = "HBR-3201"
 last = "HBR-3299"
 
+
+# Note (HM-88): the milestone front matter allocates hbr-device the
+# "HBR-16xx" block for the simulator orchestration diagnostics (the
+# device-list and log-stream readers, the deterministic resolver, the
+# verb failures and the spawn seam's refusal). Append-only: nothing
+# renumbered or reused.
+[[block]]
+crate = "hbr-device"
+first = "HBR-1601"
+last = "HBR-1699"
