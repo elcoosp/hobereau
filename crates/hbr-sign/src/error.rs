@@ -92,7 +92,7 @@ pub enum SignError {
         /// The unsupported algorithm or shape.
         detail: String,
     },
-    /// The CMS signature blob does not parse as a detached SignedData
+    /// The CMS signature blob does not parse as a detached `SignedData`
     /// (HM-80).
     #[error("the CMS signature blob is malformed: {detail}")]
     CmsMalformed {
@@ -129,7 +129,7 @@ pub enum SignError {
     /// The RFC 3161 timestamp authority refused the request (HM-80).
     #[error("the timestamp authority refused the request: {detail}")]
     TimestampRefused {
-        /// The PKIStatus failure detail.
+        /// The `PKIStatus` failure detail.
         detail: String,
     },
     /// The designated requirement does not compile (HM-80).
