@@ -86,6 +86,15 @@ pub fn parse_resource_refs(body: &str) -> DistResult<Vec<ResourceRef>> {
         .collect()
 }
 
+/// The shared-reference adapter: any transport is usable through a
+/// shared reference (the pin suites drive the real backend over the
+/// same server object for both seams).
+impl<T: AscTransport> AscTransport for &T {
+    fn send(&self, request: &AscRequest) -> DistResult<AscResponse> {
+        T::send(self, request)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ResourceRef, parse_resource_refs};
