@@ -1,0 +1,10 @@
+{
+  "data": {
+    "id": "11112222-3333-4444-5555-666677778888",
+    "type": "submissions",
+    "attributes": {
+      "developerLogUrl": "https://notarylogs-prod.s3.example/11112222-3333-4444-5555-666677778888-log.json"
+    }
+  },
+  "meta": {}
+}
