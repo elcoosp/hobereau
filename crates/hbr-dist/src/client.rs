@@ -183,8 +183,8 @@ impl ProfileType {
 }
 
 /// The filters the profiles read accepts (the documented `filter[*]`
-/// terms this foundation carries; additional filters ride
-/// [`AscClient::read_request`] as the later dist milestones name them).
+/// terms this foundation carries; additional filters ride the client's
+/// private read-request seam as the later dist milestones name them).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProfilesQuery {
     /// `filter[profileType]` — one type per read.
