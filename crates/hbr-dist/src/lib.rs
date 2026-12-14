@@ -63,6 +63,22 @@
 //! with the `hdiutil` delegation ([`DmgDelegate`]) riding the sanctioned
 //! `hbr-exec` spawn seam — real on the macOS lane, typed-refusing
 //! elsewhere.
+//!
+//! HM-87 adds the App Store Connect and `TestFlight` upload flow: the
+//! [`UploadBackend`] trait with its two scope-named variants — the ASC
+//! REST API backend ([`AscUploadBackend`], the chunked resumable flow
+//! over the documented reservation → parts → commit → verify protocol;
+//! ADR-0027's go) and the `iTMSTransporter` delegation
+//! ([`TransporterBackend`], the fallback riding the sanctioned spawn
+//! seam) — with the resumable chunk journal ([`ChunkJournal`]), the
+//! commit checksum over the whole file, the processing poll whose
+//! errors become diagnostics with the ASC codes preserved
+//! ([`processing_diagnostics`]), and the `TestFlight` planner
+//! ([`TestFlightClient`]: idempotent group assignment, the what-to-test
+//! text, the export-compliance answer — every write dry-run by default).
+//! The recorded-fixture mock server ([`AscUploadReplayServer`]) replays
+//! both transport seams at the T2 lane, with the injected chunk failure
+//! the resumability pin exercises.
 
 pub mod archive;
 pub mod auth;
@@ -82,7 +98,10 @@ pub mod notary_replay;
 pub mod pkg;
 pub mod preflight;
 pub mod staple;
+pub mod testflight;
 pub mod transport;
+pub mod upload;
+pub mod upload_replay;
 pub mod zip;
 
 pub use archive::{
@@ -126,5 +145,13 @@ pub use preflight::{
     PreflightSeverity, preflight,
 };
 pub use staple::{StapleOutcome, StapleValidation, StaplerDelegate};
+pub use testflight::TestFlightClient;
 pub use transport::{AscResponse, AscTransport, ResourceRef, parse_resource_refs};
+pub use upload::{
+    AscProcessingError, AscUploadBackend, ChunkJournal, ChunkOperation, ChunkResumeReport,
+    ChunkTransport, DeliveryState, TransporterBackend, UploadBackend, UploadBackendKind,
+    UploadSession, UploadSpec, UploadStartPlan, parse_upload_files, processing_diagnostics,
+    source_file_checksum,
+};
+pub use upload_replay::AscUploadReplayServer;
 pub use zip::{ZipLayout, ZipRecord, read_zip, write_zip};
