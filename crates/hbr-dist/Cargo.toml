@@ -27,6 +27,21 @@ hbr-model = { path = "../hbr-model" }
 # so the HM-79 Drop contract zeroes it; zeroize is the HM-79-named crate and
 # already a workspace dependency (the derive feature turns the macros on).
 zeroize = { workspace = true, features = ["derive"] }
+# The preflight rules file (HM-84) deserializes into the typed rule
+# structs; serde (derive) is a workspace dependency already carried by
+# hbr-model / hbr-events.
+serde = { workspace = true }
+# The preflight rules (HM-84) parse the data file
+# (src/preflight_rules.toml) through the approved `toml` crate at
+# evaluation time; the data file is what the annual policy cycle
+# updates (HM-84's risk mitigation).
+toml = { workspace = true }
+# The export flow (HM-83 slice c) selects the export's profile through
+# the real HM-81 matcher (hbr_sign::provisioning::match_profiles) and
+# rides the profile document parser (hbr_sign::parse_profile_document).
+# hbr-sign carries no dependency back on hbr-dist, so the graph stays
+# acyclic.
+hbr-sign = { path = "../hbr-sign" }
 # The ASC wire shapes (HM-81 A3) serialize as JSON; serde_json is on the
 # approved list and already a production dependency of hbr-sign / hbr-daemon /
 # hbr-cli / hbr-cas. Default features keep the BTreeMap-backed JSON object,
@@ -54,3 +69,6 @@ name = "asc_dry_run"
 
 [[example]]
 name = "archive_ipa"
+
+[[example]]
+name = "preflight"
