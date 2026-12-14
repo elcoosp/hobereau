@@ -1,0 +1,145 @@
+{
+  "info" : {
+    "outcome" : "success",
+    "toolUUID" : "1A4E7C63-D2F5-4B08-9E71-F30C25D6A9B4",
+    "toolVersion" : "4.1.2083"
+  },
+  "result" : {
+    "devices" : [
+      {
+        "capabilities" : [
+          {
+            "featureIdentifier" : "com.apple.coredevice.feature.launchapplication",
+            "name" : "Launch Application"
+          }
+        ],
+        "connectionProperties" : {
+          "authenticationType" : "manualPairing",
+          "isMobileDeviceOnly" : false,
+          "lastConnectionDate" : "2026-12-14T09:15:00.082Z",
+          "localHostnames" : [
+            "iphone-se.coredevice.local"
+          ],
+          "pairingState" : "paired",
+          "potentialHostnames" : [
+            "00001234-0001234A3C03401E.coredevice.local"
+          ],
+          "transportType" : "wired",
+          "tunnelIPAddress" : "fdf1:23c4:cd56::1",
+          "tunnelState" : "connected",
+          "tunnelTransportProtocol" : "tcp"
+        },
+        "deviceProperties" : {
+          "bootedFromSnapshot" : false,
+          "bootedSnapshotName" : "",
+          "bootState" : "booted",
+          "ddiServicesAvailable" : true,
+          "developerModeStatus" : "enabled",
+          "hasInternalOSBuild" : false,
+          "name" : "iPhone SE",
+          "osBuildUpdate" : "23C64",
+          "osVersionNumber" : "17.3",
+          "rootFileSystemIsWritable" : false,
+          "screenViewingURL" : "coredevice-devices:/viewDeviceByUUID?uuid=11111111-2222-3333-4444-555555555555"
+        },
+        "hardwareProperties" : {
+          "cpuType" : {
+            "name" : "arm64e",
+            "subType" : 2,
+            "type" : 16777228
+          },
+          "deviceType" : "iPhone",
+          "ecid" : 12345678903408542,
+          "hardwareModel" : "J317AP",
+          "internalStorageCapacity" : 128000000000,
+          "marketingName" : "iPhone SE (3rd generation)",
+          "platform" : "iOS",
+          "productType" : "iPhone14,6",
+          "serialNumber" : "H8RT3QWJ1L",
+          "supportedCPUTypes" : [
+            {
+              "name" : "arm64e",
+              "subType" : 2,
+              "type" : 16777228
+            }
+          ],
+          "supportedDeviceFamilies" : [
+            1,
+            2
+          ],
+          "thinningProductType" : "iPhone14,6-A",
+          "udid" : "00001234-0001234A3C03401E"
+        },
+        "identifier" : "11111111-2222-3333-4444-555555555555",
+        "visibilityClass" : "default"
+      },
+      {
+        "capabilities" : [
+          {
+            "featureIdentifier" : "com.apple.coredevice.feature.launchapplication",
+            "name" : "Launch Application"
+          }
+        ],
+        "connectionProperties" : {
+          "authenticationType" : "manualPairing",
+          "isMobileDeviceOnly" : false,
+          "lastConnectionDate" : "2026-12-14T09:16:00.082Z",
+          "localHostnames" : [
+            "iphone-se-2.coredevice.local"
+          ],
+          "pairingState" : "paired",
+          "potentialHostnames" : [
+            "00005678-000F1E2D3C04B5A6.coredevice.local"
+          ],
+          "transportType" : "wired",
+          "tunnelIPAddress" : "fdf1:23c4:cd56::3",
+          "tunnelState" : "connected",
+          "tunnelTransportProtocol" : "tcp"
+        },
+        "deviceProperties" : {
+          "bootedFromSnapshot" : false,
+          "bootedSnapshotName" : "",
+          "bootState" : "booted",
+          "ddiServicesAvailable" : true,
+          "developerModeStatus" : "enabled",
+          "hasInternalOSBuild" : false,
+          "name" : "iPhone SE",
+          "osBuildUpdate" : "23C64",
+          "osVersionNumber" : "17.3",
+          "rootFileSystemIsWritable" : false,
+          "screenViewingURL" : "coredevice-devices:/viewDeviceByUUID?uuid=66666666-7777-8888-9999-AAAABBBBBBBB"
+        },
+        "hardwareProperties" : {
+          "cpuType" : {
+            "name" : "arm64e",
+            "subType" : 2,
+            "type" : 16777228
+          },
+          "deviceType" : "iPhone",
+          "ecid" : 55443322110099,
+          "hardwareModel" : "J317AP",
+          "internalStorageCapacity" : 256000000000,
+          "marketingName" : "iPhone SE (3rd generation)",
+          "platform" : "iOS",
+          "productType" : "iPhone14,6",
+          "serialNumber" : "Q9W8E7R6T1",
+          "supportedCPUTypes" : [
+            {
+              "name" : "arm64e",
+              "subType" : 2,
+              "type" : 16777228
+            }
+          ],
+          "supportedDeviceFamilies" : [
+            1,
+            2
+          ],
+          "thinningProductType" : "iPhone14,6-A",
+          "udid" : "00005678-000F1E2D3C04B5A6"
+        },
+        "identifier" : "66666666-7777-8888-9999-AAAABBBBBBBB",
+        "visibilityClass" : "default"
+      }
+    ]
+  }
+}
