@@ -5,6 +5,17 @@
 //! ([`AscTransport`]) is where the real HTTPS edge lands — the T2 lane
 //! replays recorded fixtures through it, the socket rides the T3 lane.
 //!
+//! HM-83 adds the archive and export pipeline: the xcarchive producer
+//! ([`write_archive`]), the exportOptions reader
+//! ([`parse_export_options`]), the export flow ([`plan_export`]) that
+//! selects the method's profile through the real HM-81 matcher, and the
+//! deterministic IPA zip ([`write_ipa`]).
+//!
+//! HM-84 adds the preflight validator ([`preflight()`]): the data-driven
+//! rejection rules over a real bundle — an `.app`, an `.xcarchive` or
+//! the IPA the exporter writes — with the `--as-of` evaluation of the
+//! date-dependent rules.
+//!
 //! Plan pins, quoted verbatim from `milestones/HM-81.md`:
 //!
 //! > **A3** "ASC requests are built and signed deterministically given a
@@ -25,7 +36,11 @@ pub mod auth;
 pub mod base64url;
 pub mod client;
 pub mod error;
+pub mod export;
 pub mod export_options;
+pub mod ipa;
+pub mod macho;
+pub mod preflight;
 pub mod transport;
 
 pub use archive::{
@@ -40,5 +55,12 @@ pub use client::{
     WriteOp,
 };
 pub use error::{DistError, DistResult};
+pub use export::{ExportPlan, ExportRequest, ProfileClass, plan_export, profile_class};
 pub use export_options::{ExportMethod, ExportOptions, parse_export_options};
+pub use ipa::{IpaLayout, ipa_crc32, read_ipa, write_ipa};
+pub use macho::{MachOSlice, is_simulator_platform, slices};
+pub use preflight::{
+    PREFLIGHT_RULES_TOML, PreflightFinding, PreflightInput, PreflightReport, PreflightRule,
+    PreflightSeverity, preflight,
+};
 pub use transport::{AscResponse, AscTransport, ResourceRef, parse_resource_refs};
