@@ -1,3 +1,52 @@
+# STATUS.md — hobereau handoff (session of 2026-12-14, sixty-seventh session)
+
+> Session sixty-seven summary: **two rows closed, gates-green pre-handoff —
+> HM-83 slice c shipped and `status: partial` → `done` (C.4): the export
+> flow (`crates/hbr-dist/src/export.rs`: `ExportRequest`/`ExportPlan`/
+> `ProfileClass`/`plan_export`/`profile_class`) rides the real HM-81
+> matcher (`hbr_sign::provisioning::{match_profile, explain_json}` — no
+> mirror): the five documented methods map to their profile classes
+> (development via `get-task-allow`, enterprise via `ProvisionsAllDevices`,
+> ad-hoc via the device list, store/developer-id the device-less
+> distribution class with the certificate type distinguishing them), the
+> `provisioningProfiles` map pins by name, and every failure carries the
+> matcher's explanation (`HBR-1506 export_profile_unmatched`, appended to
+> the registry, codegen at 345) — and the deterministic IPA zip
+> (`src/ipa.rs`: `write_ipa`/`IpaLayout`/`ipa_crc32`, the store-method
+> ZIP with a locally implemented CRC-32, sorted entries over the real
+> `hbr_fs::walk_sorted`, fixed DOS timestamp, fixed Unix modes — no wall
+> clock, no metadata-derived fields, no compression dependency), pinned
+> by `tests/hm83_pins.rs` 5/5 (the five-method table, the expired-profile
+> explanation carrying the rule + fix guidance, the named-map pin, the
+> two-root byte identity + the CRC parse-back). HM-84 `status: todo` →
+> `done` (C.5): the preflight validator (`src/preflight.rs` over the
+> data file `src/preflight_rules.toml` — eight rules, every one carrying
+> ID/severity/evidence/remediation, the date-dependent ones carrying
+> effective-from dates), the Mach-O slice reader (`src/macho.rs`:
+> `slices`/`MachOSlice`, thin+fat headers, `LC_BUILD_VERSION` — the
+> simulator platforms 7/8/9/12; the header offsets ride the repo's own
+> `hbr-sign::embedded` authority: ncmds@16, walk@32) and the stored-IPA
+> reader (`src/ipa.rs::read_ipa`, CRC-verified, the `Payload/<app>/`
+> root stripped) — A1 the golden multi-fail report
+> (`tests/goldens/hm84_preflight_report.json`), A2 the simulator slice
+> reported with framework + slice + platform named off real headers, A3
+> the required-reason categories (the documented Apple list) scanned in
+> the linked binaries against `PrivacyInfo.xcprivacy`, A4 `--as-of`
+> skipping the pre-effective rules — pinned by `tests/hm84_pins.rs` 5/5.
+> The `.ipa` input is a real closed loop: HM-83's `write_ipa` output is
+> HM-84's input and the directory/IPA reports match exactly
+> (`examples/preflight.rs` shows directory → ipa → early-as-of).
+> Registry: HBR-1506/1507/1508 appended to hbr-dist's block, codegen at
+> 347 constants. No Phase-0 flips were needed (the session-65 sweep
+> holds; the HM-07..38 statuses re-checked). hbr-dist gains `hbr-sign`
+> (path), `serde` + `toml` (workspace) as production deps — no reverse
+> edge, graph acyclic; the root-Cargo.toml "no other use" comment on
+> toml gained the data-file justification (Drift). Landed: the 18 files
+> in the ship manifest (2 milestones, registry + codes, hbr-dist Cargo +
+> lock, 6 new src files, 2 pin suites + 1 golden, 2 examples). Next
+> session: HM-85 (dist upload) once its deps verify, then the
+> recorded-oracle macOS lane for HM-80/82/83 when hardware allows.**
+
 # STATUS.md — hobereau handoff (session of 2026-12-14, sixty-sixth session)
 
 > Session sixty-six summary: **three rows touched, gates-green pre-handoff —
