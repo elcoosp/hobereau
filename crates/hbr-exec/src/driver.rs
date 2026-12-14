@@ -6,6 +6,16 @@ use hbr_diag::Diagnostic;
 use crate::request::ToolRequest;
 use crate::response::ToolResponse;
 
+/// The shared-reference adapter: any driver is usable through a shared
+/// reference (the pin suites build a flow over one driver object they
+/// also assert on). The impl lives in the trait's own crate (hbr-exec),
+/// which keeps the orphan rule satisfied for every downstream crate.
+impl<T: ToolDriver> ToolDriver for &T {
+    fn run(&self, req: &ToolRequest) -> Result<ToolResponse, Diagnostic> {
+        T::run(self, req)
+    }
+}
+
 /// The single seam every crate drives tools through (§5.4). No crate may
 /// call `std::process::Command` directly; the only sanctioned spawn site in
 /// the workspace is the [`RealDriver`](crate::RealDriver) inside
