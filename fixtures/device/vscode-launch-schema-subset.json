@@ -1,0 +1,35 @@
+{
+  "$comment": "Structural subset of the schemastore launch.json schema (https://json.schemastore.org/launch-vschema.json), recorded 2026-12-14 for the HM-90 T2 validation lane. The subset carries the shape the generated documents ride: the object type, the required version/configurations properties, and the per-configuration required type/request/name string trio the lldb-dap extension documents (https://lldb.llvm.org/use/lldbdap.html: type 'Must be \"lldb-dap\"', request 'launch' or 'attach', name required). The full schema's conditionals (anyOf per request kind, the debug-adapter-specific property catalogs) stay the T4 canary's job; see fixtures/device/provenance.md.",
+  "type": "object",
+  "required": ["version", "configurations"],
+  "properties": {
+    "version": { "type": "string" },
+    "configurations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["type", "request", "name"],
+        "properties": {
+          "type": { "type": "string" },
+          "request": { "type": "string" },
+          "name": { "type": "string" },
+          "program": { "type": "string" },
+          "args": { "type": "array", "items": { "type": "string" } },
+          "cwd": { "type": "string" },
+          "env": { "type": "object" },
+          "initCommands": { "type": "array", "items": { "type": "string" } },
+          "preRunCommands": { "type": "array", "items": { "type": "string" } },
+          "stopOnEntry": { "type": "boolean" },
+          "console": { "type": "string" },
+          "sourceMap": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}
