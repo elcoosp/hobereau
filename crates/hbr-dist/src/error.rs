@@ -5,7 +5,7 @@
 use hbr_diag::{Code, Diagnostic};
 
 /// The 1-based diagnostic codes for this crate, per the append-only registry.
-mod codes {
+pub(crate) mod codes {
     /// `HBR-1501`: the App Store Connect API key is unreadable.
     pub const ASC_KEY_UNREADABLE: u16 = 1501;
     /// `HBR-1502`: the ES256 token signature failed.
@@ -22,6 +22,16 @@ mod codes {
     pub const PREFLIGHT_INPUT_INVALID: u16 = 1507;
     /// `HBR-1508`: the IPA container does not read.
     pub const IPA_CONTAINER_UNREADABLE: u16 = 1508;
+    /// `HBR-1509`: the Notary API response does not parse.
+    pub const NOTARY_RESPONSE_INVALID: u16 = 1509;
+    /// `HBR-1510`: an issue the notarization log reports.
+    pub const NOTARY_LOG_ISSUE: u16 = 1510;
+    /// `HBR-1511`: the notarization log does not read.
+    pub const NOTARY_LOG_UNREADABLE: u16 = 1511;
+    /// `HBR-1512`: the stapler delegation cannot run on this host.
+    pub const STAPLER_UNAVAILABLE: u16 = 1512;
+    /// `HBR-1513`: the stapler tool itself exited non-zero.
+    pub const STAPLER_FAILED: u16 = 1513;
 }
 
 /// Errors raised by `hbr-dist` while building or sending App Store Connect
@@ -86,6 +96,38 @@ pub enum DistError {
         /// The refusal detail text.
         detail: String,
     },
+    /// A Notary API response body (recorded fixture or transport
+    /// payload) does not parse as the documented `{data, meta}` shape,
+    /// or carries a status string outside the documented set.
+    #[error("the Notary API response does not parse: {detail}")]
+    NotaryResponseInvalid {
+        /// The parse failure text.
+        detail: String,
+    },
+    /// A notarization log body does not read as the documented shape
+    /// (unparseable JSON, a non-array `issues` member, an issue without
+    /// its message or severity, an undocumented severity).
+    #[error("the notarization log does not read: {detail}")]
+    NotaryLogUnreadable {
+        /// The refusal detail text.
+        detail: String,
+    },
+    /// The stapler delegation cannot run on this host: the spawn failed
+    /// (the macOS lane is the only host where `xcrun stapler` exists).
+    #[error("the stapler delegation cannot run on this host: {detail}")]
+    StaplerUnavailable {
+        /// The spawn-failure detail text.
+        detail: String,
+    },
+    /// The stapler tool itself exited non-zero (the man page's sysexits
+    /// codes; the detail carries the tool's own diagnostics).
+    #[error("the stapler tool failed (exit {exit}): {detail}")]
+    StaplerFailed {
+        /// The tool's exit status.
+        exit: i32,
+        /// The tool's captured diagnostics text.
+        detail: String,
+    },
 }
 
 impl DistError {
@@ -96,7 +138,11 @@ impl DistError {
     /// `HBR-1503` writes blocked, `HBR-1504` invalid request, `HBR-1505`
     /// unparseable response, `HBR-1506` no matching export profile,
     /// `HBR-1507` unsupported preflight input, `HBR-1508` unreadable IPA
-    /// container (HM-81 slice d, HM-83 slice c, HM-84).
+    /// container, `HBR-1509` unparseable Notary API response, `HBR-1510`
+    /// a notarization-log issue (per issue), `HBR-1511` unreadable
+    /// notarization log, `HBR-1512` stapler unavailable on this host,
+    /// `HBR-1513` the stapler tool failed (HM-81 slice d, HM-83 slice c,
+    /// HM-84, HM-85 slices a/b/c).
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation) = match self {
@@ -158,6 +204,38 @@ impl DistError {
                 "the preflight reads the stored (uncompressed) IPA containers hobereau \
                  writes; export with hobereau or point the preflight at the .app or \
                  .xcarchive tree",
+            ),
+            DistError::NotaryResponseInvalid { detail } => (
+                codes::NOTARY_RESPONSE_INVALID,
+                format!("the Notary API response does not parse: {detail}"),
+                "the notary service answers with the {data, meta} envelopes its \
+                 documentation publishes (the submission record, the status report \
+                 with the documented In Progress / Accepted / Rejected / Invalid \
+                 status strings, and the log-URL record); verify the recorded fixture \
+                 or the transport payload against those shapes before parsing",
+            ),
+            DistError::NotaryLogUnreadable { detail } => (
+                codes::NOTARY_LOG_UNREADABLE,
+                format!("the notarization log does not read: {detail}"),
+                "the notarization log is the JSON document the developerLogUrl serves; \
+                 fetch a fresh URL (the log URL is valid only a few hours) and compare \
+                 the payload against the documented log shape (the issues array with \
+                 per-issue path, message, severity and doc URL)",
+            ),
+            DistError::StaplerUnavailable { detail } => (
+                codes::STAPLER_UNAVAILABLE,
+                format!("the stapler delegation cannot run on this host: {detail}"),
+                "stapling delegates to the macOS stapler (xcrun stapler, Xcode's \
+                 toolchain); run the staple and validate flow on a macOS host, or let \
+                 the corpus lane carry it — the notary client, the log reader and the \
+                 recorded-fixture replay run on every host",
+            ),
+            DistError::StaplerFailed { exit, detail } => (
+                codes::STAPLER_FAILED,
+                format!("the stapler tool failed (exit {exit}): {detail}"),
+                "read the tool's own diagnostics in the detail (the stapler exits with \
+                 sysexits codes: 65 invalid ticket data, 66 missing or invalid ticket, \
+                 77 revoked ticket), fix the bundle and staple again",
             ),
         };
         Diagnostic::new(Code::new(code), message, remediation)
