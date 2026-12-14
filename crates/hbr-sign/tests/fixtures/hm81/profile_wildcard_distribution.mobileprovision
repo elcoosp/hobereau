@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>AppIDName</key>
+  <string>Wildcard Distribution: dev.elcoosp.*</string>
+  <key>ApplicationIdentifierPrefix</key>
+  <array>
+    <string>TEAM8Q3K9P</string>
+  </array>
+  <key>CreationDate</key>
+  <date>2026-06-01T00:00:00Z</date>
+  <key>DeveloperCertificates</key>
+  <array>
+      <data>MIIB3zCCAYWgAwIBAgIUU8TB6RyAzuA9OMPPiXfmHOHjoM4wCgYIKoZIzj0EAwIwMzEZMBcGA1UEAwwQSG9iZXJlYXUgVGVzdCBDQTEWMBQGA1UECgwNaG9iZXJlYXUgdGVzdDAgFw0yNjEyMTMyMTAwMzZaGA8yMTI2MTExOTIxMDAzNlowOTEfMB0GA1UEAwwWSG9iZXJlYXUgVGVzdCBDb2Rlc2lnbjEWMBQGA1UECgwNaG9iZXJlYXUgdGVzdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABAAoxCMuyKfD2zOPnwvRnkQmcMre36Ue97RU5CoVC96v+ZJegBKylrOwFoV6neMdvzmrzEZ8F5J5e6Vzv1U25t+jbzBtMBMGA1UdJQQMMAoGCCsGAQUFBwMDMAkGA1UdEwQCMAAwCwYDVR0PBAQDAgeAMB0GA1UdDgQWBBQlAknZ5PZrNNEQGWUQxER0HVD6KTAfBgNVHSMEGDAWgBRm8pOgfJz5bwabPALlTrgnlPEtbDAKBggqhkjOPQQDAgNIADBFAiEAs0ERmzrrrbmb2gOulVOjgSxTMoLCYdlv9YLboAk1fE8CIErWCpDxyFWhkvnoB4UobsJXBTOPghrXx+Macw7Tncfw</data>
+      <data>MIIBvjCCAWOgAwIBAgIUc9aR65YHR92dYHzyNKAM/0KRLZ8wCgYIKoZIzj0EAwIwMzEZMBcGA1UEAwwQSG9iZXJlYXUgVGVzdCBDQTEWMBQGA1UECgwNaG9iZXJlYXUgdGVzdDAgFw0yNjEyMTMyMTAwMzZaGA8yMTI2MTExOTIxMDAzNlowMzEZMBcGA1UEAwwQSG9iZXJlYXUgVGVzdCBDQTEWMBQGA1UECgwNaG9iZXJlYXUgdGVzdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABH8aXD5EJIsL7AnEcydmxV/X+9ohrhkd6RYjxfGnnaELa3ovXvdBYwwOU0c/IZnaVDNpqibX8k9hddY5ieFtET+jUzBRMB0GA1UdDgQWBBRm8pOgfJz5bwabPALlTrgnlPEtbDAfBgNVHSMEGDAWgBRm8pOgfJz5bwabPALlTrgnlPEtbDAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0kAMEYCIQChrzlxvid6BIDAjKSXC1eWcqZ0b2lXx8GNRv1m0hBCBQIhANibbvR2U7asn6gMYjYugAEl5TOHcO1N5YagOB8GD1rL</data>
+  </array>
+  <key>Entitlements</key>
+  <dict>
+    <key>application-identifier</key>
+    <string>TEAM8Q3K9P.dev.elcoosp.*</string>
+    <key>get-task-allow</key>
+    <false/>
+  </dict>
+  <key>ExpirationDate</key>
+  <date>2027-06-01T00:00:00Z</date>
+  <key>Name</key>
+  <string>Wildcard Distribution: dev.elcoosp.*</string>
+  <key>Platform</key>
+  <array>
+    <string>iOS</string>
+  </array>
+  <key>TeamIdentifier</key>
+  <array>
+    <string>TEAM8Q3K9P</string>
+  </array>
+  <key>TeamName</key>
+  <string>Hobereau Test Team</string>
+  <key>TimeToLive</key>
+  <integer>365</integer>
+  <key>UUID</key>
+  <string>2b7e1c4a-5d9f-4b3a-a1c8-7e2f0d9b3c4a</string>
+  <key>Version</key>
+  <integer>1</integer>
+</dict>
+</plist>
