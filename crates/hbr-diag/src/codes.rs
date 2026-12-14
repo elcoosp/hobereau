@@ -1738,6 +1738,95 @@ pub const DIST_DMG_FAILED: u16 = 1522;
 /// The message template of `HBR-1522` from the registry.
 pub const DIST_DMG_FAILED_MESSAGE: &str = "the hdiutil tool failed (exit {exit}): {detail}";
 
+/// `HBR-1523` message template.
+pub const DIST_ASC_UPLOAD_SOURCE_INVALID: u16 = 1523;
+/// The message template of `HBR-1523` from the registry.
+pub const DIST_ASC_UPLOAD_SOURCE_INVALID_MESSAGE: &str =
+    "the upload source file or spec is invalid: {detail}";
+
+/// `HBR-1524` message template.
+pub const DIST_ASC_PROCESSING_ERROR: u16 = 1524;
+/// The message template of `HBR-1524` from the registry.
+pub const DIST_ASC_PROCESSING_ERROR_MESSAGE: &str =
+    "App Store Connect reported a build-processing error (ASC code {code}): {description}";
+
+/// `HBR-1525` message template.
+pub const DIST_ASC_UPLOAD_RESPONSE_INVALID: u16 = 1525;
+/// The message template of `HBR-1525` from the registry.
+pub const DIST_ASC_UPLOAD_RESPONSE_INVALID_MESSAGE: &str =
+    "the App Store Connect upload response does not parse: {detail}";
+
+/// `HBR-1526` message template.
+pub const DIST_ASC_CHUNK_UPLOAD_FAILED: u16 = 1526;
+/// The message template of `HBR-1526` from the registry.
+pub const DIST_ASC_CHUNK_UPLOAD_FAILED_MESSAGE: &str =
+    "the chunk upload failed (chunk {index}, status {status})";
+
+/// `HBR-1527` message template.
+pub const DIST_ASC_TRANSPORTER_UNAVAILABLE: u16 = 1527;
+/// The message template of `HBR-1527` from the registry.
+pub const DIST_ASC_TRANSPORTER_UNAVAILABLE_MESSAGE: &str =
+    "the iTMSTransporter delegation cannot run on this host: {detail}";
+
+/// `HBR-1528` message template.
+pub const DIST_ASC_TRANSPORTER_FAILED: u16 = 1528;
+/// The message template of `HBR-1528` from the registry.
+pub const DIST_ASC_TRANSPORTER_FAILED_MESSAGE: &str =
+    "the iTMSTransporter tool failed (exit {exit}): {detail}";
+
+/// `HBR-1601` message template.
+pub const DEVICE_DEVICE_LIST_UNREADABLE: u16 = 1601;
+/// The message template of `HBR-1601` from the registry.
+pub const DEVICE_DEVICE_LIST_UNREADABLE_MESSAGE: &str =
+    "the simctl device list does not read: {detail}";
+
+/// `HBR-1602` message template.
+pub const DEVICE_DEVICE_UNMATCHED: u16 = 1602;
+/// The message template of `HBR-1602` from the registry.
+pub const DEVICE_DEVICE_UNMATCHED_MESSAGE: &str =
+    "the destination spec matches no simulator device: {detail}";
+
+/// `HBR-1603` message template.
+pub const DEVICE_DEVICE_BOOT_FAILED: u16 = 1603;
+/// The message template of `HBR-1603` from the registry.
+pub const DEVICE_DEVICE_BOOT_FAILED_MESSAGE: &str = "the simulator boot failed: {detail}";
+
+/// `HBR-1604` message template.
+pub const DEVICE_DEVICE_INSTALL_FAILED: u16 = 1604;
+/// The message template of `HBR-1604` from the registry.
+pub const DEVICE_DEVICE_INSTALL_FAILED_MESSAGE: &str = "the app install failed: {detail}";
+
+/// `HBR-1605` message template.
+pub const DEVICE_DEVICE_LAUNCH_FAILED: u16 = 1605;
+/// The message template of `HBR-1605` from the registry.
+pub const DEVICE_DEVICE_LAUNCH_FAILED_MESSAGE: &str = "the app launch failed: {detail}";
+
+/// `HBR-1606` message template.
+pub const DEVICE_DEVICE_STREAM_UNREADABLE: u16 = 1606;
+/// The message template of `HBR-1606` from the registry.
+pub const DEVICE_DEVICE_STREAM_UNREADABLE_MESSAGE: &str = "the log stream does not read: {detail}";
+
+/// `HBR-1607` message template.
+pub const DEVICE_DEVICE_TERMINATE_FAILED: u16 = 1607;
+/// The message template of `HBR-1607` from the registry.
+pub const DEVICE_DEVICE_TERMINATE_FAILED_MESSAGE: &str = "the app terminate failed: {detail}";
+
+/// `HBR-1608` message template.
+pub const DEVICE_DEVICE_CLONE_FAILED: u16 = 1608;
+/// The message template of `HBR-1608` from the registry.
+pub const DEVICE_DEVICE_CLONE_FAILED_MESSAGE: &str = "the device clone or delete failed: {detail}";
+
+/// `HBR-1609` message template.
+pub const DEVICE_DEVICE_SPEC_INVALID: u16 = 1609;
+/// The message template of `HBR-1609` from the registry.
+pub const DEVICE_DEVICE_SPEC_INVALID_MESSAGE: &str = "the run spec is invalid: {detail}";
+
+/// `HBR-1610` message template.
+pub const DEVICE_SIMCTL_UNAVAILABLE: u16 = 1610;
+/// The message template of `HBR-1610` from the registry.
+pub const DEVICE_SIMCTL_UNAVAILABLE_MESSAGE: &str =
+    "the simctl delegation cannot run on this host: {detail}";
+
 /// `HBR-1801` message template.
 pub const DAEMON_DAEMON_PROTOCOL_MISMATCH: u16 = 1801;
 /// The message template of `HBR-1801` from the registry.
