@@ -929,9 +929,12 @@ dependencies = [
  "hbr-fs",
  "hbr-model",
  "hbr-resources",
+ "hbr-sign",
  "p256",
+ "serde",
  "serde_json",
  "thiserror",
+ "toml",
  "zeroize",
 ]
 
