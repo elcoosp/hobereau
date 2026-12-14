@@ -52,6 +52,19 @@ hbr-exec = { path = "../hbr-exec" }
 # hbr-cli / hbr-cas. Default features keep the BTreeMap-backed JSON object,
 # so emitted bodies key-sort deterministically.
 serde_json = { workspace = true }
+# The pkg digests (HM-86 slices b/c): the SHA-256 checksums the xar TOC
+# carries (the TOC-checksum slot, the per-member archived/extracted
+# checksums) and the compressed-TOC digest the signature signs, plus the
+# dmg content-tree digest. sha2 is the workspace-approved hash crate
+# hbr-sign already hashes the CodeDirectory with; no new third-party
+# name enters the graph.
+sha2 = { workspace = true }
+# The x509-cert Certificate DER encoding for the pkg signature's
+# x509cert heap entries rides the `der` crate's Encode trait — the same
+# der 0.7 version x509-cert 0.2.5 resolves to (already in the
+# Cargo.lock via hbr-sign); no new lock entry, the justification is the
+# trait import only.
+der = "0.7"
 thiserror = { workspace = true }
 # The ASC bearer token is a JWS with alg ES256 (ECDSA P-256 / SHA-256, the
 # algorithm Apple documents for App Store Connect auth). `p256` implements
@@ -85,3 +98,6 @@ name = "preflight"
 
 [[example]]
 name = "notary_replay"
+
+[[example]]
+name = "pkg_build"
