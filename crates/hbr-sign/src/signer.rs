@@ -75,9 +75,17 @@ impl SigningIdentity {
             ));
         }
         if let Some(der) = &self.der_entitlements {
+            // The parsed extent of the bare-DER slot runs to the next
+            // slot's offset (the HM-78 convention: no length header of
+            // its own), so the hash covers the bare bytes plus the
+            // inter-slot alignment padding — exactly the bytes the
+            // verifier re-hashes from the parsed slot extent.
+            let mut extent = der.clone();
+            let aligned = extent.len().div_ceil(8) * 8;
+            extent.resize(aligned, 0);
             hashes.push((
                 SpecialSlot::DerEntitlements,
-                crate::code_directory::special_hash(der),
+                crate::code_directory::special_hash(&extent),
             ));
         }
         hashes
@@ -155,7 +163,10 @@ impl SigningIdentity {
         for len in slot_lens {
             total = align8(total) + len;
         }
-        total
+        // The container total is 8-aligned (SuperBlob::emit pads the
+        // trailing bytes to the boundary); the reserve mirrors that pad
+        // or the re-append copy overruns the reservation by up to 7.
+        align8(total)
     }
 
     /// The exact blob length [`Self::slots`] emits (the ad-hoc seal).
@@ -361,7 +372,7 @@ impl AdhocSigner {
 /// The identity signer (HM-80 scope: "CMS signature with optional RFC
 /// 3161 timestamp; hardened runtime flags"): seals with a real
 /// [`crate::identity::CodeSignIdentity`] instead of the ad-hoc flag.
-/// The signature slot carries the CMS BlobWrapper (never the empty
+/// The signature slot carries the CMS `BlobWrapper` (never the empty
 /// ad-hoc wrapper), the directory drops `CS_ADHOC`, and the signing
 /// time rides the clock seam (injected in tests, wall clock otherwise).
 pub struct IdentitySigner {
@@ -370,6 +381,9 @@ pub struct IdentitySigner {
     /// The signing-time clock (A4: two builds differ in the CMS
     /// signing-time; tests inject fixed clocks).
     clock: Box<dyn Fn() -> u64 + Send + Sync>,
+    /// The RFC 3161 timestamp transport (the explicit network edge the
+    /// caller wires; `None` seals without a timestamp).
+    timestamp_transport: Option<Box<crate::timestamp::TimestampTransport>>,
 }
 
 impl std::fmt::Debug for IdentitySigner {
@@ -393,6 +407,7 @@ impl IdentitySigner {
                     .unwrap_or_default()
                     .as_secs()
             }),
+            timestamp_transport: None,
         }
     }
 
@@ -403,7 +418,35 @@ impl IdentitySigner {
         identity: crate::identity::CodeSignIdentity,
         clock: Box<dyn Fn() -> u64 + Send + Sync>,
     ) -> Self {
-        Self { identity, clock }
+        Self {
+            identity,
+            clock,
+            timestamp_transport: None,
+        }
+    }
+
+    /// Builds an identity signer that timestamps every seal through
+    /// `transport` (the explicit network edge: the transport posts the
+    /// DER `TimeStampReq` to the authority and returns the DER
+    /// `TimeStampResp`; the crate never opens a socket itself). The
+    /// transport is invoked at most once per seal — the length-settling
+    /// re-seal loop reuses the token (the code extent is stable across
+    /// the iterations, so the imprint is too).
+    #[must_use]
+    pub fn with_timestamp_transport(
+        identity: crate::identity::CodeSignIdentity,
+        transport: Box<crate::timestamp::TimestampTransport>,
+    ) -> Self {
+        Self {
+            identity,
+            clock: Box::new(|| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs()
+            }),
+            timestamp_transport: Some(transport),
+        }
     }
 
     /// Builds the identity directory: the ad-hoc shape minus `CS_ADHOC`
@@ -427,15 +470,6 @@ impl IdentitySigner {
         directory
     }
 
-    /// The CMS signature slot for the directory (the signing time from
-    /// the clock seam).
-    fn cms_slot(&self, directory: &CodeDirectory) -> SignResult<Vec<u8>> {
-        let directory_bytes = directory.encode();
-        let digest = Sha256::digest(&directory_bytes).into();
-        let cms = crate::cms::emit_cms(&self.identity, &digest, (self.clock)())?;
-        Ok(crate::cms::blob_wrapper(&cms))
-    }
-
     /// The fixture path: non-Mach-O bytes compose freely, the CMS slot
     /// is built over the real directory (no length reservation).
     fn seal_fixture(
@@ -446,7 +480,8 @@ impl IdentitySigner {
         let region = embedded::resolve(executable)?;
         let code_hashes = page_hashes(&executable[..region.code_len as usize]);
         let directory = Self::directory(signing, region.code_len, code_hashes);
-        let cms_slot = self.cms_slot_for(&directory)?;
+        let mut memo = None;
+        let cms_slot = self.cms_slot_for(&directory, &mut memo)?;
         let blob = signing.slots_with(&directory, &cms_slot).emit();
         let sealed = embedded::compose(&region, executable, &blob)?;
         Ok(Self::report(
@@ -472,6 +507,7 @@ impl IdentitySigner {
         cms_slot_len: usize,
     ) -> SignResult<SealedImage> {
         let mut slot_len = cms_slot_len;
+        let mut memo = None;
         for _ in 0..8 {
             let dataoff = embedded::narrow(executable.len())?;
             let reserve = signing.reserve_len_with(executable.len(), slot_len);
@@ -479,10 +515,20 @@ impl IdentitySigner {
             let mut sealed = embedded::append_signature(executable, &placeholder)?;
             let code_hashes = page_hashes(&sealed[..dataoff as usize]);
             let directory = Self::directory(signing, dataoff, code_hashes);
-            let cms_slot = self.cms_slot_for(&directory)?;
+            let cms_slot = self.cms_slot_for(&directory, &mut memo)?;
             if cms_slot.len() == slot_len {
+                let blob = signing.slots_with(&directory, &cms_slot).emit();
+                if blob.len() != reserve {
+                    return Err(SignError::MachOEdit {
+                        detail: format!(
+                            "the reserved blob length {reserve} does not match the emitted blob \
+                             length {}",
+                            blob.len()
+                        ),
+                    });
+                }
                 let start = dataoff as usize;
-                sealed[start..start + reserve].copy_from_slice(&cms_slot);
+                sealed[start..start + reserve].copy_from_slice(&blob);
                 let info = embedded::image_info(&sealed)?;
                 return Ok(Self::report(
                     sealed,
@@ -500,12 +546,44 @@ impl IdentitySigner {
         })
     }
 
-    /// The CMS slot for one directory (the fixed-point helper above).
-    fn cms_slot_for(&self, directory: &CodeDirectory) -> SignResult<Vec<u8>> {
+    /// The CMS slot for one directory (the fixed-point helper above;
+    /// the memo holds the timestamped slot for a digest the transport
+    /// already served — the re-seal loop hits it on every iteration
+    /// after the first, so the TSA sees exactly one request per seal).
+    fn cms_slot_for(
+        &self,
+        directory: &CodeDirectory,
+        memo: &mut Option<([u8; 32], Vec<u8>)>,
+    ) -> SignResult<Vec<u8>> {
         let directory_bytes = directory.encode();
         let digest: [u8; 32] = Sha256::digest(&directory_bytes).into();
-        let cms = crate::cms::emit_cms(&self.identity, &digest, (self.clock)())?;
-        Ok(crate::cms::blob_wrapper(&cms))
+        if let Some((memoized_digest, slot)) = memo
+            && *memoized_digest == digest
+        {
+            return Ok(slot.clone());
+        }
+        let signing_time = (self.clock)();
+        let cms = crate::cms::emit_cms(&self.identity, &digest, signing_time)?;
+        let slot = if let Some(transport) = &self.timestamp_transport {
+            // The explicit network edge: imprint = SHA-256 of the CMS
+            // signature value (what the authority timestamps); the token
+            // rides the unsigned attribute of the re-emitted CMS and the
+            // signature bytes stay identical across that re-emission
+            // (unsigned attributes never enter the signature).
+            let signature = crate::cms::cms_signature_value(&cms)?;
+            let imprint = crate::timestamp::signature_imprint(&signature);
+            let nonce = signing_time;
+            let request = crate::timestamp::timestamp_request(&imprint, nonce)?;
+            let response = transport(&request)?;
+            let token = crate::timestamp::timestamp_response(&response, &imprint)?;
+            let timestamped =
+                crate::cms::emit_cms_with(&self.identity, &digest, signing_time, Some(&token))?;
+            crate::cms::blob_wrapper(&timestamped)
+        } else {
+            crate::cms::blob_wrapper(&cms)
+        };
+        *memo = Some((digest, slot.clone()));
+        Ok(slot)
     }
 
     /// Assembles the report from the sealed bytes and the directory.
@@ -544,7 +622,8 @@ impl Signer for IdentitySigner {
             // the reserve).
             let code_hashes = page_hashes(&executable[..signature.dataoff as usize]);
             let directory = Self::directory(identity, signature.dataoff, code_hashes);
-            let settled = self.cms_slot_for(&directory)?;
+            let mut memo = None;
+            let settled = self.cms_slot_for(&directory, &mut memo)?;
             if settled.len() <= signature.datasize as usize {
                 let blob = identity.slots_with(&directory, &settled).emit();
                 let region = crate::embedded::CodeRegion {
