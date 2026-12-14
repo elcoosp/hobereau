@@ -1,0 +1,155 @@
+{
+  "info" : {
+    "outcome" : "success",
+    "toolUUID" : "9E5F4D31-1F2A-4C63-8A44-72B0E3D5A910",
+    "toolVersion" : "4.1.2083"
+  },
+  "result" : {
+    "devices" : [
+      {
+        "capabilities" : [
+          {
+            "featureIdentifier" : "com.apple.coredevice.feature.spawnexecutable",
+            "name" : "Spawn Executable"
+          },
+          {
+            "featureIdentifier" : "com.apple.coredevice.feature.launchapplication",
+            "name" : "Launch Application"
+          }
+        ],
+        "connectionProperties" : {
+          "authenticationType" : "manualPairing",
+          "isMobileDeviceOnly" : false,
+          "lastConnectionDate" : "2026-12-14T09:15:00.082Z",
+          "localHostnames" : [
+            "iphone-se.coredevice.local",
+            "00001234-0001234A3C03401E.coredevice.local"
+          ],
+          "pairingState" : "paired",
+          "potentialHostnames" : [
+            "00001234-0001234A3C03401E.coredevice.local"
+          ],
+          "transportType" : "wired",
+          "tunnelIPAddress" : "fdf1:23c4:cd56::1",
+          "tunnelState" : "connected",
+          "tunnelTransportProtocol" : "tcp"
+        },
+        "deviceProperties" : {
+          "bootedFromSnapshot" : false,
+          "bootedSnapshotName" : "",
+          "bootState" : "booted",
+          "ddiServicesAvailable" : true,
+          "developerModeStatus" : "enabled",
+          "hasInternalOSBuild" : false,
+          "name" : "iPhone SE",
+          "osBuildUpdate" : "23C64",
+          "osVersionNumber" : "17.3",
+          "rootFileSystemIsWritable" : false,
+          "screenViewingURL" : "coredevice-devices:/viewDeviceByUUID?uuid=123456BB5-AEDE-7A22-B890-1234567890DD"
+        },
+        "hardwareProperties" : {
+          "cpuType" : {
+            "name" : "arm64e",
+            "subType" : 2,
+            "type" : 16777228
+          },
+          "deviceType" : "iPhone",
+          "ecid" : 12345678903408542,
+          "hardwareModel" : "J317AP",
+          "internalStorageCapacity" : 128000000000,
+          "marketingName" : "iPhone SE (3rd generation)",
+          "platform" : "iOS",
+          "productType" : "iPhone14,6",
+          "serialNumber" : "H8RT3QWJ1L",
+          "supportedCPUTypes" : [
+            {
+              "name" : "arm64e",
+              "subType" : 2,
+              "type" : 16777228
+            },
+            {
+              "name" : "arm64",
+              "subType" : 0,
+              "type" : 16777228
+            }
+          ],
+          "supportedDeviceFamilies" : [
+            1,
+            2
+          ],
+          "thinningProductType" : "iPhone14,6-A",
+          "udid" : "00001234-0001234A3C03401E"
+        },
+        "identifier" : "123456BB5-AEDE-7A22-B890-1234567890DD",
+        "visibilityClass" : "default"
+      },
+      {
+        "capabilities" : [
+          {
+            "featureIdentifier" : "com.apple.coredevice.feature.launchapplication",
+            "name" : "Launch Application"
+          }
+        ],
+        "connectionProperties" : {
+          "authenticationType" : "manualPairing",
+          "isMobileDeviceOnly" : true,
+          "lastConnectionDate" : "2026-12-13T18:42:11.504Z",
+          "localHostnames" : [
+            "ipad-air.coredevice.local"
+          ],
+          "pairingState" : "paired",
+          "potentialHostnames" : [
+            "00009876-000A1B2C3D04E5F6.coredevice.local"
+          ],
+          "transportType" : "localNetwork",
+          "tunnelIPAddress" : "fdf1:23c4:cd56::2",
+          "tunnelState" : "connected",
+          "tunnelTransportProtocol" : "quic"
+        },
+        "deviceProperties" : {
+          "bootedFromSnapshot" : false,
+          "bootedSnapshotName" : "",
+          "bootState" : "booted",
+          "ddiServicesAvailable" : true,
+          "developerModeStatus" : "enabled",
+          "hasInternalOSBuild" : false,
+          "name" : "iPad Air",
+          "osBuildUpdate" : "22G84",
+          "osVersionNumber" : "18.0",
+          "rootFileSystemIsWritable" : false,
+          "screenViewingURL" : "coredevice-devices:/viewDeviceByUUID?uuid=AABBCCDD-0011-2233-4455-66778899AABB"
+        },
+        "hardwareProperties" : {
+          "cpuType" : {
+            "name" : "arm64e",
+            "subType" : 2,
+            "type" : 16777228
+          },
+          "deviceType" : "iPad",
+          "ecid" : 22334455667788,
+          "hardwareModel" : "J207AP",
+          "internalStorageCapacity" : 256000000000,
+          "marketingName" : "iPad Air (5th generation)",
+          "platform" : "iOS",
+          "productType" : "iPad13,16",
+          "serialNumber" : "K2LMNPQR4T",
+          "supportedCPUTypes" : [
+            {
+              "name" : "arm64e",
+              "subType" : 2,
+              "type" : 16777228
+            }
+          ],
+          "supportedDeviceFamilies" : [
+            1,
+            2
+          ],
+          "thinningProductType" : "iPad13,16-A",
+          "udid" : "00009876-000A1B2C3D04E5F6"
+        },
+        "identifier" : "AABBCCDD-0011-2233-4455-66778899AABB",
+        "visibilityClass" : "default"
+      }
+    ]
+  }
+}
