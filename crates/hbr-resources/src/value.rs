@@ -43,8 +43,12 @@ impl PlistValue {
         }
         let whole = seconds.trunc();
         // The whole part is an exact double in the date range; the textual
-        // round-trip converts it without a narrowing cast (pedantic).
-        let unix: i64 = format!("{whole:.0}").parse().ok()?;
+        // round-trip converts it without a narrowing cast (pedantic). The
+        // stored value counts from the Apple epoch, so the render adds the
+        // epoch offset back (the parse subtracts it; HM-81 surfaced the
+        // one-sided round-trip this line fixes).
+        let since: i64 = format!("{whole:.0}").parse().ok()?;
+        let unix: i64 = since + APPLE_EPOCH_UNIX;
         let days = unix.div_euclid(86_400);
         let secs = unix.rem_euclid(86_400);
         let (year, month, day) = civil_from_days(days);
@@ -139,8 +143,10 @@ pub fn parse_apple_date(text: &str) -> Option<f64> {
     let mut rest = text.get(19..)?;
     if !matches!(rest.as_bytes().first(), Some(b'Z' | b'z')) {
         // Optional fractional second (at most 9 digits), then the
-        // mandatory `Z`.
-        let (frac_text, after) = rest.split_once('.')?;
+        // mandatory `Z`. `rest` starts AT the dot (the whole-second form
+        // was consumed by index 19); the fraction runs to the `Z`.
+        let after_dot = rest.get(1..)?;
+        let (frac_text, after) = after_dot.split_once('Z')?;
         let exponent = u32::try_from(frac_text.len())
             .ok()
             .filter(|len| (1..=9).contains(len))?;
@@ -153,9 +159,6 @@ pub fn parse_apple_date(text: &str) -> Option<f64> {
         let scale = 10u64.checked_pow(exponent)?;
         fraction = f64::from(u32::try_from(scaled).ok()?) / f64::from(u32::try_from(scale).ok()?);
         rest = after;
-        if !matches!(rest.as_bytes().first(), Some(b'Z' | b'z')) {
-            return None;
-        }
     }
     if rest.len() > 1 {
         return None;
