@@ -40,24 +40,27 @@ impl EventSink for Capture {
 /// seed, yielding 128 secret-shaped values with varied byte patterns
 /// (printable, punctuated, high-bit) — the "property" input space.
 fn corpus() -> Vec<String> {
-    let mut state: u64 = 0x2B992DDFA232; // fixed seed: the run is reproducible
+    let mut state: u64 = 0x2B99_2DDF_A232; // fixed seed: the run is reproducible
     let mut next = move |bound: u64| {
         state = state
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         (state >> 33) % bound
     };
+    // Every bound below is a `u8` alphabet size, so the sampled value is
+    // representable — `try_from` cannot fail, but the cast stays checked.
+    let small = |value: u64| u8::try_from(value).expect("the alphabet bound fits a byte");
     (0..128)
         .map(|_| {
-            let length = 8 + next(24) as usize;
+            let length = 8 + usize::try_from(next(24)).expect("the length sample fits a usize");
             let bytes: Vec<u8> = (0..length)
                 .map(|_| {
                     let pick = next(4);
                     match pick {
-                        0 => b'a' + next(26) as u8,
-                        1 => b'A' + next(26) as u8,
-                        2 => b'0' + next(10) as u8,
-                        _ => b'!' + next(64) as u8,
+                        0 => b'a' + small(next(26)),
+                        1 => b'A' + small(next(26)),
+                        2 => b'0' + small(next(10)),
+                        _ => b'!' + small(next(64)),
                     }
                 })
                 .collect();
