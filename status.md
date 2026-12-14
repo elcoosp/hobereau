@@ -1,3 +1,85 @@
+# STATUS.md — hobereau handoff (session of 2026-12-14, seventieth session)
+
+> Session seventy summary: **two rows shipped whole — HM-87 (slices a/b/c,
+> `todo` → `done`) and HM-88 (slices a/b/c, `todo` → `done`), gates-green
+> pre-handoff. HM-87 is the App Store Connect and TestFlight upload: slice
+> a is spike S4 (ADR-0027 `docs/adr/0027-s4-appstore-connect-upload-path.md`
+> — go on the ASC REST API backend, the documented reservation → parts →
+> commit → verify protocol with the verbatim `uploadOperations`/
+> `assetDeliveryState`/`uploaded`/`sourceFileChecksum` shapes read from
+> Apple's own documentation JSON this session; the `iTMSTransporter`
+> delegation stays the trait's fallback; recorded fixtures under
+> `fixtures/asc/` with `provenance.md`), slice b is the upload flow
+> (`crates/hbr-dist/src/upload.rs`: the `UploadBackend` trait
+> {`AscUploadBackend`, `TransporterBackend`} — the ASC backend rides the
+> HM-81 `AscAuth`/`AscTransport` seam for the JWT calls and the new
+> `ChunkTransport` seam for the unauthenticated presigned PUTs, the
+> `ChunkJournal` recording exactly the completed chunk indexes so the
+> resume re-sends only the missing ones (A2), the commit PATCH with
+> `uploaded: true` + the whole-file MD-5 (`source_file_checksum` via the
+> new `md-5` dep), `parse_upload_files` refusing undocumented delivery
+> states (`HBR-1525`), `processing_diagnostics` mapping every `errors[]`
+> entry to its own `HBR-1524` with the ASC code preserved verbatim (A3),
+> the transporter planned argv through the sanctioned `hbr-exec`
+> `ToolDriver` seam (`HBR-1527`) — plus `src/upload_replay.rs` serving
+> both seams with the injectable first-PUT-500 failure), slice c is the
+> TestFlight planner (`src/testflight.rs`: `TestFlightClient` —
+> `plan_assign_groups` diffing the target groups against the current
+> linkages so a second run plans zero writes (A4), `whats_new` over the
+> `betaBuildLocalizations` `whatsNew` attribute, `export_compliance` over
+> the build's `usesNonExemptEncryption`; every write dry-run by default
+> refusing `HBR-1503` with byte-identical previews — A1). HM-88 is the
+> simulator orchestration and run: the new `hbr-device` crate (workspace
+> member) — the device-list reader and the deterministic resolver
+> (`src/devices.rs`: `parse_device_list`, `resolve_destination` — id
+> direct, else name against the highest runtime with the stable
+> lowest-UDID tie-break, boots only if the resolution says so — A1), the
+> simctl verb runner (`src/simctl.rs`: `SimctlRunner` over the sanctioned
+> `hbr-exec` `ToolDriver` seam — 13 verbs with the documented argv, the
+> `SIMCTL_CHILD_` env riding the request env exactly, plus the `&T`
+> shared-reference `ToolDriver` adapter in hbr-exec), the `os_log` JSON
+> reader (`src/logstream.rs`: `parse_log_line`/`parse_log_stream` — typed
+> levels, undocumented messageTypes refusing `HBR-1606`, the
+> deterministic `events_ndjson` golden — A2), the run flow (`src/run.rs`:
+> `RunFlow::run` resolve → boot-if-needed → install → console launch →
+> parse → terminate-on-interrupt exactly once (A3), `run_parallel` —
+> clone per lane, unconditional `simctl delete` cleanup riding the exit
+> path even on a faulted lane — A4), and the scripted fake (`src/fake.rs`:
+> `FakeSimctl` — real boot transitions, per-verb fault injection, the
+> argv/deleted/cloned journals). Pinned by `tests/hm87_pins.rs` 9/9 and
+> `tests/hm88_pins.rs` 5/5 (+ the `hm88_events.ndjson` golden) +
+> `examples/upload_replay.rs` and `examples/sim_run_fake.rs` (both run
+> end to end on Linux). Registry: HBR-1523..1528 appended to hbr-dist's
+> block, the new hbr-device block HBR-1601..1610, codegen at 377
+> constants. No Phase-0 flips needed (the session-65 sweep holds; HM-74
+> re-checked blocked-external — spike S3 needs macOS `assetutil` dumps).
+> Deps re-verified in code: HM-83 (`archive.rs::ArchiveSpec`/
+> `archive_layout`), HM-81 (`auth.rs::AscAuth`, `client.rs::WriteMode`/
+> `AscClient`), HM-79 (`hbr-model/src/secret.rs::Secret`), HM-84
+> (`preflight.rs::preflight`/`PreflightReport`), HM-67
+> (`hbr-model/src/platform.rs::Destination::from_spec`), HM-55
+> (`hbr-model/src/scheme.rs::DestinationSpec` — the open half is the T3
+> corpus lane, hardware-only); spot-checks HM-63 (`hbr-cas/src/pack.rs:120
+> PackStore`), HM-72 (`hbr-resources/src/catalog.rs` +
+> `compile_strings`/`compile_stringsdict`). hbr-dist gains `md-5 =
+> "0.10"` (new lock entry, MIT OR Apache-2.0, `digest`-only — the wire
+> protocol's commit checksum, not a security primitive; ADR-0027 +
+> Cargo.toml comment + PR body). Fixtures: `fixtures/asc/` (8 JSON +
+> provenance) and `fixtures/device/` (devices JSON, os_log JSONL,
+> provenance — shapes from the real tools' output, synthetic values, the
+> T4 canary as the drift mechanism). Environment: toolchain 1.99.1 +
+> rustfmt/clippy, MSRV 1.90, cargo-deny and ship installed in-session
+> (fresh sandbox); the rootfs filled twice during gate runs (the
+> session-68/69 playbook: `cargo clean`, re-run from clean with
+> debuginfo off). Not-run: the real HTTPS edges (ASC JWT calls,
+> presigned chunk PUTs), the real `iTMSTransporter`/`simctl` spawns and
+> the interactive log stream — the T3/T4 lane needs credentials/macOS;
+> the `BuildUploadState` enum values stay documentation-stubbed, the
+> parser refuses undocumented strings and the recorded-vs-documented
+> canary updates the mapping. Next session: HM-89+ (the next todo rows
+> — check depends_on against the done-in-code seams first), plus
+> HM-85/86's macOS T3 lanes and the HM-74 spike when hardware allows.**
+
 # STATUS.md — hobereau handoff (session of 2026-12-14, sixty-ninth session)
 
 > Session sixty-nine summary: **HM-86 slices a/b/c shipped, `status: todo`
