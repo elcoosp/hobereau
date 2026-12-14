@@ -18,37 +18,16 @@
 use std::path::Path;
 
 use crate::error::{DistError, DistResult};
+use crate::zip::{CENTRAL_SIG, EOCD_SIG, ZipEntry, render_zip};
 
-/// The local file header signature.
-const LOCAL_SIG: u32 = 0x0403_4b50;
-/// The central directory header signature.
-const CENTRAL_SIG: u32 = 0x0201_4b50;
-/// The end-of-central-directory signature.
-const EOCD_SIG: u32 = 0x0605_4b50;
-/// The fixed DOS timestamp of every entry: 1980-01-01 00:00:00 (the DOS
-/// epoch floor; the C.3 rule — no wall clock inside deterministic
-/// artifacts).
-const DOS_TIME: u16 = 0;
-const DOS_DATE: u16 = 0x0021;
 /// The fixed Unix modes the entries carry (never metadata-derived, so
 /// two roots with different umasks still yield identical bytes): the
-/// upper word is the file-type bits, the lower the permissions.
+/// upper word is the file-type bits, the lower the permissions. This
+/// is the IPA producer's own pin — the general HM-86 zip writer
+/// preserves the tree's real modes instead.
 const MODE_DIR: u32 = 0o40755;
 const MODE_FILE: u32 = 0o100_644;
 const MODE_SYMLINK: u32 = 0o120_777;
-/// The `version made by` field: the upper byte names Unix (3), the
-/// lower the spec version 2.0 (20).
-const VERSION_MADE_BY: u16 = (3 << 8) | 0o24;
-/// The `version needed to extract` field: 2.0 (directories, symlinks).
-const VERSION_NEEDED: u16 = 20;
-
-/// One zip entry: the archive-relative name, the payload bytes, the
-/// fixed external attributes.
-struct ZipEntry {
-    name: String,
-    data: Vec<u8>,
-    mode: u32,
-}
 
 /// The layout the producer wrote: the sorted zip entry names (the
 /// deterministic order A3 pins).
@@ -60,18 +39,11 @@ pub struct IpaLayout {
 
 /// The CRC-32 (IEEE 802.3 reflected, polynomial `0xEDB88320`) of the
 /// payload bytes — the checksum the zip headers carry. Public for the
-/// tooling that reads the container back.
+/// tooling that reads the container back; the primitive lives with the
+/// container engine in [`crate::zip`].
 #[must_use]
 pub fn ipa_crc32(bytes: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &byte in bytes {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
-        }
-    }
-    !crc
+    crate::zip::crc32(bytes)
 }
 
 /// Writes the deterministic IPA zip of `app_dir` to `ipa_path`: every
@@ -149,72 +121,6 @@ pub fn write_ipa(ipa_path: &Path, app_dir: &Path) -> DistResult<IpaLayout> {
     Ok(IpaLayout {
         entries: entries.into_iter().map(|entry| entry.name).collect(),
     })
-}
-
-/// Renders the zip container: local headers + payloads, the central
-/// directory, the EOCD. Store method, no data descriptors (the CRC and
-/// sizes sit in every header, known before rendering).
-fn render_zip(entries: &[ZipEntry]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut directory = Vec::new();
-    let mut offset = 0u32;
-    for entry in entries {
-        let crc = ipa_crc32(&entry.data);
-        let size = u32::try_from(entry.data.len()).unwrap_or(u32::MAX);
-        let name = entry.name.as_bytes();
-        let local_at = offset;
-        // The local file header (30 bytes + name): no general-purpose
-        // flag bits, no extra field, no data descriptor.
-        out.extend_from_slice(&LOCAL_SIG.to_le_bytes());
-        out.extend_from_slice(&VERSION_NEEDED.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes()); // store method
-        out.extend_from_slice(&DOS_TIME.to_le_bytes());
-        out.extend_from_slice(&DOS_DATE.to_le_bytes());
-        out.extend_from_slice(&crc.to_le_bytes());
-        out.extend_from_slice(&size.to_le_bytes());
-        out.extend_from_slice(&size.to_le_bytes());
-        out.extend_from_slice(&u16::try_from(name.len()).unwrap_or(u16::MAX).to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(name);
-        out.extend_from_slice(&entry.data);
-        let name_len = u32::try_from(name.len()).unwrap_or(u32::MAX);
-        offset = offset.saturating_add(30 + name_len + size);
-
-        // The central directory header (46 bytes + name).
-        directory.extend_from_slice(&CENTRAL_SIG.to_le_bytes());
-        directory.extend_from_slice(&VERSION_MADE_BY.to_le_bytes());
-        directory.extend_from_slice(&VERSION_NEEDED.to_le_bytes());
-        directory.extend_from_slice(&0u16.to_le_bytes());
-        directory.extend_from_slice(&0u16.to_le_bytes()); // store method
-        directory.extend_from_slice(&DOS_TIME.to_le_bytes());
-        directory.extend_from_slice(&DOS_DATE.to_le_bytes());
-        directory.extend_from_slice(&crc.to_le_bytes());
-        directory.extend_from_slice(&size.to_le_bytes());
-        directory.extend_from_slice(&size.to_le_bytes());
-        directory.extend_from_slice(&u16::try_from(name.len()).unwrap_or(u16::MAX).to_le_bytes());
-        directory.extend_from_slice(&0u16.to_le_bytes()); // extra
-        directory.extend_from_slice(&0u16.to_le_bytes()); // comment
-        directory.extend_from_slice(&0u16.to_le_bytes()); // disk start
-        directory.extend_from_slice(&0u16.to_le_bytes()); // internal attrs
-        directory.extend_from_slice(&(entry.mode << 0x10).to_le_bytes());
-        directory.extend_from_slice(&local_at.to_le_bytes());
-        directory.extend_from_slice(name);
-    }
-    let directory_offset = offset;
-    let directory_size = u32::try_from(directory.len()).unwrap_or(u32::MAX);
-    out.extend_from_slice(&directory);
-    let count = u16::try_from(entries.len()).unwrap_or(u16::MAX);
-    // The EOCD (22 bytes, no comment).
-    out.extend_from_slice(&EOCD_SIG.to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes()); // this disk
-    out.extend_from_slice(&0u16.to_le_bytes()); // cd disk
-    out.extend_from_slice(&count.to_le_bytes());
-    out.extend_from_slice(&count.to_le_bytes());
-    out.extend_from_slice(&directory_size.to_le_bytes());
-    out.extend_from_slice(&directory_offset.to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes()); // comment length
-    out
 }
 
 /// Reads a stored-method IPA container: every file entry's name and
@@ -324,7 +230,9 @@ pub fn read_ipa(path: &Path) -> DistResult<Vec<(String, Vec<u8>)>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DOS_DATE, DOS_TIME, VERSION_MADE_BY, VERSION_NEEDED, ipa_crc32, render_zip};
+    use super::ipa_crc32;
+    use super::{MODE_FILE, ZipEntry};
+    use crate::zip::{DOS_DATE, DOS_TIME, VERSION_MADE_BY, VERSION_NEEDED, render_zip};
 
     #[test]
     fn the_crc32_matches_the_reference_vectors() {
@@ -335,10 +243,10 @@ mod tests {
 
     #[test]
     fn the_container_headers_carry_the_fixed_fields() {
-        let entries = vec![super::ZipEntry {
+        let entries = vec![ZipEntry {
             name: "Payload/App.app/x.txt".to_owned(),
             data: b"carrot\n".to_vec(),
-            mode: super::MODE_FILE,
+            mode: MODE_FILE,
         }];
         let bytes = render_zip(&entries);
         // The local header's fixed fields (the ZIP local layout: sig,
