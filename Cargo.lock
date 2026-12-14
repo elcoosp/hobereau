@@ -926,6 +926,7 @@ name = "hbr-dist"
 version = "0.1.0"
 dependencies = [
  "hbr-diag",
+ "hbr-exec",
  "hbr-fs",
  "hbr-model",
  "hbr-resources",
