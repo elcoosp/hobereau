@@ -1,3 +1,59 @@
+# STATUS.md — hobereau handoff (session of 2026-12-14, sixty-sixth session)
+
+> Session sixty-six summary: **three rows touched, gates-green pre-handoff —
+> HM-81 slice d shipped and `status: partial` → `done` (C.4): the App Store
+> Connect client foundation is the new `hbr-dist` workspace crate — the ES256
+> JWT auth (`crates/hbr-dist/src/auth.rs`, RFC 6979 deterministic signatures,
+> the key in `hbr_model::Secret<KeyMaterial>` zeroize-on-drop), the sans-IO
+> request builder (`src/client.rs`, `AscClient`/`WriteMode`/`WriteOp`; writes
+> refuse `HBR-1503` in the default dry-run posture, `plan_write` previews
+> byte-identically, `AllowWrites` is the `--allow-writes` posture), the
+> transport seam (`src/transport.rs`, `AscTransport` + the JSON:API reader)
+> and the in-crate base64url codec — pinned by `tests/hm81_asc_pins.rs` 6/6
+> (determinism, the ES256 signature verified against the key's own public
+> half, the golden token) + `examples/asc_dry_run.rs`. HM-82 `status: todo` →
+> `partial` (C.7): the deep-signing pass in `crates/hbr-sign/src/deep.rs` —
+> discovery (no phantom components through the symlink web), the
+> dependencies-first order (A1), the framework/dylib/app seals, the
+> content-digest + identity cache whose keys cover nested sealed outputs so
+> only the owning chain invalidates, and the journal proof riding
+> `hbr-events` (`tests/hm82_pins.rs` 7/7: A1 order, A3 journal + idempotence,
+> the A2 rendering half, the embedded-profile copy; `examples/sign_bundle.rs`
+> shows 4 seals → mutation → exactly {framework, app}); the open pins are A2's
+> codesign-parity oracle half and A4 — both the macOS T3 lane. HM-83
+> `status: todo` → `partial` (C.4): slices a-b — the xcarchive producer
+> (`crates/hbr-dist/src/archive.rs`, the documented layout + Info.plist +
+> dSYMs, the fixed-clock `iso8601` civil conversion, the byte-faithful
+> `hbr-fs` copy) and the exportOptions reader (`src/export_options.rs`, the
+> five documented methods, unknown keys warn by name — A4); pinned by
+> `tests/hm83_pins.rs` 3/3 + golden + `examples/archive_ipa.rs`; A2 (the
+> method/profile export flow through the HM-81 matcher) and A3 (the
+> deterministic IPA zip) are slice c, next session. Registry: block
+> HBR-1501..1599 allocated to hbr-dist, entries 1501..1505, codegen at 344
+> constants. The session-65 partials needed no Phase-0 flips. One
+> environment incident: the sandbox disk filled during the first full-gate
+> run (the target/ tree hit 7.9 GiB) — `cargo clean` recovered it and the
+> gates were re-run from a clean tree.**
+> Landed: `crates/hbr-dist/` (Cargo.toml, lib.rs wiring, error.rs
+> `DistError::diagnostic` over 1501..1505, base64url.rs, auth.rs, client.rs,
+> transport.rs, archive.rs, export_options.rs, examples/asc_dry_run.rs +
+> archive_ipa.rs, tests/hm81_asc_pins.rs + hm83_pins.rs + common/mod.rs +
+> goldens/hm81_asc_jwt.txt + hm83_archive_info.plist), `crates/hbr-sign/`
+> (deep.rs, lib.rs wiring, reseal.rs `plist_string` widened to `pub(crate)`,
+> Cargo.toml +blake3/+hbr-events — both already workspace-approved and in the
+> lock, examples/sign_bundle.rs, tests/hm82_pins.rs +
+> goldens/hm82_deep_code_resources.xml), workspace Cargo.toml (the hbr-dist
+> member) + Cargo.lock, registry.toml + codes.rs. Drift: HM-82's `reseal` is
+> Contents-layout-specific so the framework seal got a layout-aware path
+> (`deep.rs::reseal_framework`) instead of widening `reseal`; HM-82 A2's
+> codesign-match half and HM-83 A1's oracle fixtures have no in-repo
+> recordings (fixtures/ carries none) — the T2 halves pin determinism +
+> goldens, the parity pins stay the macOS lane; the A4 warning order follows
+> the plist reader's sorted-key order (BTreeMap), not strict document order.
+> Next session: HM-83 slice c (A2 the method/profile export flow through the
+> HM-81 matcher, A3 the deterministic IPA zip), then HM-84 (preflight
+> validation) once HM-83 closes.
+
 # STATUS.md — hobereau handoff (session of 2026-12-14, sixty-fifth session)
 
 > Session sixty-five summary: **HM-81 slices a/b/c landed and GREEN —
