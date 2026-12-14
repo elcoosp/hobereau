@@ -1615,6 +1615,35 @@ pub const SIGN_PROFILE_PAYLOAD_INVALID: u16 = 1416;
 pub const SIGN_PROFILE_PAYLOAD_INVALID_MESSAGE: &str =
     "provisioning profile payload is invalid: {detail}";
 
+/// `HBR-1501` message template.
+pub const DIST_ASC_KEY_UNREADABLE: u16 = 1501;
+/// The message template of `HBR-1501` from the registry.
+pub const DIST_ASC_KEY_UNREADABLE_MESSAGE: &str =
+    "the App Store Connect API key is unreadable: {detail}";
+
+/// `HBR-1502` message template.
+pub const DIST_ASC_JWT_SIGN_FAILED: u16 = 1502;
+/// The message template of `HBR-1502` from the registry.
+pub const DIST_ASC_JWT_SIGN_FAILED_MESSAGE: &str = "the ES256 token signature failed: {detail}";
+
+/// `HBR-1503` message template.
+pub const DIST_ASC_WRITES_BLOCKED: u16 = 1503;
+/// The message template of `HBR-1503` from the registry.
+pub const DIST_ASC_WRITES_BLOCKED_MESSAGE: &str =
+    "a write operation was refused because writes are not allowed: {op}";
+
+/// `HBR-1504` message template.
+pub const DIST_ASC_REQUEST_INVALID: u16 = 1504;
+/// The message template of `HBR-1504` from the registry.
+pub const DIST_ASC_REQUEST_INVALID_MESSAGE: &str =
+    "the App Store Connect request is invalid: {detail}";
+
+/// `HBR-1505` message template.
+pub const DIST_ASC_RESPONSE_INVALID: u16 = 1505;
+/// The message template of `HBR-1505` from the registry.
+pub const DIST_ASC_RESPONSE_INVALID_MESSAGE: &str =
+    "the App Store Connect response does not parse: {detail}";
+
 /// `HBR-1801` message template.
 pub const DAEMON_DAEMON_PROTOCOL_MISMATCH: u16 = 1801;
 /// The message template of `HBR-1801` from the registry.
