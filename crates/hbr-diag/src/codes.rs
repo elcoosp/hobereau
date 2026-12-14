@@ -1598,6 +1598,23 @@ pub const SIGN_ENTITLEMENTS_INVALID: u16 = 1413;
 /// The message template of `HBR-1413` from the registry.
 pub const SIGN_ENTITLEMENTS_INVALID_MESSAGE: &str = "the entitlements payload is invalid: {detail}";
 
+/// `HBR-1414` message template.
+pub const SIGN_PROFILE_UNREADABLE: u16 = 1414;
+/// The message template of `HBR-1414` from the registry.
+pub const SIGN_PROFILE_UNREADABLE_MESSAGE: &str = "provisioning profile is unreadable: {detail}";
+
+/// `HBR-1415` message template.
+pub const SIGN_PROFILE_CMS_INVALID: u16 = 1415;
+/// The message template of `HBR-1415` from the registry.
+pub const SIGN_PROFILE_CMS_INVALID_MESSAGE: &str =
+    "provisioning profile signature is invalid: {detail}";
+
+/// `HBR-1416` message template.
+pub const SIGN_PROFILE_PAYLOAD_INVALID: u16 = 1416;
+/// The message template of `HBR-1416` from the registry.
+pub const SIGN_PROFILE_PAYLOAD_INVALID_MESSAGE: &str =
+    "provisioning profile payload is invalid: {detail}";
+
 /// `HBR-1801` message template.
 pub const DAEMON_DAEMON_PROTOCOL_MISMATCH: u16 = 1801;
 /// The message template of `HBR-1801` from the registry.
