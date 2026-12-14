@@ -1661,6 +1661,33 @@ pub const DIST_IPA_CONTAINER_UNREADABLE: u16 = 1508;
 /// The message template of `HBR-1508` from the registry.
 pub const DIST_IPA_CONTAINER_UNREADABLE_MESSAGE: &str = "the IPA container does not read: {detail}";
 
+/// `HBR-1509` message template.
+pub const DIST_NOTARY_RESPONSE_INVALID: u16 = 1509;
+/// The message template of `HBR-1509` from the registry.
+pub const DIST_NOTARY_RESPONSE_INVALID_MESSAGE: &str =
+    "the Notary API response does not parse: {detail}";
+
+/// `HBR-1510` message template.
+pub const DIST_NOTARY_LOG_ISSUE: u16 = 1510;
+/// The message template of `HBR-1510` from the registry.
+pub const DIST_NOTARY_LOG_ISSUE_MESSAGE: &str = "the notarization log reports an issue: {detail}";
+
+/// `HBR-1511` message template.
+pub const DIST_NOTARY_LOG_UNREADABLE: u16 = 1511;
+/// The message template of `HBR-1511` from the registry.
+pub const DIST_NOTARY_LOG_UNREADABLE_MESSAGE: &str = "the notarization log does not read: {detail}";
+
+/// `HBR-1512` message template.
+pub const DIST_STAPLER_UNAVAILABLE: u16 = 1512;
+/// The message template of `HBR-1512` from the registry.
+pub const DIST_STAPLER_UNAVAILABLE_MESSAGE: &str =
+    "the stapler delegation cannot run on this host: {detail}";
+
+/// `HBR-1513` message template.
+pub const DIST_STAPLER_FAILED: u16 = 1513;
+/// The message template of `HBR-1513` from the registry.
+pub const DIST_STAPLER_FAILED_MESSAGE: &str = "the stapler tool failed (exit {exit}): {detail}";
+
 /// `HBR-1801` message template.
 pub const DAEMON_DAEMON_PROTOCOL_MISMATCH: u16 = 1801;
 /// The message template of `HBR-1801` from the registry.
