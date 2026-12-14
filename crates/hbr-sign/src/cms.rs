@@ -149,6 +149,35 @@ pub fn emit_cms(
     emit_cms_with(identity, directory_digest, signing_time_unix, None)
 }
 
+/// Emits the CMS DER over ATTACHED content (the provisioning-profile
+/// wrapper, HM-81): the content bytes ride the `encapContentInfo`
+/// `eContent` OCTET STRING, the signed `messageDigest` attribute covers
+/// their SHA-256, and the identity's chain embeds in the `CertificateSet`.
+/// The detached form (the code-signature seal) carries no `eContent`; the
+/// profile form carries the plist — Apple's recorded profiles are the
+/// attached shape, so the codec round-trips it.
+///
+/// # Errors
+///
+/// [`SignError::CmsMalformed`] when any encoding step fails,
+/// [`SignError::CmsSignatureInvalid`] when the key rejects the signed
+/// attributes.
+pub fn emit_cms_attached(
+    identity: &CodeSignIdentity,
+    content: &[u8],
+    signing_time_unix: u64,
+) -> SignResult<Vec<u8>> {
+    use sha2::Digest as _;
+    let content_digest: [u8; 32] = Sha256::digest(content).into();
+    emit_cms_inner(
+        identity,
+        &content_digest,
+        signing_time_unix,
+        None,
+        Some(content),
+    )
+}
+
 /// Emits the CMS DER with an optional RFC 3161 timestamp token riding
 /// the `id-aa-timeStampToken` UNSIGNED attribute (HM-80 scope). Unsigned
 /// attributes never enter the signature (RFC 5652 §5.4): the token is
@@ -165,6 +194,26 @@ pub fn emit_cms_with(
     directory_digest: &[u8; 32],
     signing_time_unix: u64,
     timestamp_token: Option<&[u8]>,
+) -> SignResult<Vec<u8>> {
+    emit_cms_inner(
+        identity,
+        directory_digest,
+        signing_time_unix,
+        timestamp_token,
+        None,
+    )
+}
+
+/// The shared CMS builder behind the detached seal (`emit_cms_with`) and
+/// the attached profile wrapper (`emit_cms_attached`): one `SignerInfo`
+/// over the signed attributes, `SHA-256` as the digest algorithm, the
+/// identity chain embedded, and an optional attached `eContent`.
+fn emit_cms_inner(
+    identity: &CodeSignIdentity,
+    directory_digest: &[u8; 32],
+    signing_time_unix: u64,
+    timestamp_token: Option<&[u8]>,
+    attached_content: Option<&[u8]>,
 ) -> SignResult<Vec<u8>> {
     let malformed = |detail: String| SignError::CmsMalformed { detail };
     let leaf = identity.leaf();
@@ -238,7 +287,13 @@ pub fn emit_cms_with(
         digest_algorithms,
         encap_content_info: cms::signed_data::EncapsulatedContentInfo {
             econtent_type: ID_DATA_OID,
-            econtent: None,
+            econtent: attached_content
+                .map(|content| {
+                    Any::new(Tag::OctetString, content).map_err(|error| {
+                        malformed(format!("the attached content does not wrap: {error}"))
+                    })
+                })
+                .transpose()?,
         },
         certificates: Some(cms::signed_data::CertificateSet(certificates)),
         crls: None,
