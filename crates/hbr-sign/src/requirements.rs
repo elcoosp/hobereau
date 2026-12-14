@@ -458,6 +458,32 @@ impl RequirementExpression {
         };
         let opcode = raw & 0x00FF_FFFF;
         let rest = &bytes[4..];
+        Self::parse_opcode(opcode, rest, &invalid)
+    }
+
+    /// Parses the expression body carried after one decoded opcode (the
+    /// dispatch half split out of `parse` to stay under the pedantic line
+    /// budget; every arm keeps the exact refusal text of the merged form).
+    fn parse_opcode<'a>(
+        opcode: u32,
+        bytes: &'a [u8],
+        invalid: &dyn Fn(String) -> SignError,
+    ) -> SignResult<(Self, &'a [u8])> {
+        if opcode <= 11 {
+            return Self::parse_opcode_low(opcode, bytes, invalid);
+        }
+        Self::parse_opcode_high(opcode, bytes, invalid)
+    }
+
+    /// Parses opcodes 0..=11 of the requirement grammar (the first half of
+    /// the `parse_opcode` dispatch, from the false/true constants through
+    /// the certificate-field clause).
+    fn parse_opcode_low<'a>(
+        opcode: u32,
+        bytes: &'a [u8],
+        invalid: &dyn Fn(String) -> SignError,
+    ) -> SignResult<(Self, &'a [u8])> {
+        let rest = bytes;
         let (expression, rest) = match opcode {
             0 => (Self::False, rest),
             1 => (Self::True, rest),
@@ -529,6 +555,22 @@ impl RequirementExpression {
                     rest,
                 )
             }
+            _ => unreachable!("parse_opcode routes 0..=11 to this half"),
+        };
+        Ok((expression, rest))
+    }
+
+    /// Parses opcodes 12..=23 of the requirement grammar (the second half
+    /// of the `parse_opcode` dispatch, from the trusted-certificate clause
+    /// through the legacy Developer ID marker, plus the unknown-opcode
+    /// refusal).
+    fn parse_opcode_high<'a>(
+        opcode: u32,
+        bytes: &'a [u8],
+        invalid: &dyn Fn(String) -> SignError,
+    ) -> SignResult<(Self, &'a [u8])> {
+        let rest = bytes;
+        let (expression, rest) = match opcode {
             12 => {
                 let Some(slot_bytes) = rest.get(0..4) else {
                     return Err(invalid(
