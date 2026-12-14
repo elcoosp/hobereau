@@ -1,0 +1,73 @@
+# The preflight rules data file (HM-84): every rule carries an ID, a
+# severity, the evidence it names, its remediation and — for the
+# date-dependent rules — the effective-from date the `--as-of`
+# evaluation honors (A4). Apple policy changes land here in the annual
+# cycle (HM-128); the file is parsed at evaluation time, never
+# hard-coded into the engine.
+
+[[rule]]
+id = "required-info-plist-keys"
+severity = "error"
+title = "the required Info.plist keys are present"
+evidence = "the missing keys, named"
+remediation = "add the missing required keys (CFBundleIdentifier, CFBundleExecutable, CFBundleShortVersionString, CFBundleVersion, CFBundleName, CFBundlePackageType) to the app's Info.plist"
+kind = "required-info-plist-keys"
+
+[[rule]]
+id = "minimum-os-version"
+severity = "error"
+title = "the MinimumOSVersion meets the store floor"
+evidence = "the declared MinimumOSVersion and the floor, both named"
+remediation = "raise the app's MinimumOSVersion to the floor the data file carries (the floor rides the annual policy cycle, HM-128)"
+parameter = "12.0"
+effective_from = "2024-04-01"
+kind = "minimum-os-version"
+
+[[rule]]
+id = "icon-presence-and-alpha"
+severity = "error"
+title = "the declared icons exist and carry no alpha channel"
+evidence = "the missing icon file or the alpha-carrying icon, named"
+remediation = "ship every icon the Info.plist declares as a real file and render the iOS icons without an alpha channel"
+kind = "icon-presence-and-alpha"
+
+[[rule]]
+id = "usage-description-missing"
+severity = "warning"
+title = "the protected-API usage strings are declared"
+evidence = "the undeclared usage key and the binary marker that implies it, both named"
+remediation = "add the named usage-description key to the Info.plist, or drop the API the marker names from the linked code"
+kind = "usage-description"
+
+[[rule]]
+id = "required-reason-api-undeclared"
+severity = "error"
+title = "required-reason API use is declared in the privacy manifest"
+evidence = "the undeclared category and the matched symbol, both named"
+remediation = "declare the named NSPrivacyAccessedAPICategory (with its reasons) in the app's PrivacyInfo.xcprivacy, or drop the API from the linked code"
+effective_from = "2024-05-01"
+kind = "required-reason-api"
+
+[[rule]]
+id = "simulator-slice-in-device-framework"
+severity = "error"
+title = "device frameworks carry no simulator slices"
+evidence = "the framework, the slice and the platform, all named"
+remediation = "rebuild the framework for the device platforms only (strip the simulator slice from the fat image, or link the device build)"
+kind = "simulator-slice"
+
+[[rule]]
+id = "get-task-allow-debuggable"
+severity = "warning"
+title = "a store export is not a debuggable build"
+evidence = "the embedded profile's get-task-allow grant, named"
+remediation = "export with a profile whose get-task-allow is false (an App Store or ad-hoc distribution profile), not a development profile"
+kind = "get-task-allow"
+
+[[rule]]
+id = "aps-environment-grant"
+severity = "error"
+title = "push background modes carry the aps-environment grant"
+evidence = "the background mode and the missing grant, both named"
+remediation = "export with a profile whose entitlements grant aps-environment, or drop the remote-notification background mode from the Info.plist"
+kind = "aps-environment"
