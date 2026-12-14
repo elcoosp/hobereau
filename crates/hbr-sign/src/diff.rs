@@ -7,7 +7,7 @@
 //! call a diff "signature-only" when the code or special slots moved
 //! (that would hide a real content change).
 
-use der::{Decode as _, Encode as _};
+use der::Decode as _;
 
 use crate::blob::{
     CSSLOT_CODEDIRECTORY, CSSLOT_DER_ENTITLEMENTS, CSSLOT_ENTITLEMENTS, CSSLOT_REQUIREMENTS,
@@ -20,7 +20,7 @@ use crate::error::{SignError, SignResult};
 /// when the two seals differ only where an identity seal must.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignatureDiff {
-    /// Whether the CodeDirectory slots are byte-identical (the code
+    /// Whether the `CodeDirectory` slots are byte-identical (the code
     /// extent and the identity payloads).
     pub code_slots_equal: bool,
     /// Whether the special slots (requirements −2, entitlements −5, DER
@@ -140,7 +140,7 @@ impl SignatureDiff {
                         attribute
                             .values
                             .iter()
-                            .flat_map(|value| value.to_der())
+                            .flat_map(der::Encode::to_der)
                             .next()
                             .unwrap_or_default()
                     })
