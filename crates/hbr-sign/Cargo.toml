@@ -13,6 +13,12 @@ workspace = true
 
 [dependencies]
 aes = "0.8.4"
+# The deep-seal action keys hash BLAKE3 (the A.6 `hbr:v1:sign:<blake3-hex>`
+# contract half) and the journal rides the repo's own event journal
+# (HM-82 A3's journal proof): both are workspace-approved production deps
+# already used by hbr-cas / hbr-bundle / hbr-daemon.
+blake3 = { workspace = true }
+hbr-events = { path = "../hbr-events" }
 cbc = { version = "0.1.2", features = ["alloc"] }
 cms = "0.2.3"
 der = { version = "0.7.10", features = ["oid", "time"] }
