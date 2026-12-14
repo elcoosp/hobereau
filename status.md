@@ -1,3 +1,61 @@
+# STATUS.md — hobereau handoff (session of 2026-12-14, sixty-eighth session)
+
+> Session sixty-eight summary: **HM-85 slices a/b/c shipped, `status: todo`
+> → `partial` (C.7 — A4's T3/T4 halves stay the macOS lane) — the Notary API
+> client (`crates/hbr-dist/src/notary.rs`: `NotaryClient`/`NotaryRequest`/
+> `NotarySubmissionSpec`/`NotarySubmission`/`NotaryUploadCredentials`/
+> `NotaryStatusReport`/`NotaryServiceError`/`parse_submission_response`/
+> `parse_status_response`/`parse_log_url_response`/`parse_error_response`
+> over the documented `appstoreconnect.apple.com/notary/v2/submissions`
+> shapes — the field names (submissionName/sha256/notifications[].target;
+> awsAccessKeyId/awsSecretAccessKey/awsSessionToken/bucket/object;
+> createdDate/name/status ∈ In Progress|Accepted|Rejected|Invalid;
+> developerLogUrl) taken from Apple's notaryapi documentation pages this
+> session, provenance recorded in `fixtures/notary/provenance.md`), the
+> S3 upload credentials sealed in the HM-79 `Secret` (zeroize-on-drop,
+> no Debug — the response Debug prints `<sealed>`), the dry-run posture
+> riding HM-81's `WriteMode` (the submission is the write; `plan_submit`
+> previews byte-identically, default refuses `HBR-1503` — A3), the typed
+> status outcomes (A1) with undocumented strings refusing
+> `HBR-1509`, the recorded-fixture mock server (`src/notary_replay.rs`:
+> `NotaryReplayServer` — scripted fixtures in order + request journal,
+> the T2 "mock server" over the real `NotaryTransport` seam; the real
+> HTTPS edge stays the T3/T4 lane — the sandbox holds no credentials),
+> the notarization log reader (`src/notary_log.rs`:
+> `parse_notary_log`/`NotaryLog`/`NotaryIssue`/`NotaryIssueSeverity`/
+> `NotaryTicketEntry`/`issue_diagnostics` — every issue an invalid
+> notarization reports becomes its own `HBR-1510` diagnostic carrying
+> path/message/severity/doc-URL with the issue's own severity, bodies
+> outside the documented shape refuse `HBR-1511` — A2), and the stapler
+> delegation seam (`src/staple.rs`: `StaplerDelegate` driving
+> `xcrun stapler staple|validate` through the sanctioned `hbr-exec`
+> spawn seam — HM-07 A1; real on macOS, `HBR-1512` typed refusal on
+> hosts without the tool, the tool's own sysexits failures `HBR-1513`;
+> the validate verdict is an outcome, not an error — A4's T2 half; the
+> ticket-location spike and stapler-validate acceptance stay T3/T4,
+> `#[cfg(feature = "corpus")] + #[ignore]` like HM-82's lane). Pinned by
+> `tests/hm85_pins.rs` 11/11 (the full submit → poll → log-URL flow over
+> the fixtures, the typed-outcome table, the service-error parse, the
+> A3 posture, the submit-body/SHA-256 validation, the Secret contract,
+> the A2 per-issue diagnostics + refusals, the A4 delegation outcomes)
+> + `examples/notary_replay.rs` (dry-run refusal → submit → poll → log →
+> per-issue diagnostics, runnable on Linux). Registry: HBR-1509..1513
+> appended to hbr-dist's block, codegen at 352 constants. No Phase-0
+> flips needed (statuses already ratcheted; HM-74 re-checked
+> blocked-external; the partials HM-39/40/42/55/61/62/80/82 re-verified
+> T3-only by sessions 65/67). hbr-dist gains `hbr-exec` (path) as a
+> production dep — no reverse edge, graph acyclic. Environment: the
+> sandbox rootfs filled twice during the full-gate runs (target/ hit
+> 9.4 GiB; linker bus-errors) — recovered with `cargo clean`, the gates
+> re-run from clean with debuginfo off (the same checks, smaller
+> artifacts). Landed: the 18 files in the ship manifest (registry +
+> codes, hbr-dist Cargo + lock, 4 new src files, pin suite + golden,
+> example, 6 fixtures, milestone, status). Next session: HM-86
+> (notarization orchestration; its HM-82/HM-85 deps are done-in-code)
+> once HM-85's A4 stays hardware-open, or HM-87 if the CLI row orders
+> first — plus the recorded-oracle macOS lane for HM-80/82/83/85 when
+> hardware allows.**
+
 # STATUS.md — hobereau handoff (session of 2026-12-14, sixty-seventh session)
 
 > Session sixty-seven summary: **two rows closed, gates-green pre-handoff —
