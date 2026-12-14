@@ -16,6 +16,12 @@ mod codes {
     pub const ASC_REQUEST_INVALID: u16 = 1504;
     /// `HBR-1505`: the App Store Connect response does not parse.
     pub const ASC_RESPONSE_INVALID: u16 = 1505;
+    /// `HBR-1506`: the export found no matching provisioning profile.
+    pub const EXPORT_PROFILE_UNMATCHED: u16 = 1506;
+    /// `HBR-1507`: the preflight input is not a supported bundle.
+    pub const PREFLIGHT_INPUT_INVALID: u16 = 1507;
+    /// `HBR-1508`: the IPA container does not read.
+    pub const IPA_CONTAINER_UNREADABLE: u16 = 1508;
 }
 
 /// Errors raised by `hbr-dist` while building or sending App Store Connect
@@ -56,6 +62,30 @@ pub enum DistError {
         /// The parse failure text.
         detail: String,
     },
+    /// The export flow found no profile of the method's class that passes
+    /// the HM-81 matcher (A2: the failure carries the profile-matching
+    /// explanation — every refusing rule with its fix guidance).
+    #[error("the export found no matching provisioning profile: {explanation}")]
+    NoMatchingProfile {
+        /// The profile-matching explanation: the per-candidate refusals
+        /// (rule, detail, fix guidance) the HM-81 matcher reports.
+        explanation: String,
+    },
+    /// The preflight input is not an `.app`, `.xcarchive` or `.ipa`
+    /// bundle, or a bundle the rules need does not parse.
+    #[error("the preflight input is not a supported bundle: {detail}")]
+    PreflightInputInvalid {
+        /// The refusal detail text.
+        detail: String,
+    },
+    /// The IPA container does not parse as the stored-method ZIP the
+    /// exporter writes (short EOCD, bad signature, deflate entry, CRC
+    /// failure).
+    #[error("the IPA container does not read: {detail}")]
+    IpaContainerUnreadable {
+        /// The refusal detail text.
+        detail: String,
+    },
 }
 
 impl DistError {
@@ -64,7 +94,9 @@ impl DistError {
     /// Codes (append-only registry, `crates/hbr-diag/registry.toml`):
     /// `HBR-1501` unreadable key, `HBR-1502` token signature failure,
     /// `HBR-1503` writes blocked, `HBR-1504` invalid request, `HBR-1505`
-    /// unparseable response (HM-81 slice d).
+    /// unparseable response, `HBR-1506` no matching export profile,
+    /// `HBR-1507` unsupported preflight input, `HBR-1508` unreadable IPA
+    /// container (HM-81 slice d, HM-83 slice c, HM-84).
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation) = match self {
@@ -102,6 +134,30 @@ impl DistError {
                 "the response body must be the JSON:API envelope the ASC API documents \
                  (a data array of typed resources); verify the recorded fixture or the \
                  transport payload before extracting resources",
+            ),
+            DistError::NoMatchingProfile { explanation } => (
+                codes::EXPORT_PROFILE_UNMATCHED,
+                format!("the export found no matching provisioning profile: {explanation}"),
+                "match the export method against a profile of its class \
+                 (app-store-connect and developer-id take the device-less distribution \
+                 profiles, release-testing the device-bound ad-hoc ones, debugging the \
+                 development ones, enterprise the ProvisionsAllDevices ones) or pin one \
+                 with the provisioningProfiles map; the explanation names every refusing \
+                 rule with its fix",
+            ),
+            DistError::PreflightInputInvalid { detail } => (
+                codes::PREFLIGHT_INPUT_INVALID,
+                format!("the preflight input is not a supported bundle: {detail}"),
+                "point the preflight at an .app directory, an .xcarchive or the .ipa the \
+                 export writes; the input must be a complete bundle whose Info.plist, \
+                 binaries and privacy manifest read",
+            ),
+            DistError::IpaContainerUnreadable { detail } => (
+                codes::IPA_CONTAINER_UNREADABLE,
+                format!("the IPA container does not read: {detail}"),
+                "the preflight reads the stored (uncompressed) IPA containers hobereau \
+                 writes; export with hobereau or point the preflight at the .app or \
+                 .xcarchive tree",
             ),
         };
         Diagnostic::new(Code::new(code), message, remediation)
