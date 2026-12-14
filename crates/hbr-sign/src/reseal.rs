@@ -204,7 +204,7 @@ fn resource_entries(app_dir: &Path) -> SignResult<Vec<ResourceEntry>> {
 /// `<string>` element. The `Info.plist` is machine-written by the HM-11
 /// synthesis; hand-authored extra XML between the two tags is not a
 /// phase-2 shape and yields `None` (fail closed).
-fn plist_string(info_plist: &[u8], key: &str) -> Option<String> {
+pub(crate) fn plist_string(info_plist: &[u8], key: &str) -> Option<String> {
     let text = std::str::from_utf8(info_plist).ok()?;
     let marker = format!("<key>{key}</key>");
     let key_at = text.find(&marker)?;
