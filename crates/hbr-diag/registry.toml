@@ -2163,6 +2163,32 @@ crate = "hbr-dist"
 message = "the App Store Connect response does not parse: {detail}"
 remediation = "the response body must be the JSON:API envelope the ASC API documents (a data array of typed resources); verify the recorded fixture or the transport payload before extracting resources"
 
+# HM-83 slice c (hbr-dist export flow): the method/profile export selection
+# through the HM-81 matcher. Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-1506"
+name = "export_profile_unmatched"
+crate = "hbr-dist"
+message = "the export found no matching provisioning profile: {detail}"
+remediation = "match the export method against a profile of its class (app-store-connect and developer-id take the device-less distribution profiles, release-testing the device-bound ad-hoc ones, debugging the development ones, enterprise the ProvisionsAllDevices ones) or pin one with the provisioningProfiles map; the explanation names every refusing rule with its fix"
+
+# HM-84 (hbr-dist preflight): the local App Store rejection checks. The
+# findings are the report, not diagnostics; these codes cover the
+# engine's own refusals. Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-1507"
+name = "preflight_input_invalid"
+crate = "hbr-dist"
+message = "the preflight input is not a supported bundle: {detail}"
+remediation = "point the preflight at an .app directory, an .xcarchive or the .ipa the export writes; the input must be a complete bundle whose Info.plist, binaries and privacy manifest read"
+
+[[diag]]
+code = "HBR-1508"
+name = "ipa_container_unreadable"
+crate = "hbr-dist"
+message = "the IPA container does not read: {detail}"
+remediation = "the preflight reads the stored (uncompressed) IPA containers hobereau writes; export with hobereau or point the preflight at the .app or .xcarchive tree"
+
 # HM-56 (hbr-daemon): the resident process protocol and lifecycle. The
 # block starts the crate's HBR-18xx range (A.5: hbr-daemon <- diag, graph,
 # model, events). Append-only: nothing renumbered or reused.
