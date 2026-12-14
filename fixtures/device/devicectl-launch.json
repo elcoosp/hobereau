@@ -1,0 +1,13 @@
+{
+  "info" : {
+    "outcome" : "success",
+    "toolUUID" : "6C1D9F42-B8E3-4A57-8D26-E90F34A1C5B7",
+    "toolVersion" : "4.1.2083"
+  },
+  "result" : {
+    "process" : {
+      "executable" : "file:////private/var/containers/Bundle/Application/D12EFD3B-4567-890E-B1F2-23456DAA789A/Runner.app/Runner",
+      "processIdentifier" : 14306
+    }
+  }
+}
