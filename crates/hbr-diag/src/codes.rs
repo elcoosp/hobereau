@@ -1827,6 +1827,85 @@ pub const DEVICE_SIMCTL_UNAVAILABLE: u16 = 1610;
 pub const DEVICE_SIMCTL_UNAVAILABLE_MESSAGE: &str =
     "the simctl delegation cannot run on this host: {detail}";
 
+/// `HBR-1611` message template.
+pub const DEVICE_DEVICECTL_OUTPUT_UNREADABLE: u16 = 1611;
+/// The message template of `HBR-1611` from the registry.
+pub const DEVICE_DEVICECTL_OUTPUT_UNREADABLE_MESSAGE: &str =
+    "the devicectl output does not read: {detail}";
+
+/// `HBR-1612` message template.
+pub const DEVICE_DEVICECTL_FAILED: u16 = 1612;
+/// The message template of `HBR-1612` from the registry.
+pub const DEVICE_DEVICECTL_FAILED_MESSAGE: &str = "the devicectl verb failed: {detail}";
+
+/// `HBR-1613` message template.
+pub const DEVICE_DEVICECTL_UNAVAILABLE: u16 = 1613;
+/// The message template of `HBR-1613` from the registry.
+pub const DEVICE_DEVICECTL_UNAVAILABLE_MESSAGE: &str =
+    "the devicectl delegation cannot run on this host: {detail}";
+
+/// `HBR-1614` message template.
+pub const DEVICE_DEVICE_SELECTION_AMBIGUOUS: u16 = 1614;
+/// The message template of `HBR-1614` from the registry.
+pub const DEVICE_DEVICE_SELECTION_AMBIGUOUS_MESSAGE: &str =
+    "the device selection is ambiguous: {detail}";
+
+/// `HBR-1615` message template.
+pub const DEVICE_DEVICE_SELECTION_UNMATCHED: u16 = 1615;
+/// The message template of `HBR-1615` from the registry.
+pub const DEVICE_DEVICE_SELECTION_UNMATCHED_MESSAGE: &str =
+    "the device selection matches no device: {detail}";
+
+/// `HBR-1616` message template.
+pub const DEVICE_PROFILE_DEVICE_MISMATCH: u16 = 1616;
+/// The message template of `HBR-1616` from the registry.
+pub const DEVICE_PROFILE_DEVICE_MISMATCH_MESSAGE: &str =
+    "the profile does not provision the device: profile {profile} does not list device {device}";
+
+/// `HBR-1617` message template.
+pub const DEVICE_PROFILE_UNREADABLE: u16 = 1617;
+/// The message template of `HBR-1617` from the registry.
+pub const DEVICE_PROFILE_UNREADABLE_MESSAGE: &str =
+    "the provisioning profile does not read: {detail}";
+
+/// `HBR-1618` message template.
+pub const DEVICE_USBMUXD_LINK_FAILED: u16 = 1618;
+/// The message template of `HBR-1618` from the registry.
+pub const DEVICE_USBMUXD_LINK_FAILED_MESSAGE: &str = "the usbmuxd link failed: {detail}";
+
+/// `HBR-1619` message template.
+pub const DEVICE_INSTALL_PROXY_FAILED: u16 = 1619;
+/// The message template of `HBR-1619` from the registry.
+pub const DEVICE_INSTALL_PROXY_FAILED_MESSAGE: &str = "the device install failed: {detail}";
+
+/// `HBR-1620` message template.
+pub const DEVICE_STRIPPED_WITHOUT_DSYM: u16 = 1620;
+/// The message template of `HBR-1620` from the registry.
+pub const DEVICE_STRIPPED_WITHOUT_DSYM_MESSAGE: &str =
+    "the binary is stripped without a dSYM: {detail}";
+
+/// `HBR-1621` message template.
+pub const DEVICE_LLDB_DAP_UNAVAILABLE: u16 = 1621;
+/// The message template of `HBR-1621` from the registry.
+pub const DEVICE_LLDB_DAP_UNAVAILABLE_MESSAGE: &str =
+    "the lldb-dap delegation cannot run on this host: {detail}";
+
+/// `HBR-1622` message template.
+pub const DEVICE_DAP_FRAME_UNREADABLE: u16 = 1622;
+/// The message template of `HBR-1622` from the registry.
+pub const DEVICE_DAP_FRAME_UNREADABLE_MESSAGE: &str = "the DAP session does not read: {detail}";
+
+/// `HBR-1623` message template.
+pub const DEVICE_DAP_HANDSHAKE_INVALID: u16 = 1623;
+/// The message template of `HBR-1623` from the registry.
+pub const DEVICE_DAP_HANDSHAKE_INVALID_MESSAGE: &str = "the DAP handshake is invalid: {detail}";
+
+/// `HBR-1624` message template.
+pub const DEVICE_VSCODE_DOCUMENT_INVALID: u16 = 1624;
+/// The message template of `HBR-1624` from the registry.
+pub const DEVICE_VSCODE_DOCUMENT_INVALID_MESSAGE: &str =
+    "the VS Code document does not validate: {detail}";
+
 /// `HBR-1801` message template.
 pub const DAEMON_DAEMON_PROTOCOL_MISMATCH: u16 = 1801;
 /// The message template of `HBR-1801` from the registry.
