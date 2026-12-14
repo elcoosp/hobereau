@@ -32,6 +32,24 @@ pub(crate) mod codes {
     pub const STAPLER_UNAVAILABLE: u16 = 1512;
     /// `HBR-1513`: the stapler tool itself exited non-zero.
     pub const STAPLER_FAILED: u16 = 1513;
+    /// `HBR-1514`: the zip source tree is unreadable or the target unwritable.
+    pub const ZIP_SOURCE_INVALID: u16 = 1514;
+    /// `HBR-1515`: the zip container does not read.
+    pub const ZIP_CONTAINER_UNREADABLE: u16 = 1515;
+    /// `HBR-1516`: the pkg's payload tree or spec is invalid.
+    pub const PKG_SOURCE_INVALID: u16 = 1516;
+    /// `HBR-1517`: the pkg container does not read.
+    pub const PKG_CONTAINER_UNREADABLE: u16 = 1517;
+    /// `HBR-1518`: the pkg signature step failed.
+    pub const PKG_SIGNATURE_FAILED: u16 = 1518;
+    /// `HBR-1519`: the dmg source tree or digest record is unreadable.
+    pub const DMG_SOURCE_INVALID: u16 = 1519;
+    /// `HBR-1520`: the tree digest does not match the record.
+    pub const DMG_DIGEST_MISMATCH: u16 = 1520;
+    /// `HBR-1521`: the dmg delegation cannot run on this host.
+    pub const DMG_UNAVAILABLE: u16 = 1521;
+    /// `HBR-1522`: the hdiutil tool itself exited non-zero.
+    pub const DMG_FAILED: u16 = 1522;
 }
 
 /// Errors raised by `hbr-dist` while building or sending App Store Connect
@@ -128,6 +146,75 @@ pub enum DistError {
         /// The tool's captured diagnostics text.
         detail: String,
     },
+    /// The zip writer's source tree is unreadable (the walk failed, an
+    /// entry vanished mid-walk) or the target archive unwritable.
+    #[error("the zip source tree is unreadable or the target unwritable: {detail}")]
+    ZipSourceInvalid {
+        /// The refusal detail text.
+        detail: String,
+    },
+    /// The zip container does not parse as the stored-method zip the
+    /// writer produces (short EOCD, bad signature, deflate entry, CRC
+    /// failure).
+    #[error("the zip container does not read: {detail}")]
+    ZipContainerUnreadable {
+        /// The refusal detail text.
+        detail: String,
+    },
+    /// The flat .pkg's payload tree is unreadable or the spec/target
+    /// invalid (the walk failed, an entry vanished mid-build).
+    #[error("the pkg payload tree is unreadable or the spec invalid: {detail}")]
+    PkgSourceInvalid {
+        /// The refusal detail text.
+        detail: String,
+    },
+    /// The flat .pkg does not parse as the container the builder writes
+    /// (short xar header, bad magic, unparseable TOC, gzip/cpio/Bom
+    /// layer failures).
+    #[error("the pkg container does not read: {detail}")]
+    PkgContainerUnreadable {
+        /// The refusal detail text.
+        detail: String,
+    },
+    /// The flat .pkg's signature step failed (the CMS emission rejected
+    /// the identity, or the DER is past the signature reservation).
+    #[error("the pkg signature step failed: {detail}")]
+    PkgSignatureFailed {
+        /// The refusal detail text.
+        detail: String,
+    },
+    /// The dmg flow's source tree or digest record is unreadable (the
+    /// walk failed, the sidecar does not parse).
+    #[error("the dmg source tree or digest record is unreadable: {detail}")]
+    DmgSourceInvalid {
+        /// The refusal detail text.
+        detail: String,
+    },
+    /// The tree digest recomputed over the mounted image does not match
+    /// the record the creation wrote.
+    #[error("the tree digest does not match the record: recorded {recorded}, computed {computed}")]
+    DmgDigestMismatch {
+        /// The digest the record carries.
+        recorded: String,
+        /// The digest recomputed over the mounted tree.
+        computed: String,
+    },
+    /// The dmg delegation cannot run on this host: the spawn failed
+    /// (the macOS lane is the only host where `hdiutil` exists).
+    #[error("the dmg delegation cannot run on this host: {detail}")]
+    DmgUnavailable {
+        /// The spawn-failure detail text.
+        detail: String,
+    },
+    /// The hdiutil tool itself exited non-zero (the detail carries the
+    /// tool's own diagnostics).
+    #[error("the hdiutil tool failed (exit {exit}): {detail}")]
+    DmgFailed {
+        /// The tool's exit status.
+        exit: i32,
+        /// The tool's captured diagnostics text.
+        detail: String,
+    },
 }
 
 impl DistError {
@@ -141,10 +228,32 @@ impl DistError {
     /// container, `HBR-1509` unparseable Notary API response, `HBR-1510`
     /// a notarization-log issue (per issue), `HBR-1511` unreadable
     /// notarization log, `HBR-1512` stapler unavailable on this host,
-    /// `HBR-1513` the stapler tool failed (HM-81 slice d, HM-83 slice c,
-    /// HM-84, HM-85 slices a/b/c).
+    /// `HBR-1513` the stapler tool failed, `HBR-1514` the zip source
+    /// tree unreadable or target unwritable, `HBR-1515` the zip
+    /// container unreadable, `HBR-1516` the pkg payload tree or spec
+    /// invalid, `HBR-1517` the pkg container unreadable, `HBR-1518`
+    /// the pkg signature step failed, `HBR-1519` the dmg source or
+    /// record unreadable, `HBR-1520` the tree digest mismatch,
+    /// `HBR-1521` the dmg delegation unavailable on this host,
+    /// `HBR-1522` the hdiutil tool failed (HM-81 slice d, HM-83 slice
+    /// c, HM-84, HM-85 slices a/b/c, HM-86 slices a/b/c).
+    ///
+    /// # Panics
+    ///
+    /// Never for the variants this enum defines: both helper matches
+    /// carry a fallback arm, so the `expect` below is the exhaustive
+    /// coverage contract, not a reachable panic.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
+        self.client_diagnostic()
+            .or_else(|| self.packaging_diagnostic())
+            .expect("every DistError variant carries a registered code")
+    }
+
+    /// The diagnostics the ASC/notary/staple surface carries
+    /// (`HBR-1501`..`HBR-1513`).
+    #[must_use]
+    fn client_diagnostic(&self) -> Option<Diagnostic> {
         let (code, message, remediation) = match self {
             DistError::KeyUnreadable { detail } => (
                 codes::ASC_KEY_UNREADABLE,
@@ -237,8 +346,87 @@ impl DistError {
                  sysexits codes: 65 invalid ticket data, 66 missing or invalid ticket, \
                  77 revoked ticket), fix the bundle and staple again",
             ),
+            _ => return None,
         };
-        Diagnostic::new(Code::new(code), message, remediation)
+        Some(Diagnostic::new(Code::new(code), message, remediation))
+    }
+
+    /// The diagnostics the packaging surface carries (HM-86:
+    /// `HBR-1514`..`HBR-1522`).
+    #[must_use]
+    fn packaging_diagnostic(&self) -> Option<Diagnostic> {
+        let (code, message, remediation) = match self {
+            DistError::ZipSourceInvalid { detail } => (
+                codes::ZIP_SOURCE_INVALID,
+                format!("the zip source tree is unreadable or the target unwritable: {detail}"),
+                "point the writer at a readable source tree and a writable .zip target; \
+                 the walk records symlinks verbatim and never follows them, so no entry \
+                 needs to resolve outside the tree",
+            ),
+            DistError::ZipContainerUnreadable { detail } => (
+                codes::ZIP_CONTAINER_UNREADABLE,
+                format!("the zip container does not read: {detail}"),
+                "the reader parses the stored-method containers hobereau writes (fixed \
+                 timestamps, the tree's real modes); rebuild the archive with write_zip \
+                 or point the reader at the container it produced",
+            ),
+            DistError::PkgSourceInvalid { detail } => (
+                codes::PKG_SOURCE_INVALID,
+                format!("the pkg payload tree is unreadable or the spec invalid: {detail}"),
+                "point the builder at a readable payload tree and a writable .pkg target; \
+                 the walk records symlinks verbatim and never follows them, and the \
+                 Distribution fields come from the PkgSpec, not the build host",
+            ),
+            DistError::PkgContainerUnreadable { detail } => (
+                codes::PKG_CONTAINER_UNREADABLE,
+                format!("the pkg container does not read: {detail}"),
+                "the readers parse the flat .pkg containers hobereau writes (the xar \
+                 header, the stored zlib TOC, the stored gzip cpio payload, the \
+                 mkbom-shaped Bom); rebuild the package with build_pkg or point the \
+                 reader at the container it produced",
+            ),
+            DistError::PkgSignatureFailed { detail } => (
+                codes::PKG_SIGNATURE_FAILED,
+                format!("the pkg signature step failed: {detail}"),
+                "signing rides the hbr-sign CMS seam with a file-loaded identity (a \
+                 PKCS#12 or PEM pair, no Keychain); check the identity loads and the \
+                 Developer ID Installer certificate chain is complete, then re-sign",
+            ),
+            DistError::DmgSourceInvalid { detail } => (
+                codes::DMG_SOURCE_INVALID,
+                format!("the dmg source tree or digest record is unreadable: {detail}"),
+                "point the digest at a readable source tree (the walk records links, \
+                 never follows them) and keep the <image>.hbr-digest.json sidecar next \
+                 to the image the creation wrote",
+            ),
+            DistError::DmgDigestMismatch { recorded, computed } => (
+                codes::DMG_DIGEST_MISMATCH,
+                format!(
+                    "the tree digest does not match the record: recorded {recorded}, \
+                     computed {computed}"
+                ),
+                "the mounted image's contents changed since the creation recorded the \
+                 digest; rebuild the image from a source tree you trust, or re-record \
+                 the digest after verifying the change is intentional",
+            ),
+            DistError::DmgUnavailable { detail } => (
+                codes::DMG_UNAVAILABLE,
+                format!("the dmg delegation cannot run on this host: {detail}"),
+                "creating images delegates to the macOS hdiutil (Xcode's toolchain); \
+                 run the create-and-record flow on a macOS host, or let the corpus lane \
+                 carry it — the tree digest, the record sidecar and the comparison run \
+                 on every host",
+            ),
+            DistError::DmgFailed { exit, detail } => (
+                codes::DMG_FAILED,
+                format!("the hdiutil tool failed (exit {exit}): {detail}"),
+                "read the tool's own diagnostics in the detail; hdiutil reports the \
+                 failing stage (in-memory image creation, format conversion, \
+                 encryption), fix the source tree or the image options and create again",
+            ),
+            _ => return None,
+        };
+        Some(Diagnostic::new(Code::new(code), message, remediation))
     }
 }
 
