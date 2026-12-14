@@ -2239,6 +2239,87 @@ crate = "hbr-dist"
 message = "the stapler tool failed (exit {exit}): {detail}"
 remediation = "read the tool's own diagnostics in the detail (the stapler exits with sysexits codes: 65 invalid ticket data, 66 missing or invalid ticket, 77 revoked ticket), fix the bundle and staple again"
 
+# HM-86 slice a (hbr-dist): the general deterministic zip. The writer's
+# source-tree failures stay typed (HBR-1514) and the reader refuses what
+# it does not write — the store-method containers with the tree's real
+# modes (HBR-1515) — instead of guessing. The IPA producer's HBR-1508
+# stays the IPA-specific reader's refusal. Append-only: nothing
+# renumbered or reused.
+[[diag]]
+code = "HBR-1514"
+name = "zip_source_invalid"
+crate = "hbr-dist"
+message = "the zip source tree is unreadable or the target unwritable: {detail}"
+remediation = "point the writer at a readable source tree and a writable .zip target; the walk records symlinks verbatim and never follows them, so no entry needs to resolve outside the tree"
+
+[[diag]]
+code = "HBR-1515"
+name = "zip_container_unreadable"
+crate = "hbr-dist"
+message = "the zip container does not read: {detail}"
+remediation = "the reader parses the stored-method containers hobereau writes (fixed timestamps, the tree's real modes); rebuild the archive with write_zip or point the reader at the container it produced"
+
+# HM-86 slice b (hbr-dist): the flat .pkg. The builder's source and
+# spec failures stay typed (HBR-1516), the parse-back readers refuse
+# what they do not write — the xar header, the stored zlib TOC, the
+# stored gzip cpio payload, the mkbom-shaped Bom (HBR-1517) — and the
+# signing step reports the CMS emission and reservation failures
+# (HBR-1518). Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-1516"
+name = "pkg_source_invalid"
+crate = "hbr-dist"
+message = "the pkg payload tree is unreadable or the spec invalid: {detail}"
+remediation = "point the builder at a readable payload tree and a writable .pkg target; the walk records symlinks verbatim and never follows them, and the Distribution fields come from the PkgSpec, not the build host"
+
+[[diag]]
+code = "HBR-1517"
+name = "pkg_container_unreadable"
+crate = "hbr-dist"
+message = "the pkg container does not read: {detail}"
+remediation = "the readers parse the flat .pkg containers hobereau writes (the xar header, the stored zlib TOC, the stored gzip cpio payload, the mkbom-shaped Bom); rebuild the package with build_pkg or point the reader at the container it produced"
+
+[[diag]]
+code = "HBR-1518"
+name = "pkg_signature_failed"
+crate = "hbr-dist"
+message = "the pkg signature step failed: {detail}"
+remediation = "signing rides the hbr-sign CMS seam with a file-loaded identity (a PKCS#12 or PEM pair, no Keychain); check the identity loads and the Developer ID Installer certificate chain is complete, then re-sign"
+
+# HM-86 slice c (hbr-dist): the dmg digest flow. The digest/record
+# failures stay typed (HBR-1519), a digest mismatch is its own refusal
+# (HBR-1520 — the verify's whole job is the comparison), the hdiutil
+# delegation refuses typed on hosts without the tool (HBR-1519's
+# sibling for the spawn, HBR-1521) and the tool's own failures carry
+# its detail (HBR-1522). Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-1519"
+name = "dmg_source_invalid"
+crate = "hbr-dist"
+message = "the dmg source tree or digest record is unreadable: {detail}"
+remediation = "point the digest at a readable source tree (the walk records links, never follows them) and keep the <image>.hbr-digest.json sidecar next to the image the creation wrote"
+
+[[diag]]
+code = "HBR-1520"
+name = "dmg_digest_mismatch"
+crate = "hbr-dist"
+message = "the tree digest does not match the record: recorded {recorded}, computed {computed}"
+remediation = "the mounted image's contents changed since the creation recorded the digest; rebuild the image from a source tree you trust, or re-record the digest after verifying the change is intentional"
+
+[[diag]]
+code = "HBR-1521"
+name = "dmg_unavailable"
+crate = "hbr-dist"
+message = "the dmg delegation cannot run on this host: {detail}"
+remediation = "creating images delegates to the macOS hdiutil (Xcode's toolchain); run the create-and-record flow on a macOS host, or let the corpus lane carry it — the tree digest, the record sidecar and the comparison run on every host"
+
+[[diag]]
+code = "HBR-1522"
+name = "dmg_failed"
+crate = "hbr-dist"
+message = "the hdiutil tool failed (exit {exit}): {detail}"
+remediation = "read the tool's own diagnostics in the detail; hdiutil reports the failing stage (in-memory image creation, format conversion, encryption), fix the source tree or the image options and create again"
+
 # HM-56 (hbr-daemon): the resident process protocol and lifecycle. The
 # block starts the crate's HBR-18xx range (A.5: hbr-daemon <- diag, graph,
 # model, events). Append-only: nothing renumbered or reused.
