@@ -17,6 +17,7 @@ members = [
   "crates/hbr-bundle",
   "crates/hbr-resources",
   "crates/hbr-sign",
+  "crates/hbr-dist",
   "crates/hbr-trust",
   "crates/hbr-import",
   "crates/hbr-cli",
