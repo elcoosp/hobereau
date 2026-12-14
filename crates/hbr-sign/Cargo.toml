@@ -19,7 +19,17 @@ der = { version = "0.7.10", features = ["oid", "time"] }
 hbr-diag = { path = "../hbr-diag" }
 hbr-fs = { path = "../hbr-fs" }
 hbr-model = { path = "../hbr-model" }
+# The provisioning-profile payload (HM-81) is an XML plist: the profile
+# codec reads it through the repo's own plist reader in production (the
+# HM-80 entitlements agreement kept this a dev-dep; the profile container
+# makes it a normal edge — hbr-resources carries no dependency back on
+# hbr-sign, so the graph stays acyclic).
+hbr-resources = { path = "../hbr-resources" }
 hmac = "0.12.1"
+# The match-explain output (HM-81 A1) and the ASC wire shapes (HM-81 A3)
+# serialize as JSON; serde_json is on the approved list and already a
+# production dependency of hbr-daemon / hbr-cli / hbr-cas.
+serde_json = { workspace = true }
 p256 = { version = "0.13.2", features = ["ecdsa"] }
 pbkdf2 = "0.12.2"
 pem-rfc7468 = "0.7.0"
@@ -44,7 +54,6 @@ criterion = { workspace = true }
 hbr-bundle = { path = "../hbr-bundle" }
 hbr-fixtures = { path = "../hbr-fixtures" }
 hbr-model = { path = "../hbr-model" }
-hbr-resources = { path = "../hbr-resources" }
 serde_json = { workspace = true }
 hbr-events = { path = "../hbr-events" }
 
