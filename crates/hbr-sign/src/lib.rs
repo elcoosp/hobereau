@@ -26,6 +26,11 @@
 //! > **A1** (HM-80) "A binary signed with a PKCS#12 identity verifies
 //! > against its embedded certificate chain without Keychain access (T2
 //! > with a test CA; T3 against codesign --verify)."
+//! > **A2** (HM-80) "DER entitlements and XML entitlements agree for the
+//! > fixture entitlements (golden)."
+//! > **A3** (HM-80) "The designated requirement compiles to the same blob
+//! > as codesign for the standard templates (golden from recorded
+//! > codesign)."
 //! > **A4** (HM-80) "Two signed builds differ only in CMS signing-time
 //! > and signature bytes; the diff tool names exactly those regions."
 //! > **A5** (HM-80) "Private key material never appears in logs,
@@ -37,10 +42,13 @@ pub mod code_directory;
 pub mod code_resources;
 pub mod diff;
 pub mod embedded;
+pub mod entitlements;
 pub mod error;
 pub mod identity;
+pub mod requirements;
 pub mod reseal;
 pub mod signer;
+pub mod timestamp;
 pub mod verify;
 
 pub use blob::{
@@ -57,8 +65,13 @@ pub use code_directory::{
 pub use code_resources::ResourceEntry;
 pub use diff::SignatureDiff;
 pub use embedded::{CodeRegion, MachOImageInfo, SealMechanism, append_signature, strip_signature};
+pub use entitlements::{DerPlistValue, decode_der_entitlements, encode_der_entitlements};
 pub use error::{SignError, SignResult};
 pub use identity::{CodeSignIdentity, IdentityKey};
+pub use requirements::{
+    DesignatedRequirementTemplate, MatchExpression, RequirementExpression,
+    compiled_designated_requirement,
+};
 pub use reseal::{ResealReport, reseal};
 pub use signer::{AdhocSigner, IdentitySigner, SealedImage, Signer, SigningIdentity};
 pub use verify::{VerifyMismatch, VerifyReport, verify_image};
