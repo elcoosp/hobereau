@@ -1,0 +1,20 @@
+{
+  "info" : {
+    "outcome" : "success",
+    "toolUUID" : "3B7C2E19-A4D6-4F08-9B15-C60D81E2F7A3",
+    "toolVersion" : "4.1.2083"
+  },
+  "result" : {
+    "installedApplications" : [
+      {
+        "bundleID" : "com.example.runner",
+        "databaseSequenceNumber" : 1324,
+        "databaseUUID" : "DF123456-1234-4C46-B3F2-EF7D18596C3D",
+        "installationURL" : "file:////private/var/containers/Bundle/Application/D12EFD3B-4567-890E-B1F2-23456DAA789A/Runner.app/",
+        "launchServicesIdentifier" : "unknown",
+        "options" : {
+        }
+      }
+    ]
+  }
+}
