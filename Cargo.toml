@@ -25,6 +25,7 @@ members = [
   "crates/hbr-casproxy",
   "crates/hbr-bench",
   "crates/hbr-daemon",
+  "crates/hbr-device",
   "xtask",
 ]
 
