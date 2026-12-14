@@ -922,6 +922,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbr-dist"
+version = "0.1.0"
+dependencies = [
+ "hbr-diag",
+ "hbr-fs",
+ "hbr-model",
+ "hbr-resources",
+ "p256",
+ "serde_json",
+ "thiserror",
+ "zeroize",
+]
+
+[[package]]
 name = "hbr-events"
 version = "0.1.0"
 dependencies = [
@@ -1087,6 +1101,7 @@ name = "hbr-sign"
 version = "0.1.0"
 dependencies = [
  "aes",
+ "blake3",
  "cbc",
  "cms",
  "criterion",
