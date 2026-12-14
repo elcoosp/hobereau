@@ -2189,6 +2189,56 @@ crate = "hbr-dist"
 message = "the IPA container does not read: {detail}"
 remediation = "the preflight reads the stored (uncompressed) IPA containers hobereau writes; export with hobereau or point the preflight at the .app or .xcarchive tree"
 
+# HM-85 slice a (hbr-dist notary): the Notary API client. The service's
+# own envelope shapes parse through this refusal; the per-issue log
+# diagnostics ride their own codes (HM-85 slice b). Append-only:
+# nothing renumbered or reused.
+[[diag]]
+code = "HBR-1509"
+name = "notary_response_invalid"
+crate = "hbr-dist"
+message = "the Notary API response does not parse: {detail}"
+remediation = "the notary service answers with the {data, meta} envelopes its documentation publishes (the submission record, the status report with the documented In Progress / Accepted / Rejected / Invalid status strings, and the log-URL record); verify the recorded fixture or the transport payload against those shapes before parsing"
+
+# HM-85 slice b (hbr-dist notary): the notarization log reader. Each
+# issue the log reports maps to its own 1510 diagnostic (the issue's
+# path, message, severity and doc URL ride the message, the diagnostic
+# severity rides the issue's own); 1511 covers the reader's refusals on
+# bodies outside the documented shape. Append-only: nothing renumbered
+# or reused.
+[[diag]]
+code = "HBR-1510"
+name = "notary_log_issue"
+crate = "hbr-dist"
+message = "the notarization log reports an issue: {detail}"
+remediation = "fix every issue the notary service reports and submit again; the issue's doc URL is Apple's guidance for this issue class, and the codesign --verify --strict check reproduces the local half before the next submission"
+
+[[diag]]
+code = "HBR-1511"
+name = "notary_log_unreadable"
+crate = "hbr-dist"
+message = "the notarization log does not read: {detail}"
+remediation = "the notarization log is the JSON document the developerLogUrl serves; fetch a fresh URL (the log URL is valid only a few hours) and compare the payload against the documented log shape (the issues array with per-issue path, message, severity and doc URL)"
+
+# HM-85 slice c (hbr-dist notary): the stapler delegation. The staple
+# rides the macOS tool through the hbr-exec spawn seam; a host without
+# it refuses typed instead of faking a result, and the tool's own
+# failures stay typed with its sysexits exit. Append-only: nothing
+# renumbered or reused.
+[[diag]]
+code = "HBR-1512"
+name = "stapler_unavailable"
+crate = "hbr-dist"
+message = "the stapler delegation cannot run on this host: {detail}"
+remediation = "stapling delegates to the macOS stapler (xcrun stapler, Xcode's toolchain); run the staple and validate flow on a macOS host, or let the corpus lane carry it — the notary client, the log reader and the recorded-fixture replay run on every host"
+
+[[diag]]
+code = "HBR-1513"
+name = "stapler_failed"
+crate = "hbr-dist"
+message = "the stapler tool failed (exit {exit}): {detail}"
+remediation = "read the tool's own diagnostics in the detail (the stapler exits with sysexits codes: 65 invalid ticket data, 66 missing or invalid ticket, 77 revoked ticket), fix the bundle and staple again"
+
 # HM-56 (hbr-daemon): the resident process protocol and lifecycle. The
 # block starts the crate's HBR-18xx range (A.5: hbr-daemon <- diag, graph,
 # model, events). Append-only: nothing renumbered or reused.
