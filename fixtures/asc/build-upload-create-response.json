@@ -1,0 +1,20 @@
+{
+  "data": {
+    "type": "buildUploads",
+    "id": "b7e6d3a1-5c4c-4a0f-add1-b4cb7e52d101",
+    "attributes": {
+      "platform": "IOS"
+    },
+    "relationships": {
+      "build": {
+        "data": null
+      }
+    },
+    "links": {
+      "self": "https://api.appstoreconnect.com/v1/buildUploads/b7e6d3a1-5c4c-4a0f-add1-b4cb7e52d101"
+    }
+  },
+  "links": {
+    "self": "https://api.appstoreconnect.com/v1/buildUploads"
+  }
+}
