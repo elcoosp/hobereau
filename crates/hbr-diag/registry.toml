@@ -2455,6 +2455,104 @@ crate = "hbr-device"
 message = "the simctl delegation cannot run on this host: {detail}"
 remediation = "orchestrating simulators delegates to the macOS simctl (Xcode's toolchain); run the flow on a macOS host, or let the corpus lane carry it — the resolution, the log parser and the recorded-fixture replay run on every host"
 
+[[diag]]
+code = "HBR-1611"
+name = "devicectl_output_unreadable"
+crate = "hbr-device"
+message = "the devicectl output does not read: {detail}"
+remediation = "the devicectl `--json-output` file carries the {info: {outcome: ...}, result: ...} envelope (`xcrun devicectl list devices` puts the records under result.devices; install names result.installedApplications; launch names result.process); verify the recorded fixture or the tool output against that shape before using it"
+
+[[diag]]
+code = "HBR-1612"
+name = "devicectl_failed"
+crate = "hbr-device"
+message = "the devicectl verb failed: {detail}"
+remediation = "read the tool's own diagnostics in the detail (the envelope's info.outcome or the captured stderr); check the device is paired, unlocked and in developer mode, then retry"
+
+[[diag]]
+code = "HBR-1613"
+name = "devicectl_unavailable"
+crate = "hbr-device"
+message = "the devicectl delegation cannot run on this host: {detail}"
+remediation = "orchestrating physical devices delegates to the macOS devicectl (Xcode's toolchain); run the flow on a macOS host — the selection, the profile gate and the recorded-fixture replay run on every host"
+
+[[diag]]
+code = "HBR-1614"
+name = "device_selection_ambiguous"
+crate = "hbr-device"
+message = "the device selection is ambiguous: {detail}"
+remediation = "pass the device's UDID (the hardwareProperties.udid the list verb reports) or its ECID instead of the name — both are unique per device; the refusal's candidates name every match with its UDID so the intended one can be picked"
+
+[[diag]]
+code = "HBR-1615"
+name = "device_selection_unmatched"
+crate = "hbr-device"
+message = "the device selection matches no device: {detail}"
+remediation = "list the devices (`devicectl list devices`), align the selector's name, UDID or ECID with a record the list carries, and check the device is connected and paired to this host"
+
+[[diag]]
+code = "HBR-1616"
+name = "profile_device_mismatch"
+crate = "hbr-device"
+message = "the profile does not provision the device: profile {profile} does not list device {device}"
+remediation = "the install gate runs before any verb contacts the device; renew the provisioning profile with the device added (it rides the profile's ProvisionedDevices array), re-sign the build with the renewed profile, then retry"
+
+[[diag]]
+code = "HBR-1617"
+name = "profile_unreadable"
+crate = "hbr-device"
+message = "the provisioning profile does not read: {detail}"
+remediation = "the build's profile must be the signed .mobileprovision CMS wrapper (embedded.mobileprovision inside the .app); check the file the build produced carries the payload the profile reader parses"
+
+[[diag]]
+code = "HBR-1618"
+name = "usbmuxd_link_failed"
+crate = "hbr-device"
+message = "the usbmuxd link failed: {detail}"
+remediation = "the native install path rides the host's /var/run/usbmuxd daemon socket (macOS or a Linux host with usbmuxd and a paired device); check the daemon runs and the device is paired, or run the recorded protocol replay for the protocol behavior"
+
+[[diag]]
+code = "HBR-1619"
+name = "install_proxy_failed"
+crate = "hbr-device"
+message = "the device install failed: {detail}"
+remediation = "read the protocol's own error text in the detail (the installation_proxy Error status or the AFC status code); check the .ipa is signed for this device (the profile gate runs first) and the device has storage, then retry"
+
+[[diag]]
+code = "HBR-1620"
+name = "stripped_without_dsym"
+crate = "hbr-device"
+message = "the binary is stripped without a dSYM: {detail}"
+remediation = "the HM-48 dsym action writes the <binary>.dSYM bundle next to the build output; run it for this product (or pass its bundle path to the debug spec) before the debug launch — a stripped binary carries no symbol table for lldb to load"
+
+[[diag]]
+code = "HBR-1621"
+name = "lldb_dap_unavailable"
+crate = "hbr-device"
+message = "the lldb-dap delegation cannot run on this host: {detail}"
+remediation = "the DAP bridge delegates to the toolchain's lldb-dap binary; run the flow on a host whose toolchain carries it (Xcode's or LLVM's), or let the replay lane carry the protocol behavior — the init generation, the configuration merge and the recorded session replay run on every host"
+
+[[diag]]
+code = "HBR-1622"
+name = "dap_frame_unreadable"
+crate = "hbr-device"
+message = "the DAP session does not read: {detail}"
+remediation = "every DAP message frames as the base protocol does: a `Content-Length: N` header, an empty line, then the JSON body carrying a `type` (request, response or event); verify the peer's bytes against that shape before relaying"
+
+[[diag]]
+code = "HBR-1623"
+name = "dap_handshake_invalid"
+crate = "hbr-device"
+message = "the DAP handshake is invalid: {detail}"
+remediation = "initialization happens first: the client's initialize request must precede launch, and the debugger spawn rides the launch — replay the session from initialize when a client reconnects"
+
+[[diag]]
+code = "HBR-1624"
+name = "vscode_document_invalid"
+crate = "hbr-device"
+message = "the VS Code document does not validate: {detail}"
+remediation = "the generated launch.json/tasks.json must satisfy the schema shape (the required type/request/name trio on every configuration, the label/type pair on every task); fix the generator, not the output"
+
 
 # HM-56 (hbr-daemon): the resident process protocol and lifecycle. The
 # block starts the crate's HBR-18xx range (A.5: hbr-daemon <- diag, graph,
