@@ -45,7 +45,7 @@ const DEVELOPER_ID_MARKER: &[u8] = &[42, 134, 72, 134, 247, 99, 100, 6, 1, 13];
 const APPLE_DISTRIBUTION_MARKER: &[u8] = &[42, 134, 72, 134, 247, 99, 100, 6, 1, 4, 1];
 
 /// One codesign requirement expression (the requirements-language AST
-/// and, through [`RequirementExpression::compile`], its binary form).
+/// and, through [`compiled_designated_requirement`], its binary form).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RequirementExpression {
     /// `false` (opcode 0).
