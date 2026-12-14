@@ -2092,6 +2092,30 @@ crate = "hbr-sign"
 message = "the entitlements payload is invalid: {detail}"
 remediation = "the XML entitlements must parse as a plist dictionary of string, bool, integer or array-of-strings values before the DER form is derived; fix the payload and re-seal"
 
+# HM-81 (hbr-sign provisioning profiles): the profile container codec
+# continues the 14xx block at 1414. Append-only: nothing renumbered or
+# reused.
+[[diag]]
+code = "HBR-1414"
+name = "profile_unreadable"
+crate = "hbr-sign"
+message = "provisioning profile is unreadable: {detail}"
+remediation = "the file must decode as a .mobileprovision/.provisionprofile container: a CMS SignedData wrapper over an XML plist payload, or the raw XML plist; re-download the profile from the Apple developer portal"
+
+[[diag]]
+code = "HBR-1415"
+name = "profile_cms_invalid"
+crate = "hbr-sign"
+message = "provisioning profile signature is invalid: {detail}"
+remediation = "the profile's CMS wrapper does not verify under its embedded chain (or the messageDigest does not cover the payload); re-download the profile from the Apple developer portal and check the system clock"
+
+[[diag]]
+code = "HBR-1416"
+name = "profile_payload_invalid"
+crate = "hbr-sign"
+message = "provisioning profile payload is invalid: {detail}"
+remediation = "the profile payload must be an XML plist carrying at least Name and UUID alongside the Entitlements dictionary; re-download the profile from the Apple developer portal"
+
 # HM-56 (hbr-daemon): the resident process protocol and lifecycle. The
 # block starts the crate's HBR-18xx range (A.5: hbr-daemon <- diag, graph,
 # model, events). Append-only: nothing renumbered or reused.
