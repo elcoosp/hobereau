@@ -40,6 +40,7 @@ pub mod blob;
 pub mod cms;
 pub mod code_directory;
 pub mod code_resources;
+pub mod deep;
 pub mod diff;
 pub mod embedded;
 pub mod entitlements;
@@ -65,6 +66,11 @@ pub use code_directory::{
     SpecialSlot, page_hashes, special_hash,
 };
 pub use code_resources::ResourceEntry;
+pub use deep::{
+    ADHOC_IDENTITY_TAG, ComponentKind, ComponentSeal, DeepComponent, DeepSealCache,
+    DeepSealOptions, DeepSealReport, SealOutcome, deep_reseal, discover_components,
+    sign_action_key, signing_order,
+};
 pub use diff::SignatureDiff;
 pub use embedded::{CodeRegion, MachOImageInfo, SealMechanism, append_signature, strip_signature};
 pub use entitlements::{DerPlistValue, decode_der_entitlements, encode_der_entitlements};
