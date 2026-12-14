@@ -7,7 +7,7 @@ use zeroize::Zeroize;
 
 /// A credential value that cannot leak: no [`Display`](std::fmt::Display),
 /// no [`Debug`](std::fmt::Debug), no `Serialize`, and the wrapped value is
-/// zeroized when the wrapper drops (HM-79 scope: "Secret<T> without
+/// zeroized when the wrapper drops (HM-79 scope: "`Secret<T>` without
 /// Display, Debug or Serialize that reveals a value; zeroize on drop").
 ///
 /// The only read of the value is the explicit [`Secret::expose`] — every
@@ -16,7 +16,7 @@ use zeroize::Zeroize;
 ///
 /// # Compile-fail contract (HM-79 A1)
 ///
-/// "Secret<T> has no Display, Debug or Serialize that reveals its value
+/// "`Secret<T>` has no Display, Debug or Serialize that reveals its value
 /// (compile-fail test)." — the wrapper implements none of the three, so
 /// every revealing use fails to compile:
 ///
