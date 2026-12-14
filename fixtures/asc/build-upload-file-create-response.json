@@ -1,0 +1,55 @@
+{
+  "data": {
+    "type": "buildUploadFiles",
+    "id": "f1e2d3c4-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+    "attributes": {
+      "fileName": "App.ipa",
+      "fileSize": 104,
+      "uploadUrl": "https://store-030.blobstore.apple.com/assets-massilia-030001/PurpleSource62%2Fv4%2Fc4%2Fc6%2F5f%2Fb7e6d3a1%2FApp.ipa?uploadId=5ae7a610-859a-11ea-adb0-d8c497b45469&Signature=nL9SQyAh1tEwoWQhiflX270Zs%3D&AWSAccessKeyId=MKIA4IEXBU1OGIOUHE96&Expires=1792944000",
+      "uploadOperations": [
+        {
+          "method": "PUT",
+          "url": "https://store-030.blobstore.apple.com/assets-massilia-030001/App.ipa?uploadId=5ae7a610&partNumber=1&Expires=1792944000",
+          "length": 64,
+          "offset": 0,
+          "requestHeaders": [
+            {
+              "name": "Content-Type",
+              "value": "application/octet-stream"
+            }
+          ]
+        },
+        {
+          "method": "PUT",
+          "url": "https://store-030.blobstore.apple.com/assets-massilia-030001/App.ipa?uploadId=5ae7a610&partNumber=2&Expires=1792944000",
+          "length": 40,
+          "offset": 64,
+          "requestHeaders": [
+            {
+              "name": "Content-Type",
+              "value": "application/octet-stream"
+            }
+          ]
+        }
+      ],
+      "assetDeliveryState": {
+        "errors": [],
+        "state": "AWAITING_UPLOAD"
+      }
+    },
+    "relationships": {
+      "buildUpload": {
+        "data": {
+          "type": "buildUploads",
+          "id": "b7e6d3a1-5c4c-4a0f-add1-b4cb7e52d101"
+        }
+      }
+    },
+    "links": {
+      "self": "https://api.appstoreconnect.com/v1/buildUploadFiles/f1e2d3c4-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
+    }
+  },
+  "links": {
+    "self": "https://api.appstoreconnect.com/v1/buildUploads/b7e6d3a1-5c4c-4a0f-add1-b4cb7e52d101/buildUploadFiles"
+  }
+}
