@@ -48,6 +48,12 @@ pedantic = "deny"
 # per-item suppressions. The negative priority lets the individual lint
 # override the `pedantic` group.
 result_large_err = { level = "allow", priority = -1 }
+# Rationale: `CmsVerification` (HM-80 A1) reports four independent crypto
+# facts (present, signature, digest, chain) and the pin contract names
+# each verdict separately; nested enums would hide a fact the verification
+# report must carry. Workspace-level with this rationale per the
+# result_large_err precedent.
+struct_excessive_bools = { level = "allow", priority = -1 }
 
 [workspace.dependencies]
 # `zeroize` is justified in the HM-79 PR body: the milestone's scope line
