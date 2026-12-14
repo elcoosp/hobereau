@@ -917,6 +917,8 @@ dependencies = [
  "hbr-diag",
  "hbr-exec",
  "hbr-model",
+ "hbr-resources",
+ "hbr-sign",
  "serde_json",
  "thiserror",
 ]
