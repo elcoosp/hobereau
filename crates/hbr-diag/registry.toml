@@ -2116,6 +2116,53 @@ crate = "hbr-sign"
 message = "provisioning profile payload is invalid: {detail}"
 remediation = "the profile payload must be an XML plist carrying at least Name and UUID alongside the Entitlements dictionary; re-download the profile from the Apple developer portal"
 
+# Note (HM-81 slice d): the milestone front matter allocates hbr-dist the
+# "HBR-15xx" block (HM-81 "Diagnostic blocks | HBR-14xx, HBR-15xx") for the
+# App Store Connect client foundation (the JWT auth, the request builder
+# and the write gate). Append-only: nothing renumbered or reused.
+[[block]]
+crate = "hbr-dist"
+first = "HBR-1501"
+last = "HBR-1599"
+
+# HM-81 slice d (hbr-dist ASC client foundation): the JWT auth, the
+# request builder and the dry-run write gate. Append-only: nothing
+# renumbered or reused.
+[[diag]]
+code = "HBR-1501"
+name = "asc_key_unreadable"
+crate = "hbr-dist"
+message = "the App Store Connect API key is unreadable: {detail}"
+remediation = "decode the key material as a PKCS#8 EC private key (the .p8 file Apple issues) or a raw 32-byte P-256 scalar before building the client; re-download the key from the App Store Connect users-and-access page"
+
+[[diag]]
+code = "HBR-1502"
+name = "asc_jwt_sign_failed"
+crate = "hbr-dist"
+message = "the ES256 token signature failed: {detail}"
+remediation = "the signing key must be a P-256 EC key whose arithmetic the signer supports; verify the key material and the token claims, then rebuild the bearer token"
+
+[[diag]]
+code = "HBR-1503"
+name = "asc_writes_blocked"
+crate = "hbr-dist"
+message = "a write operation was refused because writes are not allowed: {op}"
+remediation = "writes are dry-run by default: plan the write for a preview, or pass --allow-writes to enable creating, patching and deleting App Store Connect records"
+
+[[diag]]
+code = "HBR-1504"
+name = "asc_request_invalid"
+crate = "hbr-dist"
+message = "the App Store Connect request is invalid: {detail}"
+remediation = "the request path, query or body must match the ASC wire shapes (the /v1 resources and the JSON:API envelope); check the operation's parameters and rebuild the request"
+
+[[diag]]
+code = "HBR-1505"
+name = "asc_response_invalid"
+crate = "hbr-dist"
+message = "the App Store Connect response does not parse: {detail}"
+remediation = "the response body must be the JSON:API envelope the ASC API documents (a data array of typed resources); verify the recorded fixture or the transport payload before extracting resources"
+
 # HM-56 (hbr-daemon): the resident process protocol and lifecycle. The
 # block starts the crate's HBR-18xx range (A.5: hbr-daemon <- diag, graph,
 # model, events). Append-only: nothing renumbered or reused.
