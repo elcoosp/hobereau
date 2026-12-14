@@ -59,6 +59,17 @@ serde_json = { workspace = true }
 # hbr-sign already hashes the CodeDirectory with; no new third-party
 # name enters the graph.
 sha2 = { workspace = true }
+# The upload commit checksum (HM-87): the documented commit `PATCH`
+# carries "the MD5 checksum of your original, entire asset file"
+# (`sourceFileChecksum`, Apple's asset-upload guide), so the upload flow
+# computes MD-5 over the source bytes. `md-5` is the RustCrypto MD-5
+# implementation — the same crate family and licensing (MIT OR
+# Apache-2.0) as the `sha2` the crate already carries, `no_std`, zero
+# dependencies of its own beyond `digest`. MD-5 here is the wire
+# protocol's integrity checksum Apple's API requires, not a security
+# primitive. The addition is justified per ADR-0027 (Consequences) and
+# C.3.
+md-5 = "0.10"
 # The x509-cert Certificate DER encoding for the pkg signature's
 # x509cert heap entries rides the `der` crate's Encode trait — the same
 # der 0.7 version x509-cert 0.2.5 resolves to (already in the
@@ -98,6 +109,9 @@ name = "preflight"
 
 [[example]]
 name = "notary_replay"
+
+[[example]]
+name = "upload_replay"
 
 [[example]]
 name = "pkg_build"
