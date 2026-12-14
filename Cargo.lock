@@ -1098,6 +1098,7 @@ dependencies = [
  "hbr-fixtures",
  "hbr-fs",
  "hbr-model",
+ "hbr-resources",
  "hmac",
  "p256",
  "pbkdf2",
