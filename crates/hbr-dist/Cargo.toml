@@ -42,6 +42,11 @@ toml = { workspace = true }
 # hbr-sign carries no dependency back on hbr-dist, so the graph stays
 # acyclic.
 hbr-sign = { path = "../hbr-sign" }
+# The stapler delegation (HM-85 slice c) drives `xcrun stapler` through
+# the repo's sanctioned spawn seam (HM-07 A1: the only process spawns
+# live in hbr-exec) — the real spawn on the macOS lane, the scripted
+# fake in the T2 pins, a typed refusal on hosts without the tool.
+hbr-exec = { path = "../hbr-exec" }
 # The ASC wire shapes (HM-81 A3) serialize as JSON; serde_json is on the
 # approved list and already a production dependency of hbr-sign / hbr-daemon /
 # hbr-cli / hbr-cas. Default features keep the BTreeMap-backed JSON object,
@@ -64,6 +69,11 @@ hbr-model = { path = "../hbr-model" }
 p256 = { version = "0.13.2", features = ["ecdsa"] }
 serde_json = { workspace = true }
 
+# The corpus feature gates the T3 stapler lane (the macOS-only
+# `#[ignore]`d pins), the same tiering hbr-sign's corpus lane rides.
+[features]
+corpus = []
+
 [[example]]
 name = "asc_dry_run"
 
@@ -72,3 +82,6 @@ name = "archive_ipa"
 
 [[example]]
 name = "preflight"
+
+[[example]]
+name = "notary_replay"
