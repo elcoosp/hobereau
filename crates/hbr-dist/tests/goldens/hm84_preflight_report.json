@@ -1,0 +1,49 @@
+{
+  "as_of": "2026-01-01",
+  "findings": [
+    {
+      "evidence": "the Info.plist declares the remote-notification background mode and the embedded profile \"MyApp Preflight\" grants no aps-environment",
+      "remediation": "export with a profile whose entitlements grant aps-environment, or drop the remote-notification background mode from the Info.plist",
+      "rule_id": "aps-environment-grant",
+      "severity": "error"
+    },
+    {
+      "evidence": "the embedded profile \"MyApp Preflight\" grants get-task-allow (a debuggable build)",
+      "remediation": "export with a profile whose get-task-allow is false (an App Store or ad-hoc distribution profile), not a development profile",
+      "rule_id": "get-task-allow-debuggable",
+      "severity": "warning"
+    },
+    {
+      "evidence": "the icon \"Contents/Resources/AppIcon60x60.png\" carries an alpha channel",
+      "remediation": "ship every icon the Info.plist declares as a real file and render the iOS icons without an alpha channel",
+      "rule_id": "icon-presence-and-alpha",
+      "severity": "error"
+    },
+    {
+      "evidence": "the declared MinimumOSVersion \"11.0\" is below the store floor \"12.0\"",
+      "remediation": "raise the app's MinimumOSVersion to the floor the data file carries (the floor rides the annual policy cycle, HM-128)",
+      "rule_id": "minimum-os-version",
+      "severity": "error"
+    },
+    {
+      "evidence": "the binary uses NSPrivacyAccessedAPICategoryFileTimestamp (matched \"stat$INODE64\") and the privacy manifest does not declare it with a reason",
+      "remediation": "declare the named NSPrivacyAccessedAPICategory (with its reasons) in the app's PrivacyInfo.xcprivacy, or drop the API from the linked code",
+      "rule_id": "required-reason-api-undeclared",
+      "severity": "error"
+    },
+    {
+      "evidence": "the binary uses NSPrivacyAccessedAPICategoryUserDefaults (matched \"NSUserDefaults\") and the privacy manifest does not declare it with a reason",
+      "remediation": "declare the named NSPrivacyAccessedAPICategory (with its reasons) in the app's PrivacyInfo.xcprivacy, or drop the API from the linked code",
+      "rule_id": "required-reason-api-undeclared",
+      "severity": "error"
+    },
+    {
+      "evidence": "the framework \"Contents/Frameworks/Widget.framework\" carries the arm64 ios-simulator slice (Contents/Frameworks/Widget.framework/Widget)",
+      "remediation": "rebuild the framework for the device platforms only (strip the simulator slice from the fat image, or link the device build)",
+      "rule_id": "simulator-slice-in-device-framework",
+      "severity": "error"
+    }
+  ],
+  "rules_evaluated": 8,
+  "rules_skipped": []
+}
