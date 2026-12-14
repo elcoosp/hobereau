@@ -1,0 +1,16 @@
+{
+  "data": {
+    "type": "buildUploadFiles",
+    "id": "f1e2d3c4-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+    "attributes": {
+      "fileName": "App.ipa",
+      "fileSize": 104,
+      "uploaded": true,
+      "sourceFileChecksum": "1a79a4d60de6718e8e5b326e338ae533",
+      "assetDeliveryState": {
+        "errors": [],
+        "state": "COMPLETE"
+      }
+    }
+  }
+}
