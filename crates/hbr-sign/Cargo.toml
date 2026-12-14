@@ -38,11 +38,13 @@ x509-cert = "0.2.5"
 corpus = []
 
 [dev-dependencies]
+sha2 = { workspace = true }
 hbr-exec = { path = "../hbr-exec" }
 criterion = { workspace = true }
 hbr-bundle = { path = "../hbr-bundle" }
 hbr-fixtures = { path = "../hbr-fixtures" }
 hbr-model = { path = "../hbr-model" }
+hbr-resources = { path = "../hbr-resources" }
 serde_json = { workspace = true }
 hbr-events = { path = "../hbr-events" }
 
