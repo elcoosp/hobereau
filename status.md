@@ -1,3 +1,45 @@
+# STATUS.md — hobereau handoff (session of 2026-12-13, sixty-fourth session)
+
+> Session sixty-four summary: **HM-80 slices b/c landed — every T2-provable
+> pin of the row is GREEN (10/10 in tests/hm80_pins.rs) — but the full
+> gate re-run has NOT gone green within the session budget (G1 pedantic
+> clippy was down to 3 residual lints at cutoff: the `CmsVerification`
+> struct_excessive_bools exception is configured but was not observed to
+> apply, one doc backtick, and the `parse` 167-line split). PHASE 0:
+> clean.** The four red session-63 pins were fixed at their roots: (1)
+> `SuperBlob::emit` pads the container total to the 8-byte boundary
+> (`crates/hbr-sign/src/blob.rs` — `resolve_trailing_blob`'s 4-byte-step
+> scan missed an unaligned total, "the image carries no signature blob"
+> for RSA seals) with `reserve_len_with` mirrored; (2) CMS verify selects
+> the signer certificate by the SignerIdentifier issuer+serial
+> (`crates/hbr-sign/src/cms.rs::select_signer_leaf`) — the DER SET OF
+> re-sorts the embedded certificates so element 0 was the CA and the
+> signature verified under the wrong public key. Slice b: the
+> DER-entitlements codec (`src/entitlements.rs`, the CoreEntitlements
+> DER-plist: 0x70 outer + INTEGER 1 + 0xb0 sorted-key dictionary; the
+> recorded real empty-dict bytes 70 05 02 01 01 b0 00 pinned by T1; the
+> XML↔DER agreement golden `tests/goldens/hm80_der_entitlements.json`;
+> the mapping rides the `hbr-resources` dev-dep — no new normal crate
+> edge) and the designated-requirement compiler (`src/requirements.rs`,
+> the codesign requirement grammar: opcodes 0..=23, 4-aligned
+> length-prefixed payloads, `CSMAGIC_REQUIREMENTS`/`REQUIREMENT` framing,
+> Developer ID Application marker 1.2.840.113635.100.6.1.13 and Apple
+> Distribution …1.4.1 templates, blob/parse_blob round-trip; T2 golden
+> `tests/goldens/hm80_designated_requirements.json`). Slice c: the RFC
+> 3161 timestamp codec (`src/timestamp.rs`, TimeStampReq emit /
+> TimeStampResp PKIStatus + imprint-binding validation → HBR-1411
+> refusals, the `id-aa-timeStampToken` unsigned attribute via
+> `emit_cms_with`, the explicit `TimestampTransport` seam — the caller
+> owns the network; a one-entry digest memo keeps the TSA at exactly one
+> request per seal) proven by the in-process TSA loop test (the honest
+> token covers the seal's signature; the lying transport refuses typed).
+> `IdentitySigner::seal_by_append` no longer copies the CMS slot over the
+> whole reserve (the length panic) — the full blob is emitted and
+> copied. `examples/sign_identity.rs` runs end to end. NEXT SESSION:
+> finish G1 (3 lints), re-run `cargo xtask gates`, `ship validate`, and
+> the recorded-codesign goldens stay the T3 lane. HM-80 stays `partial`
+> (C.7).
+
 # STATUS.md — hobereau handoff (session of 2026-12-13, sixty-third session)
 
 > Session sixty-three summary: **HM-80 slice a landed — identity loading is REAL
