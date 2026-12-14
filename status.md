@@ -1,3 +1,42 @@
+# STATUS.md — hobereau handoff (session of 2026-12-14, sixty-fifth session)
+
+> Session sixty-five summary: **HM-81 slices a/b/c landed and GREEN —
+> `status: todo` → `partial` (C.7/C.4): the profile container codec, the
+> six-rule matcher with per-rule explanations (A1 golden), the entitlement
+> absence validator (A2) and the expiry/cert-mismatch fix guidance (A4) are
+> proven by `tests/hm81_pins.rs` 9/9 GREEN; slice d — the ASC client (A3)
+> in the new `hbr-dist` crate — is the open pin. PHASE 0: the six partials
+> HM-39/40/42/55/61/62 were re-verified T3-only (hardware-gated remainders,
+> nightly/macos CI lanes); HM-74 blocked-external; no stale statuses left to
+> flip. The session-64 G1 debt is paid: `cargo clippy --workspace
+> --all-targets --all-features -D warnings -W clippy::pedantic` is GREEN
+> (the `parse` 167-line split, the example's nested-item placement + literal
+> separators, the hm79 corpus casts, the hm80 similar-names, one doc
+> backtick).** Landed: `crates/hbr-sign/src/profile.rs` (ProfileDocument +
+> parse/verify/seal over the attached-CMS wrapper; `emit_cms_attached` rides
+> the refactored `emit_cms_inner` in `crates/hbr-sign/src/cms.rs`;
+> `profile_cms_content` extracts `eContent`; the plist payload rides the
+> repo's own `hbr-resources::parse_xml_plist` — promoted to a NORMAL dep,
+> no reverse edge), `crates/hbr-sign/src/provisioning.rs` (MatchRequest/
+> MatchRule/RuleRefusal/CandidateReport, the `now_unix` clock seam,
+> match_profile/match_profiles/validate_entitlements/explain_json),
+> registry 1414..1416 + codegen (339 constants), fixtures from the recorded
+> HM-80 test chain, golden `tests/goldens/hm81_match_explain.json`, example
+> `examples/profile_match.rs` (runs end to end). ALSO fixed at root (an
+> HM-72 defect the profile dates surfaced): `PlistValue::date_text`
+> re-read Apple-epoch seconds as UNIX (one-sided round-trip) and the
+> fractional-second branch never parsed (`crates/hbr-resources/src/value.rs`
+> + the `date_text_round_trips_the_parsed_apple_epoch` regression test).
+> Drift: the identity-entitlements exclusion (application-identifier /
+> team-identifier are covered by the bundle-id/team rules, not the string
+> subset) is a semantic choice reported in the PR body. NEXT SESSION:
+> slice d — `hbr-dist` (workspace member, JWT ES256 ES256 deterministic
+> under the fixed clock, dry-run default, --allow-writes gate, 15xx
+> registry block), then the full gate re-run + ship validate for the whole
+> tree. Not-run this session: the full `cargo xtask gates` (the sandbox
+> linker hit disk-space Bus errors mid-G2 twice; G0/G1 verified green, G2
+> hm81/hm79/hm80/resources suites verified green individually).
+
 # STATUS.md — hobereau handoff (session of 2026-12-13, sixty-fourth session)
 
 > Session sixty-four summary: **HM-80 slices b/c landed — every T2-provable
