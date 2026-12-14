@@ -1,0 +1,14 @@
+{
+  "data": {
+    "id": "11112222-3333-4444-5555-666677778888",
+    "type": "submissions",
+    "attributes": {
+      "awsAccessKeyId": "AKIAIOSFODNN7EXAMPLE",
+      "awsSecretAccessKey": "wJalrXUtnFEMI-K7MDENG-bPxRfiCYEXAMPLEKEY",
+      "awsSessionToken": "AQoDYXdzEPT EXAMPLEtc764bNrC9SAPUDJ",
+      "bucket": "notaryuploads-prod",
+      "object": "11112222-3333-4444-5555-666677778888 OvernightTextEditor_11.6.8.zip"
+    }
+  },
+  "meta": {}
+}
