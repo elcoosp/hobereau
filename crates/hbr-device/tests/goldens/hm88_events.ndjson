@@ -1,0 +1,3 @@
+{"category":"default","level":"default","message":"App finished launching","pid":4321,"process":"OvernightTextEditor","timestamp":"2026-12-14 12:00:00.123456+0000","traceID":123456}
+{"category":"store","level":"info","message":"document count 3","pid":4321,"process":"OvernightTextEditor","timestamp":"2026-12-14 12:00:00.223456+0000","traceID":123457}
+{"category":"store","level":"error","message":"document 7 failed to open: the file does not read","pid":4321,"process":"OvernightTextEditor","timestamp":"2026-12-14 12:00:00.323456+0000","traceID":123458}
