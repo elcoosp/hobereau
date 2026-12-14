@@ -1,3 +1,61 @@
+# STATUS.md — hobereau handoff (session of 2026-12-14, sixty-ninth session)
+
+> Session sixty-nine summary: **HM-86 slices a/b/c shipped, `status: todo`
+> → `partial` (C.7 — A2's pkgutil/installer acceptance and A3's
+> hdiutil/mounted-image half stay the macOS T3 lane): the general
+> deterministic zip (`crates/hbr-dist/src/zip.rs`: `write_zip`/`read_zip`
+> over the tree's real modes — symlinks, the executable bit, directory
+> and file modes round-trip, byte-identical across runs and roots; the
+> container engine moved here from `ipa.rs` so the crate carries exactly
+> one zip implementation and HM-83's IPA pins stayed green untouched),
+> the flat .pkg in Rust (`crates/hbr-dist/src/pkg.rs`: `PkgSpec`/
+> `build_pkg` — the Distribution XML, the gzip cpio payload
+> (`src/cpio.rs`: `newc` entries over stored-deflate gzip, sorted,
+> fixed mtime/uid/gid/ino, `TRAILER!!!` with its own namesize) and the
+> mkbom-shaped Bom (`src/bom.rs`: the `BOMStore` 512-byte header, the
+> vars region, the block table and free list, the
+> BomInfo/Paths/HLIndex/VIndex/Size64 vars, BFS ids with per-parent
+> sorted children, 256-entry leaf blocks) inside a SHA-256-checksummed
+> xar — the 28-byte big-endian header, the zlib stored-block TOC, the
+> heap carrying the compressed-TOC digest), the Developer ID Installer
+> signing through the signer abstraction (`sign_pkg` riding the real
+> `hbr_sign::cms::emit_cms` — the CMS over the compressed-TOC digest,
+> the file-loaded PKCS#12 identity, the fixed 4096-byte heap
+> reservation the `<signature>` element names, `<x509cert>` entries for
+> the chain — and `verify_pkg_signature` closing the loop through
+> `hbr_sign::verify_cms`; no Keychain, the whole sign-and-verify runs
+> on Linux), and the dmg digest flow (`src/dmg.rs`:
+> `tree_digest`/`record_dmg_digest`/`verify_dmg_digest` — the
+> sorted-walk SHA-256 over path/mode/kind/value records, the
+> `<image>.hbr-digest.json` sidecar, the typed `DmgDigestMismatch`
+> refusal, plus the `DmgDelegate` driving `hdiutil create` through the
+> sanctioned `hbr-exec` `ToolDriver` seam — real on macOS, `HBR-1521`
+> typed refusal elsewhere). Pinned by `tests/hm86_pins.rs` 4/4 (the A1
+> byte-identity + preservation parse-back, the A2-T2 pkg determinism +
+> xar/cpio/Bom parse-backs, the A4 file-identity sign-and-verify closed
+> loop, the A3-T2 digest record/verify + the delegation argv) +
+> `examples/pkg_build.rs` (builds, signs and verifies end to end on
+> Linux). Registry: HBR-1514..1522 appended to hbr-dist's block, codegen
+> at 361 constants. No Phase-0 flips needed (the session-65 sweep holds;
+> the partials HM-39/40/42/55/61/62/80/82/85 re-verified T3-only by
+> sessions 65/67/68; HM-74 re-checked blocked-external). Deps re-verified
+> in code: HM-82 (`hbr-sign/src/deep.rs::discover_components/
+> signing_order/deep_reseal`), HM-85 (`hbr-dist/src/notary.rs::
+> NotarySubmissionSpec/NotaryRequest/NotaryStatusReport`). hbr-dist
+> gains `sha2` + `der` as production deps — both already in the
+> Cargo.lock via hbr-sign/x509-cert (no new lock entry); justifications
+> ride the Cargo.toml comments and the PR body. Environment: the
+> sandbox rootfs filled during the full-gate run (target/ hit ~6.8 GiB;
+> linker bus-errors) — recovered with `cargo clean`, the gates re-run
+> from clean with debuginfo off (the same checks, smaller artifacts),
+> the session-68 playbook. Landed: the 16 files in the ship manifest
+> (4 new src files, pin suite, example, hbr-dist Cargo, lib/error
+> wiring, registry + codes, ipa.rs engine move, milestone, status).
+> Next session: HM-87 (the App Store Connect / TestFlight upload; its
+> HM-83/HM-81/HM-79/HM-84 deps are done-in-code) once HM-86's T3 stays
+> hardware-open — plus the pkgutil/installer + hdiutil macOS lane for
+> HM-86's open pins when hardware allows.**
+
 # STATUS.md — hobereau handoff (session of 2026-12-14, sixty-eighth session)
 
 > Session sixty-eight summary: **HM-85 slices a/b/c shipped, `status: todo`
