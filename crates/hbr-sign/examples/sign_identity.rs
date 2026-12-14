@@ -17,6 +17,23 @@ use hbr_sign::{
 };
 
 fn main() {
+    // A synthetic little-endian arm64 `MH_OBJECT` image (the fixture
+    // path seals these without load-command edits). Defined first:
+    // nested items exist from the start of the scope (pedantic).
+    fn macho_execute_image(payload: &[u8]) -> Vec<u8> {
+        let mut image = Vec::new();
+        image.extend_from_slice(&0xfeed_facf_u32.to_le_bytes()); // magic
+        image.extend_from_slice(&0x01_00_00_0c_u32.to_le_bytes()); // cputype arm64
+        image.extend_from_slice(&0x00_00_00_00_u32.to_le_bytes()); // cpusubtype
+        image.extend_from_slice(&0x0000_0001_u32.to_le_bytes()); // filetype MH_OBJECT
+        image.extend_from_slice(&0x0000_0000_u32.to_le_bytes()); // ncmds
+        image.extend_from_slice(&0x0000_0000_u32.to_le_bytes()); // sizeofcmds
+        image.extend_from_slice(&0x0000_0000_u32.to_le_bytes()); // flags
+        image.extend_from_slice(&[0_u8; 4]); // reserved
+        image.extend_from_slice(payload);
+        image
+    }
+
     // The identity: the openssl-produced PKCS#12 fixture (the test CA
     // chain, leaf first). The loader parses RFC 7292 in Rust and verifies
     // the container MAC — no `security` tool, no Keychain (A1).
@@ -138,22 +155,6 @@ fn main() {
         diff.special_slots_equal,
         diff.named_regions()
     );
-
-    // A synthetic little-endian arm64 `MH_OBJECT` image (the fixture
-    // path seals these without load-command edits).
-    fn macho_execute_image(payload: &[u8]) -> Vec<u8> {
-        let mut image = Vec::new();
-        image.extend_from_slice(&0xfeedfacf_u32.to_le_bytes()); // magic
-        image.extend_from_slice(&0x01_00_00_0c_u32.to_le_bytes()); // cputype arm64
-        image.extend_from_slice(&0x00_00_00_00_u32.to_le_bytes()); // cpusubtype
-        image.extend_from_slice(&0x0000_0001_u32.to_le_bytes()); // filetype MH_OBJECT
-        image.extend_from_slice(&0x0000_0000_u32.to_le_bytes()); // ncmds
-        image.extend_from_slice(&0x0000_0000_u32.to_le_bytes()); // sizeofcmds
-        image.extend_from_slice(&0x0000_0000_u32.to_le_bytes()); // flags
-        image.extend_from_slice(&[0_u8; 4]); // reserved
-        image.extend_from_slice(payload);
-        image
-    }
 }
 
 /// The decoded DER tree comes back with the keys in the canonical sorted
