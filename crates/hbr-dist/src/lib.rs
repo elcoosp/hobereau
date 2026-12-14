@@ -47,11 +47,30 @@
 //! formatting, no serialization); the token signature is RFC 6979
 //! deterministic ECDSA over P-256, so identical inputs yield identical
 //! token bytes.
+//!
+//! HM-86 slice a adds the general deterministic zip
+//! ([`write_zip`]/[`read_zip`]): the container engine the IPA writer
+//! rides, with the tree's real modes preserved — symlinks, the
+//! executable bit, directory and file modes round-trip, and identical
+//! trees yield identical bytes across runs and roots. Slice b adds the
+//! flat .pkg ([`build_pkg`]): the Distribution XML, the gzip cpio
+//! payload and the mkbom-shaped Bom inside a SHA-256-checksummed xar,
+//! plus the Developer ID Installer signing ([`sign_pkg`]) that rides
+//! the `hbr-sign` CMS seam with file-loaded identities and verifies
+//! ([`verify_pkg_signature`]) without a Keychain. Slice c adds the dmg
+//! digest flow ([`tree_digest`]/[`record_dmg_digest`]/[`verify_dmg_digest`]):
+//! the content-tree digest the creation records and the verify compares,
+//! with the `hdiutil` delegation ([`DmgDelegate`]) riding the sanctioned
+//! `hbr-exec` spawn seam — real on the macOS lane, typed-refusing
+//! elsewhere.
 
 pub mod archive;
 pub mod auth;
 pub mod base64url;
+pub mod bom;
 pub mod client;
+pub mod cpio;
+pub mod dmg;
 pub mod error;
 pub mod export;
 pub mod export_options;
@@ -60,9 +79,11 @@ pub mod macho;
 pub mod notary;
 pub mod notary_log;
 pub mod notary_replay;
+pub mod pkg;
 pub mod preflight;
 pub mod staple;
 pub mod transport;
+pub mod zip;
 
 pub use archive::{
     ARCHIVE_VERSION, ArchiveLayout, ArchiveSpec, archive_info_plist, archive_layout, iso8601,
@@ -70,10 +91,15 @@ pub use archive::{
 };
 pub use auth::{ASC_AUDIENCE, AscAuth, TOKEN_LIFETIME_SECONDS};
 pub use base64url::{decode, encode};
+pub use bom::{BomRecord, BomRecordKind};
 pub use client::{
     ASC_API_ORIGIN, AscClient, AscMethod, AscRequest, BundleIdsQuery, CreateProfileSpec,
     DeleteProfileSpec, DevicesQuery, PatchProfileSpec, ProfileType, ProfilesQuery, WriteMode,
     WriteOp,
+};
+pub use dmg::{
+    DmgDelegate, DmgDigest, DmgOutcome, DmgVerification, record_dmg_digest, tree_digest,
+    verify_dmg_digest,
 };
 pub use error::{DistError, DistResult};
 pub use export::{ExportPlan, ExportRequest, ProfileClass, plan_export, profile_class};
@@ -91,9 +117,14 @@ pub use notary_log::{
     parse_notary_log,
 };
 pub use notary_replay::NotaryReplayServer;
+pub use pkg::{
+    PkgLayout, PkgSignature, PkgSpec, PkgVerification, build_pkg, read_pkg_bom, read_pkg_members,
+    read_pkg_payload, sign_pkg, verify_pkg_signature,
+};
 pub use preflight::{
     PREFLIGHT_RULES_TOML, PreflightFinding, PreflightInput, PreflightReport, PreflightRule,
     PreflightSeverity, preflight,
 };
 pub use staple::{StapleOutcome, StapleValidation, StaplerDelegate};
 pub use transport::{AscResponse, AscTransport, ResourceRef, parse_resource_refs};
+pub use zip::{ZipLayout, ZipRecord, read_zip, write_zip};
