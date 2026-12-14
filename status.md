@@ -1,3 +1,94 @@
+# STATUS.md — hobereau handoff (session of 2026-12-14, seventy-first session)
+
+> Session seventy-one summary: **two rows shipped whole — HM-89 (slices
+> a/b/c, `todo` → `done`) and HM-90 (slices a/b/c, `todo` → `done`),
+> gates-green pre-handoff.** HM-89 is hbr-device II: physical devices —
+> slice a is the devicectl backend (`crates/hbr-device/src/devicectl.rs`:
+> the `DevicectlBackend` verbs list/install/launch/info/copy planning the
+> documented `xcrun devicectl … --json-output` argv through the sanctioned
+> `hbr-exec` `ToolDriver` seam and parsing the JSON the real tool writes
+> — the `{info: {outcome}, result: {devices|installedApplications|process}}`
+> envelope with the verbatim `connectionProperties`/`deviceProperties`/
+> `hardwareProperties` field names read from Flutter's CoreDevice parser,
+> the typed HBR-1611/1612/1613 failure mapping and the deterministic
+> `device_list_ndjson` A1 golden); slice b is the selection and the
+> profile gate (`src/select.rs::select_device` by name/UDID/ECID with the
+> `SelectionAmbiguous` candidates in UDID-sorted order — A2 — and
+> `src/gate.rs::gate_profile_for_device` riding the real
+> `hbr_sign::profile::parse_profile_document` seam, the
+> `ProvisionedDevices` containment refusal HBR-1616 naming the profile
+> and the device before any verb contacts it — A4); slice c is the
+> spike-S6 go (`docs/adr/0028-s6-physical-devices-from-linux.md`: the
+> usbmuxd/lockdown/installation_proxy protocol layer is feasible from
+> Linux with no root for iOS 17.4+ over USB via the userspace
+> CoreDeviceProxy tunnel — the pair/SSL session layer is the recorded
+> follow-on, iOS 17.0–17.3 USB needs root tunneld) and the native install
+> path (`src/native.rs`: the `NativeInstaller` speaking the real usbmuxd
+> plist protocol (16-byte LE header, PLIST msg 8, Result replies), the AFC
+> staging stream (40-byte LE `CFA6LPAA` header, FileRefOpen WR →
+> FileRefOpenResult → FileRefWrite → FileRefClose with Status AfcError
+> replies) and the installation_proxy stream (u32 BE length + bplist,
+> Command Install, the Percent trail, Complete) over the `DeviceLink`
+> seam — the real `/var/run/usbmuxd` socket link where the daemon exists,
+> the byte-exact `ReplayLink` + `fixtures/device/usbmux-install.json`
+> frame log whose `HBR_UPDATE_GOLDENS=1` generator drives the installer's
+> own builders so replay and installer cannot drift — A3). HM-90 is the
+> debugging integration — slice a is the debug core (`src/debug.rs`:
+> `generate_lldb_init` mapping the hermetic `@repo` tokens onto the
+> checkout via the documented `settings set target.source-map` — A1's
+> golden `tests/goldens/hm90_lldb_init.txt` — `discover_dsym` over the
+> HM-48 `<binary>.dSYM` sibling convention, the Mach-O `LC_SYMTAB` scan
+> and `debug_launch_spec` refusing the stripped-without-dSYM pair (A4,
+> HBR-1620)); slice b is the VS Code documents (`src/vscode.rs`:
+> `generate_launch_json`/`generate_tasks_json` carrying the documented
+> lldb-dap configuration (type "lldb-dap", program/args/cwd/env/
+> initCommands/sourceMap/stopOnEntry/console — lldb.llvm.org) and
+> `validate_against_schema` over the recorded schemastore structural
+> subsets — A3, HBR-1624); slice c is the DAP adapter (`src/dap.rs`: the
+> base-protocol `Content-Length` framing (`encode_frame`/`decode_frame`),
+> `DapAdapter::serve` answering initialize with the capabilities, merging
+> the generated configuration into the launch request (client wins,
+> generated source-map/init commands ride) and spawning `lldb-dap`
+> through the `DebuggerSpawn` seam — the real piped-stdio
+> `LldbDapProcess` on the toolchain lane, the replay transports at T2,
+> the handshake-order refusal — A2, HBR-1621..1623). Pinned by
+> `tests/hm89_pins.rs` 8/8 and `tests/hm90_pins.rs` 9/9 (+ 41 lib unit
+> tests) + `examples/device_replay.rs` and `examples/lldb_init.rs` (both
+> run end to end on Linux). Registry: HBR-1611..1619 (HM-89) and
+> HBR-1620..1624 (HM-90) appended to hbr-device's block, codegen at 391
+> constants. No Phase-0 flips needed (the session-65 sweep holds; the
+> partials HM-39/40/42/55/61/62/80/82/85/86 re-verified T3-only; HM-74
+> re-checked blocked-external). Deps re-verified in code: HM-88
+> (`hbr-device/src/devices.rs:87 parse_device_list`, `:188
+> resolve_destination`, `simctl.rs:29 SimctlRunner`,
+> `hbr-exec/src/driver.rs:27 ToolDriver`), HM-82 (`hbr-sign/src/deep.rs::
+> discover_components/signing_order/deep_reseal`), HM-81
+> (`hbr-sign/src/provisioning.rs:110 match_profile`,
+> `profile.rs:70 parse_profile_document`), HM-48 (`hbr-link/src/dsym.rs`
+> DsymAction, the dSYM bundle shape A4's discovery rides); spot-checks
+> HM-63 (`hbr-cas/src/pack.rs:120 PackStore`), HM-45
+> (`hbr-compile/src/actions.rs:37 CompileConfig`). hbr-device gains
+> `hbr-sign` + `hbr-resources` — workspace path deps, no new lock
+> entries, both justified in the Cargo.toml comments (the A4 gate's real
+> reader; the protocol's deterministic binary-plist engine) and the PR
+> body. Fixtures: `devicectl-{devices,ambiguous,install,launch}.json`,
+> `usbmux-install.json`, `vscode-{launch,tasks}-schema-subset.json` under
+> `fixtures/device/` with the provenance section (devicectl shapes from
+> Flutter's core_devices.dart parser of real output; wire shapes from
+> pymobiledevice3's usb/service_connection/afc/installation_proxy
+> sources; DAP facts from microsoft.github.io/debug-adapter-protocol).
+> Environment: fresh sandbox — toolchain 1.99.1 installed in-session,
+> ship 0.2.1 installed in-session; the rootfs filled during the first
+> full-gate run (target ~6.7 GiB, the linker died with a bus error at
+> 100% disk — the session-68/69 playbook applied: `cargo clean`, re-run
+> from clean at 33%). Not-run: the real `xcrun devicectl`/`lldb-dap`
+> spawns, the real `/var/run/usbmuxd` socket and a live device session —
+> the macOS/usbmuxd/toolchain lanes; the VS Code schema conditionals and
+> the DDI-personalization questions stay the T4 canary's/ADR-0028's.
+> Next session: HM-91 (hbr-test I — check depends_on HM-88/45/47 against
+> the done-in-code seams first), plus the HM-85/86 macOS T3 lanes and the
+> HM-74 spike when hardware allows.**
+
 # STATUS.md — hobereau handoff (session of 2026-12-14, seventieth session)
 
 > Session seventy summary: **two rows shipped whole — HM-87 (slices a/b/c,
