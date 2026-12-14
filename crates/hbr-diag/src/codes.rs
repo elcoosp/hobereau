@@ -1688,6 +1688,56 @@ pub const DIST_STAPLER_FAILED: u16 = 1513;
 /// The message template of `HBR-1513` from the registry.
 pub const DIST_STAPLER_FAILED_MESSAGE: &str = "the stapler tool failed (exit {exit}): {detail}";
 
+/// `HBR-1514` message template.
+pub const DIST_ZIP_SOURCE_INVALID: u16 = 1514;
+/// The message template of `HBR-1514` from the registry.
+pub const DIST_ZIP_SOURCE_INVALID_MESSAGE: &str =
+    "the zip source tree is unreadable or the target unwritable: {detail}";
+
+/// `HBR-1515` message template.
+pub const DIST_ZIP_CONTAINER_UNREADABLE: u16 = 1515;
+/// The message template of `HBR-1515` from the registry.
+pub const DIST_ZIP_CONTAINER_UNREADABLE_MESSAGE: &str = "the zip container does not read: {detail}";
+
+/// `HBR-1516` message template.
+pub const DIST_PKG_SOURCE_INVALID: u16 = 1516;
+/// The message template of `HBR-1516` from the registry.
+pub const DIST_PKG_SOURCE_INVALID_MESSAGE: &str =
+    "the pkg payload tree is unreadable or the spec invalid: {detail}";
+
+/// `HBR-1517` message template.
+pub const DIST_PKG_CONTAINER_UNREADABLE: u16 = 1517;
+/// The message template of `HBR-1517` from the registry.
+pub const DIST_PKG_CONTAINER_UNREADABLE_MESSAGE: &str = "the pkg container does not read: {detail}";
+
+/// `HBR-1518` message template.
+pub const DIST_PKG_SIGNATURE_FAILED: u16 = 1518;
+/// The message template of `HBR-1518` from the registry.
+pub const DIST_PKG_SIGNATURE_FAILED_MESSAGE: &str = "the pkg signature step failed: {detail}";
+
+/// `HBR-1519` message template.
+pub const DIST_DMG_SOURCE_INVALID: u16 = 1519;
+/// The message template of `HBR-1519` from the registry.
+pub const DIST_DMG_SOURCE_INVALID_MESSAGE: &str =
+    "the dmg source tree or digest record is unreadable: {detail}";
+
+/// `HBR-1520` message template.
+pub const DIST_DMG_DIGEST_MISMATCH: u16 = 1520;
+/// The message template of `HBR-1520` from the registry.
+pub const DIST_DMG_DIGEST_MISMATCH_MESSAGE: &str =
+    "the tree digest does not match the record: recorded {recorded}, computed {computed}";
+
+/// `HBR-1521` message template.
+pub const DIST_DMG_UNAVAILABLE: u16 = 1521;
+/// The message template of `HBR-1521` from the registry.
+pub const DIST_DMG_UNAVAILABLE_MESSAGE: &str =
+    "the dmg delegation cannot run on this host: {detail}";
+
+/// `HBR-1522` message template.
+pub const DIST_DMG_FAILED: u16 = 1522;
+/// The message template of `HBR-1522` from the registry.
+pub const DIST_DMG_FAILED_MESSAGE: &str = "the hdiutil tool failed (exit {exit}): {detail}";
+
 /// `HBR-1801` message template.
 pub const DAEMON_DAEMON_PROTOCOL_MISMATCH: u16 = 1801;
 /// The message template of `HBR-1801` from the registry.
