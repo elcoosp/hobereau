@@ -4,6 +4,21 @@
 
 use hbr_diag::{Code, Diagnostic};
 
+/// The candidate summary an ambiguous device selection refuses with:
+/// every match's stable identifiers, in UDID-sorted order, so the
+/// caller can switch to the unique UDID (HM-89 A2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceCandidate {
+    /// The hardware UDID (or the "(no UDID)" placeholder).
+    pub udid: String,
+    /// The device name (or the "(no name)" placeholder).
+    pub name: String,
+    /// The decimal ECID, when the record carries one.
+    pub ecid: Option<u64>,
+    /// The `CoreDevice` identifier devicectl addresses the device by.
+    pub identifier: String,
+}
+
 /// The 1-based diagnostic codes for this crate, per the append-only registry.
 pub(crate) mod codes {
     /// `HBR-1601`: the simctl device list does not read.
@@ -26,6 +41,37 @@ pub(crate) mod codes {
     pub const SPEC_INVALID: u16 = 1609;
     /// `HBR-1610`: the simctl delegation cannot run on this host.
     pub const SIMCTL_UNAVAILABLE: u16 = 1610;
+    /// `HBR-1611`: the devicectl JSON output does not read.
+    pub const DEVICECTL_OUTPUT_UNREADABLE: u16 = 1611;
+    /// `HBR-1612`: the devicectl verb failed (non-zero exit or an error
+    /// outcome envelope).
+    pub const DEVICECTL_FAILED: u16 = 1612;
+    /// `HBR-1613`: the devicectl delegation cannot run on this host.
+    pub const DEVICECTL_UNAVAILABLE: u16 = 1613;
+    /// `HBR-1614`: the device selector matched several candidates.
+    pub const SELECTION_AMBIGUOUS: u16 = 1614;
+    /// `HBR-1615`: the device selector matched no device.
+    pub const SELECTION_UNMATCHED: u16 = 1615;
+    /// `HBR-1616`: the build's profile does not provision the device.
+    pub const PROFILE_DEVICE_MISMATCH: u16 = 1616;
+    /// `HBR-1617`: the build's profile does not read.
+    pub const PROFILE_UNREADABLE: u16 = 1617;
+    /// `HBR-1618`: the usbmuxd link failed (socket, framing or a
+    /// daemon rejection).
+    pub const USBMUXD_LINK_FAILED: u16 = 1618;
+    /// `HBR-1619`: the `installation_proxy` stream reported an error (or
+    /// an AFC staging step failed).
+    pub const INSTALL_PROXY_FAILED: u16 = 1619;
+    /// `HBR-1620`: a stripped binary without a dSYM.
+    pub const STRIPPED_WITHOUT_DSYM: u16 = 1620;
+    /// `HBR-1621`: the lldb-dap delegation cannot run on this host.
+    pub const LLDB_DAP_UNAVAILABLE: u16 = 1621;
+    /// `HBR-1622`: a DAP frame or message body does not read.
+    pub const DAP_FRAME_UNREADABLE: u16 = 1622;
+    /// `HBR-1623`: the DAP handshake arrived out of order.
+    pub const DAP_HANDSHAKE_INVALID: u16 = 1623;
+    /// `HBR-1624`: a generated VS Code document fails the schema shape.
+    pub const VSCODE_DOCUMENT_INVALID: u16 = 1624;
 }
 
 /// Errors raised by `hbr-device` while orchestrating simulators. Every
@@ -104,6 +150,121 @@ pub enum DeviceError {
         /// The spawn-failure detail text.
         detail: String,
     },
+    /// The `devicectl` JSON output (the file its `--json-output` option
+    /// writes) does not read as the documented envelope: unparseable
+    /// JSON, a missing `info.outcome`, or a `result` body that is not
+    /// the documented shape for the verb.
+    #[error("the devicectl output does not read: {detail}")]
+    DeviceCtlOutputUnreadable {
+        /// The parse failure text.
+        detail: String,
+    },
+    /// A `devicectl` verb failed: the tool exited non-zero, or the
+    /// envelope's `info.outcome` is not `success` (the detail carries
+    /// the tool's own diagnostics).
+    #[error("the devicectl verb failed: {detail}")]
+    DeviceCtlFailed {
+        /// The tool-failure detail text.
+        detail: String,
+    },
+    /// The devicectl delegation cannot run on this host: the spawn
+    /// failed (the macOS lane is the only host where `xcrun devicectl`
+    /// exists).
+    #[error("the devicectl delegation cannot run on this host: {detail}")]
+    DeviceCtlUnavailable {
+        /// The spawn-failure detail text.
+        detail: String,
+    },
+    /// The device selector matched several devices: the refusal carries
+    /// one candidate summary per match (UDID, name, ECID) so the caller
+    /// can disambiguate.
+    #[error("the device selection is ambiguous: {} candidates", .candidates.len())]
+    SelectionAmbiguous {
+        /// The candidate summaries the selector matched.
+        candidates: Vec<DeviceCandidate>,
+    },
+    /// The device selector matched no device (the detail names what the
+    /// selector searched).
+    #[error("the device selection matches no device: {detail}")]
+    SelectionUnmatched {
+        /// The search detail text.
+        detail: String,
+    },
+    /// The build's provisioning profile does not provision the device:
+    /// the refusal names the profile and the device UDID, and rides the
+    /// gate that runs before any backend verb contacts the device.
+    #[error(
+        "the profile does not provision the device: profile {profile} does not list device {device}"
+    )]
+    ProfileDeviceMismatch {
+        /// The profile's own `Name` value.
+        profile: String,
+        /// The device UDID the install targeted.
+        device: String,
+    },
+    /// The build's provisioning profile does not read (the parse rides
+    /// the real `hbr-sign` profile reader; its diagnostics carry here).
+    #[error("the provisioning profile does not read: {detail}")]
+    ProfileUnreadable {
+        /// The profile-reader failure text.
+        detail: String,
+    },
+    /// The usbmuxd link failed: the daemon socket does not exist on
+    /// this host, a frame does not match the recorded protocol shape, or
+    /// the daemon rejected a request (the detail names the frame or the
+    /// result number).
+    #[error("the usbmuxd link failed: {detail}")]
+    UsbmuxdLinkFailed {
+        /// The link failure text.
+        detail: String,
+    },
+    /// The installation stream failed: the `installation_proxy` reported
+    /// an `Error` status, or an AFC staging step returned a non-success
+    /// status (the detail carries the protocol's own error text).
+    #[error("the device install failed: {detail}")]
+    InstallProxyFailed {
+        /// The install failure text.
+        detail: String,
+    },
+    /// A stripped binary (no Mach-O `LC_SYMTAB`) is debug-launched
+    /// without a dSYM: there are no symbols to load, so the debug
+    /// session cannot resolve (HM-90 A4).
+    #[error("the binary is stripped without a dSYM: {detail}")]
+    StrippedWithoutDsym {
+        /// The refusal detail text.
+        detail: String,
+    },
+    /// The lldb-dap delegation cannot run on this host: the spawn
+    /// failed or the debugger's stdio refused (the toolchain lane is
+    /// the only host where `lldb-dap` exists).
+    #[error("the lldb-dap delegation cannot run on this host: {detail}")]
+    LldbDapUnavailable {
+        /// The spawn-failure detail text.
+        detail: String,
+    },
+    /// A DAP frame or message body does not read as the base-protocol
+    /// shape: a malformed `Content-Length` header, an unparseable JSON
+    /// body or a body without a `type`.
+    #[error("the DAP session does not read: {detail}")]
+    DapFrameUnreadable {
+        /// The parse failure text.
+        detail: String,
+    },
+    /// The DAP handshake arrived out of order: a launch before
+    /// initialize, or a forwarded request before the launch handled the
+    /// debugger.
+    #[error("the DAP handshake is invalid: {detail}")]
+    DapHandshakeInvalid {
+        /// The refusal detail text.
+        detail: String,
+    },
+    /// A generated VS Code document (launch.json / tasks.json) fails
+    /// the schema shape the recorded subset carries (HM-90 A3).
+    #[error("the VS Code document does not validate: {detail}")]
+    VscodeDocumentInvalid {
+        /// The schema failure text.
+        detail: String,
+    },
 }
 
 impl DeviceError {
@@ -115,7 +276,16 @@ impl DeviceError {
     /// failure, `HBR-1605` launch failure, `HBR-1606` unreadable log
     /// stream, `HBR-1607` terminate failure, `HBR-1608` clone/delete
     /// failure, `HBR-1609` invalid spec, `HBR-1610` simctl unavailable
-    /// on this host (HM-88).
+    /// on this host (HM-88); `HBR-1611` unreadable devicectl output,
+    /// `HBR-1612` devicectl verb failure, `HBR-1613` devicectl
+    /// unavailable on this host, `HBR-1614` ambiguous device selection,
+    /// `HBR-1615` unmatched device selection, `HBR-1616` profile-device
+    /// mismatch, `HBR-1617` unreadable profile, `HBR-1618` usbmuxd link
+    /// failure, `HBR-1619` install-stream failure (HM-89);
+    /// `HBR-1620` stripped-without-dSYM, `HBR-1621` lldb-dap
+    /// unavailable on this host, `HBR-1622` unreadable DAP frame,
+    /// `HBR-1623` invalid DAP handshake, `HBR-1624` invalid VS Code
+    /// document (HM-90).
     ///
     /// # Panics
     ///
@@ -199,8 +369,128 @@ impl DeviceError {
                  it — the resolution, the log parser and the recorded-fixture replay \
                  run on every host",
             ),
+            other => {
+                // The HM-89 physical-device surface (HBR-1611..1619):
+                // the helper covers every non-simulator variant, so the
+                // expect is the coverage contract, not a reachable panic.
+                let (code, message, remediation) = other
+                    .hm89_diagnostic()
+                    .expect("every non-simulator variant carries an HM-89 diagnostic");
+                return Diagnostic::new(Code::new(code), message, remediation);
+            }
         };
         Diagnostic::new(Code::new(code), message, remediation)
+    }
+
+    /// The physical-device and debugging diagnostic arms
+    /// (HBR-1611..1619, HM-89; HBR-1620..1624, HM-90): `None` when the
+    /// error belongs to the HM-88 simulator surface in
+    /// [`DeviceError::diagnostic`].
+    fn hm89_diagnostic(&self) -> Option<(u16, String, String)> {
+        let (code, message, remediation) = match self {
+            DeviceError::DeviceCtlOutputUnreadable { detail } => (
+                codes::DEVICECTL_OUTPUT_UNREADABLE,
+                format!("the devicectl output does not read: {detail}"),
+                "the devicectl `--json-output` file carries the {info: {outcome: ...}, \
+                 result: ...} envelope (`xcrun devicectl list devices` puts the records \
+                 under result.devices; install names result.installedApplications; \
+                 launch names result.process); verify the recorded fixture or the tool \
+                 output against that shape before using it",
+            ),
+            DeviceError::DeviceCtlFailed { detail } => (
+                codes::DEVICECTL_FAILED,
+                format!("the devicectl verb failed: {detail}"),
+                "read the tool's own diagnostics in the detail (the envelope's \
+                 info.outcome or the captured stderr); check the device is paired, \
+                 unlocked and in developer mode, then retry",
+            ),
+            DeviceError::DeviceCtlUnavailable { detail } => (
+                codes::DEVICECTL_UNAVAILABLE,
+                format!("the devicectl delegation cannot run on this host: {detail}"),
+                "orchestrating physical devices delegates to the macOS devicectl \
+                 (Xcode's toolchain); run the flow on a macOS host — the selection, \
+                 the profile gate and the recorded-fixture replay run on every host",
+            ),
+            DeviceError::SelectionAmbiguous { candidates } => (
+                codes::SELECTION_AMBIGUOUS,
+                format!(
+                    "the device selection is ambiguous: {} candidates match the selector",
+                    candidates.len()
+                ),
+                "pass the device's UDID (the hardwareProperties.udid the list verb \
+                 reports) or its ECID instead of the name — both are unique per device; \
+                 the refusal's candidates name every match with its UDID so the \
+                 intended one can be picked",
+            ),
+            DeviceError::SelectionUnmatched { detail } => (
+                codes::SELECTION_UNMATCHED,
+                format!("the device selection matches no device: {detail}"),
+                "list the devices (`devicectl list devices`), align the selector's \
+                 name, UDID or ECID with a record the list carries, and check the \
+                 device is connected and paired to this host",
+            ),
+            DeviceError::ProfileDeviceMismatch { profile, device } => (
+                codes::PROFILE_DEVICE_MISMATCH,
+                format!(
+                    "the profile does not provision the device: profile {profile} \
+                     does not list device {device}"
+                ),
+                "the install gate runs before any verb contacts the device; renew the \
+                 provisioning profile with the device added (it rides the profile's \
+                 ProvisionedDevices array), re-sign the build with the renewed profile, \
+                 then retry",
+            ),
+            DeviceError::ProfileUnreadable { detail } => (
+                codes::PROFILE_UNREADABLE,
+                format!("the provisioning profile does not read: {detail}"),
+                "the build's profile must be the signed .mobileprovision CMS wrapper \
+                 (embedded.mobileprovision inside the .app); check the file the build \
+                 produced carries the payload the profile reader parses",
+            ),
+            DeviceError::UsbmuxdLinkFailed { detail } => (
+                codes::USBMUXD_LINK_FAILED,
+                format!("the usbmuxd link failed: {detail}"),
+                "the native install path rides the host's /var/run/usbmuxd daemon \
+                 socket (macOS or a Linux host with usbmuxd and a paired device); \
+                 check the daemon runs and the device is paired, or run the recorded \
+                 protocol replay for the protocol behavior",
+            ),
+            DeviceError::InstallProxyFailed { detail } => (
+                codes::INSTALL_PROXY_FAILED,
+                format!("the device install failed: {detail}"),
+                "read the protocol's own error text in the detail (the \
+                 installation_proxy Error status or the AFC status code); check the \
+                 .ipa is signed for this device (the profile gate runs first) and the \
+                 device has storage, then retry",
+            ),
+            DeviceError::StrippedWithoutDsym { detail } => (
+                codes::STRIPPED_WITHOUT_DSYM,
+                format!("the binary is stripped without a dSYM: {detail}"),
+                "the HM-48 dsym action writes the <binary>.dSYM bundle next to the                  build output; run it for this product (or pass its bundle path to the                  debug spec) before the debug launch — a stripped binary carries no                  symbol table for lldb to load",
+            ),
+            DeviceError::LldbDapUnavailable { detail } => (
+                codes::LLDB_DAP_UNAVAILABLE,
+                format!("the lldb-dap delegation cannot run on this host: {detail}"),
+                "the DAP bridge delegates to the toolchain's lldb-dap binary; run the                  flow on a host whose toolchain carries it (Xcode's or LLVM's), or let                  the replay lane carry the protocol behavior — the init generation,                  the configuration merge and the recorded session replay run on every                  host",
+            ),
+            DeviceError::DapFrameUnreadable { detail } => (
+                codes::DAP_FRAME_UNREADABLE,
+                format!("the DAP session does not read: {detail}"),
+                "every DAP message frames as the base protocol does: a                  `Content-Length: N` header, an empty line, then the JSON body                  carrying a `type` (request, response or event); verify the peer's                  bytes against that shape before relaying",
+            ),
+            DeviceError::DapHandshakeInvalid { detail } => (
+                codes::DAP_HANDSHAKE_INVALID,
+                format!("the DAP handshake is invalid: {detail}"),
+                "initialization happens first: the client's initialize request must                  precede launch, and the debugger spawn rides the launch — replay the                  session from initialize when a client reconnects",
+            ),
+            DeviceError::VscodeDocumentInvalid { detail } => (
+                codes::VSCODE_DOCUMENT_INVALID,
+                format!("the VS Code document does not validate: {detail}"),
+                "the generated launch.json/tasks.json must satisfy the schema shape                  (the required type/request/name trio on every configuration, the                  label/type pair on every task); fix the generator, not the output",
+            ),
+            _ => return None,
+        };
+        Some((code, message, remediation.to_owned()))
     }
 }
 
