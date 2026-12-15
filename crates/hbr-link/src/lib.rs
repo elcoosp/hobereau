@@ -82,6 +82,7 @@
 
 mod archive;
 mod autolink;
+mod debug_dylib;
 mod dep_info;
 mod dsym;
 mod error;
@@ -109,6 +110,9 @@ pub use archive::{
 pub use autolink::{
     AutolinkEntry, autolink_decision, honors_autolink, linker_option_strings, mergeable_decision,
     scan_autolink_entries,
+};
+pub use debug_dylib::{
+    DEBUG_DYLIB_SUFFIX, DebugDylibLayout, debug_dylib_layout, dylib_link_argv, stub_link_argv,
 };
 pub use dep_info::{DependencyInfo, decode_dependency_info};
 pub use dsym::{
