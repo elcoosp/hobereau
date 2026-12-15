@@ -1,0 +1,5 @@
+xcrun xctrace record --template Time Profiler --output out/profile.trace --time-limit 5s --launch -- /tmp/app --warm
+xcrun xctrace record --template Time Profiler --output out/attach.trace --attach 4242
+xcrun xctrace record --template Time Profiler --output out/device.trace --device 00008101-000A10481A42001E --append-run --launch -- /tmp/app
+xcrun xctrace export --input out/profile.trace --xpath /trace-toc/run[@number="1"]/data/table[@schema="time-profile"]
+xcrun xctrace export --input out/profile.trace --toc
