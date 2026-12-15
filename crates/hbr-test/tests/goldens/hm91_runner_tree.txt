@@ -1,0 +1,7 @@
+Contents/Frameworks/libXCTestSupport.dylib
+Contents/Info.plist
+Contents/MacOS/XCTRunner
+Contents/PlugIns/UITests.xctest/Contents/Info.plist
+Contents/PlugIns/UITests.xctest/Contents/MacOS/UITests
+Contents/PlugIns/UITests.xctest/Contents/_CodeSignature/CodeResources
+Contents/_CodeSignature/CodeResources
