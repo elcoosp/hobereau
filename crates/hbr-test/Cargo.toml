@@ -1,0 +1,73 @@
+[package]
+name = "hbr-test"
+description = "Test orchestration for hobereau: XCTest bundle targets with testability, XCTest search paths, TEST_HOST and BUNDLE_LOADER lowering through the real flags catalog and loadable-bundle consult, the generated .xctestrun document (FormatVersion 2 over the deterministic plist engine, structure-pinned against recorded samples), the UI test runner assembled from the platform's XCTRunner.app and re-sealed, -only-testing/-skip-testing selection mapped to the xctestrun keys, and the xcodebuild/xctest execution delegation riding the sanctioned ToolDriver seam with results reported through the events model (HM-91)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hbr-diag = { path = "../hbr-diag" }
+# The xctestrun documents and the runner's result lines parse into the
+# events model (HM-91 A4): producers and readers of the journal schema.
+hbr-events = { path = "../hbr-events" }
+# The run destination resolves through the real simulator resolver
+# (HM-88's seam — no mirror): hbr-device carries no dependency back on
+# hbr-test, so the edge stays acyclic.
+hbr-device = { path = "../hbr-device" }
+# The target descriptions, the destination spec and the TestBundle
+# product ride the platform model's types.
+hbr-model = { path = "../hbr-model" }
+# The execution delegation spawns xcodebuild/xctest through the repo's
+# sanctioned spawn seam (HM-07 A1: the only process spawns live in
+# hbr-exec) — the real spawn on the macOS lane, the scripted fake in
+# the T2 pins, a typed refusal on hosts without the tool. Not on the
+# ROADMAP dep-graph line, but the spawn seam is mandatory for any
+# delegating crate (the HM-89 precedent added it the same way).
+hbr-exec = { path = "../hbr-exec" }
+# The testability, search-path and language flags synthesize through
+# the real settings-to-flags catalog (HM-45's seam — no mirror):
+# hbr-compile carries no dependency back on hbr-test, so the edge
+# stays acyclic.
+hbr-compile = { path = "../hbr-compile" }
+# The test bundle's link consult rides the real loadable-bundle
+# consult (HM-70 A2's seam: Product::TestBundle → MH_BUNDLE +
+# -bundle_loader); hbr-bundle carries no dependency back on hbr-test.
+hbr-bundle = { path = "../hbr-bundle" }
+# The .xctestrun bytes generate and parse with the deterministic
+# plist engine (HM-72 A2's writer/reader — no second plist
+# implementation); hbr-resources carries no dependency back on
+# hbr-test.
+hbr-resources = { path = "../hbr-resources" }
+# The runner assembly writes its tree with the workspace's atomic
+# write and copy seams (HM-71's toolchain staging rides the same
+# edges); hbr-fs carries no dependency back on hbr-test.
+hbr-fs = { path = "../hbr-fs" }
+# The events model's payload values (the extension fields and the
+# journal's JSON shapes) are serde_json::Value trees; serde_json is on
+# the approved list and already a production dependency of hbr-sign /
+# hbr-daemon / hbr-cli / hbr-dist / hbr-device.
+serde_json = { workspace = true }
+# The action keys of the reported test events are content-derived
+# (`hbr:v1:xctest:<blake3-hex>` over the identifier); blake3 is the
+# workspace's digest domain (hbr-cas, hbr-graph, hbr-events).
+blake3 = { workspace = true }
+# The embedded test bundle and the assembled runner re-seal through
+# the real deep re-seal seam (HM-82's signer — no mirror); hbr-sign
+# carries no dependency back on hbr-test.
+hbr-sign = { path = "../hbr-sign" }
+thiserror = { workspace = true }
+
+[[example]]
+name = "xctestrun"
+
+[dev-dependencies]
+# The T2 pin fixtures: the real Mach-O images the assembled bundles
+# seal and the scripted driver steps (hbr-fixtures is a
+# dev-dependency only, per the ROADMAP graph).
+hbr-fixtures = { path = "../hbr-fixtures" }
