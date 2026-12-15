@@ -12,6 +12,7 @@
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::backend::BlobBackend;
@@ -31,12 +32,15 @@ struct HttpResponse {
 /// The HTTP CAS backend: bazel-remote's documented blob REST API over
 /// TCP. The backend's digest function is its configuration (the lane has
 /// no Capabilities endpoint; the recorded table pins bazel-remote to
-/// SHA-256, ADR-0030).
-#[derive(Clone, Debug)]
+/// SHA-256, ADR-0030). The credential provider (HM-98 slice c) rides
+/// every request: the `Authorization` header is built per exchange from
+/// the secrets layer, never stored on the backend.
+#[derive(Clone)]
 pub struct HttpCasBackend {
     addr: SocketAddr,
     function: DigestFunction,
     io_timeout: Duration,
+    credentials: Option<Arc<dyn crate::auth::CredentialProvider>>,
 }
 
 impl HttpCasBackend {
@@ -49,7 +53,18 @@ impl HttpCasBackend {
             addr,
             function,
             io_timeout: Duration::from_secs(10),
+            credentials: None,
         }
+    }
+
+    /// Sets the credential provider (HM-98 slice c: "mTLS, bearer tokens
+    /// and OIDC via the secrets layer"): every exchange asks the provider
+    /// for its `Authorization` value at request time — the OIDC client
+    /// refreshes here, on the request path.
+    #[must_use]
+    pub fn with_credentials(mut self, provider: Arc<dyn crate::auth::CredentialProvider>) -> Self {
+        self.credentials = Some(provider);
+        self
     }
 
     /// Overrides the I/O timeout (the outage tests keep it short).
@@ -83,6 +98,15 @@ impl HttpCasBackend {
             "{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n",
             self.addr
         );
+        if let Some(value) = self
+            .credentials
+            .as_ref()
+            .and_then(|provider| provider.authorization_header())
+        {
+            request.push_str("Authorization: ");
+            request.push_str(&value);
+            request.push_str("\r\n");
+        }
         if let Some(bytes) = body {
             request.push_str("Content-Length: ");
             request.push_str(&bytes.len().to_string());
