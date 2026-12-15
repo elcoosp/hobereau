@@ -6,9 +6,11 @@
 
 use hbr_cas::CasError;
 use hbr_diag::codes::{
-    REMOTE_REMOTE_BACKEND_UNREACHABLE, REMOTE_REMOTE_DIGEST_MAP_INVALID,
-    REMOTE_REMOTE_DIGEST_MISMATCH, REMOTE_REMOTE_DIGEST_NEGOTIATION_EMPTY,
-    REMOTE_REMOTE_RESPONSE_INVALID, REMOTE_REMOTE_STORE_FAILED,
+    REMOTE_REMOTE_AUTH_INVALID, REMOTE_REMOTE_BACKEND_UNREACHABLE,
+    REMOTE_REMOTE_DIGEST_MAP_INVALID, REMOTE_REMOTE_DIGEST_MISMATCH,
+    REMOTE_REMOTE_DIGEST_NEGOTIATION_EMPTY, REMOTE_REMOTE_ENTRY_FOREIGN_NAMESPACE,
+    REMOTE_REMOTE_METADATA_AUDIT_FAILED, REMOTE_REMOTE_RESPONSE_INVALID,
+    REMOTE_REMOTE_STORE_FAILED, REMOTE_REMOTE_WRITER_SIGNATURE_INVALID,
 };
 use hbr_diag::{Code, Diagnostic};
 
@@ -64,6 +66,37 @@ pub enum RemoteError {
     #[error("the local content store failed during a remote cache exchange: {detail}")]
     StoreFailed {
         /// What exactly failed.
+        detail: String,
+    },
+    /// The action-result writer signature does not verify (`HBR-1908`,
+    /// HM-98 A2): the sealing path refuses to sign under an unknown
+    /// writer, the enforcement path treats the entry as untrusted.
+    #[error("the action-result writer signature does not verify: {detail}")]
+    WriterSignatureInvalid {
+        /// Which writer failed and why.
+        detail: String,
+    },
+    /// The action-result entry names a foreign namespace (`HBR-1912`,
+    /// HM-98 A2's toolchain-fingerprint namespaces): entries are only
+    /// trusted inside the namespace that sealed them.
+    #[error("the action-result entry names a foreign namespace: {detail}")]
+    ForeignNamespace {
+        /// The entry's namespace and the guard's.
+        detail: String,
+    },
+    /// The remote cache credential was refused (`HBR-1910`, HM-98 A3):
+    /// the exchange stopped before any metadata or blob left the host.
+    #[error("the remote cache credential was refused: {detail}")]
+    AuthInvalid {
+        /// Which credential failed and why.
+        detail: String,
+    },
+    /// The uploaded metadata failed the audit (`HBR-1911`, HM-98 A4):
+    /// nothing was uploaded; the metadata carries an absolute path, a
+    /// username or a secret.
+    #[error("the uploaded metadata failed the audit: {detail}")]
+    MetadataAuditFailed {
+        /// The violating field and the violation class.
         detail: String,
     },
 }
@@ -133,6 +166,40 @@ impl RemoteError {
             )
             .with_context("origin", "hbr-remote")
             .with_context("detail", detail.as_str()),
+            Self::WriterSignatureInvalid { detail } => Diagnostic::new(
+                Code::new(REMOTE_REMOTE_WRITER_SIGNATURE_INVALID),
+                format!("the action-result writer signature does not verify: {detail}"),
+                "the entry is treated as untrusted under the enforcement policy; confirm the \
+                 writer is registered in the trust store and its key matches the one that \
+                 sealed the entry before re-uploading",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
+            Self::ForeignNamespace { detail } => Diagnostic::new(
+                Code::new(REMOTE_REMOTE_ENTRY_FOREIGN_NAMESPACE),
+                format!("the action-result entry names a foreign namespace: {detail}"),
+                "entries are only trusted inside the toolchain fingerprint namespace that \
+                 sealed them; rebuild with the matching toolchain or re-seal the entry under \
+                 the current namespace",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
+            Self::AuthInvalid { detail } => Diagnostic::new(
+                Code::new(REMOTE_REMOTE_AUTH_INVALID),
+                format!("the remote cache credential was refused: {detail}"),
+                "the exchange stopped before any metadata or blob left the host; renew the \
+                 credential or the oidc grant, then re-issue the exchange",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
+            Self::MetadataAuditFailed { detail } => Diagnostic::new(
+                Code::new(REMOTE_REMOTE_METADATA_AUDIT_FAILED),
+                format!("the uploaded metadata failed the audit: {detail}"),
+                "nothing was uploaded; strip the absolute paths, usernames or secrets from \
+                 the metadata the build records, then re-issue the exchange",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
         }
     }
 }
@@ -180,6 +247,22 @@ mod tests {
             (
                 RemoteError::StoreFailed { detail: "x".into() },
                 REMOTE_REMOTE_STORE_FAILED,
+            ),
+            (
+                RemoteError::WriterSignatureInvalid { detail: "x".into() },
+                REMOTE_REMOTE_WRITER_SIGNATURE_INVALID,
+            ),
+            (
+                RemoteError::ForeignNamespace { detail: "x".into() },
+                REMOTE_REMOTE_ENTRY_FOREIGN_NAMESPACE,
+            ),
+            (
+                RemoteError::AuthInvalid { detail: "x".into() },
+                REMOTE_REMOTE_AUTH_INVALID,
+            ),
+            (
+                RemoteError::MetadataAuditFailed { detail: "x".into() },
+                REMOTE_REMOTE_METADATA_AUDIT_FAILED,
             ),
         ];
         for (error, code) in cases {
