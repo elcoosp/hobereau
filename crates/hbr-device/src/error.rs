@@ -91,6 +91,15 @@ pub(crate) mod codes {
     /// `HBR-1631`: hot reload refused for a release configuration —
     /// HM-96.
     pub const HOT_RELOAD_RELEASE_REFUSED: u16 = 1631;
+    /// `HBR-1632`: a hot-reload protocol message does not read as
+    /// `hot-reload-v1` — HM-96 slice b.
+    pub const HOT_RELOAD_PROTOCOL_INVALID: u16 = 1632;
+    /// `HBR-1633`: the injected agent refused the delivery (or no
+    /// agent answers the socket) — HM-96 slice b.
+    pub const HOT_RELOAD_AGENT_REFUSED: u16 = 1633;
+    /// `HBR-1634`: the replacement dylib recompile failed — HM-96
+    /// slice b.
+    pub const HOT_RELOAD_RECOMPILE_FAILED: u16 = 1634;
 }
 
 /// Errors raised by `hbr-device` while orchestrating simulators. Every
@@ -339,6 +348,31 @@ pub enum DeviceError {
         /// The refused configuration name.
         detail: String,
     },
+    /// A hot-reload protocol message does not read as `hot-reload-v1`
+    /// (bad JSON, unknown op, a version outside the gate, a `staged`
+    /// size disagreeing with the announcement, an oversized frame)
+    /// (HM-96 slice b).
+    #[error("the hot-reload protocol message does not read: {detail}")]
+    HotReloadProtocolInvalid {
+        /// The protocol violation text.
+        detail: String,
+    },
+    /// The injected agent refused the delivery — an `error` reply
+    /// carrying the agent's own code, or the socket no agent answers
+    /// (HM-96 slice b).
+    #[error("the hot-reload agent refused the delivery: {detail}")]
+    HotReloadAgentRefused {
+        /// The agent's code and detail (or the connect failure text).
+        detail: String,
+    },
+    /// The recompile half of the hot-reload loop failed — the module
+    /// compile or the dylib link exited non-zero or produced no dylib
+    /// (HM-96 slice b).
+    #[error("the replacement dylib recompile failed: {detail}")]
+    HotReloadRecompileFailed {
+        /// The failing stage and the tool's captured output.
+        detail: String,
+    },
 }
 
 impl DeviceError {
@@ -365,7 +399,9 @@ impl DeviceError {
     /// export, `HBR-1629` invalid speedscope profile (HM-95);
     /// `HBR-1630` hot reload refused for device destinations,
     /// `HBR-1631` hot reload refused for release configurations
-    /// (HM-96).
+    /// (HM-96); `HBR-1632` unreadable hot-reload protocol message,
+    /// `HBR-1633` the agent refused the delivery, `HBR-1634` the
+    /// replacement recompile failed (HM-96 slice b).
     ///
     /// # Panics
     ///
@@ -622,6 +658,30 @@ impl DeviceError {
                  YES for unoptimized bundled targets — the optimized products stay one \
                  binary); reload in the Debug configuration or rename the configuration so \
                  it does not carry release semantics",
+            ),
+            DeviceError::HotReloadProtocolInvalid { detail } => (
+                codes::HOT_RELOAD_PROTOCOL_INVALID,
+                format!("the hot-reload protocol message does not read: {detail}"),
+                "the agent speaks hot-reload-v1 (every frame is a 4-byte big-endian length \
+                 plus a UTF-8 JSON body whose first field is the integer protocol version; \
+                 the version gate reads before any op or payload); rebuild the injected \
+                 agent against the same protocol spelling the crate documents",
+            ),
+            DeviceError::HotReloadAgentRefused { detail } => (
+                codes::HOT_RELOAD_AGENT_REFUSED,
+                format!("the hot-reload agent refused the delivery: {detail}"),
+                "the injected agent answers the socket or refuses the delivery itself (an \
+                 error reply carries the agent's own code and detail); check the agent \
+                 process is running and listening on the socket the plan names, then retry \
+                 the reload",
+            ),
+            DeviceError::HotReloadRecompileFailed { detail } => (
+                codes::HOT_RELOAD_RECOMPILE_FAILED,
+                format!("the replacement dylib recompile failed: {detail}"),
+                "the replacement dylib comes from the module compile plus the dylib link \
+                 (the compile rides swift_compile_argv, the link rides the ld64 seam with \
+                 the rpath install name); fix the compile or link error the detail carries \
+                 before retrying the reload",
             ),
             _ => return None,
         };
