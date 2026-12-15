@@ -22,6 +22,10 @@ struct MockState {
     blobs: BTreeMap<String, Vec<u8>>,
     corrupted: BTreeMap<String, Vec<u8>>,
     requests: Vec<String>,
+    // The Authorization header per request (HM-98 slice c: the auth lane
+    // proves the credential actually crosses the wire); `"(none)"` when
+    // the request carried none.
+    auth_headers: Vec<String>,
 }
 
 /// The in-process reference server. One instance per test; drop shuts the
@@ -132,6 +136,17 @@ impl MockHttpCas {
             .requests
             .clone()
     }
+
+    /// The Authorization header each request carried, in arrival order
+    /// (HM-98 slice c's wire-level credential assertions).
+    #[must_use]
+    pub fn auth_headers(&self) -> Vec<String> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .auth_headers
+            .clone()
+    }
 }
 
 impl Drop for MockHttpCas {
@@ -149,15 +164,21 @@ fn serve_connection(mut stream: TcpStream, state: &Mutex<MockState>) {
     let Some(request) = read_request(&mut stream) else {
         return;
     };
-    let (line, body) = request;
+    let (line, head, body) = request;
     let mut parts = line.split(' ');
     let method = parts.next().unwrap_or_default().to_owned();
     let path = parts.next().unwrap_or_default().to_owned();
+    let authorization = head
+        .lines()
+        .find_map(|line| line.strip_prefix("Authorization: "))
+        .unwrap_or("(none)")
+        .to_owned();
     {
         let mut guard = state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.requests.push(format!("{method} {path}"));
+        guard.auth_headers.push(authorization);
     }
     let prefix = "/cache/blobs/";
     if !path.starts_with(prefix) {
@@ -210,7 +231,7 @@ fn serve_connection(mut stream: TcpStream, state: &Mutex<MockState>) {
 /// Reads one request: the head through `\r\n\r\n`, then the
 /// Content-Length body (the client's own spelling; a body-less request
 /// has none).
-fn read_request(stream: &mut TcpStream) -> Option<(String, Vec<u8>)> {
+fn read_request(stream: &mut TcpStream) -> Option<(String, String, Vec<u8>)> {
     let mut head = Vec::new();
     let mut byte = [0_u8; 1];
     while !head.ends_with(b"\r\n\r\n") {
@@ -233,7 +254,7 @@ fn read_request(stream: &mut TcpStream) -> Option<(String, Vec<u8>)> {
     }
     let mut body = vec![0_u8; content_length];
     stream.read_exact(&mut body).ok()?;
-    Some((request_line, body))
+    Some((request_line, text.into_owned(), body))
 }
 
 /// Writes one response (`Connection: close`, Content-Length framing).
