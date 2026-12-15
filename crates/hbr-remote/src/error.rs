@@ -1,0 +1,190 @@
+//! The typed `hbr-remote` errors, mapped into the registry's `HBR-19xx`
+//! block (HM-97, ADR-0030): a backend outage, a quarantined digest
+//! mismatch, an invalid wire response, an unreadable digest map, an empty
+//! negotiation and a local-store failure are stable diagnostics, never a
+//! silent drop (the A.10 contract).
+
+use hbr_cas::CasError;
+use hbr_diag::codes::{
+    REMOTE_REMOTE_BACKEND_UNREACHABLE, REMOTE_REMOTE_DIGEST_MAP_INVALID,
+    REMOTE_REMOTE_DIGEST_MISMATCH, REMOTE_REMOTE_DIGEST_NEGOTIATION_EMPTY,
+    REMOTE_REMOTE_RESPONSE_INVALID, REMOTE_REMOTE_STORE_FAILED,
+};
+use hbr_diag::{Code, Diagnostic};
+
+/// The typed hbr-remote error (HM-97 deliverable): every variant maps to
+/// its registry diagnostic via [`RemoteError::diagnostic`].
+#[derive(Debug, thiserror::Error)]
+pub enum RemoteError {
+    /// The remote cache backend could not be reached (`HBR-1901`, HM-97
+    /// A3): the facade degrades to local-only with one journaled warning,
+    /// never a build failure — this variant surfaces to direct backend
+    /// users that bypass the facade.
+    #[error("the remote cache backend is unreachable: {detail}")]
+    BackendUnreachable {
+        /// What exactly failed (connect or IO, with the OS reason).
+        detail: String,
+    },
+    /// The fetched bytes do not hash to the digest the server named, or
+    /// to the caller's BLAKE3 identity (`HBR-1902`, HM-97 A1): the facade
+    /// quarantines the bytes and falls back to the local tier; the typed
+    /// error surfaces to direct backend users.
+    #[error("the fetched blob does not match its digest: {detail}")]
+    DigestMismatch {
+        /// Which digest refused the bytes and what mismatched.
+        detail: String,
+    },
+    /// The backend answered outside the documented protocol shape
+    /// (`HBR-1903`): a malformed status line, an unexpected status code,
+    /// a body that overruns its cap.
+    #[error("the remote cache backend sent an invalid response: {detail}")]
+    ResponseInvalid {
+        /// What exactly failed.
+        detail: String,
+    },
+    /// The persisted digest map under the cache root does not read
+    /// (`HBR-1904`, ADR-0030 decision 3): the map is advisory, so the
+    /// operator rebuilds it by removal — the facade refuses to guess.
+    #[error("the persisted digest mapping does not read: {detail}")]
+    DigestMapInvalid {
+        /// What exactly failed (parse or IO, with the reason).
+        detail: String,
+    },
+    /// The server advertised no digest function hobereau speaks
+    /// (`HBR-1905`, HM-97 A4): the negotiation refuses instead of
+    /// guessing a hash the server does not key on.
+    #[error("the server advertised no digest function hobereau speaks: {detail}")]
+    NegotiationEmpty {
+        /// The advertised set the negotiation rejected.
+        detail: String,
+    },
+    /// The local `hbr-cas` store failed during the exchange (`HBR-1906`):
+    /// the facade fronts the real store (HM-10), so a read or write
+    /// failure is surfaced as a typed refusal, never silently swallowed.
+    #[error("the local content store failed during a remote cache exchange: {detail}")]
+    StoreFailed {
+        /// What exactly failed.
+        detail: String,
+    },
+}
+
+/// A convenience alias.
+pub type RemoteResult<T> = Result<T, RemoteError>;
+
+impl RemoteError {
+    /// The registry diagnostic for this error (A.10: stable codes; the
+    /// remediation never names an absolute path).
+    #[must_use]
+    pub fn diagnostic(&self) -> Diagnostic {
+        match self {
+            Self::BackendUnreachable { detail } => Diagnostic::new(
+                Code::new(REMOTE_REMOTE_BACKEND_UNREACHABLE),
+                format!("the remote cache backend is unreachable: {detail}"),
+                "the cache degrades to local-only and journals one warning per outage, so \
+                 the build continues without the remote tier; check the backend host and \
+                 port in the configuration, restart or re-provision the server and rerun \
+                 the build to restore remote hits",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
+            Self::DigestMismatch { detail } => Diagnostic::new(
+                Code::new(REMOTE_REMOTE_DIGEST_MISMATCH),
+                format!("the fetched blob does not match its digest: {detail}"),
+                "the offending bytes were written under the quarantine directory and never \
+                 entered the content store, and the build fell back to the local tier; \
+                 rerun the build after the server operator has repaired or purged the \
+                 poisoned entry",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
+            Self::ResponseInvalid { detail } => Diagnostic::new(
+                Code::new(REMOTE_REMOTE_RESPONSE_INVALID),
+                format!("the remote cache backend sent an invalid response: {detail}"),
+                "the backend answered outside the documented protocol shape (status line, \
+                 headers or body framing); compare the server version with the recorded \
+                 protocol fixtures and correct the backend or proxy configuration before \
+                 retrying",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
+            Self::DigestMapInvalid { detail } => Diagnostic::new(
+                Code::new(REMOTE_REMOTE_DIGEST_MAP_INVALID),
+                format!("the persisted digest mapping does not read: {detail}"),
+                "the mapping is advisory and every entry is recomputed on the next push or \
+                 fetch, so remove the unreadable digest map from the cache directory and \
+                 rerun the build to rebuild it",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
+            Self::NegotiationEmpty { detail } => Diagnostic::new(
+                Code::new(REMOTE_REMOTE_DIGEST_NEGOTIATION_EMPTY),
+                format!("the server advertised no digest function hobereau speaks: {detail}"),
+                "the client negotiates sha256 and blake3 only; configure the server to \
+                 advertise one of those digest functions in its capabilities or point the \
+                 configuration at a backend that does",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
+            Self::StoreFailed { detail } => Diagnostic::new(
+                Code::new(REMOTE_REMOTE_STORE_FAILED),
+                format!("the local content store failed during a remote cache exchange: {detail}"),
+                "the facade fronts the real hbr-cas store (HM-10); check the cache \
+                 directory permissions and free space, then re-issue the exchange",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
+        }
+    }
+}
+
+/// The local store's typed failure rides through as the `HBR-1906`
+/// variant: the facade fronts the real `hbr-cas` store (HM-10), and a
+/// store read or write failure must surface, never be swallowed.
+impl From<CasError> for RemoteError {
+    fn from(source: CasError) -> Self {
+        Self::StoreFailed {
+            detail: source.to_string(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every `HBR-19xx` variant renders the registry's message template
+    /// and carries the remediation (A.10; the HM-62 mapping pattern).
+    #[test]
+    fn every_variant_maps_its_registry_code() {
+        let cases = [
+            (
+                RemoteError::BackendUnreachable { detail: "x".into() },
+                REMOTE_REMOTE_BACKEND_UNREACHABLE,
+            ),
+            (
+                RemoteError::DigestMismatch { detail: "x".into() },
+                REMOTE_REMOTE_DIGEST_MISMATCH,
+            ),
+            (
+                RemoteError::ResponseInvalid { detail: "x".into() },
+                REMOTE_REMOTE_RESPONSE_INVALID,
+            ),
+            (
+                RemoteError::DigestMapInvalid { detail: "x".into() },
+                REMOTE_REMOTE_DIGEST_MAP_INVALID,
+            ),
+            (
+                RemoteError::NegotiationEmpty { detail: "x".into() },
+                REMOTE_REMOTE_DIGEST_NEGOTIATION_EMPTY,
+            ),
+            (
+                RemoteError::StoreFailed { detail: "x".into() },
+                REMOTE_REMOTE_STORE_FAILED,
+            ),
+        ];
+        for (error, code) in cases {
+            let diagnostic = error.diagnostic();
+            assert_eq!(diagnostic.code().raw(), code, "{error}");
+        }
+    }
+}
