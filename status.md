@@ -1,3 +1,102 @@
+# STATUS.md — hobereau handoff (session of 2026-12-15, seventy-ninth session)
+
+> Session seventy-nine summary: **one full L row shipped whole — HM-98
+> (`hbr-remote II: policies, auth, poisoning defense`, `todo` → `done`)
+> in four slices: a (the policy lane: `CacheMode` read|write|readwrite|
+> off + the CI-ref-aware `WriteGate`, the refused direction issues no
+> RPC — A1), b (the poisoning defense: keyed-BLAKE3 writer signatures
+> riding `auxiliary_metadata` on the real wire, toolchain-fingerprint
+> namespaces, strict/deterministic-sampled enforcement, quarantine and
+> journaled suspects — A2), c (the auth lane: bearer + OIDC through the
+> secrets layer, the tokens never reaching logs — A3), d (the metadata
+> audit + the stats events + the `status|ping|verify` health verbs —
+> A4). All gates green pre-handoff (G0–G7 exit 0).**
+>
+> The policy lane (`crates/hbr-remote/src/policy.rs::CacheMode`,
+> `WriteGate`): the facade consults it before any wire work — a
+> read-only push is `PushOutcome::WriteRefused` + one journaled
+> `HBR-1907`, and the HM-97 `with_offline` operational degradation
+> stays distinct (LocalOnly vs WriteRefused). The poisoning defense
+> (`src/trust.rs::SignedEntry`, `PoisonGuard`, `Enforcement`): the
+> signature is a keyed BLAKE3 tag over
+> `namespace‖0‖writer_id‖0‖payload` riding
+> `ExecutedActionMetadata.auxiliary_metadata` as a `prost_types::Any`
+> (the documented free-form slot — no side channel, no server
+> cooperation); writer keys are `Secret<[u8; 32]>`; the sampler is
+> key-hash deterministic (never wall-clock, C.3);
+> `grpc.rs::update_action_result_signed`/`get_action_result_verified`
+> ignore (never error) invalid, missing and foreign-namespace entries
+> and journal `HBR-1909`; refused bytes quarantine under
+> `<root>/quarantine/poison/`; `HBR-1908`/`HBR-1912` are the typed
+> writer-side refusals. The auth lane (`src/auth.rs`): the
+> `CredentialProvider` seam the HTTP lane consults per request
+> (`http.rs::with_credentials`), the bearer scheme over `Secret<String>`,
+> the OIDC client acquiring and refreshing through the explicit
+> `TokenTransport` seam (the real `HttpTokenTransport` HTTP/1.1
+> half-close exchange) with both tokens in `Secret`s registered through
+> the guarded `register_with_redactor` path — the redacting-sink test
+> proves a token never reaches a journal line. The audit lane
+> (`src/audit.rs::MetadataAudit`): the no-absolute-path/no-username/
+> no-registered-secret scan refuses typed `HBR-1911` before anything
+> uploads (`facade.rs::push_metadata` uploads the blob + the audited
+> `<hash>.meta.json` descriptor); `RemoteStats` counters journal as the
+> `hbr.remote.stats` `Event::Extension`; `status`/`ping`/`verify`
+> report the posture, probe the real lane (an outage pings
+> `reachable: false`, never an error) and round-trip a deterministic
+> blob (a read-only policy skips the verify write honestly).
+>
+> Environment: toolchain 1.99.1, cargo-deny and `ship` installed
+> in-session (the sandbox recycled since 78). No Phase-0 flips: the
+> frontier grep was re-run and matches session 78's handoff exactly
+> (HM-98..129 todo + HM-74; the ten recorded T3 partials stay as
+> recorded — their open pins are all macOS hardware lanes per their own
+> Progress logs; HM-74's spike needs real `assetutil` dumps, blocked-
+> external). Deps re-verified in code: HM-97 (`grpc.rs:96
+> GrpcCasBackend`, `backend.rs:13 BlobBackend`, `facade.rs
+> RemoteCache`), HM-79 (`secret.rs:40 Secret<T: Zeroize>`).
+> Spot-checks: HM-16 (`fingerprint.rs:42 ProbeCache`), HM-63
+> (`pack.rs:120 PackStore`). Registry 1907–1912 appended (codegen 438).
+> hbr-remote gains `hbr-model` (the secrets layer the scope names) and
+> `blake3` (the keyed signing primitive) — the A.5 edge recorded in the
+> PR Drift section.
+>
+> Gates: the full `cargo xtask gates` (G0–G7) exited **"all gates
+> green"** on the final tree; the allow-grep is empty; no lint
+> suppressions were added. Environment notes for reproducing: the two
+> gate-flake causes this session were (1) disk exhaustion (an ~8 GB
+> debug target; `CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0` keeps
+> the build within the sandbox's 10 GB) and (2) the corpus
+> manifest-provenance pin needing the FULL git history (a `--depth 50`
+> clone truncates the `examples/hello-macos` last-touching commit the
+> test reads through the hbr-exec seam — `git fetch --unshallow`
+> before the gates). Not-run: the mTLS handshake (the TLS lane; the
+> identity config carrier is recorded), a real OIDC provider (the
+> loopback endpoint speaks the documented token shape), the real
+> bazel-remote/NativeLink servers (T3, CI-owned), and the CLI verbs
+> `hbr cache remote status|ping|verify` (they ride hbr-cli's next CLI
+> milestone; the public API is their seam).
+>
+> Explicitly left undone (next rows): **HM-99** (hbr-remote III: remote
+> execution, XL — the REAPI Execution service vocabulary, the operation
+> polling loop and the mock execution server are a full row; the
+> session budget closed after the HM-98 gates rather than shipping a
+> partial slice), then HM-100+.
+>
+> ## Where the next session should start
+>
+> 1. Read `milestones/HM-99.md` fully; the seams it needs (the digest
+>    vocabulary, the ActionSpec lowering, the gRPC client with the
+>    retry/deadline policy, the mock server pattern, the journal) are
+>    all landed. Check `depends_on` (HM-98 done this session, HM-07
+>    `hbr-exec`) against the code, then TDD red-first.
+> 2. Mind the two gate-flake notes above (disk + shallow clone) before
+>    the pre-handoff gates.
+> 3. Gates before handoff: the full `cargo xtask gates`; the
+>    allow/expect grep; docs-check; run `cargo run -p hbr-remote
+>    --example remote_policy` once. Leave the tree dirty; refresh
+>    `ship.toml` (`base_commit` = `git rev-parse HEAD`),
+>    `.github/pr-body.md`, and prepend this file's block.
+
 # STATUS.md — hobereau handoff (session of 2026-12-15, seventy-eighth session)
 
 > Session seventy-eight summary: **one XL row advanced by its remaining
