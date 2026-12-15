@@ -94,6 +94,9 @@ mod codes {
     /// over the search paths (or the resolved tbd did not parse) —
     /// HM-59 slice d: refuse, never a silently-dropped reference.
     pub const PGRD_DYLIB_UNRESOLVED: u16 = 735;
+    /// `HBR-0736`: the debug-dylib layout is invalid (an empty product
+    /// name plans nothing) — HM-96 slice a.
+    pub const DEBUG_DYLIB_INVALID: u16 = 736;
 }
 
 /// Errors raised by `hbr-link` while locating, probing and driving
@@ -381,6 +384,13 @@ pub enum LinkError {
         /// What the policy rejected.
         detail: String,
     },
+    /// The debug-dylib layout is invalid: an empty product name plans
+    /// nothing (HM-96 slice a — refuse, never a silently-empty layout).
+    #[error("the debug-dylib layout is invalid: {detail}")]
+    DebugDylibInvalid {
+        /// What is wrong with the layout request.
+        detail: String,
+    },
 }
 
 impl LinkError {
@@ -404,7 +414,7 @@ impl LinkError {
     /// unsupported mergeable libraries, `HBR-0729` pgrd proto mismatch,
     /// `HBR-0730` malformed pgrd frame, `HBR-0731` unknown pgrd tag,
     /// `HBR-0732` warm-relink image hash mismatch, `HBR-0733` pgrd daemon
-    /// crash.
+    /// crash, `HBR-0736` invalid debug-dylib layout.
     ///
     /// # Panics
     ///
@@ -528,6 +538,7 @@ fn milestone_parts(error: &LinkError) -> Option<Diagnostic> {
         | LinkError::PgrdDaemonCrash { .. }
         | LinkError::PgrdDylibUnresolved { .. } => hm59_parts(error),
         LinkError::PlatformFlagsRefused { .. } => hm67_parts(error),
+        LinkError::DebugDylibInvalid { .. } => hm96_parts(error),
         _ => return None,
     };
     Some(
@@ -835,6 +846,26 @@ fn hm67_parts(error: &LinkError) -> (u16, String, &'static str, String) {
     }
 }
 
+/// The (code, message, remediation, detail) parts of the HM-96
+/// refusal (the debug-dylib layout; `HBR-0736`), split out so every
+/// [`LinkError::diagnostic`] stays under the function-size budget.
+fn hm96_parts(error: &LinkError) -> (u16, String, &'static str, String) {
+    match error {
+        LinkError::DebugDylibInvalid { detail } => (
+            codes::DEBUG_DYLIB_INVALID,
+            format!("the debug-dylib layout is invalid: {detail}"),
+            "the layout plans the documented ENABLE_DEBUG_DYLIB shape (the stub executor keeps \
+             the product name as the main binary, the code moves into <name>.debug.dylib with \
+             the @rpath/<name>.debug.dylib install name and the stub's @executable_path rpath); \
+             name the product the build target builds before planning the layout (HM-96 A1)",
+            detail.clone(),
+        ),
+        // `hm96_parts` is only called on the HM-96 variants (see the
+        // diagnostic() match guard); every other variant is unreachable.
+        other => unreachable!("hm96_parts is called only on the HM-96 variants: {other:?}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -969,6 +1000,12 @@ mod tests {
     fn every_variant_maps_to_its_registered_code() {
         let mut cases = session_cases();
         cases.extend(hm28_cases());
+        cases.push((
+            LinkError::DebugDylibInvalid {
+                detail: "empty".to_owned(),
+            },
+            "HBR-0736",
+        ));
         for (error, code) in cases {
             assert_eq!(error.diagnostic().code().to_string(), code);
         }
