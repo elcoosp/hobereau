@@ -1,0 +1,3 @@
+::error title=FooTests fooTest(),file=FooTests.swift,line=29::Expectation failed: "a" == "b"%0A  50%25 of lines differ%0D%0Aend
+::error title=BarTests barTest()%2C second%3A third::literal %250A stays escaped
+
