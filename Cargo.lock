@@ -914,8 +914,12 @@ dependencies = [
 name = "hbr-device"
 version = "0.1.0"
 dependencies = [
+ "blake3",
+ "hbr-compile",
  "hbr-diag",
  "hbr-exec",
+ "hbr-fixtures",
+ "hbr-fs",
  "hbr-link",
  "hbr-model",
  "hbr-resources",
