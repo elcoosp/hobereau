@@ -35,6 +35,8 @@ use tonic::transport::{Channel, Endpoint};
 use crate::backend::BlobBackend;
 use crate::digest::{DigestFunction, RemoteDigest};
 use crate::error::{RemoteError, RemoteResult};
+use prost::Message;
+
 use crate::reapi::build::bazel::remote::execution::v2 as reapi;
 use crate::reapi::google::bytestream;
 
@@ -491,6 +493,78 @@ impl GrpcCasBackend {
     ) -> RemoteResult<()> {
         self.runtime
             .block_on(self.update_action_result_async(action_digest, result))
+    }
+
+    /// The poisoning-defense write (HM-98 A2's writer half): seals the
+    /// result under the named writer's key (namespace = the guard's
+    /// toolchain-fingerprint namespace) and stores the SIGNED result —
+    /// the signature rides `ExecutedActionMetadata.auxiliary_metadata`
+    /// as a `prost_types::Any`, so the wire entry carries its own
+    /// signature.
+    ///
+    /// # Errors
+    ///
+    /// [`RemoteError::WriterSignatureInvalid`] (`HBR-1908`) when the
+    /// writer is not registered; otherwise as
+    /// [`GrpcCasBackend::update_action_result`].
+    pub fn update_action_result_signed(
+        &self,
+        action_digest: &RemoteDigest,
+        result: &reapi::ActionResult,
+        guard: &crate::trust::PoisonGuard,
+        writers: &crate::trust::TrustedWriters,
+        writer_id: &str,
+    ) -> RemoteResult<()> {
+        let payload = result.encode_to_vec();
+        let entry =
+            crate::trust::SignedEntry::seal(guard.namespace(), writer_id, &payload, writers)?;
+        let mut sealed = result.clone();
+        crate::trust::attach_signature(&mut sealed, entry);
+        self.update_action_result(action_digest, &sealed)
+    }
+
+    /// The poisoning-defense read (HM-98 A2): fetches the action result,
+    /// extracts the writer signature it carries, and submits it to the
+    /// guard's enforcement — an entry with an invalid or missing
+    /// signature (or a foreign namespace) is IGNORED (`None`, never an
+    /// error) and journaled as a poisoning suspect (`HBR-1909`), while
+    /// an accepted entry returns with the signature stripped (the
+    /// canonical result the writer sealed).
+    ///
+    /// # Errors
+    ///
+    /// As [`GrpcCasBackend::get_action_result`].
+    pub fn get_action_result_verified(
+        &self,
+        action_digest: &RemoteDigest,
+        guard: &crate::trust::PoisonGuard,
+    ) -> RemoteResult<Option<reapi::ActionResult>> {
+        let Some(served) = self.get_action_result(action_digest)? else {
+            return Ok(None);
+        };
+        let entry = crate::trust::extract_signature(&served);
+        let payload = match entry {
+            Some(_) => {
+                let mut clean = served.clone();
+                crate::trust::strip_signature(&mut clean);
+                clean.encode_to_vec()
+            }
+            None => served.encode_to_vec(),
+        };
+        if guard.admit(&action_digest.hash, entry.as_ref(), &payload) {
+            match entry {
+                Some(_) => {
+                    let mut clean = served;
+                    crate::trust::strip_signature(&mut clean);
+                    Ok(Some(clean))
+                }
+                None => Ok(Some(served)),
+            }
+        } else {
+            // A2: the suspect entry is ignored — an honest `None`, the
+            // caller falls back to executing the action locally.
+            Ok(None)
+        }
     }
 
     async fn update_action_result_async(
