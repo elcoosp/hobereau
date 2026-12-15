@@ -31,7 +31,7 @@
 //! | apply | host → agent | `{"op":"load","v":1}` (the agent loads the staged dylib; the `@_dynamicReplacement` thunks register at load) |
 //! | done | agent → host | `{"op":"loaded","v":1}` |
 //!
-//! The transport rides the [`DeviceLink`]-shaped seam
+//! The transport rides the [`crate::native::DeviceLink`]-shaped seam
 //! ([`ReloadLink`]): the real edge ([`AgentSocketLink`]) opens the
 //! Unix-domain socket the agent listens on — the `connect(2)` runs
 //! where the agent runs (the simulator/macOS lane, and any host a
@@ -70,7 +70,7 @@ pub(crate) const HOT_RELOAD_VERSION: u32 = 1;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
 
 /// The byte-stream link one reload rides: the raw frames between the
-/// host and the injected agent (the [`DeviceLink`]-shaped seam — the
+/// host and the injected agent (the [`crate::native::DeviceLink`]-shaped seam — the
 /// framing lives above the stream, not in it).
 pub trait ReloadLink {
     /// Sends one frame whose body is `bytes` (the 4-byte length
