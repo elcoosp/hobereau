@@ -1173,6 +1173,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbr-test"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "hbr-bundle",
+ "hbr-compile",
+ "hbr-device",
+ "hbr-diag",
+ "hbr-events",
+ "hbr-exec",
+ "hbr-fixtures",
+ "hbr-fs",
+ "hbr-model",
+ "hbr-resources",
+ "hbr-sign",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "hbr-toolchain"
 version = "0.1.0"
 dependencies = [
