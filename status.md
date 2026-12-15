@@ -1,3 +1,98 @@
+# STATUS.md — hobereau handoff (session of 2026-12-15, seventy-eighth session)
+
+> Session seventy-eight summary: **one XL row advanced by its remaining
+> slices — HM-97 (`partial` → `done`): slice b (the gRPC lane: the REAPI
+> message vocabulary as committed generated code, the hand-written tonic
+> client and the real tonic reference server, the A5 recorded fixtures)
+> and slice c (the ActionCache verbs with the Action digest construction,
+> the retry/deadline policy, the offline mode) shipped whole; all five
+> pins now have their tests.** The gRPC lane is REAL end to end: the
+> vendored REAPI protos (`crates/hbr-remote/protos/`, remote-apis
+> @ 78a9395b6530ba67127ad349a904b0a992c258f3 + googleapis master
+> 2026-12-15 + protobuf 29.3 WKT, provenance + regeneration recipe in
+> that README) generate the committed message vocabulary
+> (`crates/hbr-remote/src/reapi/`); the client
+> (`crates/hbr-remote/src/grpc.rs::GrpcCasBackend`) is hand-written
+> tonic over a real channel — live Capabilities negotiation (A4's second
+> half: BLAKE3 when advertised, else SHA-256, else the typed `HBR-1905`),
+> FindMissingBlobs contains, BatchUpdateBlobs with zstd-compressed bodies,
+> BatchReadBlobs, ByteStream compressed-blobs read — and the pin's
+> in-process reference server (`crates/hbr-remote/src/mock_reapi.rs::
+> MockReapiServer`) is a REAL tonic server (real HTTP/2, real gRPC
+> framing, real zstd frames) with the A1/A3 fault injections, the
+> advertisement knob and the slice-c unavailable/stall injections. Pin
+> suites `crates/hbr-remote/tests/hm97_slice_b.rs` 6/6 and
+> `tests/hm97_slice_c.rs` 4/4 GREEN (red first: unresolved-API compile
+> errors) + 11 unit tests. The A5 fixtures (`fixtures/remote/reapi/
+> *.json`) are canonical protobuf bytes hand-encoded from the vendored
+> proto's field numbers — an independent witness — round-tripped
+> byte-stable against the generated vocabulary. Slice c lands
+> `src/action.rs::ActionSpec` (the Command/Action lowering and the
+> deterministic action digest), `src/grpc.rs::RetryPolicy` (capped
+> exponential backoff on the outage class + a client-side deadline) and
+> `src/facade.rs::RemoteCache::with_offline` (the remote tier skipped
+> entirely, no wire traffic, honest local-only outcomes). Example
+> `examples/remote_cache_grpc.rs` runs the whole exchange exit 0.
+>
+> Environment: toolchain 1.99.1 + 1.90 installed in-session; cargo-deny
+> and `ship` installed in-session. No Phase-0 flips: the frontier grep
+> holds (HM-97..129 todo + HM-97 partial→done now; the ten T3 partials +
+> HM-74 stay as recorded). Deps re-verified in code: HM-10
+> (`crates/hbr-cas/src/store.rs:86 CasStore`, `cache.rs:223 ActionCache`),
+> HM-11 (`crates/hbr-events/src/journal.rs:178 Journal`,
+> `event.rs:23 CacheTier`), HM-79 (`crates/hbr-model/src/secret.rs:40
+> Secret<T: Zeroize>`), HM-63 (`crates/hbr-cas/src/pack.rs:120
+> PackStore`). Spot-checks: HM-16 (`crates/hbr-toolchain/src/
+> fingerprint.rs:42 ProbeCache`), HM-95 (`crates/hbr-device/src/
+> xctrace.rs:255 XctraceRunner`). hbr-remote grew the tonic edges
+> (tonic, tonic-prost, prost, prost-types — the workspace 1.90 MSRV
+> holds: tonic 1.88 / prost 1.85) and zstd joins its dependency list
+> (D5-approved).
+>
+> Gates: the full `cargo xtask gates` (G0-G7) was launched pre-handoff —
+> the recorded verdict rides this file's gate line and the PR body. Per
+> gate evidence before the launch: G1 clippy pedantic `-D warnings` 0
+> errors on the whole crate (`exit=0`), G0 `cargo fmt --all --check`
+> clean, and the crate's test suites 27/27 GREEN (10 unit + 6 slice-a
+> pins + 6 slice-b pins + 4 slice-c + 1 example doctest). Not-run: the
+> real bazel-remote/NativeLink servers (T3, CI-owned), a real
+> multi-host exchange, and the gRPC dial against a non-tonic server.
+>
+> Gotchas for the next session: (1) the gate CLI (`-D warnings -W
+> clippy::pedantic`) OVERRIDES `[lints]` table entries — the sanctioned
+> lint channel cannot rescue generated code; the REAPI module therefore
+> holds the pedantic bar by construction (the post-gen pipeline in
+> `crates/hbr-remote/protos/README.md` documents the three mechanical
+> steps); (2) tonic's tower buffer needs `Grpc::ready().await` before
+> EVERY unary attempt (the tower poll_reserve discipline — a retry loop
+> that re-issues unary without re-ready panics `send_item`); (3) a
+> dropped gRPC connection surfaces as `Status { code: Unknown, message:
+> "transport error" }` with the transport error as its `source()` — the
+> outage classification downcasts the source; (4) `tonic::Request` is
+> NOT Clone — rebuild requests per retry attempt; (5) prost-build's
+> `disable_comments` covers FIELD comments only, message-level comments
+> survive and must be stripped in post-processing.
+>
+> Explicitly left undone (next rows): **HM-98** (hbr-remote II: policies,
+> auth, poisoning defense — the natural home of the FENCE-deferred
+> async-upload policy), then HM-99. The HM-97 T3 lane (the conformance
+> suite against real bazel-remote/NativeLink servers, the risk table's
+> mitigation row) is recorded in the Progress log as CI-owned follow-up
+> work.
+>
+> ## Where the next session should start
+>
+> 1. Read `milestones/HM-98.md` fully; the hbr-remote seams it needs
+>    (`GrpcCasBackend`, the digest map, the journal) are all landed.
+>    Check its `depends_on` against the code, then TDD red-first.
+> 2. The async-upload policy (FENCE-deferred since slice a) should be
+>    lifted into HM-98's scope by a docs decision (C.8) — the deferred
+>    deferral is recorded in HM-97's Progress log.
+> 3. Gates before handoff: the full `cargo xtask gates`; the
+>    allow/expect grep; docs-check; run both examples once. Leave the
+>    tree dirty; refresh `ship.toml` (`base_commit` = `git rev-parse
+>    HEAD`), `.github/pr-body.md`, and prepend this file's block.
+
 # STATUS.md — hobereau handoff (session of 2026-12-15, seventy-seventh session)
 
 > Session seventy-seven summary: **one XL row advanced by its first

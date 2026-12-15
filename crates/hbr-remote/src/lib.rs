@@ -34,18 +34,25 @@
 //! Buildbarn) are the T3 corpus lane (`#[ignore]` + feature-gated, CI
 //! owned), per A.12.
 
+pub mod action;
 pub mod backend;
 pub mod digest;
 pub mod error;
 pub mod facade;
+pub mod grpc;
 pub mod http;
 pub mod mapping;
 pub mod mock_cas;
+pub mod mock_reapi;
+pub mod reapi;
 
+pub use action::ActionSpec;
 pub use backend::BlobBackend;
 pub use digest::{DigestFunction, RemoteDigest};
 pub use error::{RemoteError, RemoteResult};
 pub use facade::{FetchOutcome, PushOutcome, RemoteCache};
+pub use grpc::GrpcCasBackend;
 pub use http::HttpCasBackend;
 pub use mapping::DigestMap;
 pub use mock_cas::MockHttpCas;
+pub use mock_reapi::MockReapiServer;

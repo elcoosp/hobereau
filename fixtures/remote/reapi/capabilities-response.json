@@ -1,0 +1,30 @@
+{
+  "description": "ServerCapabilities as the GetCapabilities answer",
+  "proto": "build.bazel.remote.execution.v2.ServerCapabilities",
+  "encoding": "canonical protobuf bytes, hand-encoded from the vendored proto's field numbers (JSON byte array)",
+  "fields": {
+    "cache_capabilities.digest_functions": [
+      9,
+      1
+    ],
+    "cache_capabilities.max_batch_total_size_bytes": 1048576,
+    "cache_capabilities.supported_compressors": [
+      1
+    ]
+  },
+  "recorded_bytes": [
+    10,
+    11,
+    10,
+    2,
+    9,
+    1,
+    32,
+    128,
+    128,
+    64,
+    50,
+    1,
+    1
+  ]
+}

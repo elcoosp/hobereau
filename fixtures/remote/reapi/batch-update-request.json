@@ -1,0 +1,45 @@
+{
+  "description": "BatchUpdateBlobsRequest with one ZSTD-compressed entry",
+  "proto": "build.bazel.remote.execution.v2.BatchUpdateBlobsRequest",
+  "encoding": "canonical protobuf bytes, hand-encoded from the vendored proto's field numbers (JSON byte array)",
+  "fields": {
+    "instance_name": "",
+    "requests[0].digest": {
+      "hash": "ab",
+      "size_bytes": 3
+    },
+    "requests[0].compressor": "ZSTD(1)"
+  },
+  "recorded_bytes": [
+    10,
+    0,
+    18,
+    26,
+    10,
+    6,
+    10,
+    2,
+    97,
+    98,
+    16,
+    3,
+    18,
+    14,
+    40,
+    181,
+    47,
+    253,
+    45,
+    102,
+    97,
+    107,
+    101,
+    45,
+    122,
+    115,
+    116,
+    100,
+    24,
+    1
+  ]
+}

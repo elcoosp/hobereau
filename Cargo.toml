@@ -149,3 +149,27 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["r
 # implementation, MIT OR Apache-2.0 (in deny.toml's approved set), MSRV
 # well below the workspace 1.90 claim (ADR-0015).
 zstd = "0.13"
+# tonic is named by HM-97 itself ("gRPC (tonic): ContentAddressableStorage,
+# ByteStream with compressed blobs, ActionCache, Capabilities"): the REAPI
+# gRPC lane is a tonic client and the pin's in-process reference server is a
+# real tonic server. TLS stays out (the sandbox lane is loopback plaintext;
+# the mTLS/bearer work is HM-98's scope via the secrets layer), and the
+# gRPC-level gzip/zstd message-compression features stay out — hobereau
+# compresses BLOBS per the REAPI compressed-blobs resource grammar (the
+# vendored protos under crates/hbr-remote/protos), not gRPC frames. License
+# MIT OR Apache-2.0; MSRV 1.88 (below the workspace 1.90 claim, ADR-0015).
+tonic = "0.14"
+# tonic-prost is the prost message codec tonic 0.14 split out of tonic
+# itself: the generated REAPI clients and servers (src/reapi) reference
+# `tonic_prost::ProstCodec`, so it rides the same HM-97 naming as tonic.
+# License MIT OR Apache-2.0; MSRV 1.88.
+tonic-prost = "0.14"
+# prost is the protobuf runtime under tonic-prost: the generated REAPI
+# message types derive `prost::Message` and encode the REAPI wire bytes.
+# License Apache-2.0; MSRV 1.85.
+prost = "0.14"
+# prost-types carries the protobuf well-known types the generated REAPI
+# code references (`google.protobuf.Duration`/`Timestamp`/`Any` ride the
+# `ExecutedActionMetadata` and `Operation` shapes); prost-build skips WKT
+# generation, so the runtime types come from here. License Apache-2.0.
+prost-types = "0.14"

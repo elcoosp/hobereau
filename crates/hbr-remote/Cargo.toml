@@ -30,6 +30,26 @@ thiserror = { workspace = true }
 # itself (ADR-0030 decision 2: SHA-256 computed lazily for remote-bound
 # blobs when the server does not advertise BLAKE3).
 sha2 = { workspace = true }
+# tonic/tonic-prost/prost are named by HM-97 itself ("gRPC (tonic)"): the
+# slice-b lane is a real tonic client (Capabilities, the CAS batch verbs,
+# ByteStream with compressed blobs) and the pin's in-process reference
+# server is a real tonic server; see the workspace-level justifications.
+tonic = { workspace = true }
+tonic-prost = { workspace = true }
+prost = { workspace = true }
+prost-types = { workspace = true }
+# zstd is approved by decision D5 ("compression via `zstd`"); the gRPC lane
+# uses it for the REAPI compressed-blobs resource grammar — uploads are
+# compressed per BatchUpdateBlobsRequest.Request.compressor and the
+# ByteStream compressed-blobs download is decompressed before verification.
+zstd = { workspace = true }
+# tokio is on the approved list; the slice-b lane adds the features the
+# real tonic client and server need beyond the workspace defaults
+# (rt-multi-thread + macros + sync): `net` (the loopback TCP listener the
+# reference server binds and the client connects through), `time` (the
+# per-request timeouts of the slice-c policy) and `io-util` (the framed
+# body plumbing of the streaming calls).
+tokio = { workspace = true, features = ["net", "time", "io-util"] }
 
 [dev-dependencies]
 tempfile = "3"

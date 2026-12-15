@@ -70,6 +70,7 @@ pub struct RemoteCache<'a> {
     backend: Arc<dyn BlobBackend>,
     sink: Arc<dyn EventSink>,
     map: DigestMap,
+    offline: bool,
 }
 
 impl<'a> RemoteCache<'a> {
@@ -91,7 +92,18 @@ impl<'a> RemoteCache<'a> {
             backend,
             sink,
             map,
+            offline: false,
         })
+    }
+
+    /// Sets the offline mode (the scope line's "offline mode"): the
+    /// remote tier is skipped entirely — no wire traffic, no outage
+    /// warnings, honest local-only outcomes. The flag is a constructor
+    /// decision; the local tier keeps working.
+    #[must_use]
+    pub const fn with_offline(mut self, offline: bool) -> Self {
+        self.offline = offline;
+        self
     }
 
     /// Looks one blob up: local first, remote second (A2). `size` is the
@@ -106,6 +118,10 @@ impl<'a> RemoteCache<'a> {
     pub fn fetch(&mut self, digest: &Digest, size: u64) -> RemoteResult<FetchOutcome> {
         if !matches!(self.local.get_content(digest)?, Get::Miss) {
             return Ok(FetchOutcome::LocalHit);
+        }
+        if self.offline {
+            self.emit_cache_miss(digest);
+            return Ok(FetchOutcome::Miss);
         }
         let function = self.backend.digest_function();
         let key = match function {
@@ -218,6 +234,9 @@ impl<'a> RemoteCache<'a> {
             Get::Hit(bytes) => bytes,
             Get::Miss => return Ok(PushOutcome::LocalMiss),
         };
+        if self.offline {
+            return Ok(PushOutcome::LocalOnly);
+        }
         let function = self.backend.digest_function();
         let key = match function {
             DigestFunction::Blake3 => digest.to_hex(),
