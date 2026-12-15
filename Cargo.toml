@@ -26,6 +26,7 @@ members = [
   "crates/hbr-bench",
   "crates/hbr-daemon",
   "crates/hbr-device",
+  "crates/hbr-remote",
   "crates/hbr-test",
   "xtask",
 ]
