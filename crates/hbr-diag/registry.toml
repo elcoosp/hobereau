@@ -2632,6 +2632,51 @@ crate = "hbr-test"
 message = "the test selection is contradictory: {detail}"
 remediation = "remove the identifier from one of the two lists (an identifier may appear in OnlyTestIdentifiers or in SkipTestIdentifiers, never both) and regenerate the document"
 
+# Note (HM-92): the swift-testing integration appends to the same
+# hbr-test block. Append-only: nothing renumbered or reused.
+
+[[diag]]
+code = "HBR-1710"
+name = "test_stream_version_unknown"
+crate = "hbr-test"
+message = "the swift-testing stream version is unsupported: {detail}"
+remediation = "the ABI is versioned and this reader gates on it (0, 6.3, 6.4, 6.5 read today); pin the producer to a supported version with the --event-stream-version flag, or extend the gate when the schema document for the newer version ships"
+
+[[diag]]
+code = "HBR-1711"
+name = "test_stream_unreadable"
+crate = "hbr-test"
+message = "the swift-testing stream does not read: {detail}"
+remediation = "the stream is JSON Lines, one `{version, kind, payload}` envelope per line (the swift-testing Documentation/ABI/JSON.md schema); compare the failing line against that shape and replay the recorded fixture for the working form"
+
+[[diag]]
+code = "HBR-1712"
+name = "test_shard_plan_invalid"
+crate = "hbr-test"
+message = "the shard plan is invalid: {detail}"
+remediation = "plan N >= 1 shards with indices 0..N (every shard is one bucket of the deterministic test-id hash) and regenerate the plan before selecting"
+
+[[diag]]
+code = "HBR-1713"
+name = "test_affected_graph_invalid"
+crate = "hbr-test"
+message = "the affected selection's graph is invalid: {detail}"
+remediation = "declare every test target's actions in the build graph the caller passes (the planner's action ids, not new ids) and re-run the selection; the selection walks the graph, it never invents nodes"
+
+[[diag]]
+code = "HBR-1714"
+name = "test_retry_policy_invalid"
+crate = "hbr-test"
+message = "the retry policy is invalid: {detail}"
+remediation = "give the policy at least one attempt (attempts is the run count, one means no retry) before planning the run"
+
+[[diag]]
+code = "HBR-1715"
+name = "test_time_limit_exceeded"
+crate = "hbr-test"
+message = "the test case exceeded its declared time limit: {detail}"
+remediation = "read the observed duration from the diagnostic and either fix the case that overruns its manifest timeLimit or raise the declared budget; the declared limit is the runner's own enforcement contract, this diagnostic is the observation"
+
 
 # HM-56 (hbr-daemon): the resident process protocol and lifecycle. The
 # block starts the crate's HBR-18xx range (A.5: hbr-daemon <- diag, graph,
