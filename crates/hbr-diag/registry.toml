@@ -2972,6 +2972,48 @@ message = "the local content store failed during a remote cache exchange: {detai
 remediation = "the facade fronts the real hbr-cas store (HM-10); check the cache directory permissions and free space, then re-issue the exchange"
 
 [[diag]]
+code = "HBR-1907"
+name = "remote_write_refused"
+crate = "hbr-remote"
+message = "the remote cache write was refused by the cache policy: {detail}"
+remediation = "no write request is issued in the refused mode or ref, so the build continues with local-only outcomes; raise the cache mode or add the branch to the write allow list when writes are wanted"
+
+[[diag]]
+code = "HBR-1908"
+name = "remote_writer_signature_invalid"
+crate = "hbr-remote"
+message = "the action-result writer signature does not verify: {detail}"
+remediation = "the entry is treated as untrusted under the enforcement policy; confirm the writer is registered in the trust store and its key matches the one that sealed the entry before re-uploading"
+
+[[diag]]
+code = "HBR-1909"
+name = "remote_poisoning_suspect"
+crate = "hbr-remote"
+message = "an action-result entry was ignored as a poisoning suspect: {detail}"
+remediation = "the entry never reached the local store and the build fell back to execution; inspect the shared cache for a compromised writer and rotate the writer keys before trusting the cache again"
+
+[[diag]]
+code = "HBR-1910"
+name = "remote_auth_invalid"
+crate = "hbr-remote"
+message = "the remote cache credential was refused: {detail}"
+remediation = "the exchange stopped before any metadata or blob left the host; renew the credential or the oidc grant, then re-issue the exchange"
+
+[[diag]]
+code = "HBR-1911"
+name = "remote_metadata_audit_failed"
+crate = "hbr-remote"
+message = "the uploaded metadata failed the audit: {detail}"
+remediation = "nothing was uploaded; strip the absolute paths, usernames or secrets from the metadata the build records, then re-issue the exchange"
+
+[[diag]]
+code = "HBR-1912"
+name = "remote_entry_foreign_namespace"
+crate = "hbr-remote"
+message = "the action-result entry names a foreign namespace: {detail}"
+remediation = "entries are only trusted inside the toolchain fingerprint namespace that sealed them; rebuild with the matching toolchain or re-seal the entry under the current namespace"
+
+[[diag]]
 code = "HBR-2001"
 name = "casproxy_version_unknown"
 crate = "hbr-casproxy"
