@@ -1,0 +1,13 @@
+{"kind":"test_run_started","message":"Test run started.","since1970":1774627675.3676}
+{"action_id":"CartTests.CartTotalTests/totalWithTax()/CartTotalTests.swift:12:5","deps":[],"domain":"swift-testing","key":"hbr:v1:swift-testing:6f9cf569abee87e915117f8ca71359fa0fd1dd74c99f2171b743052850508728","kind":"action_start"}
+{"action_id":"CartTests.CartTotalTests/totalWithTax()/CartTotalTests.swift:12:5","domain":"swift-testing","dur_ms":10,"key":"hbr:v1:swift-testing:6f9cf569abee87e915117f8ca71359fa0fd1dd74c99f2171b743052850508728","kind":"action_end"}
+{"action_id":"CartTests.CartTotalTests/totalWithEmptyCart()/CartTotalTests.swift:18:5","deps":[],"domain":"swift-testing","key":"hbr:v1:swift-testing:aa1b7a180730214d7c205d3206afe613db1fc74e15a8351b3fac1d3ae6ee2dc6","kind":"action_start"}
+{"action_id":"CartTests.CartTotalTests/totalWithEmptyCart()/CartTotalTests.swift:18:5","code":"HBR-1704","kind":"diagnostic","message":"the test case failed: CartTests.CartTotalTests/totalWithEmptyCart()/CartTotalTests.swift:18:5 at CartTests/CartTotalTests.swift:19: Expectation failed: (total → 0) == (expected → 1999)"}
+{"action_id":"CartTests.CartTotalTests/totalWithEmptyCart()/CartTotalTests.swift:18:5","domain":"swift-testing","dur_ms":0,"key":"hbr:v1:swift-testing:aa1b7a180730214d7c205d3206afe613db1fc74e15a8351b3fac1d3ae6ee2dc6","kind":"action_end"}
+{"action_id":"CartTests.PricingTests/tier(tier:)/CartPricingTests.swift:9:5","deps":[],"domain":"swift-testing","key":"hbr:v1:swift-testing:5c82681b230f9377f352cd7a38bffcbe65ebf32ad96d72241f48f65e8477e0e1","kind":"action_start"}
+{"action_id":"CartTests.PricingTests/tier(tier:)/CartPricingTests.swift:9:5","domain":"swift-testing","dur_ms":2,"key":"hbr:v1:swift-testing:5c82681b230f9377f352cd7a38bffcbe65ebf32ad96d72241f48f65e8477e0e1","kind":"action_end"}
+{"action_id":"CartTests.PricingTests/discountApplies()/CartPricingTests.swift:22:5","deps":[],"domain":"swift-testing","key":"hbr:v1:swift-testing:db1331a8dfb2e186a6267aad1bd1f8f96785cc0d8ddd489dd67b82f4ba66599a","kind":"action_start"}
+{"action_id":"CartTests.PricingTests/discountApplies()/CartPricingTests.swift:22:5","kind":"test_attachment","message":"Attached value to \"Discount applies\".","path":"attachments/discount-applies.json"}
+{"action_id":"CartTests.PricingTests/discountApplies()/CartPricingTests.swift:22:5","domain":"swift-testing","dur_ms":2,"key":"hbr:v1:swift-testing:db1331a8dfb2e186a6267aad1bd1f8f96785cc0d8ddd489dd67b82f4ba66599a","kind":"action_end"}
+{"action_id":"CartTests.PricingTests/tier(tier:)/CartPricingTests.swift:9:5","kind":"test_skipped","message":"Test \"Pricing tier\" skipped."}
+{"kind":"test_run_ended","message":"Test run with 4 tests in 2 suites failed after 0.15 seconds with 1 issue.","since1970":1774627675.5179}
