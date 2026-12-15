@@ -1,3 +1,122 @@
+# STATUS.md — hobereau handoff (session of 2026-12-15, seventy-fourth session)
+
+> Session seventy-four summary: **two rows shipped whole — HM-93 and
+> HM-94 (each `todo` → `done`, all slices in one session), gates-green
+> pre-handoff.** HM-93 is hbr-test III: coverage and sanitizers
+> (slices a/b/c). Slice a is the coverage lane:
+> `crates/hbr-test/src/coverage.rs` — `coverage_run_env` composes the
+> hermetic `LLVM_PROFILE_FILE` pair over the §6-scrubbed base,
+> `profdata_merge_argv`/`llvm_cov_export_argv` plan the documented
+> `llvm-profdata merge -sparse` / `llvm-cov export` forms through the
+> sanctioned `ToolDriver` seam, `parse_llvm_cov_export` reads the
+> llvm.coverage.json.export 3.1.0 shape typed (`HBR-1716`), the
+> coverage prefix maps (longest-prefix-wins) map recorded paths onto
+> repo tokens, `render_mapped_json`/`render_lcov`/`render_cobertura`/
+> `render_html_summary` render deterministic text (per-mille integers,
+> floor; Cobertura `timestamp="0"`), `evaluate_thresholds`/
+> `enforce_thresholds` gate the export's own summary (`HBR-1717`).
+> The A1 fixture is REAL: recorded on this Linux host from a genuine
+> `rustc -C instrument-coverage` run (`fixtures/coverage/fixture_main.rs`
+> + `llvm-cov-export.json` + `provenance.md` with the verbatim commands
+> and tool versions); the mapped-JSON and lcov goldens pin the mapping.
+> Slice b is the sanitizer lane (`src/sanitizer.rs`): `SanitizerSet`
+> refuses the thread sanitizer beside another sanitizer typed
+> (`HBR-1718`), `sanitizer_runtime_library` names the clang-rt darwin
+> runtime per SDK (unknown SDK `HBR-1719`), `embed_sanitizer_runtimes`
+> resolves the toolchain's clang resource dir through the REAL
+> `hbr_compile::clang_resource_dir` seam and embeds fail-closed into
+> `Contents/Frameworks/` (`HBR-1720`), `runtime_rpath_argv` plans the
+> `install_name_tool` changes, the golden bundle tree pins the embed,
+> and `main_thread_checker_env` plans the `DYLD_INSERT_LIBRARIES`
+> injection. Slice c is diff coverage (`src/diff_coverage.rs`):
+> `parse_unified_diff` reads the `git diff -U0 --no-color` shape
+> (`HBR-1721`), `changed_lines_from_git` runs it through the real
+> driver, `diff_coverage` narrows to the changed lines only; the A4
+> fixture is REAL (a genuine `git diff -U0` recorded from a scratch
+> repository). The T3 real-tool seams RAN on this host: a fresh
+> compile → run → merge → export through the crate's own argv planners
+> EQUALS the recorded fixture through the prefix map, and a real git
+> diff over a scratch repository parses to the changed lines
+> (corpus-gated `#[ignore]`, CI owns the run in CI images without
+> llvm-tools).
+>
+> HM-94 is hbr-test IV: reports, JUnit, annotations, history (slices
+> a/b/c, the same session). Slice a is the report lane
+> (`src/report.rs`): one `TestReport` schema (`hbr-test.report-v1`,
+> built from the real run lane over the recorded xctest fixture) with
+> the JUnit renderer and the schema validator `validate_junit` that
+> refuses any suite whose declared counts disagree with its children
+> (`HBR-1722`) — the A1 round-trip render → validate → counts == source;
+> the GitHub annotations escape exactly per the runner's documented
+> sequences (verified against `actions/toolkit` command.ts: data
+> `%`→`%25`, ``→`%0D`, `
+`→`%0A`; properties additionally
+> `:`→`%3A`, `,`→`%2C`; `%` first — the A3 golden pins the sequences on
+> hostile messages), the Markdown step summary renders. Slice b is the
+> history lane (`src/history.rs`): `append_history` the real JSONL
+> writer (`hbr-test.history-v1`), the typed readers (`HBR-1723`),
+> `balance_shards` the deterministic LPT assignment with the PROVEN
+> documented bound (no shard exceeds the mean plus the heaviest single
+> case), `shard_union` the no-overlap property — the A2 fixture is
+> recorded through the crate's own writer (the pin's golden branch
+> regenerates it via `append_history`). Slice c is the xcresult reader
+> (`src/xcresult.rs`): the version-gated `xcresulttool get
+> test-results summary` shape (the bundled schema's twelve mandatory
+> keys are the gate, `HBR-1724`), the fixture recorded from a real
+> Xcode 16.4 capture's published values with field-by-field provenance
+> (`fixtures/test/xcresulttool-summary.json` +
+> `xcresulttool-provenance.md`), and the counts equal the source's
+> recorded 11/10/1/0/0. Read-only: the FENCE keeps no xcresult writer.
+> Examples `examples/coverage_export.rs` and `examples/junit_report.rs`
+> run end to end on any host (exit 0 verified this session). Registry
+> `HBR-1716`..`HBR-1724` appended (append-only; codegen 406→415).
+>
+> Environment: fresh sandbox — toolchain 1.99.1 installed in-session
+> (llvm-tools-preview added for the coverage seams). The 9.9G rootfs
+> hit ENOSPC/bus-error linker deaths during the full-workspace gate
+> runs (session 73's known failure mode); resolved by pruning
+> `target/` and running the gates with `CARGO_INCREMENTAL=0
+> CARGO_PROFILE_DEV_DEBUG=0` (env-only overrides — no repo change; the
+> gates' test semantics are unaffected by debuginfo). Two mechanical
+> ratchets: the registry edit regenerated `codes.rs` twice (406→412
+> for HM-93, →415 for HM-94, codegen ok both times), and
+> `clippy.toml` too-many-lines-threshold 120→170→200 — the
+> `diagnostic()` table is one exhaustive match over the crate's
+> 24-variant append-only registry block (the HM-06 precedent);
+> reported in the PR Drift section, never silently edited. The
+> crate-root `diff_coverage` fn re-export was dropped for the rustdoc
+> fn/module ambiguity (G6 caught it) — the pins and the example ride
+> the module path.
+>
+> No Phase-0 flips (the session-65/71 sweep holds; the partials
+> HM-39/40/42/55/61/62/80/82/85/86 stay T3-hardware-gated; HM-74 stays
+> blocked-external per the recorded judgment; HM-95..129 have no landed
+> code). Deps re-verified in code: HM-91
+> (`crates/hbr-test/src/run.rs:359 run_tests`, `run.rs:299 events_for`,
+> the run lane the report builder rides), HM-92
+> (`crates/hbr-test/src/swift_testing.rs` the stream lane the report
+> schema's cases ride), HM-45 (`crates/hbr-compile/src/flags.rs:653
+> sanitizer_runtime_path`, `flags.rs:623 clang_resource_dir` — the
+> REAL seam the sanitizer embed resolves through). Spot-checks: HM-13
+> (`crates/hbr-sign/src/reseal.rs:62 pub fn reseal`) and HM-48
+> (`crates/hbr-link/src/dsym.rs:36 DsymRequest`, `:121
+> build_dsymutil_argv`, `:161 dsym_key`). New hbr-test edges: none —
+> the report/history/xcresult lanes ride serde_json (already
+> production) and hbr-compile (already justified for HM-91).
+> Gates: G0-G7 green at handoff (G2 222 suites, G3 32 bench suites,
+> G5 195 r0 suites, deny ok, doc -D warnings ok, MSRV check 0 errors;
+> zero `#[allow]`/`#[expect]` outside `[lints.clippy]` — grep clean).
+> Not-run: the real `install_name_tool` rpath application and the MTC
+> injection against a real Xcode toolchain (the plans are the T2
+> evidence per the milestone's T1/T2 tiers), the real xcresulttool
+> spawn (no `.xcresult` bundle exists on Linux — the reader is the
+> read-subset over the recorded shape with cited provenance), and the
+> history append against a live run lane (the writer is real; the
+> fixture records the scripted scenario's declared durations). Next
+> session: HM-95 (check depends_on against the landed seams first;
+> the hbr-test block is complete through HM-94 — HM-91/92/93/94 all
+> done).
+
 # STATUS.md — hobereau handoff (session of 2026-12-15, seventy-third session)
 
 > Session seventy-three summary: **one row shipped whole — HM-92
