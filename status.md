@@ -1,3 +1,92 @@
+# STATUS.md — hobereau handoff (session of 2026-12-14, seventy-second session)
+
+> Session seventy-two summary: **one row shipped whole — HM-91 (slices
+> a/b/c, `todo` → `done`), gates-green pre-handoff.** HM-91 is hbr-test
+> I: XCTest bundles, xctestrun, UI runner — the new `crates/hbr-test`
+> crate (workspace member; the crate did not exist before this session,
+> which is the row's own `todo` proof). Slice a is the build side:
+> `src/test_target.rs` (the settings map feeding the REAL
+> `hbr-compile` flags catalog — `ENABLE_TESTABILITY` lowers to
+> `-enable-testing` through the catalog's own row (`flags.rs:239`),
+> the XCTest search paths lower to `-F` through
+> `FRAMEWORK_SEARCH_PATHS`, the module/output-file-map layout follows
+> the compiler planner's contract; the link consult rides `hbr-bundle`'s
+> real `loadable_bundle_link(Product::TestBundle, host)` =
+> `MH_BUNDLE` + `-bundle_loader` (`product.rs:89`,
+> `hbr-model/src/product_type.rs:195` the `.xctest` row)) and
+> `src/xctestrun.rs` (the FormatVersion-2 document of the
+> xcodebuild.xctestrun(5) man page — `TestPlan`/`TestConfigurations`/
+> `__xctestrun_metadata__` and every per-target key verbatim —
+> generated and read over the deterministic `hbr-resources` plist
+> engine (HM-72 A2), structure-pinned against the recorded sample
+> `fixtures/test/xctestrun-recorded.plist` (+ `provenance.md`: the man
+> page via the keith.github.io mirror; the runner-tree shape from
+> simlay.net's recorded XCTRunner-derived tree), the
+> destination-artifact trio accepted, the golden
+> `tests/goldens/hm91_xctestrun.bin`). Slice b is the UI runner:
+> `src/ui_runner.rs` — the runner assembled from the platform's
+> XCTRunner.app through the real `hbr-fs copy_tree`, the runner's
+> `CFBundleIdentifier` rewritten through `hbr-bundle`'s real
+> `parse_info_plist_xml`/`InfoPlist::to_xml`, the built `.xctest`
+> embedded under `Contents/PlugIns/`, re-sealed through `hbr-sign`'s
+> real seams (`reseal` HM-13 §4 on the embedded bundle, `deep_reseal`
+> HM-82 inside-out on the runner), golden tree
+> `tests/goldens/hm91_runner_tree.txt`. Slice c is selection and run:
+> `src/select.rs` (`-only-testing`/`-skip-testing` map to the
+> documented `OnlyTestIdentifiers`/`SkipTestIdentifiers` keys — sorted,
+> deduplicated, the argv spelling scoped to the target's
+> `BlueprintName`, the both-lists contradiction refuses `HBR-1709`) and
+> `src/run.rs` (the delegation argv plans through the sanctioned
+> `hbr-exec` `ToolDriver` seam — `xcodebuild test-without-building
+> -xctestrun <doc> -destination <rendered spec>` + the selection
+> elements, `xctest <bundle>` on the macOS lane; the recorded `Test
+> Case` line set (`fixtures/test/xctest-output.txt`) parses into
+> pass/fail/skip with millisecond durations and the failure's
+> `file:line`, a locationless failure refuses `HBR-1705`; the results
+> report through the events model — pass/fail as
+> `action_start`/`action_end` in the `xctest` domain with
+> content-derived keys, the failure location as the registered
+> `HBR-1704` diagnostic event, the skip as the lossless
+> `test_skipped` extension round-tripped through a real `Journal`;
+> the spawn refusal maps `HBR-1706`, the tool-level failure
+> `HBR-1707`, the runner assembly `HBR-1708`, the document readers
+> `HBR-1701/1702`, the target `HBR-1703`). Pinned by
+> `tests/hm91_pins.rs` 11/11 (every acceptance pin quoted verbatim) +
+> the runnable `examples/xctestrun.rs` (the A1 and A3+A4 lanes run end
+> to end on Linux over the replay seam). Registry: the
+> `HBR-1701..1799` block appended to hbr-test's name, codegen at 400
+> constants. Docs: `docs/test.md` (the user-facing entry).
+>
+> Environment: fresh sandbox — toolchain 1.99.1 installed in-session.
+> No Phase-0 flips (the session-65/71 sweep holds; the partials
+> HM-39/40/42/55/61/62/80/82/85/86 stay T3-hardware-gated; HM-74 stays
+> blocked-external; HM-92..129 have no landed code). Deps re-verified
+> in code: HM-88 (`hbr-device/src/devices.rs:87 parse_device_list`,
+> `:188 resolve_destination`, `simctl.rs:29 SimctlRunner`,
+> `hbr-exec/src/driver.rs:27 ToolDriver`), HM-45
+> (`hbr-compile/src/flags.rs:239` the ENABLE_TESTABILITY row,
+> `swift.rs:255 swift_compile_argv`, `flags.rs:957
+> swift_catalog_flags`, `clang.rs:175 clang_compile_argv`), HM-47
+> (`hbr-bundle/src/product.rs:89 loadable_bundle_link` over the
+> `Product::TestBundle` row, `embed.rs:116 embed`); spot-checks HM-63
+> (`hbr-cas/src/pack.rs:120 PackStore`) and HM-29 (the bundle plan +
+> plist machinery `hbr-bundle/src/plan.rs:104 InfoPlist`).
+> hbr-test's extra dep-graph edges (hbr-exec, hbr-compile, hbr-bundle,
+> hbr-resources, hbr-fs, hbr-sign; serde_json + blake3) are each
+> justified in the Cargo.toml comments and the PR body (the HM-89
+> precedent). Design notes in the PR body: the skip rides the journal's
+> extension mechanism (a native `test_skipped` kind is an
+> events-milestone widening), and the macOS Contents layout is the
+> re-seal lane (the iOS-simulator flat layout stays the recorded/delegation
+> lane; hbr-sign's deep component set does not classify `.xctest` yet —
+> a one-word widening there is recorded as follow-on). Not-run: the
+> real `xcodebuild`/`xctest` spawns and a live simulator session — the
+> macOS/simulator lanes; the T2 contract is the real argv planning
+> through the sanctioned seam and the recorded line-set parse over the
+> replay seam. Next session: HM-92 (hbr-test II — Swift Testing,
+> discovery, sharding, flakiness; check depends_on HM-91 (this session)
+> + HM-44 against the done-in-code seams first).**
+
 # STATUS.md — hobereau handoff (session of 2026-12-14, seventy-first session)
 
 > Session seventy-one summary: **two rows shipped whole — HM-89 (slices
