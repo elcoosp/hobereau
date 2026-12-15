@@ -40,6 +40,16 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+# The debug_dylib example plans the HM-96 A1 layout through hbr-link's
+# real seam (a dev-dependency only — the production graph stays the
+# same until slice b wires the transport).
+hbr-link = { path = "../hbr-link" }
+
+# The T3 real-tool test (the real `xcrun xctrace list templates` over
+# the spawn seam) gates on the workspace corpus feature, the A.12
+# convention (`#[ignore]`, CI owns the run).
+[features]
+corpus = []
 
 [[example]]
 name = "sim_run_fake"
@@ -49,3 +59,9 @@ name = "device_replay"
 
 [[example]]
 name = "lldb_init"
+
+[[example]]
+name = "xctrace_plan"
+
+[[example]]
+name = "debug_dylib"
