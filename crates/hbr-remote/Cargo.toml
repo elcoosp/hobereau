@@ -1,0 +1,38 @@
+[package]
+name = "hbr-remote"
+description = "The REAPI cache client for hobereau (HM-97, ADR-0030): digest-function negotiation, the persisted BLAKE3-to-SHA-256 mapping, the local-then-remote cache facade with verified fetches, quarantine on mismatch and journaled outage degradation, over the real bazel-remote-style HTTP lane"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# A.5: hbr-remote <- diag, cas, exec, events. Slice a exercises diag (the
+# HBR-19xx diagnostics), cas (the real CasStore the facade materializes
+# into) and events (the EventSink the tier=remote journal rides); the exec
+# edge joins with the lanes that spawn tools.
+hbr-cas = { path = "../hbr-cas" }
+hbr-diag = { path = "../hbr-diag" }
+hbr-events = { path = "../hbr-events" }
+# serde/serde_json carry the persisted digest map (ADR-0030 decision 3:
+# the BLAKE3-to-SHA-256 mapping is a JSON document under the cache root)
+# and the recorded capability fixture; no new external dependency.
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+# sha2 is on the approved list (ARCHITECTURE.md §3: "only where Apple
+# formats require SHA"); here it is the REAPI fallback digest function
+# itself (ADR-0030 decision 2: SHA-256 computed lazily for remote-bound
+# blobs when the server does not advertise BLAKE3).
+sha2 = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+
+[[example]]
+name = "remote_cache_mock"
