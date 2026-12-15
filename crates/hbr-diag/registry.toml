@@ -2677,6 +2677,88 @@ crate = "hbr-test"
 message = "the test case exceeded its declared time limit: {detail}"
 remediation = "read the observed duration from the diagnostic and either fix the case that overruns its manifest timeLimit or raise the declared budget; the declared limit is the runner's own enforcement contract, this diagnostic is the observation"
 
+# HM-93 (hbr-test): the coverage and sanitizer lanes. The llvm-cov
+# export reader refuses outside the documented JSON export shape
+# (HBR-1716), the coverage thresholds refuse a summary below the
+# policy's floors (HBR-1717), the sanitizer set refuses the thread
+# sanitizer beside another sanitizer before any run is planned
+# (HBR-1718), the SDK-to-runtime-component map refuses an unknown SDK
+# (HBR-1719), the runtime embed refuses a sanitizer runtime missing
+# from the toolchain's clang resource dir before any copy (HBR-1720)
+# and the unified-diff reader refuses a section or hunk outside the
+# documented shape (HBR-1721). Append-only: nothing renumbered or
+# reused.
+[[diag]]
+code = "HBR-1716"
+name = "test_coverage_export_unreadable"
+crate = "hbr-test"
+message = "the coverage export does not read: {detail}"
+remediation = "the export is the llvm-cov JSON export shape (data[0].files with filename, segments and summary, data[0].functions and totals); replay the recorded fixture for the working form and check the llvm-cov version that produced the bytes"
+
+[[diag]]
+code = "HBR-1717"
+name = "test_coverage_threshold_unmet"
+crate = "hbr-test"
+message = "the coverage summary is below the policy threshold: {detail}"
+remediation = "read the observed percent from the diagnostic and either raise the covered lines by testing the uncovered regions or lower the policy floor; the floor is the gate the caller declared, this diagnostic is the observation"
+
+[[diag]]
+code = "HBR-1718"
+name = "test_sanitizer_exclusion"
+crate = "hbr-test"
+message = "the sanitizer combination is not supported: {detail}"
+remediation = "run the thread sanitizer alone (the compiler refuses the thread runtime beside another runtime the same way) and plan a second suite for the other sanitizer before running"
+
+[[diag]]
+code = "HBR-1719"
+name = "test_sanitizer_sdk_unknown"
+crate = "hbr-test"
+message = "the SDK does not name a sanitizer runtime component: {detail}"
+remediation = "spell the SDK the way the toolchain names it (macosx, iphoneos, iphonesimulator, appletvos, appletvsimulator, watchos, watchsimulator, xros, xrsimulator) so the clang-rt library component resolves"
+
+[[diag]]
+code = "HBR-1720"
+name = "test_sanitizer_runtime_missing"
+crate = "hbr-test"
+message = "the sanitizer runtime is missing from the toolchain: {detail}"
+remediation = "install the toolchain's compiler-rt runtimes (the embed refuses before any copy so a sanitizer build never links without its runtime) and re-plan against the toolchain that ships the library"
+
+[[diag]]
+code = "HBR-1721"
+name = "test_diff_unreadable"
+crate = "hbr-test"
+message = "the unified diff does not read: {detail}"
+remediation = "the diff is the git diff -U0 --no-color output (diff --git sections with @@ -l,c +l,c @@ hunk headers); replay the recorded fixture for the working form and check the base ref the diff was taken against"
+
+
+# HM-94 (hbr-test): the report lane. The report JSON and the JUnit
+# document refuse outside their documented shapes (HBR-1722), the local
+# history JSONL refuses a line outside hbr-test.history-v1 (HBR-1723)
+# and the xcresult summary reader refuses outside the documented
+# xcresulttool get test-results summary shape (HBR-1724 — the bundled
+# schema's mandatory keys are the gate; the interface changed across
+# Xcode majors). Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-1722"
+name = "test_report_unreadable"
+crate = "hbr-test"
+message = "the test report does not read: {detail}"
+remediation = "the report JSON is the hbr-test.report-v1 schema and the JUnit document carries the testsuites/testsuite/testcase shape with its counts attributes; replay the recorded fixtures for the working forms"
+
+[[diag]]
+code = "HBR-1723"
+name = "test_history_unreadable"
+crate = "hbr-test"
+message = "the test history does not read: {detail}"
+remediation = "the history is JSON Lines, one hbr-test.history-v1 record per line (suite, name, dur_ms); replay the recorded fixture for the working form and regenerate the file from the run lane if a line does not parse"
+
+[[diag]]
+code = "HBR-1724"
+name = "test_xcresult_summary_unreadable"
+crate = "hbr-test"
+message = "the xcresult summary does not read: {detail}"
+remediation = "the summary is the xcresulttool get test-results summary JSON (the bundled schema's mandatory keys: title, environmentDescription, topInsights, result, totalTestCount, passedTests, failedTests, skippedTests, expectedFailures, statistics, devicesAndConfigurations, testFailures); the interface changed across Xcode majors, so regenerate the summary with the recording tool and check its --version"
+
 
 # HM-56 (hbr-daemon): the resident process protocol and lifecycle. The
 # block starts the crate's HBR-18xx range (A.5: hbr-daemon <- diag, graph,
