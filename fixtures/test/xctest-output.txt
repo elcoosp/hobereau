@@ -1,0 +1,18 @@
+Test Suite 'All tests' started at 2026-12-14 09:15:00.000
+Test Suite 'UnitTests.xctest' started at 2026-12-14 09:15:00.000
+Test Suite 'CartTests' started at 2026-12-14 09:15:00.000
+Test Case '-[UnitTests.CartTests testEmptyCartTotalsZero]' started
+Test Case '-[UnitTests.CartTests testEmptyCartTotalsZero]' passed (0.001 seconds).
+Test Case '-[UnitTests.CartTests testAddingItemIncreasesCount]' started
+Test Case '-[UnitTests.CartTests testAddingItemIncreasesCount]' passed (0.002 seconds).
+Test Case '-[UnitTests.CartTests testCheckoutRejectsOverdraw]' started
+/workspace/checkout/Sources/UnitTests/CartTests.swift:47: error: -[UnitTests.CartTests testCheckoutRejectsOverdraw] : XCTAssertTrue failed - checkout did not reject the overdraw
+Test Case '-[UnitTests.CartTests testCheckoutRejectsOverdraw]' failed (0.004 seconds).
+Test Case '-[UnitTests.CartTests testSkippedWithoutFixture]' started
+Test Case '-[UnitTests.CartTests testSkippedWithoutFixture]' skipped (0.000 seconds).
+Test Suite 'CartTests' passed at 2026-12-14 09:15:00.010
+	 Executed 4 tests, with 1 failure (0 unexpected) in 0.007 (0.007) seconds
+Test Suite 'UnitTests.xctest' passed at 2026-12-14 09:15:00.010
+	 Executed 4 tests, with 1 failure (0 unexpected) in 0.007 (0.007) seconds
+Test Suite 'All tests' failed at 2026-12-14 09:15:00.010
+	 Executed 4 tests, with 1 failure (0 unexpected) in 0.007 (0.007) seconds
