@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!--
+  Recorded-structure sample of an Xcode-produced .xctestrun file,
+  FormatVersion 2 (the shape `xcodebuild test-without-building`
+  consumes). Every key below is verbatim from the
+  xcodebuild.xctestrun(5) man page (keith.github.io mirror of the
+  Xcode man pages, https://keith.github.io/xcode-man-pages/
+  xcodebuild.xctestrun.5.html):
+
+    - top level: TestPlan (Name, IsDefault), TestConfigurations
+      (each: Name, IsEnabled, TestTargets), __xctestrun_metadata__
+      (FormatVersion);
+    - per target: BlueprintName, TestBundlePath, TestHostPath,
+      UITargetAppPath (UI tests only), TestingEnvironmentVariables
+      (mandatory for all commands), EnvironmentVariables,
+      CommandLineArguments, OnlyTestIdentifiers, SkipTestIdentifiers,
+      DependentProductPaths, ProductModuleName, TestExecutionOrdering,
+      and the UseDestinationArtifacts trio
+      (TestHostBundleIdentifier, TestBundleDestinationRelativePath);
+    - the __TESTROOT__/__TESTHOST__/__PLATFORMS__ expansions ride the
+      path values the man page documents.
+
+  The runner-app tree the UI target's shapes correspond to is the
+  recorded XCTRunner.app-derived structure (simlay.net's recorded
+  tree: the XCTRunner executable at the bundle root, the .xctest
+  bundle under PlugIns/, the simulator SDK's Developer/Library
+  frameworks under Frameworks/ — see fixtures/test/provenance.md).
+
+  The unit target models an app-hosted suite (TestHostPath to the
+  app product, the host's XCTest frameworks search paths), the UI
+  target models an XCUITest suite (UITargetAppPath to the app under
+  test, the runner-app host). Paths use the __TESTROOT__ expansion
+  form real files carry relative to the xctestrun file's directory.
+-->
+<dict>
+	<key>TestPlan</key>
+	<dict>
+		<key>IsDefault</key>
+		<true/>
+		<key>Name</key>
+		<string>UnitTests</string>
+	</dict>
+	<key>TestConfigurations</key>
+	<array>
+		<dict>
+			<key>Name</key>
+			<string>Configuration</string>
+			<key>TestTargets</key>
+			<array>
+				<dict>
+					<key>BlueprintName</key>
+					<string>UnitTests</string>
+					<key>TestBundlePath</key>
+					<string>__TESTROOT__/UnitTests-Runner.app/PlugIns/UnitTests.xctest</string>
+					<key>TestHostPath</key>
+					<string>__TESTROOT__/UnitTests-Runner.app</string>
+					<key>CommandLineArguments</key>
+					<array>
+						<string>-TestingRoot</string>
+						<string>$(TEST_ROOT)</string>
+					</array>
+					<key>EnvironmentVariables</key>
+					<dict>
+						<key>OS_ACTIVITY_DT_MODE</key>
+						<string>YES</string>
+					</dict>
+					<key>ProductModuleName</key>
+					<string>UnitTests</string>
+					<key>TestingEnvironmentVariables</key>
+					<dict>
+						<key>XCInjectBundleInto</key>
+						<string>__TESTHOST__/UnitTests-Runner</string>
+						<key>XCTestConfigurationFilePath</key>
+						<string>__TESTBUNDLE__/UnitTests.xctestconfiguration</string>
+					</dict>
+				</dict>
+				<dict>
+					<key>BlueprintName</key>
+					<string>UITests</string>
+					<key>TestBundlePath</key>
+					<string>__TESTROOT__/UITests-Runner.app/PlugIns/UITests.xctest</string>
+					<key>TestHostPath</key>
+					<string>__TESTROOT__/UITests-Runner.app</string>
+					<key>UITargetAppPath</key>
+					<string>__TESTROOT__/SampleApp.app</string>
+					<key>ProductModuleName</key>
+					<string>UITests</string>
+					<key>TestExecutionOrdering</key>
+					<string>default</string>
+					<key>TestingEnvironmentVariables</key>
+					<dict>
+						<key>XCTestConfigurationFilePath</key>
+						<string>__TESTBUNDLE__/UITests.xctestconfiguration</string>
+					</dict>
+				</dict>
+			</array>
+			<key>IsEnabled</key>
+			<true/>
+		</dict>
+	</array>
+	<key>__xctestrun_metadata__</key>
+	<dict>
+		<key>FormatVersion</key>
+		<integer>2</integer>
+	</dict>
+</dict>
+</plist>
