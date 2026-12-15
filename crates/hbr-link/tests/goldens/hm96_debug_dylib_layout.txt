@@ -1,0 +1,6 @@
+stub OvernightTextEditor
+dylib OvernightTextEditor.debug.dylib
+install_name @rpath/OvernightTextEditor.debug.dylib
+rpath @executable_path
+-install_name @rpath/OvernightTextEditor.debug.dylib
+-rpath @executable_path Intermediates/OvernightTextEditor.build/Debug-iphonesimulator/OvernightTextEditor.build/Objects-normal/arm64/OvernightTextEditor.debug.dylib
