@@ -1,3 +1,93 @@
+# STATUS.md — hobereau handoff (session of 2026-12-15, seventy-third session)
+
+> Session seventy-three summary: **one row shipped whole — HM-92
+> (slices a/b/c/d, `todo` → `done`), gates-green pre-handoff.** HM-92
+> is hbr-test II: Swift Testing, discovery, sharding, flakiness. Slice
+> a is the stream reader: `crates/hbr-test/src/swift_testing.rs` — the
+> runner's JSON event stream parses into the events model over the
+> normative `Documentation/ABI/JSON.md` schema (swiftlang/swift-testing,
+> read this session; the recorded fixture
+> `fixtures/test/swift-testing-stream.jsonl` + `provenance.md` carries
+> the field-by-field sources: the ABI BNF, the ST-0002 proposal, the
+> forums.swift.org capture of a real Testing Library 6.3 run). The ABI
+> version gate accepts `0`/`6.3`/`6.4`/`6.5` (the `"6.3.0"` patch
+> spelling normalizes) and refuses anything newer typed `HBR-1710`
+> before any payload reads; unrecognized event kinds drop line-by-line
+> per the ABI contract; discovery rides the `kind: "test"` manifest
+> records; case starts/ends ride the action events in the
+> `swift-testing` domain (`hbr:v1:swift-testing:<blake3>` keys); a
+> failing issue rides the registered `HBR-1704` diagnostic with the
+> issue's source location; skips ride the HM-91 `test_skipped`
+> extension; cancellations, attachments and the run boundaries ride
+> extensions losslessly (the golden
+> `tests/goldens/hm92_swift_testing_events.jsonl` is the journal wire
+> encoding of the mapped stream, round-tripped). Slice b is sharding:
+> `src/shard.rs` — `ShardPlan` buckets test ids by the BLAKE3 content
+> hash (first 8 LE bytes modulo the count), the pin's property (union
+> of shards equals the full set, no overlap) pinned for shard counts
+> 1..=8 over a 512-id set, determinism across calls pinned, and each
+> shard's ids spell the ordinary `-only-testing` selection
+> (`selection_argv`'s documented form); a hash bucket that selects
+> nothing spells `-skip-testing:<blueprint>` (an empty argv would mean
+> "run everything" — the one thing a shard must never mean). Slice c
+> is `--affected`: `src/affected.rs` — `select_affected` walks the
+> real `hbr_graph::ActionGraph` (HM-12's validated DAG, no mirror; the
+> edge is justified in the Cargo.toml comment and the PR body): the
+> changed `PathToken`s mark the actions whose declared inputs carry
+> them, the dependents closure follows the graph's own `deps()` edges
+> upward, a target declares its member actions (the planner's ids; a
+> ghost id refuses `HBR-1713` before anything selects). Slice d is
+> retry-and-flag-flaky: `src/retry.rs` — `run_tests_with_retry` runs
+> the same lane/argv through the sanctioned `hbr-exec` `ToolDriver`
+> seam under the policy, every attempt's full report is preserved, a
+> case that fails then passes is `Verdict::Flaky` with both attempts'
+> failure outputs carried in the report (the compact trace rides the
+> `test_flaky` extension: attempts, outcome sequence, failure texts),
+> `time_limit_events` observes the manifest `timeLimit` budgets as
+> `HBR-1715`, and the failing-run diagnostic surfaces from the final
+> attempt. Registry: `HBR-1710`..`HBR-1715` appended to hbr-test's
+> block (append-only). Docs: `docs/test.md` the Swift Testing entry.
+> Pins: `tests/hm92_pins.rs` 8/8 (every acceptance pin quoted
+> verbatim; A2 is the property test, A3 the graph test, A4 the T2
+> fail-then-pass replay over the real trait) + 13 unit tests + the
+> runnable `examples/swift_testing.rs` (all four lanes replay on Linux
+> over the recorded shapes — verified this session).
+>
+> Environment: fresh sandbox — toolchain 1.99.1 installed in-session;
+> the workspace test-link phase needed `CARGO_INCREMENTAL=0` and a
+> pruned `target/` (the sandbox rootfs is 9.9G; the first full-workspace
+> link run hit ENOSPC/bus-error linker deaths, not code failures —
+> retried clean after pruning, all suites green). Two mechanical
+> ratchets rode the row: the registry edit regenerated
+> `crates/hbr-diag/src/codes.rs` (`cargo xtask codegen`, 400 → 406
+> constants — the drift test demands it), and the corpus pin
+> `corpus/manifest.toml` was restored to the sample's actual
+> last-touching commit (`a4a233d2…`, `git log -1 -- examples/hello-macos`):
+> origin HEAD shipped the pin at `6445a17a…` (the session-72 refresh
+> commit `b3ee6e9`), which touches only
+> `crates/hbr-device/examples/sim_run_fake.rs` — the corpus provenance
+> test was red at origin HEAD before this session, the restore makes it
+> green; reported in the PR Drift section.
+> No Phase-0 flips (the session-65/71 sweep holds; the partials
+> HM-39/40/42/55/61/62/80/82/85/86 stay T3-hardware-gated; HM-74 stays
+> blocked-external; HM-93..129 have no landed code). Deps re-verified
+> in code: HM-91 (`crates/hbr-test/src/run.rs:359 run_tests`,
+> `run.rs:299 events_for`, `run.rs:287 test_case_key` — the seam this
+> row's events and retry lanes ride), HM-44
+> (`crates/hbr-compile/src/macros.rs:146 macro_executable_action`).
+> Spot-checks: HM-48 (`crates/hbr-link/src/dsym.rs:36 DsymRequest`,
+> `:121 build_dsymutil_argv`, `:161 dsym_key`) and HM-66
+> (`crates/hbr-model/src/platform.rs:144 Platform::ALL`, `:150` the
+> Catalyst row). hbr-test's new edges (hbr-graph production for the
+> A3 "using the graph" noun; hbr-cas dev-only for the pins' declared
+> action keys) are each justified in the Cargo.toml comments and the
+> PR body (the HM-89/91 precedent). Not-run: the real `swift test`
+> spawn and a live simulator session — the T2 contract is the argv
+> planning, the stream reading and the retry replay over the scripted
+> seam, which run everywhere. Next session: HM-93 (coverage — check
+> depends_on against the landed seams first; HM-94 report/JUnit after
+> if budget remains).
+
 # STATUS.md — hobereau handoff (session of 2026-12-14, seventy-second session)
 
 > Session seventy-two summary: **one row shipped whole — HM-91 (slices
