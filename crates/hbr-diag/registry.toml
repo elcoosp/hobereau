@@ -2930,6 +2930,48 @@ message = "watcher could not watch the repo: {detail}"
 remediation = "raise the kernel inotify watch limit, or run the build without --watch"
 
 [[diag]]
+code = "HBR-1901"
+name = "remote_backend_unreachable"
+crate = "hbr-remote"
+message = "the remote cache backend is unreachable: {detail}"
+remediation = "the cache degrades to local-only and journals one warning per outage, so the build continues without the remote tier; check the backend host and port in the configuration, restart or re-provision the server and rerun the build to restore remote hits"
+
+[[diag]]
+code = "HBR-1902"
+name = "remote_digest_mismatch"
+crate = "hbr-remote"
+message = "the fetched blob does not match its digest: {detail}"
+remediation = "the offending bytes were written under the quarantine directory and never entered the content store, and the build fell back to the local tier; rerun the build after the server operator has repaired or purged the poisoned entry"
+
+[[diag]]
+code = "HBR-1903"
+name = "remote_response_invalid"
+crate = "hbr-remote"
+message = "the remote cache backend sent an invalid response: {detail}"
+remediation = "the backend answered outside the documented protocol shape (status line, headers or body framing); compare the server version with the recorded protocol fixtures and correct the backend or proxy configuration before retrying"
+
+[[diag]]
+code = "HBR-1904"
+name = "remote_digest_map_invalid"
+crate = "hbr-remote"
+message = "the persisted digest mapping does not read: {detail}"
+remediation = "the mapping is advisory and every entry is recomputed on the next push or fetch, so remove the unreadable digest map from the cache directory and rerun the build to rebuild it"
+
+[[diag]]
+code = "HBR-1905"
+name = "remote_digest_negotiation_empty"
+crate = "hbr-remote"
+message = "the server advertised no digest function hobereau speaks: {detail}"
+remediation = "the client negotiates sha256 and blake3 only; configure the server to advertise one of those digest functions in its capabilities or point the configuration at a backend that does"
+
+[[diag]]
+code = "HBR-1906"
+name = "remote_store_failed"
+crate = "hbr-remote"
+message = "the local content store failed during a remote cache exchange: {detail}"
+remediation = "the facade fronts the real hbr-cas store (HM-10); check the cache directory permissions and free space, then re-issue the exchange"
+
+[[diag]]
 code = "HBR-2001"
 name = "casproxy_version_unknown"
 crate = "hbr-casproxy"
@@ -3464,3 +3506,13 @@ last = "HBR-1699"
 crate = "hbr-test"
 first = "HBR-1701"
 last = "HBR-1799"
+
+# Note (HM-97): the milestone front matter allocates hbr-remote the
+# "HBR-19xx" block for the REAPI cache-client diagnostics (the backend
+# outage, the quarantined digest mismatch, the invalid wire response, the
+# digest-map reader and the empty negotiation). A.5: hbr-remote <- diag,
+# cas, exec, events. Append-only: nothing renumbered or reused.
+[[block]]
+crate = "hbr-remote"
+first = "HBR-1901"
+last = "HBR-1999"
