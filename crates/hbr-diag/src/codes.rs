@@ -2196,6 +2196,42 @@ pub const REMOTE_REMOTE_STORE_FAILED: u16 = 1906;
 pub const REMOTE_REMOTE_STORE_FAILED_MESSAGE: &str =
     "the local content store failed during a remote cache exchange: {detail}";
 
+/// `HBR-1907` message template.
+pub const REMOTE_REMOTE_WRITE_REFUSED: u16 = 1907;
+/// The message template of `HBR-1907` from the registry.
+pub const REMOTE_REMOTE_WRITE_REFUSED_MESSAGE: &str =
+    "the remote cache write was refused by the cache policy: {detail}";
+
+/// `HBR-1908` message template.
+pub const REMOTE_REMOTE_WRITER_SIGNATURE_INVALID: u16 = 1908;
+/// The message template of `HBR-1908` from the registry.
+pub const REMOTE_REMOTE_WRITER_SIGNATURE_INVALID_MESSAGE: &str =
+    "the action-result writer signature does not verify: {detail}";
+
+/// `HBR-1909` message template.
+pub const REMOTE_REMOTE_POISONING_SUSPECT: u16 = 1909;
+/// The message template of `HBR-1909` from the registry.
+pub const REMOTE_REMOTE_POISONING_SUSPECT_MESSAGE: &str =
+    "an action-result entry was ignored as a poisoning suspect: {detail}";
+
+/// `HBR-1910` message template.
+pub const REMOTE_REMOTE_AUTH_INVALID: u16 = 1910;
+/// The message template of `HBR-1910` from the registry.
+pub const REMOTE_REMOTE_AUTH_INVALID_MESSAGE: &str =
+    "the remote cache credential was refused: {detail}";
+
+/// `HBR-1911` message template.
+pub const REMOTE_REMOTE_METADATA_AUDIT_FAILED: u16 = 1911;
+/// The message template of `HBR-1911` from the registry.
+pub const REMOTE_REMOTE_METADATA_AUDIT_FAILED_MESSAGE: &str =
+    "the uploaded metadata failed the audit: {detail}";
+
+/// `HBR-1912` message template.
+pub const REMOTE_REMOTE_ENTRY_FOREIGN_NAMESPACE: u16 = 1912;
+/// The message template of `HBR-1912` from the registry.
+pub const REMOTE_REMOTE_ENTRY_FOREIGN_NAMESPACE_MESSAGE: &str =
+    "the action-result entry names a foreign namespace: {detail}";
+
 /// `HBR-2001` message template.
 pub const CASPROXY_CASPROXY_VERSION_UNKNOWN: u16 = 2001;
 /// The message template of `HBR-2001` from the registry.
