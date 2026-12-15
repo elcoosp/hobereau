@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "note": "Recorded REAPI digest-function capability table (HM-97 spike S8, ADR-0030). Each row records the digest functions a server family advertises or is documented to accept, the digest function hobereau's negotiation selects for it, the source of the recording and the date it was checked. Re-checking a server updates its row and the checked date; the T1 test pins negotiate() against every row.",
+  "recorded": [
+    {
+      "server": "bazel-remote",
+      "capabilities_digest_functions": ["SHA256"],
+      "negotiated": "SHA256",
+      "source": "https://github.com/buchgr/bazel-remote/issues/710",
+      "checked": "2026-12-15"
+    },
+    {
+      "server": "NativeLink",
+      "capabilities_digest_functions": ["SHA256", "BLAKE3"],
+      "negotiated": "BLAKE3",
+      "source": "https://docs.nativelink.com/explanations/architecture",
+      "checked": "2026-12-15"
+    },
+    {
+      "server": "Buildbarn",
+      "capabilities_digest_functions": ["SHA256", "BLAKE3"],
+      "negotiated": "BLAKE3",
+      "source": "https://meroton.github.io/blog/tags/buildbarn",
+      "checked": "2026-12-15"
+    },
+    {
+      "server": "BuildBuddy",
+      "capabilities_digest_functions": ["SHA256"],
+      "negotiated": "SHA256",
+      "source": "https://www.buildbuddy.io/blog/how-bazel-7-0-makes-your-builds-faster",
+      "checked": "2026-12-15"
+    }
+  ]
+}
