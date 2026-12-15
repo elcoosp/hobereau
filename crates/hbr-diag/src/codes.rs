@@ -1951,6 +1951,24 @@ pub const DEVICE_HOT_RELOAD_RELEASE_REFUSED: u16 = 1631;
 pub const DEVICE_HOT_RELOAD_RELEASE_REFUSED_MESSAGE: &str =
     "hot reload is refused for release configurations: {detail}";
 
+/// `HBR-1632` message template.
+pub const DEVICE_HOT_RELOAD_PROTOCOL_INVALID: u16 = 1632;
+/// The message template of `HBR-1632` from the registry.
+pub const DEVICE_HOT_RELOAD_PROTOCOL_INVALID_MESSAGE: &str =
+    "the hot-reload protocol message does not read: {detail}";
+
+/// `HBR-1633` message template.
+pub const DEVICE_HOT_RELOAD_AGENT_REFUSED: u16 = 1633;
+/// The message template of `HBR-1633` from the registry.
+pub const DEVICE_HOT_RELOAD_AGENT_REFUSED_MESSAGE: &str =
+    "the hot-reload agent refused the delivery: {detail}";
+
+/// `HBR-1634` message template.
+pub const DEVICE_HOT_RELOAD_RECOMPILE_FAILED: u16 = 1634;
+/// The message template of `HBR-1634` from the registry.
+pub const DEVICE_HOT_RELOAD_RECOMPILE_FAILED_MESSAGE: &str =
+    "the replacement dylib recompile failed: {detail}";
+
 /// `HBR-1701` message template.
 pub const TEST_TEST_XCTESTRUN_UNREADABLE: u16 = 1701;
 /// The message template of `HBR-1701` from the registry.
