@@ -2160,6 +2160,42 @@ pub const DAEMON_DAEMON_WATCH_FAILED: u16 = 1810;
 /// The message template of `HBR-1810` from the registry.
 pub const DAEMON_DAEMON_WATCH_FAILED_MESSAGE: &str = "watcher could not watch the repo: {detail}";
 
+/// `HBR-1901` message template.
+pub const REMOTE_REMOTE_BACKEND_UNREACHABLE: u16 = 1901;
+/// The message template of `HBR-1901` from the registry.
+pub const REMOTE_REMOTE_BACKEND_UNREACHABLE_MESSAGE: &str =
+    "the remote cache backend is unreachable: {detail}";
+
+/// `HBR-1902` message template.
+pub const REMOTE_REMOTE_DIGEST_MISMATCH: u16 = 1902;
+/// The message template of `HBR-1902` from the registry.
+pub const REMOTE_REMOTE_DIGEST_MISMATCH_MESSAGE: &str =
+    "the fetched blob does not match its digest: {detail}";
+
+/// `HBR-1903` message template.
+pub const REMOTE_REMOTE_RESPONSE_INVALID: u16 = 1903;
+/// The message template of `HBR-1903` from the registry.
+pub const REMOTE_REMOTE_RESPONSE_INVALID_MESSAGE: &str =
+    "the remote cache backend sent an invalid response: {detail}";
+
+/// `HBR-1904` message template.
+pub const REMOTE_REMOTE_DIGEST_MAP_INVALID: u16 = 1904;
+/// The message template of `HBR-1904` from the registry.
+pub const REMOTE_REMOTE_DIGEST_MAP_INVALID_MESSAGE: &str =
+    "the persisted digest mapping does not read: {detail}";
+
+/// `HBR-1905` message template.
+pub const REMOTE_REMOTE_DIGEST_NEGOTIATION_EMPTY: u16 = 1905;
+/// The message template of `HBR-1905` from the registry.
+pub const REMOTE_REMOTE_DIGEST_NEGOTIATION_EMPTY_MESSAGE: &str =
+    "the server advertised no digest function hobereau speaks: {detail}";
+
+/// `HBR-1906` message template.
+pub const REMOTE_REMOTE_STORE_FAILED: u16 = 1906;
+/// The message template of `HBR-1906` from the registry.
+pub const REMOTE_REMOTE_STORE_FAILED_MESSAGE: &str =
+    "the local content store failed during a remote cache exchange: {detail}";
+
 /// `HBR-2001` message template.
 pub const CASPROXY_CASPROXY_VERSION_UNKNOWN: u16 = 2001;
 /// The message template of `HBR-2001` from the registry.
