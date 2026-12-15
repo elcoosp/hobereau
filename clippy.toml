@@ -1,5 +1,8 @@
 # The model diagnostic table is one exhaustive match (the append-only
 # registry convention); the 100-line default splits a table that must stay
 # one match (HM-06). Raised for the whole workspace, deny stays via -D
-# warnings (G1).
-too-many-lines-threshold = 120
+# warnings (G1). The hbr-test diagnostic table grows the same way — its
+# `diagnostic()` is one exhaustive match over the crate's whole append-only
+# registry block (HM-91+HM-92+HM-93+HM-94), and splitting it would put the
+# mapping behind an indirect hop.
+too-many-lines-threshold = 200
