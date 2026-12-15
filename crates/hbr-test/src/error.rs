@@ -1,6 +1,7 @@
 //! The `hbr-test` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-1701`..`HBR-1709` from HM-91; the codes are appended to the
-//! registry's hbr-test block, never reused).
+//! (`HBR-1701`..`HBR-1709` from HM-91; `HBR-1710`..`HBR-1715` from
+//! HM-92; the codes are appended to the registry's hbr-test block, never
+//! reused).
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -25,6 +26,22 @@ pub(crate) mod codes {
     pub const RUNNER_ASSEMBLY_FAILED: u16 = 1708;
     /// `HBR-1709`: the selection names one identifier in both lists.
     pub const SELECTION_CONFLICT: u16 = 1709;
+    /// `HBR-1710`: the swift-testing stream names an unsupported
+    /// `version` (the ABI version gate).
+    pub const STREAM_VERSION_UNKNOWN: u16 = 1710;
+    /// `HBR-1711`: a swift-testing stream line does not read as the
+    /// documented envelope/payload shape.
+    pub const STREAM_UNREADABLE: u16 = 1711;
+    /// `HBR-1712`: the shard plan is invalid (zero shards, or a shard
+    /// index outside the plan).
+    pub const SHARD_PLAN_INVALID: u16 = 1712;
+    /// `HBR-1713`: the affected selection's graph does not read (a
+    /// declared target action is not in the graph).
+    pub const AFFECTED_GRAPH_INVALID: u16 = 1713;
+    /// `HBR-1714`: the retry policy is invalid (zero attempts).
+    pub const RETRY_POLICY_INVALID: u16 = 1714;
+    /// `HBR-1715`: a test case exceeded its declared time limit.
+    pub const TIME_LIMIT_EXCEEDED: u16 = 1715;
 }
 
 /// The `hbr-test` failure set (HM-91): the readers refuse typed outside
@@ -101,6 +118,52 @@ pub enum TestError {
     #[error("the test selection is contradictory: {detail}")]
     SelectionConflict {
         /// The conflicting identifier (or list) detail text.
+        detail: String,
+    },
+    /// The swift-testing stream names an unsupported `version`: a future
+    /// schema the reader does not gate in, or a malformed version value
+    /// (HM-92's version gate — the risk-table mitigation).
+    #[error("the swift-testing stream version is unsupported: {detail}")]
+    StreamVersionUnknown {
+        /// The version value and the supported list detail text.
+        detail: String,
+    },
+    /// A swift-testing stream line does not read as the documented
+    /// envelope (`{version, kind, payload}`) or its payload shape
+    /// (not JSON, a missing envelope key, a malformed instant or
+    /// source location).
+    #[error("the swift-testing stream does not read: {detail}")]
+    StreamUnreadable {
+        /// The parse failure text.
+        detail: String,
+    },
+    /// The shard plan is invalid: zero shards, or a shard index outside
+    /// the plan (`shard >= of`).
+    #[error("the shard plan is invalid: {detail}")]
+    ShardPlanInvalid {
+        /// The refusal detail text.
+        detail: String,
+    },
+    /// The affected selection's graph does not read: a declared test
+    /// target or one of its transitively declared actions is not in the
+    /// build graph the caller passed.
+    #[error("the affected selection's graph is invalid: {detail}")]
+    AffectedGraphInvalid {
+        /// The refusal detail text.
+        detail: String,
+    },
+    /// The retry policy is invalid: zero attempts (a run that executes
+    /// nothing is never a policy).
+    #[error("the retry policy is invalid: {detail}")]
+    RetryPolicyInvalid {
+        /// The refusal detail text.
+        detail: String,
+    },
+    /// A test case exceeded the time limit its manifest record declared
+    /// (`timeLimit.limit`, version 6.4+).
+    #[error("the test case exceeded its declared time limit: {detail}")]
+    TimeLimitExceeded {
+        /// The case, the observed and the declared budget detail text.
         detail: String,
     },
 }
@@ -189,6 +252,50 @@ impl TestError {
                 "remove the identifier from one of the two lists (an identifier may \
                  appear in OnlyTestIdentifiers or in SkipTestIdentifiers, never both) \
                  and regenerate the document",
+            ),
+            TestError::StreamVersionUnknown { detail } => (
+                codes::STREAM_VERSION_UNKNOWN,
+                format!("the swift-testing stream version is unsupported: {detail}"),
+                "the ABI is versioned and this reader gates on it (0, 6.3, 6.4, 6.5 \
+                 read today); pin the producer to a supported version with the \
+                 --event-stream-version flag, or extend the gate when the schema \
+                 document for the newer version ships",
+            ),
+            TestError::StreamUnreadable { detail } => (
+                codes::STREAM_UNREADABLE,
+                format!("the swift-testing stream does not read: {detail}"),
+                "the stream is JSON Lines, one `{version, kind, payload}` envelope \
+                 per line (the swift-testing Documentation/ABI/JSON.md schema); \
+                 compare the failing line against that shape and replay the \
+                 recorded fixture for the working form",
+            ),
+            TestError::ShardPlanInvalid { detail } => (
+                codes::SHARD_PLAN_INVALID,
+                format!("the shard plan is invalid: {detail}"),
+                "plan N >= 1 shards with indices 0..N (every shard is one bucket of \
+                 the deterministic test-id hash) and regenerate the plan before \
+                 selecting",
+            ),
+            TestError::AffectedGraphInvalid { detail } => (
+                codes::AFFECTED_GRAPH_INVALID,
+                format!("the affected selection's graph is invalid: {detail}"),
+                "declare every test target's actions in the build graph the caller \
+                 passes (the planner's action ids, not new ids) and re-run the \
+                 selection; the selection walks the graph, it never invents nodes",
+            ),
+            TestError::RetryPolicyInvalid { detail } => (
+                codes::RETRY_POLICY_INVALID,
+                format!("the retry policy is invalid: {detail}"),
+                "give the policy at least one attempt (attempts is the run count, \
+                 one means no retry) before planning the run",
+            ),
+            TestError::TimeLimitExceeded { detail } => (
+                codes::TIME_LIMIT_EXCEEDED,
+                format!("the test case exceeded its declared time limit: {detail}"),
+                "read the observed duration from the diagnostic and either fix the \
+                 case that overruns its manifest timeLimit or raise the declared \
+                 budget; the declared limit is the runner's own enforcement \
+                 contract, this diagnostic is the observation",
             ),
         };
         Diagnostic::new(Code::new(code), message, remediation)
