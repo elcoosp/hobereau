@@ -75,6 +75,18 @@ name = "xctestrun"
 [[example]]
 name = "swift_testing"
 
+[[example]]
+name = "coverage_export"
+
+[[example]]
+name = "junit_report"
+
+# The T3 real-tool tests (the fresh llvm-cov export and the real git
+# diff over a scratch repository) gate on the workspace's corpus
+# feature, the A.12 convention (`#[ignore]`, CI owns the run).
+[features]
+corpus = []
+
 [dev-dependencies]
 # The T2 pin fixtures: the real Mach-O images the assembled bundles
 # seal and the scripted driver steps (hbr-fixtures is a
