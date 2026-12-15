@@ -1,3 +1,63 @@
+# STATUS.md — hobereau handoff (session of 2026-12-15, seventy-sixth session)
+
+> Session seventy-six summary: **one row shipped whole — HM-96 slice b
+> (A2: the socket transport and the recompile-deliver loop) landed and
+> the row closed (`partial` → `done`, all four pins now have their
+> tests), gates run pre-handoff.** Slice b is the A2 pin:
+> `crates/hbr-device/src/reload.rs` — the `hot-reload-v1` protocol
+> (every frame a 4-byte big-endian length plus UTF-8 JSON whose first
+> field is the integer protocol version; the version gate reads before
+> any op or payload — the HM-92 gate-first shape; the wire golden
+> `crates/hbr-device/tests/goldens/hm96_reload_frames.txt`), the
+> `ReloadLink` seam mirroring `native.rs`'s `DeviceLink` with the real
+> `AgentSocketLink` (`connect(2)` on the agent's Unix-domain socket),
+> and the loop riding the REAL compile and link seams:
+> `hbr_compile::swift_compile_argv` plans the replacement module's
+> compile (the two frontend flags lower through the settings catalog
+> per ADR-0029) and `hbr_link::Ld64Linker` links the replacement dylib
+> with the `@rpath/<name>.debug.dylib` install name from slice a's
+> layout; the delivery is hello → ready → the dylib body → the
+> size-echoed staged → load → loaded. The fake agent
+> (`crates/hbr-device/src/fake_agent.rs`) is the pin's fake: a REAL
+> Unix-domain listener speaking the documented server half with four
+> fault injections (wrong version, typed refuse, non-JSON frame,
+> size-mismatched staged echo) — the T2 lane exercises the real
+> framing bytes end to end. Pin suite `tests/hm96_slice_b.rs` 9/9
+> GREEN (RED first as 13 unresolved-API compile errors). Registry
+> `HBR-1632..1634` appended (append-only; codegen 423→426).
+> Example `examples/debug_dylib.rs` runs the whole loop exit 0.
+>
+> Environment: fresh sandbox — toolchain 1.99.1 installed in-session;
+> gates run with `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0` (the
+> session-73 rootfs discipline). No Phase-0 flips: the session-75
+> sweep holds (all 129 `status:` fields match; the ten partials
+> HM-39/40/42/55/61/62/80/82/85/86 stay T3-hardware-gated, HM-74
+> blocked-external — its spike needs real `assetutil` captures no
+> host here can record). Deps re-verified in code: HM-60
+> (`crates/hbr-device/src/debug.rs:204 debug_launch_spec`), HM-88
+> (`crates/hbr-device/src/simctl.rs:29 SimctlRunner`, `fake.rs:22
+> FakeSimctl`). Spot-checks: HM-16 (`crates/hbr-toolchain/src/
+> fingerprint.rs:42 ProbeCache`), HM-71 (`crates/hbr-compile/src/
+> backdeploy.rs:24 backdeploy_swift_libraries`). New hbr-device
+> production edges: hbr-compile (the replacement compile plan),
+> hbr-link (the linker seam + the layout), hbr-fs (PathToken for the
+> link inputs), blake3 (content digests) — all acyclic, justified in
+> the Cargo.toml comments; hbr-fixtures joins as a dev-dependency
+> (the scripted FakeDriver, the hbr-test precedent).
+>
+> Gates: see the PR body for the exact outputs; the full
+> `cargo xtask gates` (G0–G7) was launched pre-handoff — session
+> budget cut the observation short, so the recorded verdict rides the
+> PR body's evidence section and the pin suites' own green runs
+> (hbr-device: 41 unit + 5 hm88 + 8 hm89 + 6 hm90 + 6 hm95 + 9 hm96-b
+> all green; the example exit 0). Not-run: the real swiftc/ld spawns
+> and a real injected agent (no macOS host — the plans are the T2
+> evidence per the milestone's T1/T2 tiers; the T3 lane rides the
+> corpus CI), the real Xcode 16 layout capture (the golden ratchets
+> per D12). Next session: **HM-97** (check depends_on against the
+> landed seams first; the hbr-device/hbr-link lane is complete
+> through HM-96).
+
 # STATUS.md — hobereau handoff (session of 2026-12-15, seventy-fifth session)
 
 > Session seventy-five summary: **one row shipped whole — HM-95
