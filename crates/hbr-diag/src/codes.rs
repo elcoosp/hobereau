@@ -1992,6 +1992,57 @@ pub const TEST_TEST_TIME_LIMIT_EXCEEDED: u16 = 1715;
 pub const TEST_TEST_TIME_LIMIT_EXCEEDED_MESSAGE: &str =
     "the test case exceeded its declared time limit: {detail}";
 
+/// `HBR-1716` message template.
+pub const TEST_TEST_COVERAGE_EXPORT_UNREADABLE: u16 = 1716;
+/// The message template of `HBR-1716` from the registry.
+pub const TEST_TEST_COVERAGE_EXPORT_UNREADABLE_MESSAGE: &str =
+    "the coverage export does not read: {detail}";
+
+/// `HBR-1717` message template.
+pub const TEST_TEST_COVERAGE_THRESHOLD_UNMET: u16 = 1717;
+/// The message template of `HBR-1717` from the registry.
+pub const TEST_TEST_COVERAGE_THRESHOLD_UNMET_MESSAGE: &str =
+    "the coverage summary is below the policy threshold: {detail}";
+
+/// `HBR-1718` message template.
+pub const TEST_TEST_SANITIZER_EXCLUSION: u16 = 1718;
+/// The message template of `HBR-1718` from the registry.
+pub const TEST_TEST_SANITIZER_EXCLUSION_MESSAGE: &str =
+    "the sanitizer combination is not supported: {detail}";
+
+/// `HBR-1719` message template.
+pub const TEST_TEST_SANITIZER_SDK_UNKNOWN: u16 = 1719;
+/// The message template of `HBR-1719` from the registry.
+pub const TEST_TEST_SANITIZER_SDK_UNKNOWN_MESSAGE: &str =
+    "the SDK does not name a sanitizer runtime component: {detail}";
+
+/// `HBR-1720` message template.
+pub const TEST_TEST_SANITIZER_RUNTIME_MISSING: u16 = 1720;
+/// The message template of `HBR-1720` from the registry.
+pub const TEST_TEST_SANITIZER_RUNTIME_MISSING_MESSAGE: &str =
+    "the sanitizer runtime is missing from the toolchain: {detail}";
+
+/// `HBR-1721` message template.
+pub const TEST_TEST_DIFF_UNREADABLE: u16 = 1721;
+/// The message template of `HBR-1721` from the registry.
+pub const TEST_TEST_DIFF_UNREADABLE_MESSAGE: &str = "the unified diff does not read: {detail}";
+
+/// `HBR-1722` message template.
+pub const TEST_TEST_REPORT_UNREADABLE: u16 = 1722;
+/// The message template of `HBR-1722` from the registry.
+pub const TEST_TEST_REPORT_UNREADABLE_MESSAGE: &str = "the test report does not read: {detail}";
+
+/// `HBR-1723` message template.
+pub const TEST_TEST_HISTORY_UNREADABLE: u16 = 1723;
+/// The message template of `HBR-1723` from the registry.
+pub const TEST_TEST_HISTORY_UNREADABLE_MESSAGE: &str = "the test history does not read: {detail}";
+
+/// `HBR-1724` message template.
+pub const TEST_TEST_XCRESULT_SUMMARY_UNREADABLE: u16 = 1724;
+/// The message template of `HBR-1724` from the registry.
+pub const TEST_TEST_XCRESULT_SUMMARY_UNREADABLE_MESSAGE: &str =
+    "the xcresult summary does not read: {detail}";
+
 /// `HBR-1801` message template.
 pub const DAEMON_DAEMON_PROTOCOL_MISMATCH: u16 = 1801;
 /// The message template of `HBR-1801` from the registry.
