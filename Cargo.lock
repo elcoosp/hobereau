@@ -1213,9 +1213,11 @@ dependencies = [
 name = "hbr-remote"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "hbr-cas",
  "hbr-diag",
  "hbr-events",
+ "hbr-model",
  "prost",
  "prost-types",
  "serde",
