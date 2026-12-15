@@ -1,0 +1,79 @@
+<rows>
+  <!-- The reference originals: the process and weight nodes every
+       `ref` attribute points into. The process/pid/tid values are the
+       published capture's (see xctrace-provenance.md); the weight
+       original's text form is synthesized (the published capture
+       shows the row's `<weight ref="173"/>` only). -->
+  <process id="40" fmt="Console (3221)">
+    <pid id="5" fmt="3221">3221</pid>
+  </process>
+  <weight id="173" fmt="1.00 ms">1048576</weight>
+
+  <!-- Row 1: the published capture's sample (sample-time 411046250
+       ns = fmt 00:00.411.046, tid 25211, the symbolicated post-14.3
+       backtrace's first two frames with their published addresses). -->
+  <row>
+    <sample-time id="177" fmt="00:00.411.046">411046250</sample-time>
+    <thread id="54" fmt="_dispatch_workloop_worker_thread 0x627b (Console, pid: 3221)">
+      <tid id="55" fmt="0x627b">25211</tid>
+      <process ref="40"/>
+    </thread>
+    <process ref="40"/>
+    <core ref="171"/>
+    <thread-state ref="172"/>
+    <weight ref="173"/>
+    <backtrace id="182">
+      <frame id="183" name="tiny_malloc_should_clear" addr="0x7ff813c8cd06"/>
+      <frame id="185" name="szone_malloc_should_clear" addr="0x7ff813c8bc3a"/>
+    </backtrace>
+  </row>
+
+  <!-- Rows 2-4: synthesized samples in the same shape (the same
+       thread, one interval apart; the second thread is the
+       synthesized main-thread lane). -->
+  <row>
+    <sample-time id="184" fmt="00:00.511.046">511046250</sample-time>
+    <thread id="54" fmt="_dispatch_workloop_worker_thread 0x627b (Console, pid: 3221)">
+      <tid id="55" fmt="0x627b">25211</tid>
+      <process ref="40"/>
+    </thread>
+    <process ref="40"/>
+    <core ref="171"/>
+    <thread-state ref="172"/>
+    <weight ref="173"/>
+    <backtrace id="189">
+      <frame id="190" name="__CFBasicHashRehash" addr="0x7ff813ed35a4"/>
+      <frame id="191" name="__CFBasicHashAddValue" addr="0x7ff813ed3145"/>
+      <frame id="192" name="szone_malloc_should_clear" addr="0x7ff813c8bc3a"/>
+    </backtrace>
+  </row>
+  <row>
+    <sample-time id="195" fmt="00:00.611.046">611046250</sample-time>
+    <thread id="54" fmt="_dispatch_workloop_worker_thread 0x627b (Console, pid: 3221)">
+      <tid id="55" fmt="0x627b">25211</tid>
+      <process ref="40"/>
+    </thread>
+    <process ref="40"/>
+    <core ref="171"/>
+    <thread-state ref="172"/>
+    <weight ref="173"/>
+    <backtrace id="196">
+      <frame id="197" name="main" addr="0x100003f50"/>
+    </backtrace>
+  </row>
+  <row>
+    <sample-time id="200" fmt="00:00.411.546">411546250</sample-time>
+    <thread id="60" fmt="main 0x9a3c (Console, pid: 3221)">
+      <tid id="61" fmt="0x9a3c">39484</tid>
+      <process ref="40"/>
+    </thread>
+    <process ref="40"/>
+    <core ref="171"/>
+    <thread-state ref="172"/>
+    <weight ref="173"/>
+    <backtrace id="201">
+      <frame id="202" name="run_loop_once" addr="0x100004120"/>
+      <frame id="203" name="main" addr="0x100003f50"/>
+    </backtrace>
+  </row>
+</rows>
