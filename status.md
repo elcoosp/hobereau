@@ -1,3 +1,103 @@
+# STATUS.md — hobereau handoff (session of 2026-12-15, seventy-fifth session)
+
+> Session seventy-five summary: **one row shipped whole — HM-95
+> (`todo` → `done`, all slices a/b/c in one session) — plus HM-96
+> slice a (`todo` → `partial`, the spike ADR + the layout planner +
+> the refusals), gates-green pre-handoff.** HM-95 is the profiling
+> lane in hbr-device. Slice a is the xctrace wrapper
+> (`crates/hbr-device/src/xctrace.rs`): the record plans spell the
+> man page's documented argv — `--template`/`--output` first, the
+> optional `--device`/`--time-limit`/`--append-run`, and
+> `--launch -- <program> [args...]` LAST (the man page's ordering
+> rule) or `--attach` the pid-or-name — through the sanctioned
+> `hbr-exec` `ToolDriver` seam; the template listing is the
+> authority and an unknown template refuses typed `HBR-1627` listing
+> every available one (`XctraceRunner::resolve_template`); the
+> scripted `FakeXctrace` (`src/fake_xctrace.rs`) models the verb
+> bodies, the fault injection and the spawn refusals with the argv
+> journal. Slice b is the speedscope lane
+> (`crates/hbr-device/src/profile.rs`): the documented time-profile
+> row shape parses (`parse_time_profile_export` — a hand-rolled XML
+> subset reader, no new dependency; the sample-time text is
+> nanoseconds, the thread/tid, the process/weight reference nodes
+> resolved through their originals, post-14.3 symbolicated
+> `<frame name addr>` or pre-14.3 raw `<text-addresses>`), the
+> `SymbolMap` symbolicates the pre-14.3 addresses, `to_speedscope`
+> emits the sampled profiles (one per (pid, tid), root-first stacks,
+> weights in ns with the documented gap fallback, hex for unmapped
+> addresses) and `validate_speedscope` is the schema gate
+> (`HBR-1629`). The fixture
+> (`fixtures/device/xctrace-time-profile.xml` +
+> `xctrace-provenance.md`) is the documented export shape with
+> field-by-field sources (Apple's layout/settings pages, the
+> benromano capture excerpts, Perfetto's relative-timestamp note)
+> and carries the honesty note: NOT a local capture — no macOS host
+> exists here. Goldens: `tests/goldens/hm95_record_argv.txt` (the
+> five documented argv lines) and `tests/goldens/hm95_speedscope.json`
+> (the converter's own output, schema-valid).
+>
+> HM-96 slice a (the row is L, 4-6 sessions; C.1.3 spike-first): the
+> spike ADR `docs/adr/0029-s5-hot-reload-debug-dylib.md` decides
+> **go** for the T2 prototype scope — the documented
+> `ENABLE_DEBUG_DYLIB` layout, a socket-transport prototype lane
+> simulator/macOS-only, no-go fenced around Previews — with the
+> supported constructs named (`@_dynamicReplacement` riding
+> `-enable-implicit-dynamic`/`-enable-private-imports`, the
+> Guardsquare previews-analysis sources). The layout planner
+> (`crates/hbr-link/src/debug_dylib.rs`: stub keeps the product
+> name, sibling `<name>.debug.dylib`, install name
+> `@rpath/<name>.debug.dylib`, stub rpath `@executable_path`, the
+> `-install_name`/`-rpath` argv fragments; golden
+> `tests/goldens/hm96_debug_dylib_layout.txt`) and the A3 gate
+> (`crates/hbr-device/src/hot_reload.rs::gate_hot_reload`: device
+> destinations `HBR-1630`, release configurations `HBR-1631`,
+> unnamed platforms fail-closed) landed; **A2 (the socket protocol +
+> the recompile-deliver loop with the fake agent) is slice b and
+> stays open — the row ships `partial`.** Example
+> `examples/debug_dylib.rs` runs exit 0 (uses fakes; hbr-link rides
+> as a DEV-dependency only — the production graph is unchanged).
+>
+> Environment: fresh sandbox — toolchain 1.99.1 installed in-session;
+> the 9.9G rootfs hit 100% twice during gate runs (session-73's
+> failure mode), resolved by pruning `target/` and the env-only
+> overrides (`CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`); a
+> 465MB rust-lld core dump from one linker death landed in the tree
+> root and was deleted (never repo content). A shallow clone made the
+> xtask corpus manifest test fail its git-pin check;
+> `git fetch --unshallow` fixed it (no repo change — the pin test is
+> correct). No Phase-0 flips needed: the session-65/71/74 sweep holds
+> (all 129 `status:` fields scanned; the partials HM-39/40/42/55/61/
+> 62/80/82/85/86 stay T3-hardware-gated, HM-74 blocked-external).
+> Deps re-verified in code: HM-88
+> (`crates/hbr-device/src/simctl.rs:29 SimctlRunner`, `fake.rs:22
+> FakeSimctl`), HM-48 (`crates/hbr-link/src/dsym.rs:36 DsymRequest`,
+> `:121 build_dsymutil_argv`, `:161 dsym_key`), HM-60
+> (`crates/hbr-device/src/debug.rs:204 debug_launch_spec`). Spot-
+> checks: HM-11 (`crates/hbr-events/src/journal.rs:178 Journal`,
+> `:351 JournalReader`), HM-24 (`crates/hbr-compile/src/flags.rs:199
+> FlagEntry`). New hbr-device edges: none in production (serde_json
+> and hbr-exec already justified; hbr-link is a dev-dependency for
+> the example only). Registry `HBR-1625..1629` + `HBR-0736` +
+> `HBR-1630/1631` appended (append-only; codegen 415→423; the 16xx
+> block continues inside its own bounds after HM-90's 1624, the 07xx
+> block after 0735).
+>
+> Gates: G0-G7 green at handoff (`cargo xtask gates` exit 0 — G2 the
+> full suite **1791 passed / 0 failed**, G3 benches exit 0, G4 deny
+> ok, G5 r0, G6 doc `-D warnings`, G7 MSRV +1.90 check; G1 clippy
+> pedantic `-D warnings` 0 errors). Zero `#[allow]`/`#[expect]`
+> outside `[lints.clippy]` — grep clean. `cargo xtask docs-check`
+> 129/129. Both touched examples run exit 0.
+>
+> Not-run: the real `xctrace record`/`export`/`list templates`
+> spawns (no macOS host; the T3 probe is corpus-gated `#[ignore]` —
+> CI owns the run), the A2 socket transport (slice b), the real
+> Xcode 16 layout capture (the golden ratchets to a recorded capture
+> per D12). Next session: **HM-96 slice b** — the socket protocol and
+> the recompile-deliver loop (A2's fake-agent test); the ADR's go and
+> the `DeviceLink` seam pattern (`crates/hbr-device/src/native.rs`)
+> are the design starting points.
+
 # STATUS.md — hobereau handoff (session of 2026-12-15, seventy-fourth session)
 
 > Session seventy-four summary: **two rows shipped whole — HM-93 and
@@ -49,7 +149,8 @@
 > (`HBR-1722`) — the A1 round-trip render → validate → counts == source;
 > the GitHub annotations escape exactly per the runner's documented
 > sequences (verified against `actions/toolkit` command.ts: data
-> `%`→`%25`, ``→`%0D`, `
+> `%`→`%25`, `
+`→`%0D`, `
 `→`%0A`; properties additionally
 > `:`→`%3A`, `,`→`%2C`; `%` first — the A3 golden pins the sequences on
 > hostile messages), the Markdown step summary renders. Slice b is the
