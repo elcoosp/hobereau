@@ -2553,6 +2553,85 @@ crate = "hbr-device"
 message = "the VS Code document does not validate: {detail}"
 remediation = "the generated launch.json/tasks.json must satisfy the schema shape (the required type/request/name trio on every configuration, the label/type pair on every task); fix the generator, not the output"
 
+# Note (HM-91): the milestone front matter allocates hbr-test the
+# "HBR-17xx" block — the numerically free 1701..1799 range follows
+# hbr-device's 16xx block. Append-only: nothing renumbered or reused.
+# HM-91 (hbr-test): the XCTest build/run lane. The document readers
+# refuse typed outside the documented plist shapes (HBR-1701,
+# HBR-1702), the target description refuses before any build or run
+# (HBR-1703), a failed case reports through the events model as its
+# own diagnostic with the failure location (HBR-1704), unreadable
+# result output refuses typed (HBR-1705), the delegation's spawn
+# refusal is its own diagnostic (HBR-1706 — the macOS and simulator
+# lanes are the only hosts with xcodebuild/xctest), the execution
+# verb's own failure carries the tool's captured output (HBR-1707), a
+# runner assembly missing its platform pieces refuses typed
+# (HBR-1708) and a selection naming one identifier in both lists
+# refuses before any run (HBR-1709).
+
+[[diag]]
+code = "HBR-1701"
+name = "test_xctestrun_unreadable"
+crate = "hbr-test"
+message = "the .xctestrun document does not read: {detail}"
+remediation = "the document is a property list carrying `__xctestrun_metadata__` with FormatVersion and `TestConfigurations` (the xcodebuild.xctestrun(5) man page documents every key); verify the recorded fixture or the generator output against that shape before reading it further"
+
+[[diag]]
+code = "HBR-1702"
+name = "test_xctestrun_invalid"
+crate = "hbr-test"
+message = "the .xctestrun document is invalid: {detail}"
+remediation = "fill the mandatory keys the man page names (each configuration needs Name and TestTargets, each target needs BlueprintName and TestBundlePath, execution needs TestingEnvironmentVariables) and keep FormatVersion at the documented value"
+
+[[diag]]
+code = "HBR-1703"
+name = "test_target_invalid"
+crate = "hbr-test"
+message = "the test bundle target is invalid: {detail}"
+remediation = "give the target a module name, at least one source and a bundle name ending in .xctest, and declare the host executable for app-hosted tests before any build or run is planned"
+
+[[diag]]
+code = "HBR-1704"
+name = "test_case_failed"
+crate = "hbr-test"
+message = "the test case failed: {detail}"
+remediation = "read the failure location from the diagnostic (the message carries the case identifier and the file:line the runner reported), open the referenced file at that position and fix the failing assertion or the crash it observed"
+
+[[diag]]
+code = "HBR-1705"
+name = "test_results_unreadable"
+crate = "hbr-test"
+message = "the test results output does not read: {detail}"
+remediation = "the runner's output is the documented `Test Case` line set (Test Case '-[Target.Class method]' started/passed/failed/skipped with the failure block naming file and line); compare the recorded fixture with the tool output and replay against that shape"
+
+[[diag]]
+code = "HBR-1706"
+name = "test_execution_unavailable"
+crate = "hbr-test"
+message = "the test execution delegation cannot run on this host: {detail}"
+remediation = "xctest and xcodebuild live on the macOS lane (the simulator lane delegates through xcodebuild test-without-building); run the flow on a host that provides the tool or replay the recorded output through the scripted fake"
+
+[[diag]]
+code = "HBR-1707"
+name = "test_execution_failed"
+crate = "hbr-test"
+message = "the test execution failed (exit {exit}): {detail}"
+remediation = "read the tool's own diagnostics in the detail (the delegation captures the runner's stderr and stdout verbatim), fix what the runner reports and run the suite again"
+
+[[diag]]
+code = "HBR-1708"
+name = "test_runner_assembly_failed"
+crate = "hbr-test"
+message = "the UI test runner assembly failed: {detail}"
+remediation = "the runner assembles from the platform's XCTRunner.app (the executable, the Info.plist, the PlugIns and Frameworks directories); verify the source app provides every piece the assembly copies before embedding the test bundle"
+
+[[diag]]
+code = "HBR-1709"
+name = "test_selection_conflict"
+crate = "hbr-test"
+message = "the test selection is contradictory: {detail}"
+remediation = "remove the identifier from one of the two lists (an identifier may appear in OnlyTestIdentifiers or in SkipTestIdentifiers, never both) and regenerate the document"
+
 
 # HM-56 (hbr-daemon): the resident process protocol and lifecycle. The
 # block starts the crate's HBR-18xx range (A.5: hbr-daemon <- diag, graph,
@@ -3163,3 +3242,8 @@ last = "HBR-3299"
 crate = "hbr-device"
 first = "HBR-1601"
 last = "HBR-1699"
+
+[[block]]
+crate = "hbr-test"
+first = "HBR-1701"
+last = "HBR-1799"
