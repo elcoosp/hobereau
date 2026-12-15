@@ -39,20 +39,67 @@
 //!   whose transitive dependency closure crosses a changed file through
 //!   the real `hbr-graph` build graph; retry-and-flag-flaky ([`retry`])
 //!   preserves every attempt's outcomes.
+//! - **Coverage** ([`coverage`], HM-93): the run configures
+//!   `LLVM_PROFILE_FILE`, the profile merges and exports through the
+//!   real `llvm-profdata`/`llvm-cov` argv plans over the sanctioned
+//!   spawn seam, the export's JSON shape parses and the coverage
+//!   prefix maps map the recorded paths onto repo tokens; the lcov /
+//!   Cobertura / HTML / mapped-JSON renders are deterministic text,
+//!   the thresholds gate the export's own summary, and the diff lane
+//!   ([`diff_coverage`]) narrows the report to the changed lines a
+//!   real `git diff -U0` names.
+//! - **Sanitizers** ([`sanitizer`], HM-93): the set refuses the
+//!   thread sanitizer beside another sanitizer (the compiler refuses
+//!   the runtime pair the same way), the runtime libraries resolve
+//!   per SDK through the clang-rt darwin naming and embed into the
+//!   runner bundle's `Contents/Frameworks/` (fail-closed, the rpath
+//!   changes planned as the `install_name_tool` argv the macOS lane
+//!   runs), and the Main Thread Checker's injection rides the
+//!   `DYLD_INSERT_LIBRARIES` pair the test environment carries.
+//! - **Reports** ([`report`], [`history`], [`xcresult`], HM-94): one
+//!   `TestReport` schema (JSON v1) with the `JUnit` XML / human /
+//!   GitHub-annotation / Markdown renderers (the workflow-command
+//!   escapes follow the runner's documented sequences), the schema
+//!   validator that round-trips the counts, the local history JSONL
+//!   feeding the timing-based (LPT) shard balancing, and the
+//!   version-gated `.xcresult` summary reader — read-only, the FENCE
+//!   keeps no writer.
 
 pub mod affected;
+pub mod coverage;
+pub mod diff_coverage;
 pub mod error;
+pub mod history;
+pub mod report;
 pub mod retry;
 pub mod run;
+pub mod sanitizer;
 pub mod select;
 pub mod shard;
 pub mod swift_testing;
 pub mod test_target;
 pub mod ui_runner;
+pub mod xcresult;
 pub mod xctestrun;
 
 pub use affected::{AffectedTarget, select_affected};
+pub use coverage::{
+    CovSegment, CoverageExport, CoveragePrefixMap, CoverageSummary, FileCoverage, ThresholdPolicy,
+    ThresholdVerdict, coverage_profile_env, coverage_run_env, enforce_thresholds,
+    evaluate_thresholds, export_coverage, line_counts, llvm_cov_export_argv, map_repo_tokens,
+    parse_llvm_cov_export, profdata_merge_argv, render_cobertura, render_html_summary, render_lcov,
+    render_mapped_json,
+};
+pub use diff_coverage::{
+    ChangedSet, DiffCoverageReport, changed_lines_from_git, git_diff_argv, parse_unified_diff,
+    render_diff_coverage,
+};
 pub use error::TestError;
+pub use history::{
+    HistoryRecord, TimingShard, append_history, balance_bound_ms, balance_shards,
+    balance_spread_ms, read_history, read_history_str, shard_union,
+};
+pub use report::{FailureRecord, JunitCounts, TestCaseRecord, TestReport};
 pub use retry::{
     AttemptOutcome, CaseVerdict, RetryPolicy, RetryReport, TEST_FLAKY_KIND, Verdict, case_verdicts,
     flaky_events, retry_failure_diagnostic, run_tests_with_retry, time_limit_events,
@@ -61,6 +108,11 @@ pub use run::{
     NullSink, RunSpec, TEST_CASE_FAILED_CODE, TEST_DOMAIN, TEST_SKIPPED_KIND, TestCaseOutcome,
     TestFailure, TestLane, TestOutcome, TestRunReport, events_for, failure_diagnostic,
     parse_result_lines, run_tests, test_case_key,
+};
+pub use sanitizer::{
+    EmbedEntry, SanitizerEmbedReport, SanitizerSet, embed_sanitizer_runtimes,
+    main_thread_checker_env, render_bundle_tree, runtime_component, runtime_rpath_argv,
+    sanitizer_runtime_library,
 };
 pub use select::{Selection, apply_selection, selection_argv};
 pub use shard::{ShardPlan, shard_argv};
@@ -76,6 +128,9 @@ pub use test_target::{
     test_settings, xctest_framework_search_paths,
 };
 pub use ui_runner::{RunnerAssemblyInput, RunnerAssemblyReport, RunnerLayout, assemble_runner};
+pub use xcresult::{
+    SUMMARY_MANDATORY_KEYS, XcresultFailure, XcresultSummary, parse_xcresult_summary,
+};
 pub use xctestrun::{
     FORMAT_VERSION, XctestrunConfiguration, XctestrunDocument, XctestrunTarget, generate_xctestrun,
     read_xctestrun_document,
