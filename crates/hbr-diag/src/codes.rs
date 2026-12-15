@@ -1003,6 +1003,11 @@ pub const LINK_PGRD_DYLIB_UNRESOLVED: u16 = 735;
 pub const LINK_PGRD_DYLIB_UNRESOLVED_MESSAGE: &str =
     "the pgrd path could not resolve the dylib reference: {detail}";
 
+/// `HBR-0736` message template.
+pub const LINK_DEBUG_DYLIB_INVALID: u16 = 736;
+/// The message template of `HBR-0736` from the registry.
+pub const LINK_DEBUG_DYLIB_INVALID_MESSAGE: &str = "the debug-dylib layout is invalid: {detail}";
+
 /// `HBR-0801` message template.
 pub const BUNDLE_PLAN_INVALID: u16 = 801;
 /// The message template of `HBR-0801` from the registry.
@@ -1905,6 +1910,46 @@ pub const DEVICE_VSCODE_DOCUMENT_INVALID: u16 = 1624;
 /// The message template of `HBR-1624` from the registry.
 pub const DEVICE_VSCODE_DOCUMENT_INVALID_MESSAGE: &str =
     "the VS Code document does not validate: {detail}";
+
+/// `HBR-1625` message template.
+pub const DEVICE_XCTRACE_UNAVAILABLE: u16 = 1625;
+/// The message template of `HBR-1625` from the registry.
+pub const DEVICE_XCTRACE_UNAVAILABLE_MESSAGE: &str =
+    "the xctrace delegation cannot run on this host: {detail}";
+
+/// `HBR-1626` message template.
+pub const DEVICE_XCTRACE_VERB_FAILED: u16 = 1626;
+/// The message template of `HBR-1626` from the registry.
+pub const DEVICE_XCTRACE_VERB_FAILED_MESSAGE: &str = "the xctrace verb failed: {detail}";
+
+/// `HBR-1627` message template.
+pub const DEVICE_XCTRACE_TEMPLATE_MISSING: u16 = 1627;
+/// The message template of `HBR-1627` from the registry.
+pub const DEVICE_XCTRACE_TEMPLATE_MISSING_MESSAGE: &str = "the template is unknown: {detail}";
+
+/// `HBR-1628` message template.
+pub const DEVICE_TRACE_EXPORT_UNREADABLE: u16 = 1628;
+/// The message template of `HBR-1628` from the registry.
+pub const DEVICE_TRACE_EXPORT_UNREADABLE_MESSAGE: &str =
+    "the trace export does not read as the documented shape: {detail}";
+
+/// `HBR-1629` message template.
+pub const DEVICE_SPEEDSCOPE_PROFILE_INVALID: u16 = 1629;
+/// The message template of `HBR-1629` from the registry.
+pub const DEVICE_SPEEDSCOPE_PROFILE_INVALID_MESSAGE: &str =
+    "the speedscope profile does not validate: {detail}";
+
+/// `HBR-1630` message template.
+pub const DEVICE_HOT_RELOAD_DEVICE_REFUSED: u16 = 1630;
+/// The message template of `HBR-1630` from the registry.
+pub const DEVICE_HOT_RELOAD_DEVICE_REFUSED_MESSAGE: &str =
+    "hot reload is refused for device destinations: {detail}";
+
+/// `HBR-1631` message template.
+pub const DEVICE_HOT_RELOAD_RELEASE_REFUSED: u16 = 1631;
+/// The message template of `HBR-1631` from the registry.
+pub const DEVICE_HOT_RELOAD_RELEASE_REFUSED_MESSAGE: &str =
+    "hot reload is refused for release configurations: {detail}";
 
 /// `HBR-1701` message template.
 pub const TEST_TEST_XCTESTRUN_UNREADABLE: u16 = 1701;
