@@ -1,4 +1,4 @@
-# The test flow (HM-91)
+# The test flow (HM-91, HM-92)
 
 Test orchestration landed with HM-91: `hbr-test` builds and runs XCTest
 suites without xcodebuild building them. This entry is the user-facing
@@ -49,17 +49,54 @@ failure's `file:line` location rides a registered `HBR-1704` diagnostic
 event, and a skip rides the journal's extension mechanism
 (`test_skipped`) losslessly.
 
+## Swift Testing (HM-92)
+
+First-class swift-testing support rides the same events model. The
+runner's JSON event stream — the `--event-stream-output-path` output the
+ABI document (`swift-testing`'s `Documentation/ABI/JSON.md`) specifies —
+parses line by line: the `{version, kind, payload}` envelope, the
+test-manifest records (`kind: "test"`, which are the discovery-via-list
+reading), and the documented event kinds. The ABI is versioned and the
+reader gates on it (`0`, `6.3`, `6.4`, `6.5` read; anything newer refuses
+typed before any payload is read); unrecognized event kinds are ignored
+line-by-line, exactly as the schema document instructs. The mapped
+events: case starts and ends ride the action events in the
+`swift-testing` domain (content-derived keys), a failing issue rides the
+registered `HBR-1704` diagnostic with the issue's source location, a
+skip rides the `test_skipped` extension, and the run boundaries,
+cancellations and value attachments ride extensions losslessly.
+
+CI-grade orchestration around the run: sharding buckets test ids by the
+content hash (BLAKE3 over the id, modulo the shard count) — deterministic
+by construction, the union of shards equals the full set with no overlap,
+and each shard's ids spell the ordinary `-only-testing` selection the
+delegation lane already consumes. `--affected` selects the test targets
+whose transitive dependency closure includes a changed file, walking the
+real build graph (`hbr-graph`'s validated `ActionGraph`) — the changed
+tokens mark the actions that read them, the dependents closure follows
+the graph's own edges upward, and a target declares its member actions
+(the planner's ids, never invented nodes). Retry re-runs a failing suite
+through the same delegation seam and flags every fail-then-pass case
+flaky with all attempts' outputs preserved in the report (the compact
+trace rides a `test_flaky` extension), and a case that overran the
+`timeLimit` its manifest record declared rides a registered observation
+diagnostic. The runnable demo is `examples/swift_testing.rs` (every lane
+replays the recorded shapes on any host).
+
 ## Diagnostic codes
 
-The `HBR-1701`..`HBR-1709` block (append-only registry, `hbr-test`): the
-unreadable and invalid `.xctestrun` document refusals, the invalid target
-description, the failed test case, the unreadable result output, the
-host-lane execution refusal, the execution failure, the runner-assembly
-failure and the contradictory selection.
+The `HBR-1701`..`HBR-1715` block (append-only registry, `hbr-test`):
+HM-91's unreadable and invalid `.xctestrun` document refusals, the
+invalid target description, the failed test case, the unreadable result
+output, the host-lane execution refusal, the execution failure, the
+runner-assembly failure and the contradictory selection; HM-92's
+unsupported stream version (the ABI gate), the unreadable stream line,
+the invalid shard plan, the invalid affected graph, the invalid retry
+policy and the time-limit overrun.
 
 ## Not yet in this release
 
-Coverage (HM-93), Swift Testing discovery and sharding (HM-92) and the
-report/JUnit surface (HM-94) follow. The real `xcodebuild`/`xctest`
-spawns and a live simulator session are the macOS-lane runs; the recorded
-replay lane carries the protocol behavior on every host.
+Coverage (HM-93) and the report/JUnit surface (HM-94) follow. The real
+`xcodebuild`/`xctest` spawns and a live simulator session are the
+macOS-lane runs; the recorded replay lane carries the protocol behavior
+on every host.
