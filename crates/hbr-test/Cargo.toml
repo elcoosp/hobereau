@@ -61,13 +61,26 @@ blake3 = { workspace = true }
 # the real deep re-seal seam (HM-82's signer — no mirror); hbr-sign
 # carries no dependency back on hbr-test.
 hbr-sign = { path = "../hbr-sign" }
+# The --affected selection walks the real build graph (HM-92 A3:
+# "select tests whose transitive deps include changed files using the
+# graph" — HM-12's validated ActionGraph is that graph, no mirror);
+# hbr-graph carries no dependency back on hbr-test, so the edge stays
+# acyclic.
+hbr-graph = { path = "../hbr-graph" }
 thiserror = { workspace = true }
 
 [[example]]
 name = "xctestrun"
+
+[[example]]
+name = "swift_testing"
 
 [dev-dependencies]
 # The T2 pin fixtures: the real Mach-O images the assembled bundles
 # seal and the scripted driver steps (hbr-fixtures is a
 # dev-dependency only, per the ROADMAP graph).
 hbr-fixtures = { path = "../hbr-fixtures" }
+# The affected-selection pins' declared actions carry real ActionKeys
+# (the same KeyBuilder construction the graph pins' fakes use); the
+# production selection walks the graph and never builds keys itself.
+hbr-cas = { path = "../hbr-cas" }
