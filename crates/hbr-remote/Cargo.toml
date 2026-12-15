@@ -19,6 +19,16 @@ workspace = true
 hbr-cas = { path = "../hbr-cas" }
 hbr-diag = { path = "../hbr-diag" }
 hbr-events = { path = "../hbr-events" }
+# hbr-model joins with HM-98: the scope routes the auth credentials and
+# the poisoning-defense writer keys "via the secrets layer" (HM-79's
+# `Secret<T>` — no Display, no Debug, zeroized on drop). The A.5 table
+# gains the edge; recorded in the PR Drift section (the milestone names
+# the secrets layer, the table row predates it).
+hbr-model = { path = "../hbr-model" }
+# blake3 is the workspace hash (ARCHITECTURE.md §3); HM-98's poisoning
+# defense uses its KEYED mode (`blake3::Hasher::new_keyed`) as the writer
+# signature primitive over the canonical action-result bytes.
+blake3 = { workspace = true }
 # serde/serde_json carry the persisted digest map (ADR-0030 decision 3:
 # the BLAKE3-to-SHA-256 mapping is a JSON document under the cache root)
 # and the recorded capability fixture; no new external dependency.
@@ -56,3 +66,6 @@ tempfile = "3"
 
 [[example]]
 name = "remote_cache_mock"
+
+[[example]]
+name = "remote_policy"
