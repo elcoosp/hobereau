@@ -916,6 +916,7 @@ version = "0.1.0"
 dependencies = [
  "hbr-diag",
  "hbr-exec",
+ "hbr-link",
  "hbr-model",
  "hbr-resources",
  "hbr-sign",
