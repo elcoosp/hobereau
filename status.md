@@ -1,3 +1,131 @@
+# STATUS.md — hobereau handoff (session of 2026-12-15, seventy-seventh session)
+
+> Session seventy-seven summary: **one XL row advanced by its first
+> slices — HM-97 (`todo` → `partial`): spike S8 closed (ADR-0030 + the
+> recorded capability fixture) and slice a shipped whole (the digest
+> lane: the REAPI digest vocabulary and negotiation, the persisted
+> BLAKE3-to-SHA-256 map, the backend seam, the real HTTP CAS lane and
+> the local-then-remote facade with verified materialization,
+> quarantine and journaled outage degradation), gates green
+> pre-handoff (G0-G7 exit 0).** The crate `hbr-remote` joins the
+> workspace (A.5: `hbr-remote <- diag, cas, exec, events`): the
+> negotiation (`crates/hbr-remote/src/digest.rs::DigestFunction::negotiate`
+> — BLAKE3 when advertised, else SHA-256, else `HBR-1905`), the
+> advisory map (`crates/hbr-remote/src/mapping.rs::DigestMap` under
+> `<cache-root>/remote/digest-map.json`, atomic persist, `HBR-1904`),
+> the seam (`crates/hbr-remote/src/backend.rs::BlobBackend`), the HTTP
+> lane (`crates/hbr-remote/src/http.rs::HttpCasBackend` — hand-rolled
+> HTTP/1.1 over real `TcpStream`, GET/HEAD/PUT
+> `/cache/blobs/{hash}-{size}`, the HM-95 no-new-dependency precedent),
+> the pin's fake (`crates/hbr-remote/src/mock_cas.rs::MockHttpCas` — a
+> REAL `TcpListener` with the A1 corrupted-body and A3
+> closed-listener fault injections and a request journal) and the
+> facade (`crates/hbr-remote/src/facade.rs::RemoteCache`: local-then-
+> remote order pinned by the journal, every fetched blob verified on
+> BOTH digests — the negotiated key and the caller's BLAKE3 identity —
+> mismatch quarantined under the CAS root's `quarantine/` convention
+> with `HBR-1902`, outage degrading to `Ok(Miss)` with exactly one
+> `HBR-1901` warning, remote hits journaled `Event::CacheHit` with
+> `CacheTier::Remote`, the schema's tier=L2). Pin suite
+> `crates/hbr-remote/tests/hm97_pins.rs` 6/6 GREEN (RED first:
+> unresolved-API compile errors) + 10 unit tests; the recorded S8
+> capability table (`fixtures/remote/digest-capabilities.json`,
+> bazel-remote SHA-256-only per issue #710, NativeLink and Buildbarn
+> BLAKE3, BuildBuddy unconfirmed — sources and checked dates in the
+> fixture and ADR) is consumed by the A4 negotiation test. Registry
+> `HBR-1901..1906` appended (append-only; codegen 426→432; the 19xx
+> diag rows sit in their ascending position between HBR-1810 and
+> HBR-2001 — the first append landed at the tail and the registry's
+> ascending-order validation caught it, fixed in-place before the
+> gates run). Example `examples/remote_cache_mock.rs` runs the whole
+> exchange exit 0.
+>
+> Environment: fresh sandbox — toolchain 1.99.1 installed in-session
+> (the first install left rust-std incomplete: the missing
+> panic_abort rlib broke `cargo install` until a clean toolchain
+> reinstall); the rootfs hit 100% during the first gates attempt
+> (session-73/75 discipline: pruned `target/`, the unused `stable`
+> toolchain and stale /tmp cargo-install dirs; 6.8G recovered);
+> `cargo-deny` and the `ship` CLI installed in-session (G4 had never
+> run in this sandbox). The clone was shallow —
+> `git fetch --unshallow` fixed the swiftpm manifest git-pin test
+> (session-75's known one). No Phase-0 flips: the session-75/76 sweep
+> holds (`grep -L "^status: done" milestones/HM-*.md` = the ten
+> T3-hardware-gated partials + HM-74 blocked-external + HM-97..129,
+> the true frontier). Deps re-verified in code: HM-10
+> (`crates/hbr-cas/src/store.rs:86 CasStore`, `cache.rs:223
+> ActionCache`), HM-11 (`crates/hbr-events/src/journal.rs:178
+> Journal`, `event.rs CacheTier::Remote` — the schema's doc comment
+> already names hbr-remote as its arrival), HM-79
+> (`crates/hbr-model/src/secret.rs:40 Secret<T: Zeroize>`), HM-63
+> (`crates/hbr-cas/src/pack.rs:120 PackStore`). Spot-checks: HM-30
+> (`crates/hbr-cli/src/` the real binary modules), HM-95
+> (`crates/hbr-device/src/xctrace.rs:255 XctraceRunner`). Drift fix
+> in upstream code: session 76's reload.rs carried two unresolved
+> `[DeviceLink]` intra-doc links that G6 (rustdoc `-D warnings`)
+> rejects — qualified to `crate::native::DeviceLink` (`docs(device)`
+> commit); my first G6 run also caught unqualified `RemoteError`
+> links in hbr-remote's backend.rs, fixed the same way.
+>
+> Gates: **G0-G7 all green, `cargo xtask gates` exit 0** (G2 the full
+> suite **2417 passed / 0 failed** across 262 suites, +16 hbr-remote;
+> G3 benches exit 0; G4 `cargo deny check licenses bans` ok; G5 r0
+> ok; G6 doc `-D warnings` clean after the two link fixes; G7 MSRV
+> +1.90 check exit 0; G1 clippy pedantic `-D warnings` 0 errors).
+> Allow/expect grep over crates/ xtask = 0. `cargo xtask docs-check`
+> 129/129 (only a Progress-log line changed). The example runs exit 0.
+> Not-run: the real bazel-remote/NativeLink/Buildbarn servers (the T3
+> corpus lane, `#[ignore]` + feature-gated, CI-owned), the gRPC
+> Capabilities RPC (slice b), a real multi-host exchange.
+>
+> Gotchas for the next session: (1) the registry's diag rows are
+> validated globally ascending — an appended block's codes must be
+> INSERTED at their ascending position, not appended at the tail
+> (the tail [[block]] table itself is order-free); (2) the hbr-remote
+> fetch takes an explicit `size` — the REAPI Digest shape is hash plus
+> size, and the HTTP path needs both; (3) rustdoc `-D warnings` now
+> has teeth here — qualify every cross-module intra-doc link
+> (`crate::native::DeviceLink`, `crate::error::RemoteError`); (4) the
+> mock CAS serves connections INLINE in its accept loop (no per-conn
+> threads) — do not "fix" it back to threads without re-checking the
+> no-panic contract of `MockHttpCas::spawn`; (5) disk: the full gates
+> run plus the 1.90 toolchain push ~7G — prune `target/` before
+> gates if df shows under 3G free.
+>
+> Explicitly left undone (next slices of HM-97, the row stays
+> `partial`): **slice b = the gRPC (tonic REAPI) lane** —
+> `Capabilities`/`ContentAddressableStorage`/`ByteStream` with
+> compressed blobs against the in-process reference server, A5's
+> recorded REAPI wire fixtures, and A4's live-Capabilities half;
+> slice c = the ActionCache verbs (the REAPI Action digest
+> construction from the command), retries, timeouts, offline mode;
+> slice d = the conformance suite against bazel-remote and one more
+> server, the async-upload policy (FENCE-deferred until d). The
+> SHA-256 mapping traveling through the OutputManifest schema is a
+> later append-only schema change (the `fetch_with_key` seam is the
+> explicit carrier until then).
+>
+> ## Where the next session should start
+>
+> 1. Read `milestones/HM-97.md` fully, then `docs/adr/0030-s8-reapi-
+>    digest-functions.md`, then inventory `crates/hbr-remote/src/`.
+>    The gRPC lane needs tonic + prost: check tonic's MSRV against the
+>    workspace 1.90 claim (ADR-0015) BEFORE vendoring the REAPI protos
+>    (`build/bazel/remote/execution/v2/*.proto` + `google/rpc/
+>    status.proto`, Apache-2.0), and decide generate-at-build
+>    (protoc needed in CI) vs committed generated code — record the
+>    choice in the PR body.
+> 2. TDD red first: `tests/hm97_slice_b.rs` quoting A5 and the
+>    Capabilities half of A4 verbatim; the in-process reference
+>    server becomes a real tonic server on a UDS/loopback port.
+> 3. Gates before handoff: the full `cargo xtask gates` (G0-G7) —
+>    this session proved the suite fits in budget twice over; the
+>    allow/expect grep; docs-check; run every touched example once.
+>    Leave the tree dirty; refresh `ship.toml` (one [[commit]] per
+>    dirty file, `base_commit` = `git rev-parse HEAD`),
+>    `.github/pr-body.md`, and prepend this file's block. Zip =
+>    full tracked tree + explicit untracked enumeration.
+
 # STATUS.md — hobereau handoff (session of 2026-12-15, seventy-sixth session)
 
 > Session seventy-six summary: **one row shipped whole — HM-96 slice b
