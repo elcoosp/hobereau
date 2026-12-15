@@ -1,0 +1,6 @@
+Contents/
+Contents/Frameworks/
+Contents/Frameworks/libclang_rt.asan_osx_dynamic.dylib
+Contents/Frameworks/libclang_rt.ubsan_osx_dynamic.dylib
+Contents/MacOS/
+Contents/MacOS/Runner
