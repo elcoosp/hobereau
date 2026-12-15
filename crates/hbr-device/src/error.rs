@@ -72,6 +72,25 @@ pub(crate) mod codes {
     pub const DAP_HANDSHAKE_INVALID: u16 = 1623;
     /// `HBR-1624`: a generated VS Code document fails the schema shape.
     pub const VSCODE_DOCUMENT_INVALID: u16 = 1624;
+    /// `HBR-1625`: the xctrace delegation cannot run on this host.
+    pub const XCTRACE_UNAVAILABLE: u16 = 1625;
+    /// `HBR-1626`: the xctrace verb failed (non-zero exit).
+    pub const XCTRACE_VERB_FAILED: u16 = 1626;
+    /// `HBR-1627`: the recording template is unknown (the refusal
+    /// lists the available templates).
+    pub const XCTRACE_TEMPLATE_MISSING: u16 = 1627;
+    /// `HBR-1628`: the trace export does not read as the documented
+    /// time-profile row shape.
+    pub const TRACE_EXPORT_UNREADABLE: u16 = 1628;
+    /// `HBR-1629`: the converted speedscope profile fails the
+    /// file-format schema gate.
+    pub const SPEEDSCOPE_PROFILE_INVALID: u16 = 1629;
+    /// `HBR-1630`: hot reload refused for a device destination (or an
+    /// unnamed platform) — HM-96.
+    pub const HOT_RELOAD_DEVICE_REFUSED: u16 = 1630;
+    /// `HBR-1631`: hot reload refused for a release configuration —
+    /// HM-96.
+    pub const HOT_RELOAD_RELEASE_REFUSED: u16 = 1631;
 }
 
 /// Errors raised by `hbr-device` while orchestrating simulators. Every
@@ -265,6 +284,61 @@ pub enum DeviceError {
         /// The schema failure text.
         detail: String,
     },
+    /// The `xctrace` delegation cannot run on this host: the spawn
+    /// failed (the macOS lane is the only host where `xcrun xctrace`
+    /// exists) (HM-95).
+    #[error("the xctrace delegation cannot run on this host: {detail}")]
+    XctraceUnavailable {
+        /// The spawn-failure detail text.
+        detail: String,
+    },
+    /// An `xctrace` verb failed: the tool exited non-zero (the detail
+    /// carries the tool's captured diagnostics) (HM-95).
+    #[error("the xctrace verb failed: {detail}")]
+    XctraceVerbFailed {
+        /// The tool-failure detail text.
+        detail: String,
+    },
+    /// The requested recording template is unknown to `xctrace`: the
+    /// detail names the request and every available template (HM-95
+    /// A3 — the listing rides the refusal).
+    #[error("the template is unknown: {detail}")]
+    XctraceTemplateMissing {
+        /// The request-plus-available-listing detail text.
+        detail: String,
+    },
+    /// A trace export body does not read as the documented time-profile
+    /// row shape (a row without a sample-time, a thread without a tid,
+    /// a malformed reference) (HM-95).
+    #[error("the trace export does not read as the documented shape: {detail}")]
+    TraceExportUnreadable {
+        /// The parse failure text.
+        detail: String,
+    },
+    /// A converted speedscope profile fails the file-format schema gate
+    /// (the `$schema` marker, the shared frame pool, samples/weights of
+    /// equal length, the end-value window) (HM-95 A2).
+    #[error("the speedscope profile does not validate: {detail}")]
+    SpeedscopeProfileInvalid {
+        /// The validation failure text.
+        detail: String,
+    },
+    /// The hot-reload flow refused a device destination (or an
+    /// unnamed platform): the prototype lane is simulator and macOS
+    /// only (HM-96 A3, the spike's scope).
+    #[error("hot reload is refused for device destinations: {detail}")]
+    HotReloadDeviceRefused {
+        /// The refused platform spelling (or the unnamed note).
+        detail: String,
+    },
+    /// The hot-reload flow refused a release-named configuration:
+    /// the debug-dylib layout is the unoptimized builds' shape
+    /// (HM-96 A3).
+    #[error("hot reload is refused for release configurations: {detail}")]
+    HotReloadReleaseRefused {
+        /// The refused configuration name.
+        detail: String,
+    },
 }
 
 impl DeviceError {
@@ -285,7 +359,13 @@ impl DeviceError {
     /// `HBR-1620` stripped-without-dSYM, `HBR-1621` lldb-dap
     /// unavailable on this host, `HBR-1622` unreadable DAP frame,
     /// `HBR-1623` invalid DAP handshake, `HBR-1624` invalid VS Code
-    /// document (HM-90).
+    /// document (HM-90); `HBR-1625` xctrace unavailable on this host,
+    /// `HBR-1626` xctrace verb failure, `HBR-1627` unknown template
+    /// (the available templates listed), `HBR-1628` unreadable trace
+    /// export, `HBR-1629` invalid speedscope profile (HM-95);
+    /// `HBR-1630` hot reload refused for device destinations,
+    /// `HBR-1631` hot reload refused for release configurations
+    /// (HM-96).
     ///
     /// # Panics
     ///
@@ -383,9 +463,9 @@ impl DeviceError {
     }
 
     /// The physical-device and debugging diagnostic arms
-    /// (HBR-1611..1619, HM-89; HBR-1620..1624, HM-90): `None` when the
-    /// error belongs to the HM-88 simulator surface in
-    /// [`DeviceError::diagnostic`].
+    /// (HBR-1611..1619, HM-89; HBR-1620..1624, HM-90; HBR-1625..1629,
+    /// HM-95): `None` when the error belongs to the HM-88 simulator
+    /// surface in [`DeviceError::diagnostic`].
     fn hm89_diagnostic(&self) -> Option<(u16, String, String)> {
         let (code, message, remediation) = match self {
             DeviceError::DeviceCtlOutputUnreadable { detail } => (
@@ -487,6 +567,61 @@ impl DeviceError {
                 codes::VSCODE_DOCUMENT_INVALID,
                 format!("the VS Code document does not validate: {detail}"),
                 "the generated launch.json/tasks.json must satisfy the schema shape                  (the required type/request/name trio on every configuration, the                  label/type pair on every task); fix the generator, not the output",
+            ),
+            DeviceError::XctraceUnavailable { detail } => (
+                codes::XCTRACE_UNAVAILABLE,
+                format!("the xctrace delegation cannot run on this host: {detail}"),
+                "profiling delegates to the macOS xctrace (Xcode's toolchain); run the \
+                 recording on a macOS host — the argv planning, the template listing \
+                 and the speedscope conversion run on every host",
+            ),
+            DeviceError::XctraceVerbFailed { detail } => (
+                codes::XCTRACE_VERB_FAILED,
+                format!("the xctrace verb failed: {detail}"),
+                "read the tool's own diagnostics in the detail (xctrace names the \
+                 failing verb and target); check the template against `xctrace list \
+                 templates`, the device against `xctrace list devices`, and the \
+                 trace path against the recording's output, then retry",
+            ),
+            DeviceError::XctraceTemplateMissing { detail } => (
+                codes::XCTRACE_TEMPLATE_MISSING,
+                format!("the template is unknown: {detail}"),
+                "record with one of the templates the listing carries (the refusal \
+                 names every available one); templates come from Instruments.app, \
+                 installed .instrument packages and Application Support, and \
+                 `xctrace list templates` is the authority on this host",
+            ),
+            DeviceError::TraceExportUnreadable { detail } => (
+                codes::TRACE_EXPORT_UNREADABLE,
+                format!("the trace export does not read as the documented shape: {detail}"),
+                "the time-profile export carries one row per sample (sample-time in \
+                 nanoseconds, the thread with its tid, the backtrace with the \
+                 symbolicated frames or raw text-addresses); verify the --xpath \
+                 selection returned the time-profile table rows before parsing",
+            ),
+            DeviceError::SpeedscopeProfileInvalid { detail } => (
+                codes::SPEEDSCOPE_PROFILE_INVALID,
+                format!("the speedscope profile does not validate: {detail}"),
+                "the profile must satisfy the speedscope file-format schema (the \
+                 $schema marker, the shared frame pool every sample index points \
+                 into, samples and weights of equal length, an end-value window not \
+                 below the start); fix the converter, not the output",
+            ),
+            DeviceError::HotReloadDeviceRefused { detail } => (
+                codes::HOT_RELOAD_DEVICE_REFUSED,
+                format!("hot reload is refused for device destinations: {detail}"),
+                "the prototype lane is simulator and macOS only (the spike's scope — the \
+                 injected agent and the socket transport do not reach a physical device); \
+                 run the same flow against a simulator destination, or rebuild without the \
+                 debug-dylib layout for the device",
+            ),
+            DeviceError::HotReloadReleaseRefused { detail } => (
+                codes::HOT_RELOAD_RELEASE_REFUSED,
+                format!("hot reload is refused for release configurations: {detail}"),
+                "the debug-dylib layout is the debug builds' shape (the setting defaults \
+                 YES for unoptimized bundled targets — the optimized products stay one \
+                 binary); reload in the Debug configuration or rename the configuration so \
+                 it does not carry release semantics",
             ),
             _ => return None,
         };
