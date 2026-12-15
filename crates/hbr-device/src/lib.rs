@@ -63,6 +63,22 @@
 //!   ([`merge_launch_arguments`]), the `lldb-dap` spawn
 //!   ([`LldbDapProcess`], the real toolchain lane) and the replay
 //!   lane ([`ReplayDapTransport`]/[`ReplayDebuggerSpawn`]).
+//! - [`xctrace`] — the profiling wrapper (HM-95): the record plans spell
+//!   the documented argv for launch, attach and device targets
+//!   ([`xctrace::record_argv`], A1 golden), the export verb rides the
+//!   documented Time Profiler `XPath`, and the template listing refuses
+//!   unknown templates with every available one listed
+//!   ([`xctrace::XctraceRunner::resolve_template`], A3).
+//! - [`profile`] — the Time Profiler export reader and the speedscope
+//!   converter (A2): the documented row shape parses
+//!   ([`profile::parse_time_profile_export`], the reference nodes
+//!   resolved through their originals), the symbolication map rides
+//!   [`profile::symbolicate`], the conversion emits the sampled
+//!   profiles ([`profile::to_speedscope`]) and the validator is the
+//!   schema gate ([`profile::validate_speedscope`]).
+//! - [`fake_xctrace`] — the scripted fake xctrace ([`FakeXctrace`])
+//!   the T2 pins and the example ride: canned verb bodies, per-verb
+//!   fault injection and spawn refusals, the argv journal.
 //! - [`native`] — the native install path (A3, the spike-S6 go): the
 //!   [`NativeInstaller`] speaks the real usbmuxd plist protocol, the
 //!   AFC staging stream and the `installation_proxy` install stream over
@@ -108,13 +124,17 @@ pub mod devicectl;
 pub mod devices;
 pub mod error;
 pub mod fake;
+pub mod fake_xctrace;
 pub mod gate;
+pub mod hot_reload;
 pub mod logstream;
 pub mod native;
+pub mod profile;
 pub mod run;
 pub mod select;
 pub mod simctl;
 pub mod vscode;
+pub mod xctrace;
 
 pub use dap::{
     DapAdapter, DapMessage, DapSessionReport, DapTransport, DebuggerSpawn, LldbDapProcess,
@@ -138,9 +158,15 @@ pub use devices::{
 };
 pub use error::{DeviceCandidate, DeviceError, DeviceResult};
 pub use fake::FakeSimctl;
+pub use fake_xctrace::FakeXctrace;
 pub use gate::gate_profile_for_device;
+pub use hot_reload::gate_hot_reload;
 pub use logstream::{LogEvent, LogLevel, events_ndjson, parse_log_line, parse_log_stream};
 pub use native::{DeviceLink, NativeInstallReport, NativeInstaller, ReplayLink, UsbmuxdSocketLink};
+pub use profile::{
+    ProfileFrame, ProfileSample, SPEEDSCOPE_EXPORTER, SPEEDSCOPE_SCHEMA, SymbolMap, TimeProfile,
+    parse_time_profile_export, symbolicate, to_speedscope, validate_speedscope,
+};
 pub use run::{Interrupt, RunFlow, RunOutcome, RunStatus};
 pub use select::{DeviceSelector, select_device};
 pub use simctl::{SIMCTL_ARGV0, SIMCTL_CHILD_PREFIX, SimctlRunner};
@@ -148,4 +174,8 @@ pub use vscode::{
     LAUNCH_VERSION, LLDB_DAP_TYPE, LaunchConfiguration, TASKS_VERSION, TaskConfiguration,
     generate_launch_json, generate_tasks_json, launch_config_value, validate_against_schema,
     write_vscode_documents,
+};
+pub use xctrace::{
+    RecordPlan, RecordTarget, TIME_PROFILE_XPATH, TOC_XPATH, TemplateInfo, XCTRACE_ARGV0,
+    XctraceRunner, export_argv, parse_template_list, record_argv, toc_argv,
 };
