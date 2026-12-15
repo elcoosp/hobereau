@@ -1958,6 +1958,40 @@ pub const TEST_TEST_SELECTION_CONFLICT: u16 = 1709;
 pub const TEST_TEST_SELECTION_CONFLICT_MESSAGE: &str =
     "the test selection is contradictory: {detail}";
 
+/// `HBR-1710` message template.
+pub const TEST_TEST_STREAM_VERSION_UNKNOWN: u16 = 1710;
+/// The message template of `HBR-1710` from the registry.
+pub const TEST_TEST_STREAM_VERSION_UNKNOWN_MESSAGE: &str =
+    "the swift-testing stream version is unsupported: {detail}";
+
+/// `HBR-1711` message template.
+pub const TEST_TEST_STREAM_UNREADABLE: u16 = 1711;
+/// The message template of `HBR-1711` from the registry.
+pub const TEST_TEST_STREAM_UNREADABLE_MESSAGE: &str =
+    "the swift-testing stream does not read: {detail}";
+
+/// `HBR-1712` message template.
+pub const TEST_TEST_SHARD_PLAN_INVALID: u16 = 1712;
+/// The message template of `HBR-1712` from the registry.
+pub const TEST_TEST_SHARD_PLAN_INVALID_MESSAGE: &str = "the shard plan is invalid: {detail}";
+
+/// `HBR-1713` message template.
+pub const TEST_TEST_AFFECTED_GRAPH_INVALID: u16 = 1713;
+/// The message template of `HBR-1713` from the registry.
+pub const TEST_TEST_AFFECTED_GRAPH_INVALID_MESSAGE: &str =
+    "the affected selection's graph is invalid: {detail}";
+
+/// `HBR-1714` message template.
+pub const TEST_TEST_RETRY_POLICY_INVALID: u16 = 1714;
+/// The message template of `HBR-1714` from the registry.
+pub const TEST_TEST_RETRY_POLICY_INVALID_MESSAGE: &str = "the retry policy is invalid: {detail}";
+
+/// `HBR-1715` message template.
+pub const TEST_TEST_TIME_LIMIT_EXCEEDED: u16 = 1715;
+/// The message template of `HBR-1715` from the registry.
+pub const TEST_TEST_TIME_LIMIT_EXCEEDED_MESSAGE: &str =
+    "the test case exceeded its declared time limit: {detail}";
+
 /// `HBR-1801` message template.
 pub const DAEMON_DAEMON_PROTOCOL_MISMATCH: u16 = 1801;
 /// The message template of `HBR-1801` from the registry.
