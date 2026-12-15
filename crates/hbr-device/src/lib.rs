@@ -124,12 +124,14 @@ pub mod devicectl;
 pub mod devices;
 pub mod error;
 pub mod fake;
+pub mod fake_agent;
 pub mod fake_xctrace;
 pub mod gate;
 pub mod hot_reload;
 pub mod logstream;
 pub mod native;
 pub mod profile;
+pub mod reload;
 pub mod run;
 pub mod select;
 pub mod simctl;
@@ -158,6 +160,7 @@ pub use devices::{
 };
 pub use error::{DeviceCandidate, DeviceError, DeviceResult};
 pub use fake::FakeSimctl;
+pub use fake_agent::{AgentFault, AgentHello, FakeAgent};
 pub use fake_xctrace::FakeXctrace;
 pub use gate::gate_profile_for_device;
 pub use hot_reload::gate_hot_reload;
@@ -166,6 +169,10 @@ pub use native::{DeviceLink, NativeInstallReport, NativeInstaller, ReplayLink, U
 pub use profile::{
     ProfileFrame, ProfileSample, SPEEDSCOPE_EXPORTER, SPEEDSCOPE_SCHEMA, SymbolMap, TimeProfile,
     parse_time_profile_export, symbolicate, to_speedscope, validate_speedscope,
+};
+pub use reload::{
+    AgentSocketLink, HOT_RELOAD_PROTOCOL, HotReloadRunner, ReloadLink, ReloadPlan, ReloadReport,
+    frame, hello_body, load_body,
 };
 pub use run::{Interrupt, RunFlow, RunOutcome, RunStatus};
 pub use select::{DeviceSelector, select_device};
