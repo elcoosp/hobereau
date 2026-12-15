@@ -1,6 +1,6 @@
 [package]
 name = "hbr-device"
-description = "Device orchestration for hobereau: simulator resolution and run — deterministic DestinationSpec resolution over recorded simctl device lists, boot-if-needed, install/launch/terminate with console streaming, os_log JSON lines parsed into structured events, device clones for parallel runs (HM-88) — and the physical-device path: the devicectl backend over the recorded --json-output shapes, name/UDID/ECID selection with ambiguity candidates, the profile-vs-device gate on the real profile reader, and the native usbmuxd/AFC/installation_proxy install path (HM-89)"
+description = "Device orchestration for hobereau: simulator resolution and run — deterministic DestinationSpec resolution over recorded simctl device lists, boot-if-needed, install/launch/terminate with console streaming, os_log JSON lines parsed into structured events, device clones for parallel runs (HM-88) — and the physical-device path: the devicectl backend over the recorded --json-output shapes, name/UDID/ECID selection with ambiguity candidates, the profile-vs-device gate on the real profile reader, the native usbmuxd/AFC/installation_proxy install path (HM-89), and the hot-reload lane: the typed gate, the socket transport and the recompile-deliver loop over the fake agent (HM-96)"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -12,12 +12,34 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+# The link inputs and the delivered dylib carry BLAKE3 content digests
+# (the same content identity every keyed artifact in the workspace
+# carries; hbr-sign and hbr-link already depend on it).
+blake3 = { workspace = true }
+# The hot-reload recompile (HM-96 slice b) plans the replacement
+# module's compile through the real compile seam (`swift_compile_argv`
+# — the two frontend flags lower through the settings catalog the same
+# way every other setting lowers, per ADR-0029); hbr-compile carries no
+# dependency back on hbr-device, so the edge stays acyclic.
+hbr-compile = { path = "../hbr-compile" }
 hbr-diag = { path = "../hbr-diag" }
 # The simctl verbs ride the repo's sanctioned spawn seam (HM-07 A1: the
 # only process spawns live in hbr-exec) — the real spawn on the macOS
 # lane, the scripted fake in the T2 pins, a typed refusal on hosts
 # without the tool.
 hbr-exec = { path = "../hbr-exec" }
+# The hot-reload link inputs tokenize their object paths through the
+# workspace's hermetic PathToken (HM-96 slice b); hbr-fs is the base
+# path crate and carries no dependency back on hbr-device.
+hbr-fs = { path = "../hbr-fs" }
+# The replacement-dylib link rides the real linker seam (hbr-link's
+# `Ld64Linker` with the `@rpath/<name>.debug.dylib` install name — the
+# same seam every other link rides) and the layout names the
+# replacement (`debug_dylib_layout`, HM-96 A1); hbr-link carries no
+# dependency back on hbr-device, so the edge stays acyclic. Slice b
+# wires the transport, so the seam moved from the dev-dependency
+# comment below to production.
+hbr-link = { path = "../hbr-link" }
 # The DestinationSpec record the resolver consumes parses through the
 # platform model (HM-55's -destination text; hbr-model carries no
 # dependency back on hbr-device, so the graph stays acyclic).
@@ -32,18 +54,20 @@ hbr-sign = { path = "../hbr-sign" }
 # with the deterministic plist writer/reader (HM-72 A2's engine);
 # hbr-resources carries no dependency back on hbr-device.
 hbr-resources = { path = "../hbr-resources" }
-# The simctl device-list and os_log JSON shapes parse as serde_json
-# values; serde_json is on the approved list and already a production
-# dependency of hbr-sign / hbr-daemon / hbr-cli / hbr-dist.
+# The simctl device-list and os_log JSON shapes — and the hot-reload
+# protocol's JSON frames — parse as serde_json values; serde_json is
+# on the approved list and already a production dependency of hbr-sign
+# / hbr-daemon / hbr-cli / hbr-dist.
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
-# The debug_dylib example plans the HM-96 A1 layout through hbr-link's
-# real seam (a dev-dependency only — the production graph stays the
-# same until slice b wires the transport).
-hbr-link = { path = "../hbr-link" }
+# The T2 fake-tool lane rides hbr-fixtures' scripted FakeDriver over
+# the hbr-exec seam (the hbr-test precedent): the fake compile and
+# link produce their deterministic outputs, the argv journal is the
+# pins' evidence.
+hbr-fixtures = { path = "../hbr-fixtures" }
 
 # The T3 real-tool test (the real `xcrun xctrace list templates` over
 # the spawn seam) gates on the workspace corpus feature, the A.12
