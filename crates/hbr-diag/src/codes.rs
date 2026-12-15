@@ -1906,6 +1906,58 @@ pub const DEVICE_VSCODE_DOCUMENT_INVALID: u16 = 1624;
 pub const DEVICE_VSCODE_DOCUMENT_INVALID_MESSAGE: &str =
     "the VS Code document does not validate: {detail}";
 
+/// `HBR-1701` message template.
+pub const TEST_TEST_XCTESTRUN_UNREADABLE: u16 = 1701;
+/// The message template of `HBR-1701` from the registry.
+pub const TEST_TEST_XCTESTRUN_UNREADABLE_MESSAGE: &str =
+    "the .xctestrun document does not read: {detail}";
+
+/// `HBR-1702` message template.
+pub const TEST_TEST_XCTESTRUN_INVALID: u16 = 1702;
+/// The message template of `HBR-1702` from the registry.
+pub const TEST_TEST_XCTESTRUN_INVALID_MESSAGE: &str =
+    "the .xctestrun document is invalid: {detail}";
+
+/// `HBR-1703` message template.
+pub const TEST_TEST_TARGET_INVALID: u16 = 1703;
+/// The message template of `HBR-1703` from the registry.
+pub const TEST_TEST_TARGET_INVALID_MESSAGE: &str = "the test bundle target is invalid: {detail}";
+
+/// `HBR-1704` message template.
+pub const TEST_TEST_CASE_FAILED: u16 = 1704;
+/// The message template of `HBR-1704` from the registry.
+pub const TEST_TEST_CASE_FAILED_MESSAGE: &str = "the test case failed: {detail}";
+
+/// `HBR-1705` message template.
+pub const TEST_TEST_RESULTS_UNREADABLE: u16 = 1705;
+/// The message template of `HBR-1705` from the registry.
+pub const TEST_TEST_RESULTS_UNREADABLE_MESSAGE: &str =
+    "the test results output does not read: {detail}";
+
+/// `HBR-1706` message template.
+pub const TEST_TEST_EXECUTION_UNAVAILABLE: u16 = 1706;
+/// The message template of `HBR-1706` from the registry.
+pub const TEST_TEST_EXECUTION_UNAVAILABLE_MESSAGE: &str =
+    "the test execution delegation cannot run on this host: {detail}";
+
+/// `HBR-1707` message template.
+pub const TEST_TEST_EXECUTION_FAILED: u16 = 1707;
+/// The message template of `HBR-1707` from the registry.
+pub const TEST_TEST_EXECUTION_FAILED_MESSAGE: &str =
+    "the test execution failed (exit {exit}): {detail}";
+
+/// `HBR-1708` message template.
+pub const TEST_TEST_RUNNER_ASSEMBLY_FAILED: u16 = 1708;
+/// The message template of `HBR-1708` from the registry.
+pub const TEST_TEST_RUNNER_ASSEMBLY_FAILED_MESSAGE: &str =
+    "the UI test runner assembly failed: {detail}";
+
+/// `HBR-1709` message template.
+pub const TEST_TEST_SELECTION_CONFLICT: u16 = 1709;
+/// The message template of `HBR-1709` from the registry.
+pub const TEST_TEST_SELECTION_CONFLICT_MESSAGE: &str =
+    "the test selection is contradictory: {detail}";
+
 /// `HBR-1801` message template.
 pub const DAEMON_DAEMON_PROTOCOL_MISMATCH: u16 = 1801;
 /// The message template of `HBR-1801` from the registry.
