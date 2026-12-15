@@ -27,6 +27,19 @@
 //!   materialization, quarantine, journaled degradation.
 //! - [`mock_cas::MockHttpCas`]: the pin's in-process reference server
 //!   (T2) — a real `TcpListener` speaking the documented server half.
+//! - [`policy::CacheMode`] + [`policy::WriteGate`] (HM-98): the modes
+//!   read|write|readwrite|off and the CI-ref-aware write gate — the
+//!   refused direction issues no RPC at all (A1).
+//! - [`trust`]: the poisoning defense (HM-98 A2) — writer-signed action
+//!   results (keyed BLAKE3 over the canonical bytes, riding
+//!   `auxiliary_metadata` on the wire), the toolchain-fingerprint
+//!   namespaces, the enforcement option (strict / deterministic
+//!   sampling), quarantine and the journaled poisoning suspects.
+//! - [`auth`]: the credentials via the secrets layer (HM-98 A3) —
+//!   bearer tokens and the OIDC client (acquire + refresh through the
+//!   explicit transport seam), the tokens reaching logs only scrubbed.
+//! - [`audit::MetadataAudit`]: the uploaded-metadata scan (HM-98 A4) —
+//!   no absolute paths, usernames or registered secrets travel.
 //!
 //! Honesty note: the sandbox has no macOS host and no live REAPI server;
 //! the T2 lane exercises the real wire bytes end to end against the
@@ -35,6 +48,8 @@
 //! owned), per A.12.
 
 pub mod action;
+pub mod audit;
+pub mod auth;
 pub mod backend;
 pub mod digest;
 pub mod error;
@@ -44,15 +59,27 @@ pub mod http;
 pub mod mapping;
 pub mod mock_cas;
 pub mod mock_reapi;
+pub mod policy;
 pub mod reapi;
+pub mod trust;
 
 pub use action::ActionSpec;
+pub use audit::MetadataAudit;
+pub use auth::{
+    AuthScheme, CredentialProvider, HttpTokenTransport, MtlsIdentity, OidcClient, OidcConfig,
+    TokenResponse, TokenTransport,
+};
 pub use backend::BlobBackend;
 pub use digest::{DigestFunction, RemoteDigest};
 pub use error::{RemoteError, RemoteResult};
-pub use facade::{FetchOutcome, PushOutcome, RemoteCache};
+pub use facade::{
+    FetchOutcome, PingVerdict, PushOutcome, RemoteCache, RemoteStats, RemoteStatsSnapshot,
+    RemoteStatus, VerifyReport,
+};
 pub use grpc::GrpcCasBackend;
 pub use http::HttpCasBackend;
 pub use mapping::DigestMap;
 pub use mock_cas::MockHttpCas;
 pub use mock_reapi::MockReapiServer;
+pub use policy::{CacheMode, WriteGate};
+pub use trust::{Enforcement, PoisonGuard, SignedEntry, TrustVerdict, TrustedWriters, WriterKey};
