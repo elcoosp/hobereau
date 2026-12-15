@@ -2619,6 +2619,30 @@ crate = "hbr-device"
 message = "hot reload is refused for release configurations: {detail}"
 remediation = "the debug-dylib layout is the debug builds' shape (the setting defaults YES for unoptimized bundled targets — the optimized products stay one binary); reload in the Debug configuration or rename the configuration so it does not carry release semantics"
 
+# HM-96 slice b: the socket transport and the recompile-deliver loop
+# continue the "HBR-16xx" block inside its own bounds
+# (HBR-1601..HBR-1699). Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-1632"
+name = "hot_reload_protocol_invalid"
+crate = "hbr-device"
+message = "the hot-reload protocol message does not read: {detail}"
+remediation = "the agent speaks hot-reload-v1 (every frame is a 4-byte big-endian length plus a UTF-8 JSON body whose first field is the integer protocol version; the version gate reads before any op or payload); rebuild the injected agent against the same protocol spelling the crate documents"
+
+[[diag]]
+code = "HBR-1633"
+name = "hot_reload_agent_refused"
+crate = "hbr-device"
+message = "the hot-reload agent refused the delivery: {detail}"
+remediation = "the injected agent answers the socket or refuses the delivery itself (an error reply carries the agent's own code and detail); check the agent process is running and listening on the socket the plan names, then retry the reload"
+
+[[diag]]
+code = "HBR-1634"
+name = "hot_reload_recompile_failed"
+crate = "hbr-device"
+message = "the replacement dylib recompile failed: {detail}"
+remediation = "the replacement dylib comes from the module compile plus the dylib link (the compile rides swift_compile_argv, the link rides the ld64 seam with the rpath install name); fix the compile or link error the detail carries before retrying the reload"
+
 # Note (HM-91): the milestone front matter allocates hbr-test the
 # "HBR-17xx" block — the numerically free 1701..1799 range follows
 # hbr-device's 16xx block. Append-only: nothing renumbered or reused.
