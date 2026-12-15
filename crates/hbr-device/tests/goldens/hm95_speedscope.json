@@ -1,0 +1,71 @@
+{
+  "$schema": "https://www.speedscope.app/file-format-schema.json",
+  "activeProfileIndex": 0,
+  "exporter": "hobereau",
+  "profiles": [
+    {
+      "endValue": 612094826,
+      "name": "pid 3221 thread 25211",
+      "samples": [
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          2,
+          3
+        ],
+        [
+          4
+        ]
+      ],
+      "startValue": 0,
+      "type": "sampled",
+      "unit": "nanoseconds",
+      "weights": [
+        1048576,
+        1048576,
+        1048576
+      ]
+    },
+    {
+      "endValue": 412594826,
+      "name": "pid 3221 thread 39484",
+      "samples": [
+        [
+          4,
+          5
+        ]
+      ],
+      "startValue": 0,
+      "type": "sampled",
+      "unit": "nanoseconds",
+      "weights": [
+        1048576
+      ]
+    }
+  ],
+  "shared": {
+    "frames": [
+      {
+        "name": "szone_malloc_should_clear"
+      },
+      {
+        "name": "tiny_malloc_should_clear"
+      },
+      {
+        "name": "__CFBasicHashAddValue"
+      },
+      {
+        "name": "__CFBasicHashRehash"
+      },
+      {
+        "name": "main"
+      },
+      {
+        "name": "run_loop_once"
+      }
+    ]
+  }
+}
