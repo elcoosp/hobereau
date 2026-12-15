@@ -1,0 +1,11 @@
+diff --git a/lib.txt b/lib.txt
+index 0f43c94..25117a0 100644
+--- a/lib.txt
++++ b/lib.txt
+@@ -2,2 +2,2 @@ fn alpha() -> u32 { 1 }
+-fn beta() -> u32 { 2 }
+-fn gamma() -> u32 { 3 }
++fn beta_v2() -> u32 { 2 }
++fn gamma_v2() -> u32 { 30 }
+@@ -5,0 +6 @@ fn epsilon() -> u32 { 5 }
++fn zeta() -> u32 { 6 }
