@@ -1178,6 +1178,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "hbr-bundle",
+ "hbr-cas",
  "hbr-compile",
  "hbr-device",
  "hbr-diag",
@@ -1185,6 +1186,7 @@ dependencies = [
  "hbr-exec",
  "hbr-fixtures",
  "hbr-fs",
+ "hbr-graph",
  "hbr-model",
  "hbr-resources",
  "hbr-sign",
