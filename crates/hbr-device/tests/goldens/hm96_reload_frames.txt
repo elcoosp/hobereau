@@ -1,0 +1,6 @@
+# The hot-reload-v1 host frames (HM-96 slice b): the 4-byte
+# big-endian length prefix, then the UTF-8 JSON body. The
+# dylib body rides its own raw frame of exactly the announced
+# size between `hello` and `load`.
+hello: 00000064 | {"app":"OvernightTextEditor","dylib":"OvernightTextEditor.debug.dylib","op":"hello","size":42,"v":1}
+load: 00000013 | {"op":"load","v":1}
