@@ -1104,6 +1104,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbr-remote"
+version = "0.1.0"
+dependencies = [
+ "hbr-cas",
+ "hbr-diag",
+ "hbr-events",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "hbr-resources"
 version = "0.1.0"
 dependencies = [
