@@ -1,7 +1,8 @@
 //! The `hbr-test` error type and its mapping into [`Diagnostic`]s
 //! (`HBR-1701`..`HBR-1709` from HM-91; `HBR-1710`..`HBR-1715` from
-//! HM-92; the codes are appended to the registry's hbr-test block, never
-//! reused).
+//! HM-92; `HBR-1716`..`HBR-1721` from HM-93; `HBR-1722`..`HBR-1724`
+//! from HM-94; the codes are appended to the registry's hbr-test
+//! block, never reused).
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -42,6 +43,31 @@ pub(crate) mod codes {
     pub const RETRY_POLICY_INVALID: u16 = 1714;
     /// `HBR-1715`: a test case exceeded its declared time limit.
     pub const TIME_LIMIT_EXCEEDED: u16 = 1715;
+    /// `HBR-1716`: the coverage export does not read as the
+    /// documented llvm-cov JSON shape.
+    pub const COVERAGE_EXPORT_UNREADABLE: u16 = 1716;
+    /// `HBR-1717`: the coverage summary is below the policy threshold.
+    pub const COVERAGE_THRESHOLD_UNMET: u16 = 1717;
+    /// `HBR-1718`: the sanitizer combination is not supported (the
+    /// thread sanitizer beside another sanitizer).
+    pub const SANITIZER_EXCLUSION: u16 = 1718;
+    /// `HBR-1719`: the SDK does not name a clang-rt runtime component.
+    pub const SANITIZER_SDK_UNKNOWN: u16 = 1719;
+    /// `HBR-1720`: the sanitizer runtime is missing from the
+    /// toolchain's clang resource dir.
+    pub const SANITIZER_RUNTIME_MISSING: u16 = 1720;
+    /// `HBR-1721`: the unified diff does not read as the documented
+    /// git diff -U0 shape.
+    pub const DIFF_UNREADABLE: u16 = 1721;
+    /// `HBR-1722`: the report JSON or the `JUnit` document does not
+    /// read as its documented shape.
+    pub const REPORT_UNREADABLE: u16 = 1722;
+    /// `HBR-1723`: the history JSONL does not read as
+    /// hbr-test.history-v1.
+    pub const HISTORY_UNREADABLE: u16 = 1723;
+    /// `HBR-1724`: the xcresult summary does not read as the
+    /// documented xcresulttool shape (the mandatory-key gate).
+    pub const XCRESULT_SUMMARY_UNREADABLE: u16 = 1724;
 }
 
 /// The `hbr-test` failure set (HM-91): the readers refuse typed outside
@@ -164,6 +190,75 @@ pub enum TestError {
     #[error("the test case exceeded its declared time limit: {detail}")]
     TimeLimitExceeded {
         /// The case, the observed and the declared budget detail text.
+        detail: String,
+    },
+    /// A coverage export (recorded fixture or a real `llvm-cov export`)
+    /// does not parse as the documented JSON shape (`data[0].files`
+    /// with `filename`, `segments` and `summary`).
+    #[error("the coverage export does not read: {detail}")]
+    CoverageExportUnreadable {
+        /// The parse failure text.
+        detail: String,
+    },
+    /// The coverage summary is below the policy's floor: the observed
+    /// line or function percent sits under the threshold the caller
+    /// declared.
+    #[error("the coverage summary is below the policy threshold: {detail}")]
+    CoverageThresholdUnmet {
+        /// The observed and required percents detail text.
+        detail: String,
+    },
+    /// The sanitizer combination is not supported: the thread
+    /// sanitizer beside another sanitizer (the compiler refuses the
+    /// runtime pair the same way).
+    #[error("the sanitizer combination is not supported: {detail}")]
+    SanitizerExclusion {
+        /// The conflicting pair detail text.
+        detail: String,
+    },
+    /// The SDK name does not map to a clang-rt runtime component (the
+    /// library names are `libclang_rt.<flag>_<component>_dynamic.dylib`).
+    #[error("the SDK does not name a sanitizer runtime component: {detail}")]
+    SanitizerSdkUnknown {
+        /// The unknown SDK detail text.
+        detail: String,
+    },
+    /// A sanitizer runtime the set requires is missing from the
+    /// toolchain's clang resource dir (the embed refuses before any
+    /// copy).
+    #[error("the sanitizer runtime is missing from the toolchain: {detail}")]
+    SanitizerRuntimeMissing {
+        /// The missing library detail text.
+        detail: String,
+    },
+    /// A unified diff does not read as the documented `git diff -U0`
+    /// shape: a hunk header outside a file section, a malformed hunk
+    /// range or a non-numeric line number.
+    #[error("the unified diff does not read: {detail}")]
+    DiffUnreadable {
+        /// The parse failure text.
+        detail: String,
+    },
+    /// A test report (the `hbr-test.report-v1` JSON or the `JUnit`
+    /// document) does not read as its documented shape.
+    #[error("the test report does not read: {detail}")]
+    ReportUnreadable {
+        /// The parse failure text.
+        detail: String,
+    },
+    /// The local history JSONL does not read: a line is not JSON or
+    /// does not carry the `hbr-test.history-v1` record shape.
+    #[error("the test history does not read: {detail}")]
+    HistoryUnreadable {
+        /// The parse failure text.
+        detail: String,
+    },
+    /// The xcresult summary JSON does not read as the documented
+    /// `xcresulttool get test-results summary` shape (the bundled
+    /// schema's mandatory keys are the version gate).
+    #[error("the xcresult summary does not read: {detail}")]
+    XcresultSummaryUnreadable {
+        /// The parse failure text.
         detail: String,
     },
 }
@@ -296,6 +391,80 @@ impl TestError {
                  case that overruns its manifest timeLimit or raise the declared \
                  budget; the declared limit is the runner's own enforcement \
                  contract, this diagnostic is the observation",
+            ),
+            TestError::CoverageExportUnreadable { detail } => (
+                codes::COVERAGE_EXPORT_UNREADABLE,
+                format!("the coverage export does not read: {detail}"),
+                "the export is the llvm-cov JSON export shape (data[0].files with \
+                 filename, segments and summary, data[0].functions and totals); \
+                 replay the recorded fixture for the working form and check the \
+                 llvm-cov version that produced the bytes",
+            ),
+            TestError::CoverageThresholdUnmet { detail } => (
+                codes::COVERAGE_THRESHOLD_UNMET,
+                format!("the coverage summary is below the policy threshold: {detail}"),
+                "read the observed percent from the diagnostic and either raise \
+                 the covered lines by testing the uncovered regions or lower the \
+                 policy floor; the floor is the gate the caller declared, this \
+                 diagnostic is the observation",
+            ),
+            TestError::SanitizerExclusion { detail } => (
+                codes::SANITIZER_EXCLUSION,
+                format!("the sanitizer combination is not supported: {detail}"),
+                "run the thread sanitizer alone (the compiler refuses the thread \
+                 runtime beside another runtime the same way) and plan a second \
+                 suite for the other sanitizer before running",
+            ),
+            TestError::SanitizerSdkUnknown { detail } => (
+                codes::SANITIZER_SDK_UNKNOWN,
+                format!("the SDK does not name a sanitizer runtime component: {detail}"),
+                "spell the SDK the way the toolchain names it (macosx, iphoneos, \
+                 iphonesimulator, appletvos, appletvsimulator, watchos, \
+                 watchsimulator, xros, xrsimulator) so the clang-rt library \
+                 component resolves",
+            ),
+            TestError::SanitizerRuntimeMissing { detail } => (
+                codes::SANITIZER_RUNTIME_MISSING,
+                format!("the sanitizer runtime is missing from the toolchain: {detail}"),
+                "install the toolchain's compiler-rt runtimes (the embed refuses \
+                 before any copy so a sanitizer build never links without its \
+                 runtime) and re-plan against the toolchain that ships the \
+                 library",
+            ),
+            TestError::DiffUnreadable { detail } => (
+                codes::DIFF_UNREADABLE,
+                format!("the unified diff does not read: {detail}"),
+                "the diff is the git diff -U0 --no-color output (diff --git \
+                 sections with @@ -l,c +l,c @@ hunk headers); replay the \
+                 recorded fixture for the working form and check the base ref \
+                 the diff was taken against",
+            ),
+            TestError::ReportUnreadable { detail } => (
+                codes::REPORT_UNREADABLE,
+                format!("the test report does not read: {detail}"),
+                "the report JSON is the hbr-test.report-v1 schema and the JUnit \
+                 document carries the testsuites/testsuite/testcase shape with \
+                 its counts attributes; replay the recorded fixtures for the \
+                 working forms",
+            ),
+            TestError::HistoryUnreadable { detail } => (
+                codes::HISTORY_UNREADABLE,
+                format!("the test history does not read: {detail}"),
+                "the history is JSON Lines, one hbr-test.history-v1 record per \
+                 line (suite, name, dur_ms); replay the recorded fixture for the \
+                 working form and regenerate the file from the run lane if a \
+                 line does not parse",
+            ),
+            TestError::XcresultSummaryUnreadable { detail } => (
+                codes::XCRESULT_SUMMARY_UNREADABLE,
+                format!("the xcresult summary does not read: {detail}"),
+                "the summary is the xcresulttool get test-results summary JSON \
+                 (the bundled schema's mandatory keys: title, \
+                 environmentDescription, topInsights, result, totalTestCount, \
+                 passedTests, failedTests, skippedTests, expectedFailures, \
+                 statistics, devicesAndConfigurations, testFailures); the \
+                 interface changed across Xcode majors, so regenerate the \
+                 summary with the recording tool and check its --version",
             ),
         };
         Diagnostic::new(Code::new(code), message, remediation)
