@@ -1312,6 +1312,16 @@ name = "pgrd_dylib_unresolved"
 crate = "hbr-link"
 message = "the pgrd path could not resolve the dylib reference: {detail}"
 remediation = "resolve the reference against a text-based stub over the request's search paths: the daemon path lowers every dylib row from the tbd's install name, version pair and export surface — a name with no stub (or an unparsable one) refuses instead of linking a silently-dropped reference (HM-59 slice d)"
+# Note (HM-96 slice a): the debug-dylib layout planner continues
+# hbr-link's "HBR-07xx" block inside its own bounds (HBR-0701..HBR-0799;
+# the next code continues after HM-59/67's HBR-0735). Append-only:
+# nothing renumbered or reused.
+[[diag]]
+code = "HBR-0736"
+name = "debug_dylib_invalid"
+crate = "hbr-link"
+message = "the debug-dylib layout is invalid: {detail}"
+remediation = "the layout plans the documented ENABLE_DEBUG_DYLIB shape (the stub executor keeps the product name as the main binary, the code moves into <name>.debug.dylib with the @rpath/<name>.debug.dylib install name and the stub's @executable_path rpath); name the product the build target builds before planning the layout (HM-96 A1)"
 
 [[diag]]
 code = "HBR-0801"
@@ -2552,6 +2562,62 @@ name = "vscode_document_invalid"
 crate = "hbr-device"
 message = "the VS Code document does not validate: {detail}"
 remediation = "the generated launch.json/tasks.json must satisfy the schema shape (the required type/request/name trio on every configuration, the label/type pair on every task); fix the generator, not the output"
+
+# Note (HM-95): the profiling lane continues hbr-device's "HBR-16xx"
+# block inside its own bounds (the block runs HBR-1601..HBR-1699; the
+# next codes continue after HM-90's HBR-1624). Append-only: nothing
+# renumbered or reused.
+[[diag]]
+code = "HBR-1625"
+name = "xctrace_unavailable"
+crate = "hbr-device"
+message = "the xctrace delegation cannot run on this host: {detail}"
+remediation = "profiling delegates to the macOS xctrace (Xcode's toolchain); run the recording on a macOS host — the argv planning, the template listing and the speedscope conversion run on every host"
+
+[[diag]]
+code = "HBR-1626"
+name = "xctrace_verb_failed"
+crate = "hbr-device"
+message = "the xctrace verb failed: {detail}"
+remediation = "read the tool's own diagnostics in the detail (xctrace names the failing verb and target); check the template against `xctrace list templates`, the device against `xctrace list devices`, and the trace path against the recording's output, then retry"
+
+[[diag]]
+code = "HBR-1627"
+name = "xctrace_template_missing"
+crate = "hbr-device"
+message = "the template is unknown: {detail}"
+remediation = "record with one of the templates the listing carries (the refusal names every available one); templates come from Instruments.app, installed .instrument packages and Application Support, and `xctrace list templates` is the authority on this host"
+
+[[diag]]
+code = "HBR-1628"
+name = "trace_export_unreadable"
+crate = "hbr-device"
+message = "the trace export does not read as the documented shape: {detail}"
+remediation = "the time-profile export carries one row per sample (sample-time in nanoseconds, the thread with its tid, the backtrace with the symbolicated frames or raw text-addresses); verify the --xpath selection returned the time-profile table rows before parsing"
+
+[[diag]]
+code = "HBR-1629"
+name = "speedscope_profile_invalid"
+crate = "hbr-device"
+message = "the speedscope profile does not validate: {detail}"
+remediation = "the profile must satisfy the speedscope file-format schema (the $schema marker, the shared frame pool every sample index points into, samples and weights of equal length, an end-value window not below the start); fix the converter, not the output"
+# Note (HM-96 slice a): the hot-reload gate continues hbr-device's
+# "HBR-16xx" block inside its own bounds (HBR-1601..HBR-1699; the next
+# codes continue after HM-95's HBR-1629). Append-only: nothing
+# renumbered or reused.
+[[diag]]
+code = "HBR-1630"
+name = "hot_reload_device_refused"
+crate = "hbr-device"
+message = "hot reload is refused for device destinations: {detail}"
+remediation = "the prototype lane is simulator and macOS only (the spike's scope — the injected agent and the socket transport do not reach a physical device); run the same flow against a simulator destination, or rebuild without the debug-dylib layout for the device"
+
+[[diag]]
+code = "HBR-1631"
+name = "hot_reload_release_refused"
+crate = "hbr-device"
+message = "hot reload is refused for release configurations: {detail}"
+remediation = "the debug-dylib layout is the debug builds' shape (the setting defaults YES for unoptimized bundled targets — the optimized products stay one binary); reload in the Debug configuration or rename the configuration so it does not carry release semantics"
 
 # Note (HM-91): the milestone front matter allocates hbr-test the
 # "HBR-17xx" block — the numerically free 1701..1799 range follows
