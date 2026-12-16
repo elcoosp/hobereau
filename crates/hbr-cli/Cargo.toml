@@ -36,6 +36,9 @@ hbr-import = { path = "../hbr-import" }
 hbr-graph = { path = "../hbr-graph" }
 hbr-link = { path = "../hbr-link" }
 hbr-model = { path = "../hbr-model" }
+# The HM-101 `sdk import` verb rides the real importer (hbr-sdk's xar +
+# pbzx + cpio pipeline, ADR-0031); the CLI is the user-facing seam.
+hbr-sdk = { path = "../hbr-sdk" }
 hbr-swiftpm = { path = "../hbr-swiftpm" }
 hbr-toolchain = { path = "../hbr-toolchain" }
 # The HM-31 artifact differ reads Mach-O symbol tables through the
@@ -48,6 +51,9 @@ tokio = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
+# The HM-101 `sdk import` CLI test drives the real importer over a
+# fixture xip (hbr-fixtures::xip) under a temp cache root.
+tempfile = "3"
 
 [[bin]]
 name = "hobereau"
