@@ -53,6 +53,9 @@ hbr-resources = { path = "../hbr-resources" }
 hbr-sdk = { path = "../hbr-sdk" }
 hbr-sign = { path = "../hbr-sign" }
 hbr-swiftpm = { path = "../hbr-swiftpm" }
+# The HM-103 cache prefetch rides hbr-remote's real `BlobBackend` trait
+# (the negotiated digest function + the DigestMap) and hbr-cas's store.
+hbr-remote = { path = "../hbr-remote" }
 hbr-toolchain = { path = "../hbr-toolchain" }
 # The HM-31 artifact differ reads Mach-O symbol tables through the
 # approved read-only `object` crate (A.5 approved list; the raw header
