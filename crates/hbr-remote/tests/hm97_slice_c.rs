@@ -60,6 +60,7 @@ fn c_action_cache_verbs_round_trip_over_grpc() {
         working_directory: "src".to_owned(),
         output_paths: vec!["main.o".to_owned()],
         input_tree_hex: "ab".repeat(32),
+        ..Default::default()
     };
     let action_digest = spec.action_digest(DigestFunction::Blake3);
 
@@ -137,6 +138,7 @@ fn c_retries_recover_from_unavailable() {
         working_directory: String::new(),
         output_paths: Vec::new(),
         input_tree_hex: "11".repeat(32),
+        ..Default::default()
     };
     let action_digest = spec.action_digest(DigestFunction::Blake3);
     server.unavailable_next(2);
@@ -173,6 +175,7 @@ fn c_timeouts_cap_a_stalled_peer() {
         working_directory: String::new(),
         output_paths: Vec::new(),
         input_tree_hex: "22".repeat(32),
+        ..Default::default()
     };
     let action_digest = spec.action_digest(DigestFunction::Blake3);
     server.stall_next(2, Duration::from_millis(500));
