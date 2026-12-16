@@ -1,3 +1,90 @@
+# STATUS.md — hobereau handoff (session of 2026-12-15, eightieth session)
+
+> Session eighty summary: **one XL row shipped whole plus one L slice —
+> HM-99 (`hbr-remote III: remote execution`, `todo` → `done`) in three
+> slices:
+> a (the Execution lane: the Merkle input-root builder `src/merkle.rs::
+> MerkleTree`, the missing-blobs-only input upload
+> `src/grpc.rs::GrpcCasBackend::upload_missing` riding the real
+> `FindMissingBlobs` consult — A4, the hand-written tonic `Execution`
+> client `src/exec.rs::RemoteExecutor` over real HTTP/2 with the
+> Execute/WaitExecution operation stream, and the fake executor in the
+> reference server), b (the ToolDriver decorator `src/runner.rs::
+> RemoteRunner`: the remotable-action policy, the ActionSpec lowering
+> extended with the input-root size, the sorted fingerprint platform
+> properties and the action timeout — A1's equivalence and A2's
+> worker-selection pins over the fake executor's advertised pool), c
+> (the A3 fallback: the armed failure/timeout takeover with ONE journaled
+> `HBR-1914` reason, the unarmed typed `HBR-1913` refusal, and the
+> `fixtures/remote/exec/` wire witnesses). All gates green pre-handoff
+> (G0–G7 exit 0).**
+>
+> The lane is REAL end to end: the decorator implements the hbr-exec
+> seam (`crates/hbr-exec/src/driver.rs:27 ToolDriver`), the client is
+> hand-written tonic over a real channel (the shared Capabilities
+> negotiation `grpc.rs::negotiate`), the upload consults
+> `FindMissingBlobs` and puts ONLY the missing subset in one batch — a
+> repeat upload issues no `BatchUpdateBlobs` at all (the pin's
+> call-recording assertion reads the reference server's request
+> journal) — and the worker selection records the executing worker
+> (`executed_by`): a mismatching fingerprint completes with the
+> `FAILED_PRECONDITION` status the client types as `HBR-1915` and
+> nothing executes. The A1 equivalence runs the local half through the
+> REAL spawn seam (`RealDriver` on `/bin/sh`) and the remote half
+> through the wire; the durations stay out of the comparison
+> (wall-clock is reporting, never identity — C.3). The A3 timeout half
+> stalls the executor past the client's 200 ms deadline (the gate
+> counts the upload's two CAS calls first) and takes over locally with
+> the journaled reason.
+>
+> Environment: toolchain 1.99.1 and `ship` installed in-session (the
+> sandbox recycled since 79). No Phase-0 flips: the frontier grep
+> matches session 79's handoff exactly (HM-74 + HM-99..129 todo; the
+> ten recorded T3 partials stay as recorded — their open pins are macOS
+> hardware lanes per their own Progress logs). Deps re-verified in code:
+> HM-98 (`grpc.rs GrpcCasBackend`, `facade.rs RemoteCache`,
+> `trust.rs` namespaces), HM-07 (`driver.rs:27 ToolDriver`,
+> `request.rs ToolRequest`, `response.rs ToolResponse`). Spot-checks:
+> HM-16 (`fingerprint.rs:20 Fingerprints`), HM-63 (`pack.rs PackStore`).
+> Registry 1913–1915 and 2005 appended (codegen 442). hbr-remote gains
+> the hbr-exec and hbr-toolchain edges (the A.5 comment anticipated the
+> exec edge) and hbr-casproxy the hbr-remote edge (the shared generated
+> vocabulary A1 names); the PR Drift section carries the justifications.
+> Spot-checked deps of HM-100: HM-97 (the client suite drives the
+> server), HM-63 (`pack.rs PackStore` under the store).
+>
+> Gates: the full `cargo xtask gates` (G0–G7) exited **"all gates
+> green"** on the final tree; the allow-grep is empty; no lint
+> suppressions were added. Environment notes: `CARGO_PROFILE_DEV_
+> DEBUG=0 CARGO_INCREMENTAL=0` keeps the build inside the sandbox's
+> 10 GB (the session-79 flake cause); the clone was FULL (no
+> `--depth`), so the corpus manifest-provenance pin reads the
+> `examples/hello-macos` history. Not-run: a real REAPI execution
+> server (T3, CI-owned; real macOS workers are HM-129), the mTLS lane
+> (the recorded identity config), and the CLI verbs (the hbr-cli
+> milestone; the public API is their seam).
+>
+> Explicitly left undone (next rows): **HM-100 slices b/c** (A2's LRU
+> quota + pinned-recent protection, A3's tokens, A4's metrics golden
+> scrape, the HTTP lane, the Dockerfile/systemd/launchd packaging — the
+> session budget closed after slice a's gates), then HM-101+. HM-74
+> stays blocked-external on its `assetutil` spike.
+>
+> ## Where the next session should start
+>
+> 1. Read `milestones/HM-100.md` fully (its Progress log names the open
+>    pins); the server core is landed (`crates/hbr-casproxy/src/reapi.rs
+>    ::ReapiCasServer`, the real store backing, the ActionCache table
+>    under `<root>/reapi-action-results/` — the A2 pinnable table); TDD
+>    slice b (A2) red-first.
+> 2. Mind the two environment notes above (disk + full-history clone)
+>    before the pre-handoff gates.
+> 3. Gates before handoff: the full `cargo xtask gates`; the
+>    allow/expect grep; `cargo run -p hbr-remote --example
+>    remote_exec_fake` once. Leave the tree dirty; refresh `ship.toml`
+>    (`base_commit` = `git rev-parse HEAD`), `.github/pr-body.md`, and
+>    prepend this file's block.
+
 # STATUS.md — hobereau handoff (session of 2026-12-15, seventy-ninth session)
 
 > Session seventy-nine summary: **one full L row shipped whole — HM-98
