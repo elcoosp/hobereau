@@ -1,6 +1,6 @@
 //! The `hbr-cli` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0901`…`HBR-0911`, the append-only registry 09xx block, HM-30,
-//! HM-31 and HM-54). Diagnostics raised by the workspace crates ride
+//! (`HBR-0901`…`HBR-0915`, the append-only registry 09xx block, HM-30,
+//! HM-31, HM-54 and HM-102). Diagnostics raised by the workspace crates ride
 //! through unchanged in [`CliError::Failure`] — the registry code is
 //! theirs. `HBR-0903` (verify mirror) was registered by the pre-HM-30
 //! surface and is consumed again by the HM-31 verify command — codes are
@@ -9,7 +9,7 @@
 use hbr_diag::{Code, Diagnostic};
 
 /// The 1-based diagnostic codes for this crate, per the append-only registry.
-mod codes {
+pub(crate) mod codes {
     /// `HBR-0901`: the `hobereau.toml` manifest is missing or invalid.
     pub const MANIFEST_INVALID: u16 = 901;
     /// `HBR-0902`: the build orchestration failed (package lowering,
@@ -34,6 +34,19 @@ mod codes {
     pub const INIT_REFUSES_OVERWRITE: u16 = 910;
     /// `HBR-0911`: the profile command cannot read or profile a journal.
     pub const PROFILE_JOURNAL_INVALID: u16 = 911;
+    /// `HBR-0912`: a resource compiles only through a macOS-only tool on
+    /// a Linux host (HM-102 A3); the message names the remote-execution
+    /// or native-engine option.
+    pub const SHIP_RESOURCE_UNSUPPORTED: u16 = 912;
+    /// `HBR-0913`: the Linux ship path invoked a macOS-only process
+    /// (HM-102 A2); the zero-macOS-process ledger refuses it.
+    pub const SHIP_MACOS_PROCESS: u16 = 913;
+    /// `HBR-0914`: the app does not carry exactly one Swift source for
+    /// the Linux ship path's cross-compile (HM-102 A2).
+    pub const SHIP_SOURCE_INVALID: u16 = 914;
+    /// `HBR-0915`: the preflight found an error-severity finding, so the
+    /// IPA is not validated (HM-102 A2).
+    pub const SHIP_PREFLIGHT_FAILED: u16 = 915;
 }
 
 /// Errors raised by the `hobereau` CLI while wiring the workspace crates.
@@ -119,6 +132,55 @@ pub enum CliError {
         path: String,
         /// What is wrong (the underlying read or analysis error).
         detail: String,
+    },
+    /// A resource the app ships compiles only through a macOS-only tool,
+    /// so the Linux ship path refuses it (HM-102 A3): the message names
+    /// the resource, its tool and the option (remote execution, or the
+    /// native engine where one is tracked).
+    #[error(
+        "resource {path} ({kind}) compiles only through {tool}, which does not run on a Linux host: {options}"
+    )]
+    ShipResourceUnsupported {
+        /// The repo-relative resource root.
+        path: String,
+        /// The resource kind (`asset catalog`).
+        kind: String,
+        /// The macOS-only tool the kind delegates to (`actool`).
+        tool: String,
+        /// The option the diagnostic names.
+        options: String,
+    },
+    /// The Linux ship path was asked to spawn a macOS-only process
+    /// (HM-102 A2): the run's ledger refuses it — a ship that reaches the
+    /// IPA has spawned none, by construction.
+    #[error(
+        "the Linux ship path invoked {tool}, a macOS-only process; the zero-macOS-process contract refuses it"
+    )]
+    ShipMacOsProcess {
+        /// The macOS-only tool the seam was asked to spawn.
+        tool: String,
+    },
+    /// The app does not carry exactly one Swift source for the
+    /// cross-compile lane (HM-102 A2, `HBR-0914`).
+    #[error("the Linux ship path compiles exactly one Swift source; the app {app} carries {count}")]
+    ShipSourceInvalid {
+        /// The app's source directory under the repo root.
+        app: String,
+        /// How many Swift sources it carries.
+        count: usize,
+    },
+    /// The preflight reported an error-severity finding, so the IPA is
+    /// not validated (HM-102 A2, `HBR-0915`).
+    #[error(
+        "the preflight over {ipa} reported {count} error-severity findings; the IPA is not validated: {evidence}"
+    )]
+    ShipPreflightFailed {
+        /// The IPA path the preflight walked.
+        ipa: String,
+        /// How many error-severity findings it reported.
+        count: usize,
+        /// The findings' rule and evidence lines.
+        evidence: String,
     },
     /// A workspace crate reported a [`Diagnostic`] (its own registered
     /// code rides through): the command failed, exit code 1.
@@ -219,6 +281,59 @@ impl CliError {
                  JournalReader::read_all parses); the profile command answers any journal path",
                 path.clone(),
             ),
+            CliError::ShipResourceUnsupported {
+                path,
+                kind,
+                tool,
+                options,
+            } => plain(
+                codes::SHIP_RESOURCE_UNSUPPORTED,
+                format!(
+                    "resource {path} ({kind}) compiles only through {tool}, which does not run on a \
+                     Linux host: {options}"
+                ),
+                "route the compile through remote execution on a macOS worker (the hbr-remote \
+                 RemoteRunner decorates the tool seam, HM-99) or drop the resource; an asset \
+                 catalog can also wait for the native .car engine (HM-74, pending its go/no-go \
+                 ADR) — `hobereau doctor --host linux` lists every unsupported resource",
+                path.clone(),
+            ),
+            CliError::ShipMacOsProcess { tool } => plain(
+                codes::SHIP_MACOS_PROCESS,
+                format!(
+                    "the Linux ship path invoked {tool}, a macOS-only process; the \
+                     zero-macOS-process contract refuses it"
+                ),
+                "the ship path never spawns macOS tools: the re-seal (hbr-sign) and the archive \
+                 (hbr-dist) run in process; route a closed resource tool through remote \
+                 execution on a macOS worker (HM-99) and report the invocation if the path \
+                 itself issued it",
+                tool.clone(),
+            ),
+            CliError::ShipSourceInvalid { app, count } => plain(
+                codes::SHIP_SOURCE_INVALID,
+                format!(
+                    "the Linux ship path compiles exactly one Swift source; the app {app} carries {count}"
+                ),
+                "give the app exactly one Swift entry source (the hbr-sdk cross-compile lane \
+                 compiles one file, HM-101); an app with several sources waits for that lane \
+                 to grow a module compile",
+                app.clone(),
+            ),
+            CliError::ShipPreflightFailed {
+                ipa,
+                count,
+                evidence,
+            } => plain(
+                codes::SHIP_PREFLIGHT_FAILED,
+                format!(
+                    "the preflight over {ipa} reported {count} error-severity findings; the IPA \
+                     is not validated: {evidence}"
+                ),
+                "fix every error-severity finding the preflight report names (HM-84's rules \
+                 carry each remediation) and ship again; the store refuses the artifact otherwise",
+                evidence.clone(),
+            ),
         }
     }
 
@@ -248,7 +363,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(CliError, &str); 9] = [
+        let cases: [(CliError, &str); 13] = [
             (
                 CliError::ManifestInvalid {
                     detail: "no [project]".to_owned(),
@@ -303,10 +418,50 @@ mod tests {
                 },
                 "HBR-0909",
             ),
+            (
+                CliError::ShipResourceUnsupported {
+                    path: "App/Base.lproj/Main.storyboard".to_owned(),
+                    kind: "storyboard".to_owned(),
+                    tool: "ibtool".to_owned(),
+                    options: "remote execution".to_owned(),
+                },
+                "HBR-0912",
+            ),
+            (
+                CliError::ShipMacOsProcess {
+                    tool: "codesign".to_owned(),
+                },
+                "HBR-0913",
+            ),
+            (
+                CliError::ShipSourceInvalid {
+                    app: "HelloShip".to_owned(),
+                    count: 0,
+                },
+                "HBR-0914",
+            ),
+            (
+                CliError::ShipPreflightFailed {
+                    ipa: "HelloShip.ipa".to_owned(),
+                    count: 1,
+                    evidence: "minimum-os-version: below the floor".to_owned(),
+                },
+                "HBR-0915",
+            ),
         ];
         for (error, code) in cases {
             assert_eq!(error.diagnostic().code().to_string(), code);
         }
+        let unsupported = CliError::ShipResourceUnsupported {
+            path: "App/Base.lproj/Main.storyboard".to_owned(),
+            kind: "storyboard".to_owned(),
+            tool: "ibtool".to_owned(),
+            options: "remote execution".to_owned(),
+        };
+        assert!(
+            matches!(unsupported, CliError::ShipResourceUnsupported { .. }),
+            "the ship refusal is its own variant"
+        );
         assert_eq!(
             CliError::Failure(Diagnostic::new(
                 Code::new(601),
