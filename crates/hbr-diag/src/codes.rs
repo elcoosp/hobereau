@@ -2279,6 +2279,18 @@ pub const CASPROXY_CASPROXY_DIGEST_MISMATCH: u16 = 2005;
 pub const CASPROXY_CASPROXY_DIGEST_MISMATCH_MESSAGE: &str =
     "the uploaded blob does not hash to the digest it names: {detail}";
 
+/// `HBR-2007` message template.
+pub const CASPROXY_CASPROXY_WRITE_UNAUTHENTICATED: u16 = 2007;
+/// The message template of `HBR-2007` from the registry.
+pub const CASPROXY_CASPROXY_WRITE_UNAUTHENTICATED_MESSAGE: &str =
+    "the server refused an unauthenticated write: {detail}";
+
+/// `HBR-2008` message template.
+pub const CASPROXY_CASPROXY_TOKEN_INVALID: u16 = 2008;
+/// The message template of `HBR-2008` from the registry.
+pub const CASPROXY_CASPROXY_TOKEN_INVALID_MESSAGE: &str =
+    "the server refused the presented credential: {detail}";
+
 /// `HBR-2701` message template.
 pub const BENCH_LEDGER_INVALID: u16 = 2701;
 /// The message template of `HBR-2701` from the registry.
