@@ -21,6 +21,7 @@ members = [
   "crates/hbr-trust",
   "crates/hbr-import",
   "crates/hbr-cli",
+  "crates/hbr-sdk",
   "crates/hbr-xcconfig",
   "crates/hbr-casproxy",
   "crates/hbr-bench",
@@ -180,3 +181,31 @@ prost-types = "0.14"
 # text and the served blob bytes) are built with `Full` / collected with
 # `BodyExt`. License MIT; MSRV 1.75 (below the workspace 1.90 claim).
 http-body-util = "0.1"
+# flate2 decodes the zlib stream inside the xip container: an xar table
+# of contents is zlib-compressed XML by the format's own definition
+# (HM-101 scope: "xip (xar plus pbzx) extraction in Rust" — the xar half
+# is not optional). Rust-only backend (miniz_oxide), no first-party
+# unsafe; already in the lock as a transitive dependency, so no new
+# vendor surface. License MIT OR Apache-2.0 (deny.toml approved set).
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# lzma-rs decodes the pbzx payload: Apple's XIP packaging stores the
+# payload as a sequence of independently xz-compressed chunks (the pbzx
+# half of the HM-101 scope line). Pure-Rust LZMA2/xz decoder — no C
+# toolchain, no first-party unsafe; decode-only use (hobereau never
+# emits xz). License MIT OR Apache-2.0 (deny.toml approved set).
+lzma-rs = "0.3"
+# quick-xml reads the xar table of contents: a machine-generated XML
+# document whose <file>/<data> elements carry the heap offsets the
+# importer seeks by (HM-101 scope). Pull parser — the importer reads,
+# never writes XML. Pure Rust, no first-party unsafe. License MIT OR
+# Apache-2.0 (deny.toml approved set).
+quick-xml = "0.38"
+# sha1 verifies the xar TOC integrity fields: Apple's XIP table of
+# contents stamps every payload entry with an `archived-checksum` whose
+# style is SHA-1 (the 2016-and-later XIP format; the sha256 style is
+# verified through the workspace's existing sha2). The importer refuses
+# an archive whose stored checksum does not match its bytes, so the
+# digest must be computable, not skipped. RustCrypto pure-Rust, no
+# first-party unsafe. License MIT OR Apache-2.0 (deny.toml approved
+# set).
+sha1 = { version = "0.10", default-features = false, features = ["std"] }
