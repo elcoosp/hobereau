@@ -1,0 +1,194 @@
+//! The cpio tree reader (HM-101 scope: "xip (xar plus pbzx) extraction in
+//! Rust"). Apple's XIP payload decodes (pbzx) to a newc-format cpio
+//! archive: 110-byte ASCII-hex headers, NUL-padded names, byte bodies,
+//! 4-byte alignment throughout. The reader streams entries one at a time
+//! — the SDK tree can be tens of gigabytes, so nothing is materialized
+//! whole — and refuses the first malformed entry rather than extracting a
+//! partial tree.
+
+use std::io::Read;
+
+use crate::error::SdkError;
+
+/// The newc magic (`070701`) and the CRC variant (`070702`) Apple's
+/// packagers emit.
+const NEWC_MAGICS: [&[u8]; 2] = [b"070701", b"070702"];
+/// The trailer name that ends a newc archive.
+const TRAILER: &str = "TRAILER!!!";
+/// The `S_IFMT` mode mask and the file kinds the extractor understands.
+const MODE_FORMAT_MASK: u32 = 0o170_000;
+const MODE_REGULAR: u32 = 0o100_000;
+const MODE_DIRECTORY: u32 = 0o040_000;
+const MODE_SYMLINK: u32 = 0o120_000;
+
+/// The kind of filesystem object a cpio entry describes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CpioKind {
+    /// A regular file; `CpioEntry::data` holds the bytes.
+    File,
+    /// A directory; `CpioEntry::data` is empty.
+    Directory,
+    /// A symbolic link; `CpioEntry::data` holds the target path.
+    Symlink,
+    /// Anything else (devices, fifos, sockets): recorded, never written —
+    /// an SDK tree carries none, and copying one would be a silent guess.
+    Other,
+}
+
+/// Maps a cpio mode word to the entry kind.
+#[must_use]
+pub fn kind_of(mode: u32) -> CpioKind {
+    match mode & MODE_FORMAT_MASK {
+        MODE_REGULAR => CpioKind::File,
+        MODE_DIRECTORY => CpioKind::Directory,
+        MODE_SYMLINK => CpioKind::Symlink,
+        _ => CpioKind::Other,
+    }
+}
+
+/// One cpio entry: the archive-relative path, the mode word, and the body
+/// (file bytes, symlink target, or empty for directories).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CpioEntry {
+    /// The path as stored in the archive (`./`-prefixed names are the
+    /// packager's spelling; the importer normalizes them).
+    pub path: String,
+    /// The full mode word (type bits plus permissions).
+    pub mode: u32,
+    /// The body bytes.
+    pub data: Vec<u8>,
+}
+
+impl CpioEntry {
+    /// The entry's filesystem kind.
+    #[must_use]
+    pub fn kind(&self) -> CpioKind {
+        kind_of(self.mode)
+    }
+}
+
+/// A streaming newc-cpio reader over the decoded pbzx payload.
+pub struct CpioReader<R: Read> {
+    /// The underlying stream (the pbzx decoder's output file).
+    inner: R,
+    /// Bytes consumed from the archive start — the alignment counter.
+    position: u64,
+}
+
+impl<R: Read> CpioReader<R> {
+    /// Wraps the payload stream; the archive is assumed to start at
+    /// position zero (the pbzx decode output is exactly the cpio file).
+    #[must_use]
+    pub fn new(inner: R) -> Self {
+        Self { inner, position: 0 }
+    }
+
+    /// Reads bytes and advances the position counter.
+    fn read(&mut self, buf: &mut [u8]) -> Result<(), SdkError> {
+        self.inner
+            .read_exact(buf)
+            .map_err(|error| SdkError::CpioMalformed {
+                detail: format!("the archive ends early at byte {}: {error}", self.position),
+            })?;
+        self.position += buf.len() as u64;
+        Ok(())
+    }
+
+    /// Reads one byte, or `None` on a clean end-of-stream (a trailer plus
+    /// padding ends every well-formed archive).
+    fn read_byte(&mut self) -> Result<Option<u8>, SdkError> {
+        let mut byte = [0u8; 1];
+        match self.inner.read(&mut byte) {
+            Ok(0) => Ok(None),
+            Ok(_) => {
+                self.position += 1;
+                Ok(Some(byte[0]))
+            }
+            Err(error) => Err(SdkError::CpioMalformed {
+                detail: format!(
+                    "the archive is unreadable at byte {}: {error}",
+                    self.position
+                ),
+            }),
+        }
+    }
+
+    /// Skips forward until the position lands on a 4-byte boundary.
+    fn align(&mut self) -> Result<(), SdkError> {
+        while !self.position.is_multiple_of(4) {
+            self.read_byte()?.ok_or_else(|| SdkError::CpioMalformed {
+                detail: "the archive ends mid-padding".to_owned(),
+            })?;
+        }
+        Ok(())
+    }
+
+    /// The next entry, or `None` after the trailer (or at a clean
+    /// end-of-stream).
+    ///
+    /// # Errors
+    ///
+    /// [`SdkError::CpioMalformed`] for a bad magic, a non-hex header
+    /// field, a truncated header/name/body, or a missing trailer where
+    /// trailing bytes exist.
+    pub fn next_entry(&mut self) -> Result<Option<CpioEntry>, SdkError> {
+        // A clean EOF between the trailer's padding and the end is legal;
+        // a partial header is not.
+        let Some(first) = self.read_byte()? else {
+            return Ok(None);
+        };
+        let mut header = [0u8; 110];
+        header[0] = first;
+        self.read(&mut header[1..])?;
+        if !NEWC_MAGICS.contains(&&header[0..6]) {
+            return Err(SdkError::CpioMalformed {
+                detail: format!(
+                    "the header magic is {:?}, not a newc cpio magic",
+                    String::from_utf8_lossy(&header[0..6])
+                ),
+            });
+        }
+        let text =
+            std::str::from_utf8(&header[6..110]).map_err(|error| SdkError::CpioMalformed {
+                detail: format!("the header fields are not ASCII hex: {error}"),
+            })?;
+        let mut fields = [0u32; 13];
+        for (index, field) in fields.iter_mut().enumerate() {
+            let digits = &text[index * 8..(index + 1) * 8];
+            *field = u32::from_str_radix(digits, 16).map_err(|error| SdkError::CpioMalformed {
+                detail: format!("the header field {index} is not hex: {error}"),
+            })?;
+        }
+        let mode = fields[1];
+        let file_size = fields[6];
+        let name_size = fields[11];
+        if name_size == 0 {
+            return Err(SdkError::CpioMalformed {
+                detail: "the header names a zero-length name".to_owned(),
+            });
+        }
+        let mut name = vec![0u8; name_size as usize];
+        self.read(&mut name)?;
+        let name = name
+            .strip_suffix(&[0u8])
+            .ok_or_else(|| SdkError::CpioMalformed {
+                detail: "the entry name is not NUL-terminated".to_owned(),
+            })?;
+        let name = std::str::from_utf8(name).map_err(|error| SdkError::CpioMalformed {
+            detail: format!("the entry name is not UTF-8: {error}"),
+        })?;
+        if name == TRAILER {
+            self.align()?;
+            return Ok(None);
+        }
+        self.align()?;
+        let mut data = vec![0u8; file_size as usize];
+        self.read(&mut data)?;
+        self.align()?;
+        Ok(Some(CpioEntry {
+            path: name.to_owned(),
+            mode,
+            data,
+        }))
+    }
+}
