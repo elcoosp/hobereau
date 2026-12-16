@@ -79,6 +79,20 @@
 //! The recorded-fixture mock server ([`AscUploadReplayServer`]) replays
 //! both transport seams at the T2 lane, with the injected chunk failure
 //! the resumability pin exercises.
+//!
+//! HM-102 slice c adds the cross-host identity gate
+//! ([`pre_signature_digest`], [`compare_identity`], [`require_identity`]):
+//! the BLAKE3 hex over the Mach-O with its embedded signature stripped
+//! through the real `hbr_sign::strip_signature` seam, and the comparison
+//! the T4 lane runs between the Linux ship's digest and the macOS
+//! host's reference (a differing digest refuses typed, `HBR-1530`).
+//!
+//! HM-102 slice c adds the cross-host identity gate
+//! ([`pre_signature_digest`], [`compare_identity`], [`require_identity`]):
+//! the BLAKE3 hex over the Mach-O with its embedded signature stripped
+//! through the real `hbr_sign::strip_signature` seam, and the comparison
+//! the T4 lane runs between the Linux ship's digest and the macOS
+//! host's reference (a differing digest refuses typed, `HBR-1530`).
 
 pub mod archive;
 pub mod auth;
@@ -90,6 +104,7 @@ pub mod dmg;
 pub mod error;
 pub mod export;
 pub mod export_options;
+pub mod identity;
 pub mod ipa;
 pub mod macho;
 pub mod notary;
@@ -123,6 +138,10 @@ pub use dmg::{
 pub use error::{DistError, DistResult};
 pub use export::{ExportPlan, ExportRequest, ProfileClass, plan_export, profile_class};
 pub use export_options::{ExportMethod, ExportOptions, parse_export_options};
+pub use identity::{
+    IdentityComparison, compare_identity, pre_signature_digest, pre_signature_digest_of_file,
+    require_identity,
+};
 pub use ipa::{IpaLayout, ipa_crc32, read_ipa, write_ipa};
 pub use macho::{MachOSlice, is_simulator_platform, slices};
 pub use notary::{
