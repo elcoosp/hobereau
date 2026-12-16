@@ -15,11 +15,29 @@ workspace = true
 hbr-cas = { path = "../hbr-cas" }
 hbr-diag = { path = "../hbr-diag" }
 hbr-fs = { path = "../hbr-fs" }
+# hbr-remote joins with HM-100: the reference server speaks the SAME
+# generated REAPI wire vocabulary the client generates (the shared
+# contract A1 names) — the types are hbr-remote's public `reapi` module,
+# never a copy.
+hbr-remote = { path = "../hbr-remote" }
+# tonic/tonic-prost/prost/prost-types: the real tonic server (the
+# hand-written glue pattern of hbr-remote's reference server; the same
+# workspace-justified versions).
+tonic = { workspace = true }
+tonic-prost = { workspace = true }
+prost = { workspace = true }
+prost-types = { workspace = true }
+# zstd: the REAPI compressed-blobs grammar (D5-approved).
+zstd = { workspace = true }
+# tokio: the real tonic server's runtime (net for the listener, time for
+# the handler plumbing, io-util for the framed bodies).
+tokio = { workspace = true, features = ["net", "time", "io-util"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 hbr-fixtures = { path = "../hbr-fixtures" }
+hbr-events = { path = "../hbr-events" }
 tempfile = "3"
 
 [features]
