@@ -1,0 +1,25 @@
+version: 2.1
+
+jobs:
+  hobereau:
+    docker:
+      - image: cimg/rust:1.90
+    steps:
+      - checkout
+      - run:
+          name: Install hobereau
+          command: curl -fsSL https://raw.githubusercontent.com/elcoosp/hobereau/main/install.sh | sh
+      - run:
+          name: Plan
+          command: hobereau plan --json > hobereau-plan.json
+      - run:
+          name: Prefetch the action cache
+          command: hobereau cache prefetch --plan hobereau-plan.json
+      - run:
+          name: Build
+          command: hobereau --ci build
+
+workflows:
+  hobereau:
+    jobs:
+      - hobereau
