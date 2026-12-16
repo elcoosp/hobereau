@@ -1,0 +1,8 @@
+steps:
+  - label: hobereau build
+    key: hobereau-build
+    command:
+      - curl -fsSL https://raw.githubusercontent.com/elcoosp/hobereau/main/install.sh | sh
+      - hobereau plan --json > hobereau-plan.json
+      - hobereau cache prefetch --plan hobereau-plan.json
+      - hobereau --ci build
