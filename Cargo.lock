@@ -935,11 +935,19 @@ version = "0.1.0"
 dependencies = [
  "hbr-cas",
  "hbr-diag",
+ "hbr-events",
  "hbr-fixtures",
  "hbr-fs",
+ "hbr-remote",
+ "prost",
+ "prost-types",
  "serde_json",
  "tempfile",
  "thiserror",
+ "tokio",
+ "tonic",
+ "tonic-prost",
+ "zstd",
 ]
 
 [[package]]
@@ -1217,7 +1225,9 @@ dependencies = [
  "hbr-cas",
  "hbr-diag",
  "hbr-events",
+ "hbr-exec",
  "hbr-model",
+ "hbr-toolchain",
  "prost",
  "prost-types",
  "serde",
