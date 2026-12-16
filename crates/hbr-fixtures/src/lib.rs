@@ -24,6 +24,7 @@ mod plist;
 pub mod strategies;
 pub mod toolchain;
 mod trees;
+pub mod xip;
 
 pub use driver::{FakeDriver, ScriptStep};
 pub use error::{FixturesError, FixturesResult};
@@ -38,3 +39,7 @@ pub use plist::PlistValue;
 pub use strategies::{strategy_argv, strategy_settings, strategy_token};
 pub use toolchain::{FakeToolchain, fake_sdk, fake_toolchain};
 pub use trees::{FixtureTree, info_plist};
+pub use xip::{
+    XipEntry, cpio as xip_cpio, iphoneos_sdk_tree, pbzx as xip_pbzx, write_sdk_xip,
+    xip as xip_archive,
+};
