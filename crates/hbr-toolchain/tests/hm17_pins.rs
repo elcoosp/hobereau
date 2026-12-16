@@ -161,6 +161,7 @@ fn a1_doctor_emits_per_check_verdicts_and_a_missing_sdk_fails_without_panicking(
             "peregrine",
             "metal",
             "secrets",
+            "linux_sdk",
         ],
         "the HM-17 check list (plus HM-76's `metal` and HM-79's `secrets`), in fixed order"
     );
