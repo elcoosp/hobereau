@@ -25,6 +25,16 @@ hbr-events = { path = "../hbr-events" }
 # gains the edge; recorded in the PR Drift section (the milestone names
 # the secrets layer, the table row predates it).
 hbr-model = { path = "../hbr-model" }
+# hbr-exec joins with HM-99: the scope routes the remote lane through a
+# "RemoteRunner as a ToolDriver decorator so every crate benefits" — the
+# decorator implements the hbr-exec seam (the sync ToolDriver trait) and
+# lowers its ToolRequest/ToolResponse vocabulary onto the wire. The A.5
+# table anticipated the edge (see the comment above).
+hbr-exec = { path = "../hbr-exec" }
+# hbr-toolchain joins with HM-99 A2: the platform properties ride the
+# toolchain and SDK fingerprints — the REAL `Fingerprints` type the
+# toolchain lane probes, never a mirror.
+hbr-toolchain = { path = "../hbr-toolchain" }
 # blake3 is the workspace hash (ARCHITECTURE.md §3); HM-98's poisoning
 # defense uses its KEYED mode (`blake3::Hasher::new_keyed`) as the writer
 # signature primitive over the canonical action-result bytes.
@@ -69,3 +79,6 @@ name = "remote_cache_mock"
 
 [[example]]
 name = "remote_policy"
+
+[[example]]
+name = "remote_exec_fake"
