@@ -5,8 +5,9 @@
 //! unknown protocol versions with a typed diagnostic").
 
 use hbr_diag::codes::{
-    CASPROXY_CASPROXY_FRAME_MALFORMED, CASPROXY_CASPROXY_QUOTA_EXCEEDED,
-    CASPROXY_CASPROXY_STORE_FAILED, CASPROXY_CASPROXY_VERSION_UNKNOWN,
+    CASPROXY_CASPROXY_DIGEST_MISMATCH, CASPROXY_CASPROXY_FRAME_MALFORMED,
+    CASPROXY_CASPROXY_QUOTA_EXCEEDED, CASPROXY_CASPROXY_STORE_FAILED,
+    CASPROXY_CASPROXY_VERSION_UNKNOWN,
 };
 use hbr_diag::{Code, Diagnostic};
 
@@ -56,6 +57,24 @@ pub enum CasproxyError {
         /// The projected store size after admitting the put, in bytes.
         projected_bytes: u64,
     },
+    /// An uploaded blob does not hash to the digest it names (`HBR-2005`,
+    /// HM-100: the REAPI server enforces the content identity the cache
+    /// contract rests on). The blob is refused and never enters the
+    /// content store.
+    #[error("the uploaded blob does not hash to the digest it names: {detail}")]
+    DigestMismatch {
+        /// Which digest refused which body shape.
+        detail: String,
+    },
+}
+
+impl CasproxyError {
+    /// The registry code of the content-identity refusal (`HBR-2005`) —
+    /// the conformance suite asserts the typed surface, not the string.
+    #[must_use]
+    pub fn identity_code() -> u16 {
+        CASPROXY_CASPROXY_DIGEST_MISMATCH
+    }
 }
 
 /// A convenience alias.
@@ -108,6 +127,13 @@ impl CasproxyError {
             .with_context("origin", "hbr-casproxy")
             .with_context("max_bytes", max_bytes.to_string())
             .with_context("projected_bytes", projected_bytes.to_string()),
+            Self::DigestMismatch { detail } => Diagnostic::new(
+                Code::new(CASPROXY_CASPROXY_DIGEST_MISMATCH),
+                format!("the uploaded blob does not hash to the digest it names: {detail}"),
+                "the blob was refused and never entered the content store; re-upload                  the blob under the digest its own bytes hash to, and check the                  uploading client's digest function configuration",
+            )
+            .with_context("origin", "hbr-casproxy")
+            .with_context("detail", detail.as_str()),
         }
     }
 }
