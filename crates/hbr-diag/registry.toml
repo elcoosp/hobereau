@@ -1621,6 +1621,44 @@ crate = "hbr-cli"
 message = "the profile command cannot read the journal at {path}: {detail}"
 remediation = "pass the NDJSON journal a build wrote under .hobereau/journal (or any file JournalReader::read_all parses); the profile command answers any journal path"
 
+# HM-102 slice a (the Linux ship limits registry, A3): a resource whose
+# compile needs a macOS-only tool refuses the Linux ship path typed,
+# naming the remote-execution or native-engine option. Append-only:
+# nothing renumbered or reused.
+[[diag]]
+code = "HBR-0912"
+name = "ship_resource_unsupported"
+crate = "hbr-cli"
+message = "the resource {path} ({kind}) compiles only through {tool}, which does not run on a Linux host: {options}"
+remediation = "route the compile through remote execution on a macOS worker (the hbr-remote RemoteRunner decorates the tool seam, HM-99) or drop the resource; an asset catalog can also wait for the native .car engine (HM-74, pending its go/no-go ADR) — `hobereau doctor --host linux` lists every unsupported resource"
+
+# HM-102 slice b (the composed Linux ship pipeline, A2): the three typed
+# refusals of a run that stops short of a validated, signed IPA. The
+# zero-macOS-process ledger refuses any macOS-only tool the seam is
+# asked to spawn; the cross-compile lane compiles exactly one source;
+# an error-severity preflight finding means the store refuses the
+# artifact. Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-0913"
+name = "ship_macos_process"
+crate = "hbr-cli"
+message = "the Linux ship path invoked {tool}, a macOS-only process; the zero-macOS-process contract refuses it"
+remediation = "the ship path never spawns macOS tools: the re-seal (hbr-sign) and the archive (hbr-dist) run in process; route a closed resource tool through remote execution on a macOS worker (HM-99) and report the invocation if the path itself issued it"
+
+[[diag]]
+code = "HBR-0914"
+name = "ship_source_invalid"
+crate = "hbr-cli"
+message = "the Linux ship path compiles exactly one Swift source; the app {app} carries {count}"
+remediation = "give the app exactly one Swift entry source (the hbr-sdk cross-compile lane compiles one file, HM-101); an app with several sources waits for that lane to grow a module compile"
+
+[[diag]]
+code = "HBR-0915"
+name = "ship_preflight_failed"
+crate = "hbr-cli"
+message = "the preflight over {ipa} reported {count} error-severity findings; the IPA is not validated: {evidence}"
+remediation = "fix every error-severity finding the preflight report names (HM-84's rules carry each remediation) and ship again; the store refuses the artifact otherwise"
+
 [[diag]]
 code = "HBR-1001"
 name = "front_matter_invalid"
@@ -2400,6 +2438,26 @@ name = "asc_transporter_failed"
 crate = "hbr-dist"
 message = "the iTMSTransporter tool failed (exit {exit}): {detail}"
 remediation = "read the tool's own diagnostics in the detail (the delegation prints the tool's log), fix what the transporter reports and upload again"
+
+# HM-102 slice c (hbr-dist): the cross-host identity gate. A
+# pre-signature digest whose input does not read refuses typed
+# (HBR-1529) and a Linux digest that differs from the macOS
+# reference refuses the ship typed with both digests in the message
+# (HBR-1530 — the A1 comparison job). Append-only: nothing
+# renumbered or reused.
+[[diag]]
+code = "HBR-1529"
+name = "identity_source_unreadable"
+crate = "hbr-dist"
+message = "the pre-signature digest's input does not read: {detail}"
+remediation = "the digest reads the executable as a Mach-O and strips its embedded signature; point it at a complete executable image the linker produced, not a truncated or partially copied file"
+
+[[diag]]
+code = "HBR-1530"
+name = "ship_identity_mismatch"
+crate = "hbr-dist"
+message = "the Linux pre-signature digest {linux} differs from the macOS reference {macos}"
+remediation = "both hosts must build the same source with the same Swift version and SDK (the ADR-0031 matrix); a differing digest means the toolchains, the linkers or the inputs differ — compare the two build reports, align the versions, and ship the macOS reference build until they agree"
 
 # Note (HM-88): the milestone front matter allocates hbr-device the
 # "HBR-16xx" block — the numerically free 1601..1699 range follows
