@@ -49,12 +49,15 @@ pub struct Cli {
     /// The worktree root (A.11 global flags).
     #[arg(long, global = true, value_name = "PATH")]
     repo: Option<PathBuf>,
-    /// One final JSON object per command on stdout (A.11).
+    /// The output-mode flags (one flattened group: the pedantic bool
+    /// budget counts them once as one concern, the surface is unchanged).
+    #[command(flatten)]
+    flags: OutputFlags,
+    /// CI mode (HM-103): no interactive output, workflow-command
+    /// annotations, a Markdown step summary when `GITHUB_STEP_SUMMARY`
+    /// is set; deterministic bytes, never ANSI-painted.
     #[arg(long, global = true)]
-    json: bool,
-    /// Emit the plan instead of building (`build --dry-run`).
-    #[arg(long, global = true)]
-    dry_run: bool,
+    ci: bool,
     /// Bounded scheduler concurrency; 0 means `num_cpus` (A.11).
     #[arg(long, global = true, value_name = "N")]
     jobs: Option<usize>,
@@ -64,6 +67,19 @@ pub struct Cli {
     /// Re-execute cache-hit actions and compare digests (§5.2).
     #[arg(long, global = true)]
     verify_cas: Option<bool>,
+}
+
+/// The global output-mode flags (A.11 surface): JSON, dry-run, verbose,
+/// and the HM-103 CI mode. One flattened group — the surface is exactly
+/// the A.11 flags plus `--ci`.
+#[derive(clap::Args)]
+struct OutputFlags {
+    /// One final JSON object per command on stdout (A.11).
+    #[arg(long, global = true)]
+    json: bool,
+    /// Emit the plan instead of building (`build --dry-run`).
+    #[arg(long, global = true)]
+    dry_run: bool,
     /// Print every tool invocation's deterministic record (the
     /// `RecordingDriver` log) to stderr after the command runs.
     #[arg(long, global = true)]
@@ -126,6 +142,12 @@ enum Command {
         /// The cache operation.
         #[command(subcommand)]
         command: CacheCommand,
+    },
+    /// CI integrations (HM-103): emit provider configs (`ci init`).
+    Ci {
+        /// The CI operation.
+        #[command(subcommand)]
+        command: CiCommand,
     },
     /// Rebuild in a scratch checkout at a different path and diff the
     /// output digests (R0); exits 1 when a target differs (A4).
@@ -370,8 +392,9 @@ impl SelectionArgs {
     }
 }
 
-/// The `cache` subcommands (HM-10's stats/gc/verify APIs at the CLI level).
-#[derive(Subcommand, Debug, Clone, Copy)]
+/// The `cache` subcommands (HM-10's stats/gc/verify APIs at the CLI level,
+/// HM-103's prefetch).
+#[derive(Subcommand, Debug, Clone)]
 pub enum CacheCommand {
     /// The store's blob count and byte total.
     Stats,
@@ -379,6 +402,26 @@ pub enum CacheCommand {
     Gc,
     /// Re-hash every referenced content blob; mismatches are quarantined.
     Verify,
+    /// Download the action-entry blobs for a plan's keys in parallel and
+    /// report coverage (HM-103 A4).
+    Prefetch {
+        /// The plan document (`hobereau plan --json` wrote it).
+        #[arg(long, value_name = "PATH")]
+        plan: std::path::PathBuf,
+    },
+}
+
+/// The `ci` subcommands (HM-103): the provider config emitter.
+#[derive(Subcommand, Debug, Clone, Copy)]
+pub enum CiCommand {
+    /// Write the provider's config files into the worktree (an existing
+    /// file whose bytes would change refuses typed; a re-run over the
+    /// same bytes is a no-op).
+    Init {
+        /// The CI provider.
+        #[arg(value_enum)]
+        provider: crate::ci::Provider,
+    },
 }
 
 /// Runs one argv slice against the A.11 surface and returns the exit code
@@ -441,6 +484,19 @@ pub fn run_argv_with_output(
         let _ = writeln!(err, "{}", error.diagnostic().message());
         return Ok(error.exit_code());
     }
+    // HM-103: `--ci` and `--watch` are opposed modes — the watcher is the
+    // interactive surface, CI mode is the non-interactive one. The argv
+    // refuses at usage level, never a silent override.
+    if cli.ci
+        && let Command::Build { watch: true, .. } = cli.command
+    {
+        let error = CliError::Usage {
+            detail: "--ci disables interactive output; build --watch is the interactive surface"
+                .to_owned(),
+        };
+        let _ = writeln!(err, "{}", error.diagnostic().message());
+        return Ok(error.exit_code());
+    }
     // HM-54: the onboarding commands dispatch BEFORE the pipeline stage —
     // they serve directories that carry no manifest yet (init creates one;
     // import-report analyzes a foreign project). Their human output goes
@@ -470,7 +526,7 @@ pub fn run_argv_with_output(
             host,
         } => pipeline::doctor_with_host(&pipeline, *settings_coverage, *host == Some(Host::Linux)),
         Command::Plan => pipeline::plan(&pipeline),
-        Command::Build { .. } if cli.dry_run => pipeline::plan(&pipeline),
+        Command::Build { .. } if cli.flags.dry_run => pipeline::plan(&pipeline),
         Command::Build {
             selection,
             print_commands: _,
@@ -521,6 +577,12 @@ pub fn run_argv_with_output(
         Command::Cache {
             command: CacheCommand::Verify,
         } => pipeline::cache_verify(&pipeline),
+        Command::Cache {
+            command: CacheCommand::Prefetch { plan },
+        } => crate::ci::cache_prefetch(&pipeline, plan),
+        Command::Ci {
+            command: CiCommand::Init { provider },
+        } => crate::ci::ci_init(&pipeline.root, *provider),
         Command::Verify => verify::verify(&pipeline),
         Command::Why { query } => why::why(&pipeline, query),
         Command::Graph { format } => graph::graph(&pipeline, *format),
@@ -550,10 +612,11 @@ pub fn run_argv_with_output(
             ))
         }
     };
-    // The post-command drains: the progress buffer, the `--verbose` NDJSON
-    // log and the `build --print-commands` argv lines (HM-55 slice b).
+    // The post-command drains: the progress buffer (suppressed under
+    // `--ci` — HM-103 A2 disables interactive output), the `--verbose`
+    // NDJSON log and the `build --print-commands` argv lines (HM-55 b).
     drain_outputs(&cli, &pipeline, recording.as_ref(), err);
-    Ok(finish_result(&cli, result, out, err))
+    Ok(finish_result(&cli, result, &serve_env, out, err))
 }
 
 /// The `ShowSettings` dispatch: the selection carries its oracle
@@ -575,6 +638,34 @@ fn show_settings_selected(
 fn pre_pipeline_only(detail: &str) -> CliError {
     CliError::Orchestration {
         detail: detail.to_owned(),
+    }
+}
+
+/// The command's surface name for the `--ci` step summary heading (the
+/// A.11 verb spellings, hyphenated where the surface hyphenates).
+fn command_label(command: &Command) -> &'static str {
+    match command {
+        Command::Doctor { .. } => "doctor",
+        Command::Plan => "plan",
+        Command::Build { .. } => "build",
+        Command::Clean => "clean",
+        Command::Cache { .. } => "cache",
+        Command::Ci { .. } => "ci",
+        Command::Verify => "verify",
+        Command::Why { .. } => "why",
+        Command::Graph { .. } => "graph",
+        Command::Diff { .. } => "diff",
+        Command::Explain { .. } => "explain",
+        Command::Resolve { .. } => "resolve",
+        Command::List { .. } => "list",
+        Command::ShowSettings { .. } => "show-settings",
+        Command::Init { .. } => "init",
+        Command::ImportReport { .. } => "import-report",
+        Command::Daemon { .. } => "daemon",
+        Command::Cas { .. } => "cas",
+        Command::XcodeEnv => "xcode-env",
+        Command::Profile { .. } => "profile",
+        Command::Sdk { .. } => "sdk",
     }
 }
 
@@ -627,13 +718,33 @@ fn parse_profile(value: &str, err: &mut dyn IoWrite) -> Result<hbr_compile::Prof
 fn finish_result(
     cli: &Cli,
     result: CliResult<serde_json::Value>,
+    env: &BTreeMap<String, String>,
     out: &mut dyn IoWrite,
     err: &mut dyn IoWrite,
 ) -> i32 {
+    // HM-103 A2/A3: under `--ci` a failing run renders the diagnostic as
+    // the workflow-command annotation (the strict warnings policy: every
+    // error and warning annotates), and — when `GITHUB_STEP_SUMMARY`
+    // names a file — the Markdown step summary rides every run.
+    let summary =
+        |exit: i32, diagnostics: &[(hbr_diag::Severity, String, String)], err: &mut dyn IoWrite| {
+            if cli.ci
+                && let Some(path) = env
+                    .get("GITHUB_STEP_SUMMARY")
+                    .filter(|value| !value.is_empty())
+            {
+                let markdown =
+                    crate::ci::summary_markdown(command_label(&cli.command), exit, diagnostics);
+                let _ = std::fs::write(path, markdown).inspect_err(|error| {
+                    let _ = writeln!(err, "the step summary cannot be written to {path}: {error}");
+                });
+            }
+        };
     match result {
         Ok(value) => {
             let exit = verdict_exit(&cli.command, &value);
-            if cli.json {
+            summary(exit, &[], err);
+            if cli.flags.json {
                 let _ = writeln!(out, "{value}");
             } else {
                 let _ = writeln!(err, "{value}");
@@ -641,8 +752,24 @@ fn finish_result(
             exit
         }
         Err(error) => {
-            let _ = writeln!(err, "{}", error.diagnostic().message());
-            error.exit_code()
+            if cli.ci {
+                if let Some(annotation) = crate::ci::annotation_for_error(&error) {
+                    let _ = writeln!(err, "{annotation}");
+                }
+            } else {
+                let _ = writeln!(err, "{}", error.diagnostic().message());
+            }
+            let exit = error.exit_code();
+            summary(
+                exit,
+                &[(
+                    error.diagnostic().severity(),
+                    error.diagnostic().code().to_string(),
+                    error.diagnostic().message().to_owned(),
+                )],
+                err,
+            );
+            exit
         }
     }
 }
@@ -658,12 +785,15 @@ fn drain_outputs(
     recording: Option<&Arc<RecordingDriver>>,
     err: &mut dyn IoWrite,
 ) {
-    if let Some(buffer) = &pipeline.progress
+    // HM-103 A2: `--ci` disables the interactive progress drain; the
+    // verbose NDJSON log stays (the CI artifact-upload contract).
+    if !cli.ci
+        && let Some(buffer) = &pipeline.progress
         && let Ok(guard) = buffer.lock()
     {
         let _ = err.write_all(&guard);
     }
-    if cli.verbose
+    if cli.flags.verbose
         && let Some(recording) = recording
     {
         let log = recording.log_bytes();
@@ -928,7 +1058,7 @@ fn xcode_env_exit(
 ) -> i32 {
     match crate::casproxy::xcode_env(env) {
         Ok(value) => {
-            if !cli.json {
+            if !cli.flags.json {
                 let _ = writeln!(err, "{}", crate::casproxy::render_xcode_env_human(&value));
             }
             finish_value(cli, out, err, &value)
@@ -985,7 +1115,7 @@ fn finish_value(
     value: &serde_json::Value,
 ) -> i32 {
     let exit = verdict_exit(&cli.command, value);
-    if cli.json {
+    if cli.flags.json {
         let _ = writeln!(out, "{value}");
     } else {
         let _ = writeln!(err, "{value}");
@@ -1048,7 +1178,7 @@ fn pipeline_from(
     // `--verbose` records for the NDJSON drain; `build --print-commands`
     // (HM-55 slice b) records for the argv-line drain — either wraps the
     // driver in the deterministic `RecordingDriver`.
-    let wants_recording = cli.verbose
+    let wants_recording = cli.flags.verbose
         || matches!(
             &cli.command,
             Command::Build {
