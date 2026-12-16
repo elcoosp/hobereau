@@ -173,3 +173,10 @@ prost = "0.14"
 # `ExecutedActionMetadata` and `Operation` shapes); prost-build skips WKT
 # generation, so the runtime types come from here. License Apache-2.0.
 prost-types = "0.14"
+# http-body-util is tonic 0.14's own body-construction crate (already in
+# the lock as its direct dependency): HM-100's reference cache server
+# serves the metrics endpoint and the HTTP CAS lane on the SAME real
+# tonic server, and the two plain-HTTP response bodies (the Prometheus
+# text and the served blob bytes) are built with `Full` / collected with
+# `BodyExt`. License MIT; MSRV 1.75 (below the workspace 1.90 claim).
+http-body-util = "0.1"
