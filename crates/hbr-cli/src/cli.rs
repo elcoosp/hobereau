@@ -11,7 +11,7 @@ use std::io::Write as IoWrite;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use hbr_exec::{RealDriver, RecordingDriver, ToolDriver};
 use hbr_link::BackendConfig;
 
@@ -27,6 +27,13 @@ use crate::query;
 use crate::verify;
 use crate::version;
 use crate::why;
+
+/// The host classes `doctor --host` reports a ship path for (HM-102).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum Host {
+    /// A Linux host: the resource census against the limits registry.
+    Linux,
+}
 
 /// The `hobereau` command line (A.11).
 #[derive(Parser)]
@@ -73,6 +80,10 @@ enum Command {
         /// report (mapped vs not-supported settings) to the doctor JSON.
         #[arg(long)]
         settings_coverage: bool,
+        /// HM-102: add the ship-path report for a host class — `linux`
+        /// censuses the repo's resources against the limits registry.
+        #[arg(long, value_enum)]
+        host: Option<Host>,
     },
     /// Emit the deterministic plan dump (compile, link, bundle).
     Plan,
@@ -454,7 +465,10 @@ pub fn run_argv_with_output(
         }
     };
     let result = match &cli.command {
-        Command::Doctor { settings_coverage } => pipeline::doctor(&pipeline, *settings_coverage),
+        Command::Doctor {
+            settings_coverage,
+            host,
+        } => pipeline::doctor_with_host(&pipeline, *settings_coverage, *host == Some(Host::Linux)),
         Command::Plan => pipeline::plan(&pipeline),
         Command::Build { .. } if cli.dry_run => pipeline::plan(&pipeline),
         Command::Build {
