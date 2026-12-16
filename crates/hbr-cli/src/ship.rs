@@ -12,7 +12,11 @@
 //! the compile can never disagree about which engine owns a file.
 //!
 //! The FENCE holds in the registry's data: storyboards and Metal carry
-//! `Remote` only — no native option is ever named for them.
+//! `Remote` only — no native option is ever named for them. Asset
+//! catalogs are `Remote` too: the HM-74 spike closed the native .car
+//! writer as NO-GO (`docs/adr/0032-native-car-writer-no-go.md`), so the
+//! native-engine option is withdrawn and remote execution is the only
+//! honest answer for every macOS-only kind.
 //!
 //! Plan pins (quoted verbatim from `milestones/HM-102.md`):
 //!
@@ -57,15 +61,15 @@ use serde_json::{Value, json};
 use crate::error::{CliError, CliResult};
 
 /// What a Linux host can do with a resource kind its tool cannot
-/// compile here.
+/// compile here. One posture remains: the HM-74 spike closed the
+/// native .car writer NO-GO (`docs/adr/0032-native-car-writer-no-go.md`),
+/// withdrawing the tracked native-engine option, so every macOS-only
+/// kind routes through remote execution on a macOS worker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinuxPosture {
     /// Only remote execution on a macOS worker compiles it (the
     /// `hbr-remote` `RemoteRunner` decorates the tool seam, HM-99).
     Remote,
-    /// Remote execution ships it today; the native engine is the tracked
-    /// option (the `.car` writer, HM-74 — pending its go/no-go ADR).
-    RemoteOrNativeEngine,
 }
 
 impl LinuxPosture {
@@ -74,7 +78,6 @@ impl LinuxPosture {
     pub const fn options(self) -> &'static str {
         match self {
             Self::Remote => "remote execution",
-            Self::RemoteOrNativeEngine => "remote execution or the native .car engine",
         }
     }
 }
@@ -102,7 +105,9 @@ pub const SHIP_LIMITS: &[ShipLimit] = &[
         kind: "asset catalog",
         suffixes: &[".xcassets"],
         tool: ACTOOL_TOOL,
-        posture: LinuxPosture::RemoteOrNativeEngine,
+        // ADR-0032 (the HM-74 spike) closed the native .car writer
+        // NO-GO: remote execution is the only honest option here.
+        posture: LinuxPosture::Remote,
     },
     ShipLimit {
         kind: "Core Data model",
