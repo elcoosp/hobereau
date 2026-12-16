@@ -35,6 +35,13 @@ pub(crate) mod codes {
     /// credential sources cannot resolve (HM-79; the doctor `secrets`
     /// check).
     pub const KEYCHAIN_CLI: u16 = 316;
+    /// `HBR-0317`: the (Swift, SDK) pair is not in ADR-0031's supported
+    /// matrix (HM-101; the doctor `linux_sdk` check).
+    pub const LINUX_SDK_PAIR_UNSUPPORTED: u16 = 317;
+    /// `HBR-0318`: the Linux host lane is incomplete — a probe tool is
+    /// missing, a version is unreadable, or no SDK is imported (HM-101;
+    /// the doctor `linux_sdk` check).
+    pub const LINUX_SDK_LANE_INCOMPLETE: u16 = 318;
 }
 
 /// Errors raised by `hbr-toolchain` operations. Every variant maps to a
@@ -135,6 +142,23 @@ pub enum ToolchainError {
     #[error("the macOS security CLI is unavailable: {detail}")]
     KeychainCli {
         /// The scripted `security --version` probe's failure detail.
+        detail: String,
+    },
+    /// The (Swift, SDK) pair is not in ADR-0031's supported matrix
+    /// (HM-101): an unsupported pair is a typed refusal, never a
+    /// best-effort build.
+    #[error("the (Swift, SDK) pair is not in ADR-0031's supported matrix: {detail}")]
+    LinuxSdkPairUnsupported {
+        /// What the matrix looked up.
+        detail: String,
+    },
+    /// The Linux host lane is incomplete (HM-101): a probe tool is
+    /// missing, a version is unreadable, or no SDK is imported. A warn on
+    /// the doctor (the lane does not apply to every host), never a silent
+    /// skip.
+    #[error("the Linux host lane is incomplete: {detail}")]
+    LinuxSdkLaneIncomplete {
+        /// What the probe found and what is missing.
         detail: String,
     },
 }
@@ -280,6 +304,22 @@ impl ToolchainError {
                  mode 0600); keychain sources resolve only where the macOS security CLI \
                  is present, then rerun hobereau doctor",
                 format!("the macOS security CLI is unavailable: {detail}"),
+                vec![("detail", detail.clone())],
+            ),
+            ToolchainError::LinuxSdkPairUnsupported { detail } => (
+                codes::LINUX_SDK_PAIR_UNSUPPORTED,
+                "ADR-0031 records the supported (Swift, SDK) matrix; upgrade the Linux \
+                 toolchain or supply the SDK version the pair row names, then rerun \
+                 hobereau doctor",
+                format!("the (Swift, SDK) pair is not in ADR-0031's supported matrix: {detail}"),
+                vec![("detail", detail.clone())],
+            ),
+            ToolchainError::LinuxSdkLaneIncomplete { detail } => (
+                codes::LINUX_SDK_LANE_INCOMPLETE,
+                "install the missing tool (swift, clang, lld or pgr) or import an SDK \
+                 archive with `hobereau sdk import`, then rerun hobereau doctor; the lane \
+                 never guesses a version it cannot read",
+                format!("the Linux host lane is incomplete: {detail}"),
                 vec![("detail", detail.clone())],
             ),
             _ => return None,
