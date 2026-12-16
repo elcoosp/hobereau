@@ -1,0 +1,11 @@
+stages:
+  - build
+
+hobereau:
+  stage: build
+  image: rust:1-bookworm
+  script:
+    - curl -fsSL https://raw.githubusercontent.com/elcoosp/hobereau/main/install.sh | sh
+    - hobereau plan --json > hobereau-plan.json
+    - hobereau cache prefetch --plan hobereau-plan.json
+    - hobereau --ci build
