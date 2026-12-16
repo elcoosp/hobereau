@@ -11,6 +11,12 @@ repository.workspace = true
 [lints]
 workspace = true
 
+# The HM-102 T4 real-tool tier (A.12): the ignored Linux ship test that
+# needs a Linux swift.org toolchain and a user-supplied SDK (`HBR_SDK_ROOT`);
+# never a session gate — CI with the SDK runs `--features ship-t4 -- --ignored`.
+[features]
+ship-t4 = []
+
 # HM-32: cargo-binstall installs the GitHub release archives; the template
 # names match the release workflow's staging exactly
 # (hobereau-<target>.tar.gz containing the `hobereau` binary).
@@ -28,6 +34,11 @@ hbr-cas = { path = "../hbr-cas" }
 hbr-casproxy = { path = "../hbr-casproxy" }
 hbr-compile = { path = "../hbr-compile" }
 hbr-diag = { path = "../hbr-diag" }
+# The HM-102 Linux ship path (A.5: hbr-cli wires every stage crate): the
+# IPA writer and preflight ride hbr-dist, the bundle re-seal rides
+# hbr-sign, and the resource census + native compile ride hbr-resources'
+# real `ResourceRuleSet` registry.
+hbr-dist = { path = "../hbr-dist" }
 hbr-events = { path = "../hbr-events" }
 hbr-exec = { path = "../hbr-exec" }
 hbr-fs = { path = "../hbr-fs" }
@@ -38,7 +49,9 @@ hbr-link = { path = "../hbr-link" }
 hbr-model = { path = "../hbr-model" }
 # The HM-101 `sdk import` verb rides the real importer (hbr-sdk's xar +
 # pbzx + cpio pipeline, ADR-0031); the CLI is the user-facing seam.
+hbr-resources = { path = "../hbr-resources" }
 hbr-sdk = { path = "../hbr-sdk" }
+hbr-sign = { path = "../hbr-sign" }
 hbr-swiftpm = { path = "../hbr-swiftpm" }
 hbr-toolchain = { path = "../hbr-toolchain" }
 # The HM-31 artifact differ reads Mach-O symbol tables through the
