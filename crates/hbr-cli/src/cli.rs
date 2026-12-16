@@ -246,6 +246,29 @@ enum Command {
     /// 4: the FENCE holds — no Xcode project modification, only build
     /// settings; the user wires them).
     XcodeEnv,
+    /// Import a user-supplied Apple SDK or Xcode archive into the
+    /// content-fingerprinted cache (HM-101, ADR-0031). The FENCE holds in
+    /// the surface too: `sdk` carries an import verb and no export verb.
+    Sdk {
+        /// The sdk operation.
+        #[command(subcommand)]
+        command: SdkCommand,
+    },
+}
+
+/// The HM-101 sdk operations (ADR-0031 §"Consequences"): the import verb
+/// only — no export, no download, no bundling surface exists.
+#[derive(Subcommand)]
+enum SdkCommand {
+    /// Import an `Xcode.xip`, `Xcode.app` or SDK archive into the
+    /// content-fingerprinted cache directory the archive's own digest
+    /// names (HM-101 A1). Prints the `sdk-import-v1` report; a re-import
+    /// of the same archive is a recorded no-op.
+    Import {
+        /// Path to the archive file the user supplies.
+        #[arg(value_name = "ARCHIVE")]
+        archive: String,
+    },
 }
 
 /// The HM-56 daemon operations (A.11 v0.3 surface, additive).
@@ -505,10 +528,11 @@ pub fn run_argv_with_output(
         // HM-62: the cas proxy and xcode-env surfaces dispatch before the
         // pipeline stage too (the global cache, not the repo's pipeline).
         // HM-64: the profile surface likewise (the journal path comes
-        // from argv, the pipeline never runs).
-        Command::Cas { .. } | Command::XcodeEnv | Command::Profile { .. } => {
+        // from argv, the pipeline never runs). HM-101: the sdk surface
+        // likewise (the cache root is the user's global cache).
+        Command::Cas { .. } | Command::XcodeEnv | Command::Profile { .. } | Command::Sdk { .. } => {
             Err(pre_pipeline_only(
-                "the cas, xcode-env and profile commands dispatch before the pipeline stage",
+                "the cas, xcode-env, profile and sdk commands dispatch before the pipeline stage",
             ))
         }
     };
@@ -747,6 +771,9 @@ fn pre_pipeline_dispatch(
     if let Command::Cas { command } = &cli.command {
         return Some(cas_command_exit(cli, command, serve_env, out, err));
     }
+    if let Command::Sdk { command } = &cli.command {
+        return Some(sdk_command_exit(cli, command, serve_env, out, err));
+    }
     if let Command::XcodeEnv = &cli.command {
         return Some(xcode_env_exit(cli, serve_env, out, err));
     }
@@ -841,6 +868,33 @@ fn cas_command_exit(
             Ok(value) => finish_value(cli, out, err, &value),
             Err(error) => {
                 let _ = writeln!(err, "{}", error.diagnostic().message());
+                error.exit_code()
+            }
+        },
+    }
+}
+
+/// The `sdk import` subcommand's pre-pipeline dispatch (HM-101,
+/// ADR-0031): runs the real importer over the user-supplied archive and
+/// prints the `sdk-import-v1` report. The verb dispatches before the
+/// pipeline stage (the cache root is the user's global cache, not the
+/// repo's pipeline). There is no `sdk export` — the clap surface refuses
+/// it as a usage error (the A1 pin's negative half).
+fn sdk_command_exit(
+    cli: &Cli,
+    command: &SdkCommand,
+    env: &BTreeMap<String, String>,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    match command {
+        SdkCommand::Import { archive } => match crate::sdk::sdk_import(archive, env) {
+            Ok(value) => finish_value(cli, out, err, &value),
+            Err(error) => {
+                // The stable code rides the refusal line (D14: codes are
+                // the user's handles), then the message.
+                let diagnostic = error.diagnostic();
+                let _ = writeln!(err, "{} {}", diagnostic.code(), diagnostic.message());
                 error.exit_code()
             }
         },
@@ -1056,5 +1110,102 @@ mod tests {
         assert_eq!(code, 2);
         assert!(!err.is_empty(), "usage errors render on stderr");
         assert!(out.is_empty(), "nothing leaks to stdout");
+    }
+
+    /// HM-101 A1, negative half: "no export command exists" — the argv is
+    /// a clap usage error at the real parser surface (exit 2).
+    #[test]
+    fn sdk_export_is_a_usage_error() {
+        assert_eq!(
+            run_argv(&["hobereau", "sdk", "export", "x"], None, None).expect("parses"),
+            2,
+            "no sdk export command exists (HM-101 A1)"
+        );
+        assert_eq!(
+            run_argv(&["hobereau", "sdk", "download", "url"], None, None).expect("parses"),
+            2,
+            "no sdk download command exists either (the ADR-0031 fence)"
+        );
+    }
+
+    /// HM-101 A1, positive half: `sdk import` runs the REAL importer over
+    /// a fixture xip through the argv surface, lands the
+    /// fingerprinted directory under the cache root, and a re-import
+    /// reports `reused: true`.
+    #[test]
+    fn sdk_import_runs_the_real_importer() {
+        let source = tempfile::tempdir().expect("the source dir creates");
+        let home = tempfile::tempdir().expect("the home dir creates");
+        let fixture = hbr_fixtures::xip::write_sdk_xip(
+            source.path(),
+            &hbr_fixtures::xip::iphoneos_sdk_tree(),
+        );
+        let fixture_arg = fixture.display().to_string();
+        let env = std::collections::BTreeMap::from([(
+            "HOME".to_owned(),
+            home.path().display().to_string(),
+        )]);
+        let cache_dir = home.path().join(".cache").join("hobereau");
+
+        let mut out: Vec<u8> = Vec::new();
+        let mut err: Vec<u8> = Vec::new();
+        let code = run_argv_with_output(
+            &["hobereau", "sdk", "import", &fixture_arg, "--json"],
+            None,
+            Some(&env),
+            &mut out,
+            &mut err,
+        )
+        .expect("parses");
+        assert_eq!(code, 0, "the import succeeds");
+        let value: serde_json::Value =
+            serde_json::from_slice(&out).expect("the one-final-JSON lands on stdout");
+        assert_eq!(value["schema"], "sdk-import-v1");
+        assert_eq!(value["files"], 2, "the tree extracted");
+        let digest = value["destination"].as_str().expect("the digest rides");
+        let destination = cache_dir.join(digest);
+        assert!(
+            destination.join("iPhoneOS.sdk/SDKSettings.plist").is_file(),
+            "the fingerprinted directory holds the tree"
+        );
+
+        let mut out: Vec<u8> = Vec::new();
+        let mut err: Vec<u8> = Vec::new();
+        let code = run_argv_with_output(
+            &["hobereau", "sdk", "import", &fixture_arg, "--json"],
+            None,
+            Some(&env),
+            &mut out,
+            &mut err,
+        )
+        .expect("parses");
+        assert_eq!(code, 0, "the re-import succeeds");
+        let value: serde_json::Value = serde_json::from_slice(&out).expect("the JSON lands");
+        assert_eq!(value["reused"], true, "the re-import is a recorded no-op");
+
+        // A missing archive is a typed failure with a diagnostic message
+        // on stderr, exit 1.
+        let mut out: Vec<u8> = Vec::new();
+        let mut err: Vec<u8> = Vec::new();
+        let code = run_argv_with_output(
+            &[
+                "hobereau",
+                "sdk",
+                "import",
+                "/nonexistent/archive.xip",
+                "--json",
+            ],
+            None,
+            Some(&env),
+            &mut out,
+            &mut err,
+        )
+        .expect("parses");
+        assert_eq!(code, 1, "an import refusal exits 1");
+        assert!(
+            String::from_utf8_lossy(&err).contains("HBR-26"),
+            "the refusal names its HBR-26xx code: {}",
+            String::from_utf8_lossy(&err)
+        );
     }
 }
