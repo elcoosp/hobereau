@@ -103,9 +103,12 @@ fn healthy_clt_layout_reports_warn_free_checks() {
     assert_eq!(
         statuses,
         [
-            "warn", "warn", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok"
+            "warn", "warn", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "warn",
         ],
-        "CLT layout: xcode/license warn, everything else ok (the secrets check is ok          against the scripted security CLI)"
+        "CLT layout: xcode/license warn, everything else ok (the secrets check is ok          \
+         against the scripted security CLI); the HM-101 linux_sdk check warns because this \
+         synthetic env carries no PATH — the lane never invents a capability the host map \
+         does not name"
     );
 }
 
@@ -198,8 +201,8 @@ fn unresolvable_developer_dir_fails_every_probe_check() {
     );
     assert_eq!(
         report.checks().len(),
-        11,
-        "every check still renders (never a panic)"
+        12,
+        "every check still renders (never a panic; the HM-101 linux_sdk check joins)"
     );
 }
 
