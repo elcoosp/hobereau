@@ -53,14 +53,17 @@ pub mod auth;
 pub mod backend;
 pub mod digest;
 pub mod error;
+pub mod exec;
 pub mod facade;
 pub mod grpc;
 pub mod http;
 pub mod mapping;
+pub mod merkle;
 pub mod mock_cas;
 pub mod mock_reapi;
 pub mod policy;
 pub mod reapi;
+pub mod runner;
 pub mod trust;
 
 pub use action::ActionSpec;
@@ -72,13 +75,17 @@ pub use auth::{
 pub use backend::BlobBackend;
 pub use digest::{DigestFunction, RemoteDigest};
 pub use error::{RemoteError, RemoteResult};
+pub use exec::{
+    ExecutionOutcome, PROPERTY_SDK_FINGERPRINT, PROPERTY_TOOLCHAIN_FINGERPRINT, RemoteExecutor,
+};
 pub use facade::{
     FetchOutcome, PingVerdict, PushOutcome, RemoteCache, RemoteStats, RemoteStatsSnapshot,
     RemoteStatus, VerifyReport,
 };
-pub use grpc::GrpcCasBackend;
+pub use grpc::{GrpcCasBackend, UploadReport};
 pub use http::HttpCasBackend;
 pub use mapping::DigestMap;
+pub use merkle::MerkleTree;
 pub use mock_cas::MockHttpCas;
 pub use mock_reapi::MockReapiServer;
 pub use policy::{CacheMode, WriteGate};
