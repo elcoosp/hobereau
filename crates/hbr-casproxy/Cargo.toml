@@ -27,6 +27,16 @@ tonic = { workspace = true }
 tonic-prost = { workspace = true }
 prost = { workspace = true }
 prost-types = { workspace = true }
+# hbr-model: the secrets layer (`Secret`) holds the A3 bearer token —
+# zeroized on drop, no `Display`/`Debug`, the same wrapper the hbr-remote
+# auth lane (HM-98) holds tokens in.
+hbr-model = { path = "../hbr-model" }
+# http-body-util: the metrics endpoint and the HTTP CAS lane ride the same
+# real tonic server (HM-100 scope: "CAS and ActionCache over gRPC and
+# HTTP"); the plain-HTTP response bodies are built with `Full` and the
+# PUT body is collected with `BodyExt` — tonic 0.14's own
+# body-construction crate, already in the lock as its direct dependency.
+http-body-util = { workspace = true }
 # zstd: the REAPI compressed-blobs grammar (D5-approved).
 zstd = { workspace = true }
 # tokio: the real tonic server's runtime (net for the listener, time for
@@ -49,3 +59,7 @@ corpus = []
 
 [[example]]
 name = "casproxy"
+
+[[bin]]
+name = "hobereau-cache-server"
+path = "src/bin/cache_server.rs"
