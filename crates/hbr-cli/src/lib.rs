@@ -32,6 +32,7 @@ pub mod profile;
 pub mod project;
 pub mod query;
 pub mod sdk;
+pub mod ship;
 pub mod style;
 pub mod timing;
 pub mod verify;
