@@ -37,6 +37,7 @@
 
 mod error;
 mod proto;
+mod reapi;
 mod store;
 
 pub use error::{CasproxyError, CasproxyResult};
@@ -49,4 +50,5 @@ pub use proto::{
     SetSessionRequest, SetSessionResponse, accept_version, decode_hex, methods,
     validate_action_key, validate_cas_digest,
 };
+pub use reapi::ReapiCasServer;
 pub use store::{Casproxy, Quota};
