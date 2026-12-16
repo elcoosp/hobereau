@@ -7,7 +7,8 @@
 use hbr_diag::codes::{
     CASPROXY_CASPROXY_DIGEST_MISMATCH, CASPROXY_CASPROXY_FRAME_MALFORMED,
     CASPROXY_CASPROXY_QUOTA_EXCEEDED, CASPROXY_CASPROXY_STORE_FAILED,
-    CASPROXY_CASPROXY_VERSION_UNKNOWN,
+    CASPROXY_CASPROXY_TOKEN_INVALID, CASPROXY_CASPROXY_VERSION_UNKNOWN,
+    CASPROXY_CASPROXY_WRITE_UNAUTHENTICATED,
 };
 use hbr_diag::{Code, Diagnostic};
 
@@ -64,6 +65,24 @@ pub enum CasproxyError {
     #[error("the uploaded blob does not hash to the digest it names: {detail}")]
     DigestMismatch {
         /// Which digest refused which body shape.
+        detail: String,
+    },
+    /// A write verb ran while tokens are required and presented no
+    /// credential (`HBR-2007`, HM-100 A3: "Unauthenticated writes are
+    /// refused when tokens are required"). The write never touches the
+    /// store; reads stay open — the gate is a write gate.
+    #[error("the server refused an unauthenticated write: {detail}")]
+    WriteUnauthenticated {
+        /// What the refusal saw (never the token itself).
+        detail: String,
+    },
+    /// A write presented a credential that does not match the required
+    /// token (`HBR-2008`, HM-100 A3): a wrong bearer token or a foreign
+    /// scheme. The comparison is constant-time, so the refusal cannot
+    /// leak how much of the token matched.
+    #[error("the server refused the presented credential: {detail}")]
+    TokenInvalid {
+        /// What the refusal saw (never the token itself).
         detail: String,
     },
 }
@@ -131,6 +150,24 @@ impl CasproxyError {
                 Code::new(CASPROXY_CASPROXY_DIGEST_MISMATCH),
                 format!("the uploaded blob does not hash to the digest it names: {detail}"),
                 "the blob was refused and never entered the content store; re-upload                  the blob under the digest its own bytes hash to, and check the                  uploading client's digest function configuration",
+            )
+            .with_context("origin", "hbr-casproxy")
+            .with_context("detail", detail.as_str()),
+            Self::WriteUnauthenticated { detail } => Diagnostic::new(
+                Code::new(CASPROXY_CASPROXY_WRITE_UNAUTHENTICATED),
+                format!("the server refused an unauthenticated write: {detail}"),
+                "present the configured bearer token in the Authorization header of every \
+                 write request; reads stay open when tokens are required, only the write \
+                 verbs are gated",
+            )
+            .with_context("origin", "hbr-casproxy")
+            .with_context("detail", detail.as_str()),
+            Self::TokenInvalid { detail } => Diagnostic::new(
+                Code::new(CASPROXY_CASPROXY_TOKEN_INVALID),
+                format!("the server refused the presented credential: {detail}"),
+                "check the credential against the token the server operator configured; \
+                 the comparison is constant-time and the token never reaches a log line, \
+                 so the refusal cannot leak which part matched",
             )
             .with_context("origin", "hbr-casproxy")
             .with_context("detail", detail.as_str()),
