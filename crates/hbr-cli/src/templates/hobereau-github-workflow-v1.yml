@@ -1,0 +1,29 @@
+name: hobereau
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  hobereau:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install hobereau
+        run: curl -fsSL https://raw.githubusercontent.com/elcoosp/hobereau/main/install.sh | sh
+
+      - name: Plan
+        run: hobereau plan --json > hobereau-plan.json
+
+      - name: Prefetch the action cache
+        run: hobereau cache prefetch --plan hobereau-plan.json
+
+      - name: Build
+        run: hobereau --ci build
