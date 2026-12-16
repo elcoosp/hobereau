@@ -18,12 +18,17 @@
 pub mod doctor;
 mod error;
 mod fingerprint;
+pub mod linux;
 pub mod plist;
 pub mod probe;
 pub mod sdk;
 
 pub use error::{ToolchainError, ToolchainResult};
 pub use fingerprint::{Fingerprints, ProbeCache, fingerprint, fingerprint_cached};
+pub use linux::{
+    LINUX_PROBE_TOOLS, LinuxProbe, PairVerdict, ToolHit, linux_fingerprint, probe_linux,
+    swift_sdk_compatibility,
+};
 pub use probe::{REQUIRED_TOOLS, ToolchainLayout, probe};
 pub use sdk::{
     Sdk, SdkFingerprintDepth, SdkSettings, SdkValue, discover_sdks, resolve_sdk_auto,
