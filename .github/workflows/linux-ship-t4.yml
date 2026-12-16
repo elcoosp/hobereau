@@ -1,0 +1,127 @@
+name: linux-ship-t4
+
+# HM-102 (A1): "For the fixture app the pre-signature binary digest from a
+# Linux host equals the macOS host's (T4 comparison job)."
+# (A2): "The Linux pipeline from sources to a validated, signed IPA runs
+# with zero macOS processes when the app has no unsupported resources (T4)."
+#
+# The T4 real-tool tier (ARCHITECTURE A.12): the `ship-t4` / `sdk-t4`
+# feature-gated `#[ignore]`d pins run here and only here. A macOS job
+# ships the fixture app with Xcode's toolchain and uploads its
+# pre-signature digest as the reference artifact; a Linux job installs a
+# swift.org toolchain, imports the iPhoneOS SDK from the user-supplied
+# `HBR_APPLE_SDK_URL` secret (Apple's SDK cannot be redistributed, so a
+# run without the secret SKIPS itself with an explicit notice), and
+# compares its digest through the real `hbr_dist::identity::require_identity`
+# gate. Never a session gate: `.github/workflows/ci.yml` carries neither
+# feature nor `-- --ignored`.
+
+on:
+  schedule:
+    # Nightly (03:30 UTC).
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  macos-reference:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/index
+            target
+          key: ship-t4-macos-${{ hashFiles('Cargo.lock') }}
+      - name: Record the runner and Xcode versions
+        run: |
+          {
+            echo "## macOS reference (HM-102 A1)"
+            echo "- runner: ${RUNNER_OS} (${RUNNER_ARCH})"
+            echo '- Xcode:'
+            echo '```'
+            xcodebuild -version
+            swift --version
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: The reference pre-signature digest (a1_t4_the_macos_reference_digest)
+        env:
+          HBR_SDK_ROOT: $(xcrun --sdk iphoneos --show-sdk-path)
+          HBR_REFERENCE_DIGEST: ${{ runner.temp }}/macos-reference.digest
+        run: |
+          echo "HBR_SDK_ROOT=$(xcrun --sdk iphoneos --show-sdk-path)" >> "$GITHUB_ENV"
+          echo "HBR_REFERENCE_DIGEST=${{ runner.temp }}/macos-reference.digest" >> "$GITHUB_ENV"
+          cargo test -p hbr-cli --features ship-t4 --test hm102_pins -- --ignored a1_t4_the_macos
+          cat "$HBR_REFERENCE_DIGEST"
+      - name: Upload the reference digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-reference-digest
+          path: ${{ runner.temp }}/macos-reference.digest
+          if-no-files-found: error
+
+  linux-comparison:
+    needs: macos-reference
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/index
+            target
+          key: ship-t4-linux-${{ hashFiles('Cargo.lock') }}
+      - name: Is an SDK supplied? (the lane self-skips without one)
+        id: sdk
+        env:
+          SDK_URL: ${{ secrets.HBR_APPLE_SDK_URL }}
+        run: |
+          if [ -z "$SDK_URL" ]; then
+            echo "::notice title=SKIPPED::HBR_APPLE_SDK_URL is unset: the Linux T4 ship lane self-skips (Apple's SDK cannot be redistributed)"
+            echo "supplied=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "supplied=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download the macOS reference digest
+        if: steps.sdk.outputs.supplied == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-reference-digest
+          path: ${{ runner.temp }}
+      - name: Install the swift.org toolchain (the ADR-0031 matrix row)
+        if: steps.sdk.outputs.supplied == 'true'
+        uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.2.1"
+      - name: Import the iPhoneOS SDK (the real `hobereau sdk import`)
+        if: steps.sdk.outputs.supplied == 'true'
+        env:
+          SDK_URL: ${{ secrets.HBR_APPLE_SDK_URL }}
+        run: |
+          curl -fsSL "$SDK_URL" -o "$RUNNER_TEMP/sdk.xip"
+          cargo run -p hbr-cli --bin hobereau -- sdk import "$RUNNER_TEMP/sdk.xip"
+          settings=$(find "$HOME" -name SDKSettings.plist -path '*iPhoneOS*' -print -quit)
+          test -n "$settings"
+          echo "HBR_SDK_ROOT=$(dirname "$settings")" >> "$GITHUB_ENV"
+      - name: The T4 tier — the cross-compile pin and the ship pins (A2, A1)
+        if: steps.sdk.outputs.supplied == 'true'
+        env:
+          HBR_REFERENCE_DIGEST: ${{ runner.temp }}/macos-reference.digest
+        run: |
+          swift --version
+          cargo test -p hbr-sdk --features sdk-t4 -- --ignored
+          cargo test -p hbr-cli --features ship-t4 --test hm102_pins -- --ignored
