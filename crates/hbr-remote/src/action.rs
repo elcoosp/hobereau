@@ -30,6 +30,38 @@ pub struct ActionSpec {
     /// The input root's digest (lowercase hex, the local CAS's BLAKE3
     /// identity of the input tree).
     pub input_tree_hex: String,
+    /// The input root's encoded size in bytes (the REAPI `Digest` shape
+    /// is hash plus size; the Merkle builder [`crate::merkle::MerkleTree`]
+    /// computes both). `0` is the neutral base for struct-update
+    /// literals — a spec lowered through this field alone digests to an
+    /// input root the worker cannot fetch.
+    pub input_tree_size: i64,
+    /// The platform properties the command declares (`Command.platform`
+    /// — the wire carrier the REAPI vocabulary names), sorted by name
+    /// (the REAPI contract). The fingerprints ride here (HM-99 A2).
+    pub platform: Vec<(String, String)>,
+    /// The action timeout (the REAPI `Action.timeout` — part of the
+    /// action's identity: two actions differing only in timeout digest
+    /// differently). `None` lets the server impose its own.
+    pub timeout: Option<prost_types::Duration>,
+}
+
+impl Default for ActionSpec {
+    /// The neutral base for struct-update literals (the `ToolRequest`
+    /// pattern): no argv, no env, no platform, no timeout, an empty
+    /// input root — never a spawnable spec by itself.
+    fn default() -> Self {
+        ActionSpec {
+            argv: Vec::new(),
+            env: Vec::new(),
+            working_directory: String::new(),
+            output_paths: Vec::new(),
+            input_tree_hex: String::new(),
+            input_tree_size: 0,
+            platform: Vec::new(),
+            timeout: None,
+        }
+    }
 }
 
 impl ActionSpec {
@@ -54,6 +86,16 @@ impl ActionSpec {
                 .collect(),
             working_directory: self.working_directory.clone(),
             output_paths: self.output_paths.clone(),
+            platform: (!self.platform.is_empty()).then(|| reapi::Platform {
+                properties: self
+                    .platform
+                    .iter()
+                    .map(|(name, value)| reapi::platform::Property {
+                        name: name.clone(),
+                        value: value.clone(),
+                    })
+                    .collect(),
+            }),
             ..reapi::Command::default()
         };
         let mut bytes = Vec::new();
@@ -80,8 +122,9 @@ impl ActionSpec {
             command_digest: Some(command_digest),
             input_root_digest: Some(reapi::Digest {
                 hash: self.input_tree_hex.clone(),
-                size_bytes: 0,
+                size_bytes: self.input_tree_size,
             }),
+            timeout: self.timeout,
             ..reapi::Action::default()
         };
         let mut bytes = Vec::new();
@@ -114,6 +157,7 @@ mod tests {
             working_directory: "src".to_owned(),
             output_paths: vec!["main.o".to_owned()],
             input_tree_hex: "ab".repeat(32),
+            ..ActionSpec::default()
         }
     }
 
