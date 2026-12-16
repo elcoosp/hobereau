@@ -142,37 +142,7 @@ impl GrpcCasBackend {
                     .map_err(|source| RemoteError::BackendUnreachable {
                         detail: format!("connect {addr}: {source}"),
                     })?;
-            let mut grpc: Grpc<Channel> = Grpc::new(channel.clone());
-            let request = tonic::Request::new(reapi::GetCapabilitiesRequest {
-                instance_name: instance_name.to_owned(),
-            });
-            grpc.ready()
-                .await
-                .map_err(|source| RemoteError::BackendUnreachable {
-                    detail: format!("the gRPC channel is not ready: {source}"),
-                })?;
-            let codec: tonic_prost::ProstCodec<
-                reapi::GetCapabilitiesRequest,
-                reapi::ServerCapabilities,
-            > = tonic_prost::ProstCodec::default();
-            let response = grpc
-                .unary(request, unary_path(CAPABILITIES_PATH), codec)
-                .await
-                .map_err(|status| map_status("the Capabilities call", &status))?;
-            let advertised = response
-                .into_inner()
-                .cache_capabilities
-                .map(|caps| caps.digest_functions)
-                .unwrap_or_default();
-            let spoken: Vec<DigestFunction> = advertised
-                .iter()
-                .filter_map(|value| DigestFunction::from_reapi_value(*value))
-                .collect();
-            let function = DigestFunction::negotiate(&spoken).ok_or_else(|| {
-                RemoteError::NegotiationEmpty {
-                    detail: format!("the server advertised {spoken:?} of hobereau's set"),
-                }
-            })?;
+            let function = negotiate(&channel, instance_name).await?;
             Ok::<_, RemoteError>((channel, function))
         })?;
         Ok(Self {
@@ -348,8 +318,12 @@ impl GrpcCasBackend {
         for entry in response.into_inner().responses {
             let code = entry.status.as_ref().map_or(0, |status| status.code);
             if code != 0 {
+                let message = entry
+                    .status
+                    .as_ref()
+                    .map_or(String::new(), |status| status.message.clone());
                 return Err(RemoteError::ResponseInvalid {
-                    detail: format!("the upload was refused with code {code}"),
+                    detail: format!("the upload was refused with code {code}: {message}"),
                 });
             }
         }
@@ -391,6 +365,86 @@ impl GrpcCasBackend {
             .map(|digest| digest.hash)
             .collect())
     }
+
+    /// Uploads a batch of blobs through ONE `BatchUpdateBlobs` exchange
+    /// with zstd-compressed bodies (the REAPI batch verb — the A4 input
+    /// upload puts the missing subset as a single call, not one call per
+    /// blob).
+    async fn write_compressed_batch(&self, blobs: &[BlobUpload]) -> RemoteResult<()> {
+        if blobs.is_empty() {
+            return Ok(());
+        }
+        let mut requests = Vec::with_capacity(blobs.len());
+        for blob in blobs {
+            let compressed = zstd::bulk::compress(&blob.bytes, 0).map_err(|source| {
+                RemoteError::ResponseInvalid {
+                    detail: format!("the upload body cannot compress: {source}"),
+                }
+            })?;
+            requests.push(reapi::batch_update_blobs_request::Request {
+                digest: Some(reapi::Digest {
+                    hash: blob.hash.clone(),
+                    size_bytes: i64::try_from(blob.bytes.len()).unwrap_or(i64::MAX),
+                }),
+                data: compressed,
+                compressor: COMPRESSOR_ZSTD,
+            });
+        }
+        let mut grpc: Grpc<Channel> = Grpc::new(self.channel.clone());
+        grpc.ready()
+            .await
+            .map_err(|source| RemoteError::BackendUnreachable {
+                detail: format!("the gRPC channel is not ready: {source}"),
+            })?;
+        let request = tonic::Request::new(reapi::BatchUpdateBlobsRequest {
+            instance_name: self.instance.clone(),
+            requests,
+            digest_function: self.function.reapi_value(),
+        });
+        let codec: tonic_prost::ProstCodec<
+            reapi::BatchUpdateBlobsRequest,
+            reapi::BatchUpdateBlobsResponse,
+        > = tonic_prost::ProstCodec::default();
+        let response = grpc
+            .unary(request, unary_path(BATCH_UPDATE_PATH), codec)
+            .await
+            .map_err(|status| map_status("the BatchUpdateBlobs call", &status))?;
+        for entry in response.into_inner().responses {
+            let code = entry.status.as_ref().map_or(0, |status| status.code);
+            if code != 0 {
+                return Err(RemoteError::ResponseInvalid {
+                    detail: format!("the batch upload was refused with code {code}"),
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+/// One blob the upload lane carries: the digest key (`hash` is the
+/// lowercase hex the negotiated function names, `size` the byte size the
+/// REAPI `Digest` rides) and the bytes themselves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlobUpload {
+    /// The lowercase hex digest.
+    pub hash: String,
+    /// The blob size in bytes.
+    pub size: u64,
+    /// The blob bytes.
+    pub bytes: Vec<u8>,
+}
+
+/// The outcome of one [`GrpcCasBackend::upload_missing`] (HM-99 A4): the
+/// consult asked for `requested` blobs, the server named `missing` of
+/// them, and exactly that subset crossed the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UploadReport {
+    /// How many blobs the `FindMissingBlobs` consult named.
+    pub requested: usize,
+    /// How many of them the server reported missing.
+    pub missing: usize,
+    /// How many blobs the follow-up put carried (the missing subset).
+    pub uploaded: usize,
 }
 
 impl GrpcCasBackend {
@@ -660,9 +714,98 @@ impl BlobBackend for GrpcCasBackend {
     }
 }
 
+impl GrpcCasBackend {
+    /// The input-tree upload (HM-99 A4: "Input trees upload only missing
+    /// blobs"): consults `FindMissingBlobs` with the whole set first,
+    /// then puts ONLY the missing subset through one batch exchange.
+    /// An already-known blob never crosses the wire.
+    ///
+    /// # Errors
+    ///
+    /// As [`BlobBackend::fetch`] (the consult or the put failing on the
+    /// wire; the outage class degrades at the caller).
+    pub fn upload_missing(&self, blobs: &[(reapi::Digest, Vec<u8>)]) -> RemoteResult<UploadReport> {
+        let consult: Vec<(String, u64)> = blobs
+            .iter()
+            .map(|(digest, bytes)| {
+                (
+                    digest.hash.clone(),
+                    u64::try_from(digest.size_bytes)
+                        .unwrap_or(0)
+                        .max(bytes.len() as u64),
+                )
+            })
+            .collect();
+        let missing = self.runtime.block_on(self.missing(&consult))?;
+        let report = UploadReport {
+            requested: blobs.len(),
+            missing: missing.len(),
+            uploaded: missing.len(),
+        };
+        let uploads: Vec<BlobUpload> = blobs
+            .iter()
+            .filter(|(digest, _)| missing.iter().any(|hash| hash == &digest.hash))
+            .map(|(digest, bytes)| BlobUpload {
+                hash: digest.hash.clone(),
+                size: u64::try_from(digest.size_bytes).unwrap_or(0),
+                bytes: bytes.clone(),
+            })
+            .collect();
+        self.runtime
+            .block_on(self.write_compressed_batch(&uploads))?;
+        Ok(report)
+    }
+}
+
 /// Builds the `gRPC` request path for one method.
 fn unary_path(path: &'static str) -> tonic::codegen::http::uri::PathAndQuery {
     tonic::codegen::http::uri::PathAndQuery::from_static(path)
+}
+
+/// The live `Capabilities` negotiation over one established channel (the
+/// A4 live half): the digest function the server advertises and
+/// hobereau speaks. The cache backend and the execution client share the
+/// one negotiation (one server, one digest vocabulary).
+///
+/// # Errors
+///
+/// [`RemoteError::BackendUnreachable`] when the channel is not ready or
+/// the call fails (the outage class); [`RemoteError::NegotiationEmpty`]
+/// when the server advertises no function hobereau speaks (`HBR-1905`).
+pub(crate) async fn negotiate(
+    channel: &Channel,
+    instance_name: &str,
+) -> RemoteResult<DigestFunction> {
+    let mut grpc: Grpc<Channel> = Grpc::new(channel.clone());
+    grpc.ready()
+        .await
+        .map_err(|source| RemoteError::BackendUnreachable {
+            detail: format!("the gRPC channel is not ready: {source}"),
+        })?;
+    let codec: tonic_prost::ProstCodec<reapi::GetCapabilitiesRequest, reapi::ServerCapabilities> =
+        tonic_prost::ProstCodec::default();
+    let response = grpc
+        .unary(
+            tonic::Request::new(reapi::GetCapabilitiesRequest {
+                instance_name: instance_name.to_owned(),
+            }),
+            unary_path(CAPABILITIES_PATH),
+            codec,
+        )
+        .await
+        .map_err(|status| map_status("the Capabilities call", &status))?;
+    let advertised = response
+        .into_inner()
+        .cache_capabilities
+        .map(|caps| caps.digest_functions)
+        .unwrap_or_default();
+    let spoken: Vec<DigestFunction> = advertised
+        .iter()
+        .filter_map(|value| DigestFunction::from_reapi_value(*value))
+        .collect();
+    DigestFunction::negotiate(&spoken).ok_or_else(|| RemoteError::NegotiationEmpty {
+        detail: format!("the server advertised {spoken:?} of hobereau's set"),
+    })
 }
 
 /// The `gRPC` `NOT_FOUND` status code number (the documented miss of the
@@ -678,7 +821,7 @@ fn grpc_not_found() -> i32 {
 /// transport error); a not-found code is the documented miss; everything
 /// else is a response outside the shape the client can interpret
 /// (`HBR-1903`).
-fn map_status(context: &str, status: &Status) -> RemoteError {
+pub(crate) fn map_status(context: &str, status: &Status) -> RemoteError {
     let transport_broken = status
         .source()
         .and_then(|source| source.downcast_ref::<tonic::transport::Error>())
