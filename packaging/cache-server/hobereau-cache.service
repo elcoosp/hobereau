@@ -1,0 +1,32 @@
+# The reference REAPI cache server's systemd unit (HM-100 scope:
+# "Dockerfile, systemd, launchd"). The binary is the crate's
+# `hobereau-cache-server` (a thin executable over the
+# `hbr-casproxy::ReapiCasServer` noun). The bearer token is read from the
+# environment at start (`--token-env`): inject it through the unit's
+# `EnvironmentFile` — a root-readable drop-in, never the unit file, never
+# a log line (HM-100 A3).
+
+[Unit]
+Description=hobereau reference REAPI cache server
+Documentation=https://github.com/elcoosp/hobereau
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hobereau
+Group=hobereau
+StateDirectory=hobereau
+# EnvironmentFile points at a root-readable file carrying
+# HBR_CACHE_TOKEN=<token> (absent means the anonymous posture).
+EnvironmentFile=-/etc/default/hobereau-cache
+ExecStart=/usr/local/bin/hobereau-cache-server --root /var/lib/hobereau --port 8980 --quota-bytes 0 --token-env HBR_CACHE_TOKEN
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/hobereau
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
