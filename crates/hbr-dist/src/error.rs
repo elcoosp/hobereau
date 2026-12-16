@@ -62,6 +62,10 @@ pub(crate) mod codes {
     pub const ASC_TRANSPORTER_UNAVAILABLE: u16 = 1527;
     /// `HBR-1528`: the iTMSTransporter tool itself exited non-zero.
     pub const ASC_TRANSPORTER_FAILED: u16 = 1528;
+    /// `HBR-1529`: the pre-signature digest's input does not read.
+    pub const IDENTITY_SOURCE_UNREADABLE: u16 = 1529;
+    /// `HBR-1530`: the Linux pre-signature digest differs from the macOS reference.
+    pub const SHIP_IDENTITY_MISMATCH: u16 = 1530;
 }
 
 /// Errors raised by `hbr-dist` while building or sending App Store Connect
@@ -280,6 +284,22 @@ pub enum DistError {
         /// The tool's captured diagnostics text.
         detail: String,
     },
+    /// The pre-signature digest's input does not read: the executable file
+    /// is unreadable, or its Mach-O header or a load command does not parse.
+    #[error("the pre-signature digest's input does not read: {detail}")]
+    IdentitySourceUnreadable {
+        /// The refusal detail text.
+        detail: String,
+    },
+    /// The cross-host identity gate refused (HM-102 A1): the Linux ship's
+    /// pre-signature digest is not the macOS host's reference.
+    #[error("the Linux pre-signature digest {linux} differs from the macOS reference {macos}")]
+    ShipIdentityMismatch {
+        /// The Linux host's pre-signature digest.
+        linux: String,
+        /// The macOS host's reference digest.
+        macos: String,
+    },
 }
 
 impl DistError {
@@ -318,6 +338,7 @@ impl DistError {
         self.client_diagnostic()
             .or_else(|| self.packaging_diagnostic())
             .or_else(|| self.upload_diagnostic())
+            .or_else(|| self.identity_diagnostic())
             .expect("every DistError variant carries a registered code")
     }
 
@@ -553,6 +574,33 @@ impl DistError {
                 format!("the iTMSTransporter tool failed (exit {exit}): {detail}"),
                 "read the tool's own diagnostics in the detail (the delegation prints the \
                  tool's log), fix what the transporter reports and upload again",
+            ),
+            _ => return None,
+        };
+        Some(Diagnostic::new(Code::new(code), message, remediation))
+    }
+
+    /// The diagnostics the cross-host identity gate carries (HM-102 slice
+    /// c, A1: `HBR-1529`..`HBR-1530`).
+    #[must_use]
+    fn identity_diagnostic(&self) -> Option<Diagnostic> {
+        let (code, message, remediation) = match self {
+            DistError::IdentitySourceUnreadable { detail } => (
+                codes::IDENTITY_SOURCE_UNREADABLE,
+                format!("the pre-signature digest's input does not read: {detail}"),
+                "the digest reads the executable as a Mach-O and strips its embedded signature; \
+                 point it at a complete executable image the linker produced, not a truncated \
+                 or partially copied file",
+            ),
+            DistError::ShipIdentityMismatch { linux, macos } => (
+                codes::SHIP_IDENTITY_MISMATCH,
+                format!(
+                    "the Linux pre-signature digest {linux} differs from the macOS reference {macos}"
+                ),
+                "both hosts must build the same source with the same Swift version and SDK \
+                 (the ADR-0031 matrix); a differing digest means the toolchains, the linkers or \
+                 the inputs differ — compare the two build reports, align the versions, and \
+                 ship the macOS reference build until they agree",
             ),
             _ => return None,
         };
