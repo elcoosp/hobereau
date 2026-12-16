@@ -31,6 +31,7 @@ pub mod pipeline;
 pub mod profile;
 pub mod project;
 pub mod query;
+pub mod sdk;
 pub mod style;
 pub mod timing;
 pub mod verify;
