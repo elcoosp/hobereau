@@ -1,0 +1,18 @@
+# HELP casproxy_cas_hits_total Content blobs answered from the store.
+# TYPE casproxy_cas_hits_total counter
+casproxy_cas_hits_total 2
+# HELP casproxy_cas_misses_total Content looks the store answered with a miss.
+# TYPE casproxy_cas_misses_total counter
+casproxy_cas_misses_total 2
+# HELP casproxy_ac_hits_total ActionCache entries served.
+# TYPE casproxy_ac_hits_total counter
+casproxy_ac_hits_total 1
+# HELP casproxy_ac_misses_total ActionCache looks answered with a miss.
+# TYPE casproxy_ac_misses_total counter
+casproxy_ac_misses_total 1
+# HELP casproxy_bytes_uploaded_total Blob bytes accepted into the store.
+# TYPE casproxy_bytes_uploaded_total counter
+casproxy_bytes_uploaded_total 22
+# HELP casproxy_bytes_served_total Blob bytes served out.
+# TYPE casproxy_bytes_served_total counter
+casproxy_bytes_served_total 44
