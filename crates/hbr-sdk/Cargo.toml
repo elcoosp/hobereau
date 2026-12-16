@@ -1,0 +1,57 @@
+[package]
+name = "hbr-sdk"
+description = "The user-supplied Apple SDK import lane for hobereau (HM-101): xip (xar plus pbzx plus cpio) extraction in first-party Rust into a content-fingerprinted cache directory, with typed refusals for everything that is not a genuine Apple archive — never bundling, downloading or redistributing SDK content (ADR-0031)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hbr-diag = { path = "../hbr-diag" }
+hbr-fs = { path = "../hbr-fs" }
+# The cross-compile lane rides the real tool seam (hbr-exec's ToolDriver,
+# ADR-0001) and the compatibility matrix + plist reader (hbr-toolchain,
+# HM-101 slice b; the A.5 layering: hbr-sdk builds on hbr-toolchain).
+hbr-exec = { path = "../hbr-exec" }
+hbr-toolchain = { path = "../hbr-toolchain" }
+# flate2: the xar table of contents is zlib-compressed XML (workspace
+# justification at the flate2 entry; ADR-0031).
+flate2 = { workspace = true }
+# lzma-rs: the pbzx payload is a sequence of independently xz-compressed
+# chunks (workspace justification at the lzma-rs entry; ADR-0031).
+lzma-rs = { workspace = true }
+# quick-xml: the xar TOC is machine-generated XML (workspace justification
+# at the quick-xml entry; ADR-0031).
+quick-xml = { workspace = true }
+# sha1: the xar TOC stamps payload entries with SHA-1 archived-checksums
+# (workspace justification at the sha1 entry; ADR-0031).
+sha1 = { workspace = true }
+# sha2: the xar TOC sha256 checksum style (the approved-list crate).
+sha2 = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[features]
+# The T4 real-tool tier (A.12): the ignored cross-compile test that needs
+# a Linux swift.org toolchain and a user-supplied SDK; never a session
+# gate — CI with hardware runs `--features sdk-t4 -- --ignored`.
+sdk-t4 = []
+
+[[example]]
+name = "linux_sdk"
+
+[dev-dependencies]
+tempfile = "3"
+# The fixture builders encode with the same crates the decoder uses
+# (xz for the pbzx chunks, zlib for the xar TOC, sha256/sha1 for the TOC
+# checksums) — the decoder is exercised round-trip, never mocked.
+hbr-fixtures = { path = "../hbr-fixtures" }
+# The payloadless-xar refusal test builds its own TOC zlib stream.
+flate2 = { workspace = true }
+serde_json = { workspace = true }
+hbr-fs = { path = "../hbr-fs" }
