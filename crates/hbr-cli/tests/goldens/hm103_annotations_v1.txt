@@ -1,0 +1,3 @@
+::error file=App/Assets.xcassets,line=3,title=HBR-0912::resource App/Assets.xcassets compiles only through actool
+::warning title=HBR-0906::cache: 50%25 hit, ratio:ok%0Asecond line
+::error file=hobereau.toml,title=HBR-0901::the manifest is invalid:%0D%0Ano [project]
