@@ -1,0 +1,12 @@
+format_version: "13"
+default_step_lib_source: https://github.com/bitrise-io/bitrise-steplib.git
+workflows:
+  hobereau:
+    steps:
+      - script@1:
+          inputs:
+            - content: |
+                curl -fsSL https://raw.githubusercontent.com/elcoosp/hobereau/main/install.sh | sh
+                hobereau plan --json > hobereau-plan.json
+                hobereau cache prefetch --plan hobereau-plan.json
+                hobereau --ci build
