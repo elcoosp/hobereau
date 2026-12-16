@@ -3014,6 +3014,27 @@ message = "the action-result entry names a foreign namespace: {detail}"
 remediation = "entries are only trusted inside the toolchain fingerprint namespace that sealed them; rebuild with the matching toolchain or re-seal the entry under the current namespace"
 
 [[diag]]
+code = "HBR-1913"
+name = "remote_exec_failed"
+crate = "hbr-remote"
+message = "the remote execution failed: {detail}"
+remediation = "the action produced no result and the caller sees the typed refusal (or the journaled fallback when the fallback policy is armed); check the executor's health and the action's resource requirements, then re-issue the action when a worker is available"
+
+[[diag]]
+code = "HBR-1914"
+name = "remote_fallback_local"
+crate = "hbr-remote"
+message = "the action fell back to local execution: {detail}"
+remediation = "the build continues on the local worker exactly as the fallback policy asked; inspect the journaled reason if the fallback was unexpected and re-issue the action once the remote executor is healthy"
+
+[[diag]]
+code = "HBR-1915"
+name = "remote_worker_unavailable"
+crate = "hbr-remote"
+message = "no remote worker advertises the fingerprints the action requires: {detail}"
+remediation = "a mismatching worker never selects the action; enroll a worker whose toolchain and SDK fingerprints match the action's platform properties, then re-issue the action"
+
+[[diag]]
 code = "HBR-2001"
 name = "casproxy_version_unknown"
 crate = "hbr-casproxy"
@@ -3040,6 +3061,13 @@ name = "casproxy_quota_exceeded"
 crate = "hbr-casproxy"
 message = "the proxy refused a put over the quota: {projected_bytes}/{max_bytes} bytes"
 remediation = "raise the proxy quota, run `hobereau cas gc` to reclaim unreachable content, or stop submitting new content; the proxy never silently drops a put it cannot admit"
+
+[[diag]]
+code = "HBR-2005"
+name = "casproxy_digest_mismatch"
+crate = "hbr-casproxy"
+message = "the uploaded blob does not hash to the digest it names: {detail}"
+remediation = "the blob was refused and never entered the content store; re-upload the blob under the digest its own bytes hash to, and check the uploading client's digest function configuration"
 
 # Note (HM-65): the milestone front matter allocates hbr-bench the
 # "HBR-27xx" block for the performance-claims diagnostics (A1: an
