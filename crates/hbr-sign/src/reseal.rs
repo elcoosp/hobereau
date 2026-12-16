@@ -22,6 +22,83 @@ const MACOS_PREFIX: &str = "Contents/MacOS/";
 const SIGNATURE_DIR: &str = "Contents/_CodeSignature/";
 /// The `Info.plist` path, relative to the bundle root.
 const INFO_PLIST: &str = "Contents/Info.plist";
+/// The flat (iOS-family) layout's `Info.plist` path, relative to the
+/// bundle root.
+const FLAT_INFO_PLIST: &str = "Info.plist";
+/// The flat (iOS-family) layout's signature dir, relative to the bundle
+/// root.
+const FLAT_SIGNATURE_DIR: &str = "_CodeSignature/";
+
+/// The bundle layout one re-seal reads: where the plist, the executable,
+/// the resources and the signature live.
+#[derive(Clone, Copy)]
+enum Layout {
+    /// The macOS-family tree: everything under `Contents/`.
+    ContentsTree,
+    /// The iOS-family tree (HM-67 A4): the plist, the executable and
+    /// the resources sit at the bundle root.
+    Flat,
+}
+
+impl Layout {
+    /// The `Info.plist` path, relative to the bundle root.
+    const fn info_plist(self) -> &'static str {
+        match self {
+            Self::ContentsTree => INFO_PLIST,
+            Self::Flat => FLAT_INFO_PLIST,
+        }
+    }
+
+    /// The directory the executable sits in, relative to the bundle root,
+    /// with its trailing slash (empty at a flat root).
+    const fn executable_dir(self) -> &'static str {
+        match self {
+            Self::ContentsTree => MACOS_PREFIX,
+            Self::Flat => "",
+        }
+    }
+
+    /// The signature dir, relative to the bundle root (trailing slash).
+    const fn signature_dir(self) -> &'static str {
+        match self {
+            Self::ContentsTree => SIGNATURE_DIR,
+            Self::Flat => FLAT_SIGNATURE_DIR,
+        }
+    }
+
+    /// Whether the resource walk covers `rel` (a bundle-relative token)
+    /// given the executable's bundle-relative path: the plist, the
+    /// executable and the signature itself never ride `CodeResources`.
+    fn covers(self, rel: &str, executable_rel: &str) -> bool {
+        let excluded = match self {
+            Self::ContentsTree => {
+                rel == INFO_PLIST || rel.starts_with(MACOS_PREFIX) || rel.starts_with(SIGNATURE_DIR)
+            }
+            Self::Flat => {
+                rel == FLAT_INFO_PLIST
+                    || rel == executable_rel
+                    || rel.starts_with(FLAT_SIGNATURE_DIR)
+            }
+        };
+        !excluded
+    }
+
+    /// The `CodeResources`-relative spelling of a bundle-relative
+    /// resource path (`Contents/Resources/…` → `Resources/…`; a flat
+    /// path is already bundle-root-relative).
+    fn resource_rel(self, rel: &str) -> SignResult<&str> {
+        match self {
+            Self::ContentsTree => {
+                rel.strip_prefix("Contents/")
+                    .ok_or_else(|| SignError::InputsUnreadable {
+                        path: rel.to_owned(),
+                        detail: "the assembled tree must live under Contents/".to_owned(),
+                    })
+            }
+            Self::Flat => Ok(rel),
+        }
+    }
+}
 
 /// What one re-seal produced, for the journal and the build summary.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,31 +137,57 @@ pub struct ResealReport {
 /// [`SignError::MachOEdit`] (`HBR-1403`) when the executable image
 /// cannot take the load-command edit.
 pub fn reseal(app_dir: &Path) -> SignResult<ResealReport> {
-    let info_plist_path = app_dir.join(INFO_PLIST);
+    reseal_at(app_dir, Layout::ContentsTree)
+}
+
+/// Re-seals the assembled FLAT bundle at `app_dir` (the iOS-family
+/// layout of HM-67 A4 — the HM-102 Linux ship path's app): extracts the
+/// identifier and executable from the root `Info.plist`, renders a fresh
+/// `CodeResources` over the bundle-root-relative resources, and seals
+/// the executable through the [`crate::Signer`] seam (`AdhocSigner`) —
+/// the same operation as [`reseal`], read from the flat layout. Sealing
+/// an already-sealed tree is idempotent.
+///
+/// # Errors
+///
+/// [`SignError::InputsUnreadable`] (`HBR-0807`) when the tree or its
+/// `Info.plist` keys are missing, [`SignError::MissingIdentifier`]
+/// (`HBR-0810`) when `CFBundleIdentifier` is absent,
+/// [`SignError::MalformedSignature`] (`HBR-0808`) when an existing
+/// signature cannot be parsed, [`SignError::BlobSpaceExhausted`]
+/// (`HBR-0809`) when the blob exceeds the reserved space,
+/// [`SignError::MachOEdit`] (`HBR-1403`) when the executable image
+/// cannot take the load-command edit.
+pub fn reseal_flat(app_dir: &Path) -> SignResult<ResealReport> {
+    reseal_at(app_dir, Layout::Flat)
+}
+
+/// The layout-shared re-seal core of [`reseal`] and [`reseal_flat`].
+fn reseal_at(app_dir: &Path, layout: Layout) -> SignResult<ResealReport> {
+    let info_rel = layout.info_plist();
+    let info_plist_path = app_dir.join(info_rel);
     let info_plist =
         std::fs::read(&info_plist_path).map_err(|error| SignError::InputsUnreadable {
-            path: INFO_PLIST.to_owned(),
+            path: info_rel.to_owned(),
             detail: error.to_string(),
         })?;
     let identifier =
         plist_string(&info_plist, "CFBundleIdentifier").ok_or(SignError::MissingIdentifier)?;
     let executable_name = plist_string(&info_plist, "CFBundleExecutable").ok_or_else(|| {
         SignError::InputsUnreadable {
-            path: INFO_PLIST.to_owned(),
+            path: info_rel.to_owned(),
             detail: "no CFBundleExecutable key".to_owned(),
         }
     })?;
-    let executable_path = app_dir
-        .join("Contents")
-        .join("MacOS")
-        .join(&executable_name);
+    let executable_rel = format!("{}{executable_name}", layout.executable_dir());
+    let executable_path = app_dir.join(&executable_rel);
     let executable =
         std::fs::read(&executable_path).map_err(|error| SignError::InputsUnreadable {
-            path: format!("Contents/MacOS/{executable_name}"),
+            path: executable_rel.clone(),
             detail: error.to_string(),
         })?;
 
-    let entries = resource_entries(app_dir)?;
+    let entries = resource_entries(app_dir, layout, &executable_rel)?;
     let info_hash = special_hash(&info_plist);
     let resources_xml = render_code_resources(&entries, info_hash)?;
     let identity = SigningIdentity {
@@ -98,26 +201,28 @@ pub fn reseal(app_dir: &Path) -> SignResult<ResealReport> {
     };
     let output = AdhocSigner.seal(&executable, &identity)?;
 
-    let resources_path = app_dir.join(SIGNATURE_DIR).join("CodeResources");
+    let signature_dir = layout.signature_dir();
+    let resources_rel = format!("{signature_dir}CodeResources");
+    let resources_path = app_dir.join(&resources_rel);
     let resources_dir = resources_path
         .parent()
         .ok_or_else(|| SignError::InputsUnreadable {
-            path: SIGNATURE_DIR.to_owned(),
+            path: signature_dir.to_owned(),
             detail: "the CodeResources path has no parent directory".to_owned(),
         })?;
     std::fs::create_dir_all(resources_dir).map_err(|error| SignError::InputsUnreadable {
-        path: SIGNATURE_DIR.to_owned(),
+        path: signature_dir.to_owned(),
         detail: error.to_string(),
     })?;
     write_atomic(&resources_path, resources_xml.as_bytes()).map_err(|error| {
         SignError::InputsUnreadable {
-            path: SIGNATURE_DIR.to_owned(),
+            path: signature_dir.to_owned(),
             detail: error.to_string(),
         }
     })?;
     write_atomic(&executable_path, &output.sealed).map_err(|error| {
         SignError::InputsUnreadable {
-            path: format!("Contents/MacOS/{executable_name}"),
+            path: executable_rel,
             detail: error.to_string(),
         }
     })?;
@@ -162,9 +267,13 @@ pub fn sealed_tree_digest(app_dir: &Path) -> SignResult<String> {
 }
 
 /// Walks the assembled tree and hashes every file that `CodeResources`
-/// covers: everything except `Contents/Info.plist`, the executable
-/// (`Contents/MacOS/**`) and `_CodeSignature` itself.
-fn resource_entries(app_dir: &Path) -> SignResult<Vec<ResourceEntry>> {
+/// covers: everything except the layout's `Info.plist`, the executable
+/// and `_CodeSignature` itself.
+fn resource_entries(
+    app_dir: &Path,
+    layout: Layout,
+    executable_rel: &str,
+) -> SignResult<Vec<ResourceEntry>> {
     let tokens = walk_sorted(app_dir).map_err(|error| SignError::InputsUnreadable {
         path: app_dir.display().to_string(),
         detail: error.to_string(),
@@ -172,7 +281,7 @@ fn resource_entries(app_dir: &Path) -> SignResult<Vec<ResourceEntry>> {
     let mut entries = Vec::new();
     for token in &tokens {
         let rel = token.as_str();
-        if rel == INFO_PLIST || rel.starts_with(MACOS_PREFIX) || rel.starts_with(SIGNATURE_DIR) {
+        if !layout.covers(rel, executable_rel) {
             continue;
         }
         let path = app_dir.join(token.as_path());
@@ -180,12 +289,7 @@ fn resource_entries(app_dir: &Path) -> SignResult<Vec<ResourceEntry>> {
         if std::fs::metadata(&path).is_ok_and(|metadata| metadata.is_dir()) {
             continue;
         }
-        let contents_rel =
-            rel.strip_prefix("Contents/")
-                .ok_or_else(|| SignError::InputsUnreadable {
-                    path: rel.to_owned(),
-                    detail: "the assembled tree must live under Contents/".to_owned(),
-                })?;
+        let contents_rel = layout.resource_rel(rel)?;
         let bytes = std::fs::read(&path).map_err(|error| SignError::InputsUnreadable {
             path: rel.to_owned(),
             detail: error.to_string(),
