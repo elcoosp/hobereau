@@ -107,6 +107,10 @@ pub struct DoctorContext<'a> {
     /// The per-volume capability cache for the reflink check; `None`
     /// probes the cache dir's volume with the real probe.
     pub volumes: Option<&'a VolumeCache>,
+    /// The imported user-supplied SDK root the `linux_sdk` check reads
+    /// (the fingerprinted directory `hobereau sdk import` produced);
+    /// `None` = nothing imported → warn (HM-101 A2).
+    pub imported_sdk: Option<PathBuf>,
 }
 
 impl<'a> DoctorContext<'a> {
@@ -128,6 +132,7 @@ impl<'a> DoctorContext<'a> {
             free_bytes: None,
             min_free_bytes: MIN_FREE_BYTES,
             volumes: None,
+            imported_sdk: None,
         }
     }
 }
@@ -143,7 +148,7 @@ pub struct DoctorReport {
 /// rely on it). The `metal` check rides HM-76 (spike S12, ADR-0025): the
 /// Metal toolchain is a separately downloadable Xcode 26 component and a
 /// missing one must surface here, before any shader compile runs.
-const CHECK_NAMES: [&str; 11] = [
+const CHECK_NAMES: [&str; 12] = [
     "xcode",
     "license",
     "first_launch",
@@ -155,6 +160,7 @@ const CHECK_NAMES: [&str; 11] = [
     "peregrine",
     "metal",
     "secrets",
+    "linux_sdk",
 ];
 
 impl DoctorReport {
@@ -204,6 +210,7 @@ impl DoctorReport {
                 peregrine_check(context),
                 metal_check(context),
                 secrets_check(context),
+                linux_sdk_check(context),
             ],
         }
     }
@@ -686,6 +693,130 @@ fn secrets_check(context: &DoctorContext<'_>) -> DoctorCheck {
                 note: String::new(),
                 diagnostic: Some(error.diagnostic()),
             }
+        }
+    }
+}
+
+/// The Linux host lane check (HM-101 A2: "The Linux host probe identifies
+/// swift, clang, lld and pgr and builds a toolchain fingerprint; doctor
+/// reports SDK and compiler compatibility"): probes the four lane tools
+/// through the driver, reads the imported SDK's version from its
+/// `SDKSettings.plist`, and decides the (Swift, SDK) pair against
+/// ADR-0031's matrix. An incomplete lane (a missing tool, an unreadable
+/// version, nothing imported) is a warn — the host may be a macOS
+/// machine where the lane does not apply; an unsupported pair is a FAIL
+/// (`HBR-0317`): the matrix's conservative default row, never a
+/// best-effort build.
+fn linux_sdk_check(context: &DoctorContext<'_>) -> DoctorCheck {
+    let linux = match crate::linux::probe_linux(context.env, context.driver, context.tmp_dir) {
+        Ok(linux) => linux,
+        Err(error) => {
+            return DoctorCheck {
+                name: "linux_sdk".to_owned(),
+                status: CheckStatus::Warn,
+                note: String::new(),
+                diagnostic: Some(error.diagnostic()),
+            };
+        }
+    };
+    if !linux.missing.is_empty() {
+        let error = ToolchainError::LinuxSdkLaneIncomplete {
+            detail: format!(
+                "the probe found none of {} on the PATH",
+                linux.missing.join(", ")
+            ),
+        };
+        return DoctorCheck {
+            name: "linux_sdk".to_owned(),
+            status: CheckStatus::Warn,
+            note: String::new(),
+            diagnostic: Some(error.diagnostic()),
+        };
+    }
+    let swift = linux.hit("swift");
+    let clang = linux.hit("clang");
+    let lld = linux.hit("ld64.lld");
+    if swift.is_none_or(|hit| hit.version.is_empty())
+        || clang.is_none_or(|hit| hit.version.is_empty())
+        || lld.is_none_or(|hit| hit.version.is_empty())
+    {
+        let error = ToolchainError::LinuxSdkLaneIncomplete {
+            detail: "a probe tool printed no version line".to_owned(),
+        };
+        return DoctorCheck {
+            name: "linux_sdk".to_owned(),
+            status: CheckStatus::Warn,
+            note: String::new(),
+            diagnostic: Some(error.diagnostic()),
+        };
+    }
+    let fingerprint = crate::linux::linux_fingerprint(&linux);
+    let Some(sdk_root) = context.imported_sdk.as_deref() else {
+        let error = ToolchainError::LinuxSdkLaneIncomplete {
+            detail: "no user-supplied SDK is imported (hobereau sdk import)".to_owned(),
+        };
+        return DoctorCheck {
+            name: "linux_sdk".to_owned(),
+            status: CheckStatus::Warn,
+            note: format!("toolchain fingerprint {fingerprint}"),
+            diagnostic: Some(error.diagnostic()),
+        };
+    };
+    let settings = sdk_root.join("SDKSettings.plist");
+    let sdk_version = std::fs::read(&settings)
+        .ok()
+        .and_then(|bytes| crate::plist::parse_xml_plist(&bytes).ok())
+        .and_then(|map| map.get("Version").cloned())
+        .and_then(|value| match value {
+            crate::sdk::SdkValue::String(text) | crate::sdk::SdkValue::Real(text) => Some(text),
+            _ => None,
+        });
+    let Some(sdk_version) = sdk_version else {
+        let error = ToolchainError::LinuxSdkLaneIncomplete {
+            detail: format!(
+                "the imported SDK's SDKSettings.plist carries no readable Version: {}",
+                settings.display()
+            ),
+        };
+        return DoctorCheck {
+            name: "linux_sdk".to_owned(),
+            status: CheckStatus::Warn,
+            note: format!("toolchain fingerprint {fingerprint}"),
+            diagnostic: Some(error.diagnostic()),
+        };
+    };
+    let swift_version = swift.map_or(String::new(), |hit| hit.version.clone());
+    let verdict = crate::linux::swift_sdk_compatibility(&swift_version, &sdk_version);
+    if verdict.decided && verdict.supported {
+        DoctorCheck {
+            name: "linux_sdk".to_owned(),
+            status: CheckStatus::Ok,
+            note: format!(
+                "toolchain fingerprint {fingerprint}; swift {} with SDK {sdk_version}: {}",
+                swift.map_or(String::new(), |hit| hit.version.clone()),
+                verdict.reason
+            ),
+            diagnostic: None,
+        }
+    } else if verdict.decided {
+        let error = ToolchainError::LinuxSdkPairUnsupported {
+            detail: verdict.reason.clone(),
+        };
+        DoctorCheck {
+            name: "linux_sdk".to_owned(),
+            status: CheckStatus::Fail,
+            note: String::new(),
+            diagnostic: Some(error.diagnostic()),
+        }
+    } else {
+        let error = ToolchainError::LinuxSdkLaneIncomplete {
+            detail: verdict.reason.clone(),
+        };
+        DoctorCheck {
+            name: "linux_sdk".to_owned(),
+            status: CheckStatus::Warn,
+            note: format!("toolchain fingerprint {fingerprint}"),
+            diagnostic: Some(error.diagnostic()),
         }
     }
 }
