@@ -995,6 +995,7 @@ dependencies = [
  "hbr-import",
  "hbr-link",
  "hbr-model",
+ "hbr-remote",
  "hbr-resources",
  "hbr-sdk",
  "hbr-sign",
