@@ -9,10 +9,16 @@ use hbr_diag::codes::{
     REMOTE_REMOTE_AUTH_INVALID, REMOTE_REMOTE_BACKEND_UNREACHABLE,
     REMOTE_REMOTE_DIGEST_MAP_INVALID, REMOTE_REMOTE_DIGEST_MISMATCH,
     REMOTE_REMOTE_DIGEST_NEGOTIATION_EMPTY, REMOTE_REMOTE_ENTRY_FOREIGN_NAMESPACE,
-    REMOTE_REMOTE_METADATA_AUDIT_FAILED, REMOTE_REMOTE_RESPONSE_INVALID,
-    REMOTE_REMOTE_STORE_FAILED, REMOTE_REMOTE_WRITER_SIGNATURE_INVALID,
+    REMOTE_REMOTE_EXEC_FAILED, REMOTE_REMOTE_FALLBACK_LOCAL, REMOTE_REMOTE_METADATA_AUDIT_FAILED,
+    REMOTE_REMOTE_RESPONSE_INVALID, REMOTE_REMOTE_STORE_FAILED, REMOTE_REMOTE_WORKER_UNAVAILABLE,
+    REMOTE_REMOTE_WRITER_SIGNATURE_INVALID,
 };
 use hbr_diag::{Code, Diagnostic};
+
+/// The registry code the runner's A3 fallback journals (`HBR-1914`): a
+/// fallback is not a failure, so it rides the journal as a diagnostic
+/// event, not an error variant.
+pub const FALLBACK_LOCAL_CODE: u16 = REMOTE_REMOTE_FALLBACK_LOCAL;
 
 /// The typed hbr-remote error (HM-97 deliverable): every variant maps to
 /// its registry diagnostic via [`RemoteError::diagnostic`].
@@ -97,6 +103,24 @@ pub enum RemoteError {
     #[error("the uploaded metadata failed the audit: {detail}")]
     MetadataAuditFailed {
         /// The violating field and the violation class.
+        detail: String,
+    },
+    /// The remote execution produced no result (`HBR-1913`, HM-99 A3):
+    /// the executor answered with a failure (a completed-with-status
+    /// execution or an errored operation). The runner treats this as the
+    /// fallback trigger when the fallback policy is armed, else the
+    /// typed refusal surfaces.
+    #[error("the remote execution failed: {detail}")]
+    ExecFailed {
+        /// What the executor reported (the status message and code).
+        detail: String,
+    },
+    /// No remote worker advertises the fingerprints the action requires
+    /// (`HBR-1915`, HM-99 A2): a mismatching worker never selects the
+    /// action, so nothing was executed remotely.
+    #[error("no remote worker advertises the fingerprints the action requires: {detail}")]
+    WorkerUnavailable {
+        /// The fingerprints the action required and the pool's verdict.
         detail: String,
     },
 }
@@ -200,6 +224,28 @@ impl RemoteError {
             )
             .with_context("origin", "hbr-remote")
             .with_context("detail", detail.as_str()),
+            Self::ExecFailed { detail } => Diagnostic::new(
+                Code::new(REMOTE_REMOTE_EXEC_FAILED),
+                format!("the remote execution failed: {detail}"),
+                "the action produced no result; check the executor's health and the \
+                 action's resource requirements, then re-issue the action when a worker \
+                 is available (the armed fallback policy journals the local takeover \
+                 instead)",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
+            Self::WorkerUnavailable { detail } => Diagnostic::new(
+                Code::new(REMOTE_REMOTE_WORKER_UNAVAILABLE),
+                format!(
+                    "no remote worker advertises the fingerprints the action requires: \
+                     {detail}"
+                ),
+                "a mismatching worker never selects the action; enroll a worker whose \
+                 toolchain and sdk fingerprints match the action's platform properties, \
+                 then re-issue the action",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
         }
     }
 }
@@ -263,6 +309,14 @@ mod tests {
             (
                 RemoteError::MetadataAuditFailed { detail: "x".into() },
                 REMOTE_REMOTE_METADATA_AUDIT_FAILED,
+            ),
+            (
+                RemoteError::ExecFailed { detail: "x".into() },
+                REMOTE_REMOTE_EXEC_FAILED,
+            ),
+            (
+                RemoteError::WorkerUnavailable { detail: "x".into() },
+                REMOTE_REMOTE_WORKER_UNAVAILABLE,
             ),
         ];
         for (error, code) in cases {
