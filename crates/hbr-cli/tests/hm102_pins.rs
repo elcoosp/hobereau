@@ -103,8 +103,9 @@ fn install_fixture(label: &str) -> PathBuf {
 }
 
 /// Adds the unsupported trio to the fixture app's resources: a
-/// storyboard, an asset catalog and a Metal shader — one resource per
-/// Linux posture (remote only, remote or native engine, remote only).
+/// storyboard, an asset catalog and a Metal shader — all remote-only
+/// for a Linux host (the native .car engine option was withdrawn by
+/// the HM-74 spike ADR, `docs/adr/0032-native-car-writer-no-go.md`).
 fn add_unsupported_resources(root: &Path) {
     let resources = root.join("HelloShip/Resources");
     write(
@@ -151,7 +152,10 @@ fn a3_unsupported_resource_yields_a_typed_diagnostic_naming_the_option() {
     assert_eq!(path, "HelloShip/Resources/Assets.xcassets");
     assert_eq!(kind, "asset catalog");
     assert_eq!(tool, "actool");
-    assert_eq!(options, "remote execution or the native .car engine");
+    // ADR-0032 (the HM-74 spike, `docs/adr/0032-native-car-writer-no-go.md`)
+    // withdrew the native .car engine option: the catalog names remote
+    // execution only.
+    assert_eq!(options, "remote execution");
     let diagnostic = error.diagnostic();
     assert_eq!(
         diagnostic.code().to_string(),
@@ -165,8 +169,8 @@ fn a3_unsupported_resource_yields_a_typed_diagnostic_naming_the_option() {
         diagnostic.message()
     );
     assert!(
-        diagnostic.message().contains("native .car engine"),
-        "an asset catalog also names the native-engine option: {}",
+        !diagnostic.message().contains("native"),
+        "the withdrawn native-engine option is never advertised: {}",
         diagnostic.message()
     );
     assert_eq!(error.exit_code(), 1);
@@ -185,7 +189,7 @@ fn a3_unsupported_resource_yields_a_typed_diagnostic_naming_the_option() {
             (
                 "HelloShip/Resources/Assets.xcassets",
                 "actool",
-                "remote execution or the native .car engine"
+                "remote execution"
             ),
             (
                 "HelloShip/Resources/Base.lproj/Main.storyboard",
