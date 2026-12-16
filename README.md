@@ -119,6 +119,7 @@ Runnable examples for each milestone live in the crate sources. See `cargo run -
 
 ## Learn more
 
+- [Ship iOS from Linux](docs/linux-ship.md) — the Linux-only ship path: host requirements, the staged pipeline, the cross-host identity gate.
 - [Architecture v2](docs/ARCHITECTURE.md) — normative design, product thesis, and non-goals.
 - [Roadmap](ROADMAP.md) — milestones, dependency order, and risk register.
 - [Milestone files](milestones/) — one file per milestone with machine-readable front matter.
