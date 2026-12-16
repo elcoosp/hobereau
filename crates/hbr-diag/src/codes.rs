@@ -1237,6 +1237,27 @@ pub const CLI_PROFILE_JOURNAL_INVALID: u16 = 911;
 pub const CLI_PROFILE_JOURNAL_INVALID_MESSAGE: &str =
     "the profile command cannot read the journal at {path}: {detail}";
 
+/// `HBR-0912` message template.
+pub const CLI_SHIP_RESOURCE_UNSUPPORTED: u16 = 912;
+/// The message template of `HBR-0912` from the registry.
+pub const CLI_SHIP_RESOURCE_UNSUPPORTED_MESSAGE: &str = "the resource {path} ({kind}) compiles only through {tool}, which does not run on a Linux host: {options}";
+
+/// `HBR-0913` message template.
+pub const CLI_SHIP_MACOS_PROCESS: u16 = 913;
+/// The message template of `HBR-0913` from the registry.
+pub const CLI_SHIP_MACOS_PROCESS_MESSAGE: &str = "the Linux ship path invoked {tool}, a macOS-only process; the zero-macOS-process contract refuses it";
+
+/// `HBR-0914` message template.
+pub const CLI_SHIP_SOURCE_INVALID: u16 = 914;
+/// The message template of `HBR-0914` from the registry.
+pub const CLI_SHIP_SOURCE_INVALID_MESSAGE: &str =
+    "the Linux ship path compiles exactly one Swift source; the app {app} carries {count}";
+
+/// `HBR-0915` message template.
+pub const CLI_SHIP_PREFLIGHT_FAILED: u16 = 915;
+/// The message template of `HBR-0915` from the registry.
+pub const CLI_SHIP_PREFLIGHT_FAILED_MESSAGE: &str = "the preflight over {ipa} reported {count} error-severity findings; the IPA is not validated: {evidence}";
+
 /// `HBR-1001` message template.
 pub const XTASK_FRONT_MATTER_INVALID: u16 = 1001;
 /// The message template of `HBR-1001` from the registry.
@@ -1790,6 +1811,18 @@ pub const DIST_ASC_TRANSPORTER_FAILED: u16 = 1528;
 /// The message template of `HBR-1528` from the registry.
 pub const DIST_ASC_TRANSPORTER_FAILED_MESSAGE: &str =
     "the iTMSTransporter tool failed (exit {exit}): {detail}";
+
+/// `HBR-1529` message template.
+pub const DIST_IDENTITY_SOURCE_UNREADABLE: u16 = 1529;
+/// The message template of `HBR-1529` from the registry.
+pub const DIST_IDENTITY_SOURCE_UNREADABLE_MESSAGE: &str =
+    "the pre-signature digest's input does not read: {detail}";
+
+/// `HBR-1530` message template.
+pub const DIST_SHIP_IDENTITY_MISMATCH: u16 = 1530;
+/// The message template of `HBR-1530` from the registry.
+pub const DIST_SHIP_IDENTITY_MISMATCH_MESSAGE: &str =
+    "the Linux pre-signature digest {linux} differs from the macOS reference {macos}";
 
 /// `HBR-1601` message template.
 pub const DEVICE_DEVICE_LIST_UNREADABLE: u16 = 1601;
