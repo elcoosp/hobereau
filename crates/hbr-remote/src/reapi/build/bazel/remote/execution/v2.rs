@@ -28,7 +28,6 @@ pub struct Command {
     pub output_directories: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(string, repeated, tag = "7")]
     pub output_paths: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[deprecated]
     #[prost(message, optional, tag = "5")]
     pub platform: ::core::option::Option<Platform>,
     #[prost(string, tag = "6")]
