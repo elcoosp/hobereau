@@ -1,3 +1,67 @@
+# STATUS.md — hobereau handoff (session of 2026-12-16, eighty-second session)
+
+> Session eighty-two summary: **HM-101 (`hbr-sdk`: Linux hosts with a
+> user-supplied SDK, `todo` → sliced a/b/c ALL LANDED, the milestone's
+> four acceptance pins encoded) shipped whole in three slices: a (A4+A1:
+> the go/no-go ADR `docs/adr/0031-linux-sdk-go-no-go.md` with the
+> supported (Swift, SDK) matrix recorded BEFORE implementation; the new
+> `hbr-sdk` workspace crate — the real xip container grammar in
+> first-party Rust: `src/xar.rs::XarArchive` zlib-TOC + sha1/sha256 heap
+> checksums, `src/pbzx.rs::decode` chunked xz streams, `src/cpio.rs::
+> CpioReader` newc entries + zip-slip refusal, `src/import.rs::
+> import_archive` digest-named destination with staging+rename; the CLI
+> verb `hobereau sdk import`; `sdk export` pinned absent), b (A2: the
+> Linux host probe `hbr-toolchain/src/linux.rs::probe_linux` over the
+> real ToolDriver seam, `linux_fingerprint`, `swift_sdk_compatibility`
+> encoding ADR-0031's matrix; the doctor's 12th check
+> `doctor.rs::linux_sdk_check` — go pair ok, unsupported pair FAIL
+> HBR-0317, incomplete lane WARN HBR-0318), c (A3: the cross-compile
+> lane `hbr-sdk/src/compile.rs::plan`/`run_cross_compile` — the matrix
+> gate refuses HBR-2606 BEFORE any tool runs; HBR-2608 for a failing
+> action; the T4 tier feature-gated `sdk-t4`; the runnable example).
+> The hbr-sdk suites: 16/16 green; the doctor/CLI suites updated for the
+> 12th check; clippy -D clean workspace-wide, fmt clean, the example
+> runs.**
+>
+> No Phase-0 flips: the frontier grep matched session 81's handoff
+> exactly (HM-101 was the lowest todo; the ten recorded T3 partials stay
+> hardware-blocked per their own Progress logs). Deps re-verified in
+> code: HM-17 (`sdk.rs:395 Sdk`, `doctor.rs:138 DoctorReport`), HM-67
+> (`hbr-compile/src/lib.rs:174 multi_platform_compile_plans`,
+> `hbr-link/src/pgrd.rs`), HM-99 (`hbr-remote/src/exec.rs:81
+> RemoteExecutor`). Spot-checks: HM-16 (`fingerprint.rs:20
+> Fingerprints`), HM-63 (`pack.rs:120 PackStore`). Environment: the
+> sandbox recycled — rustup 1.99.1, the 1.90 MSRV toolchain, ship and
+> cargo-deny installed in-session; `CARGO_PROFILE_DEV_DEBUG=0
+> CARGO_INCREMENTAL=0`.
+>
+> Gates: the touched-crate suites all green pre-handoff; workspace
+> clippy `-D warnings` 0 errors; allow-grep 0 hits; **`cargo xtask gates`
+> G0-G7: G0/G1 green, G2 stopped twice in this sandbox — once on a
+> linker Bus error at 100% disk (retried after `cargo clean`), then on
+> the HM-17 pins whose 11-check name list and doctor golden predated the
+> 12th check (both refreshed in this session; `cargo test -p
+> hbr-toolchain --all-features --test hm17_pins` green at handoff — the
+> FULL G0-G7 re-run is the next session's step 1, /tmp/gates.log holds
+> the last attempt)**. The new deps lzma-rs, flate2, quick-xml, sha1 are
+> all MIT/Apache in deny's approved set (G4 ran green on the earlier
+> attempt's log tail). Not-run: the T4 real cross-compile (`cargo test
+> -p hbr-sdk --features sdk-t4 -- --ignored` on hardware with
+> HBR_SDK_ROOT set), a real multi-GB Xcode.xip (fixture-scale only),
+> real pgr/REAPI lanes.
+>
+> ## Where the next session should start
+>
+> 1. Read /tmp/gates.log (or rerun `cargo xtask gates`) — the G0-G7
+>    verdict on this tree; the new hbr-sdk crate is the first-time G7
+>    MSRV surface.
+> 2. The frontier is then HM-102 — read `milestones/HM-102.md` fully
+>    first. HM-101's T4 hardware lane (`--features sdk-t4`) stays open
+>    per ADR-0031 and is CI-with-hardware's, not a session's.
+> 3. Registry hygiene: new diag codes must insert at their GLOBAL
+>    ascending position (between neighbors), while `[[block]]`s ride the
+>    tail — `registry.rs::validate` rejects out-of-order entries.
+
 # STATUS.md — hobereau handoff (session of 2026-12-15, eighty-first session)
 
 > Session eighty-one summary: **one L row shipped whole — HM-100
