@@ -36,19 +36,26 @@
 #![deny(missing_docs)]
 
 mod error;
+mod http;
+mod metrics;
 mod proto;
+mod quota;
 mod reapi;
 mod store;
+mod token;
 
 pub use error::{CasproxyError, CasproxyResult};
 /// The mark-sweep report the proxy's [`Casproxy::gc`] returns, re-exported
 /// from `hbr-cas` (HM-10) so the casproxy public API is self-contained.
 pub use hbr_cas::SweepReport;
+pub use metrics::MetricsCounters;
 pub use proto::{
     BLOB_PREFIX, CasDigestKind, CasRequest, GetResponse, GetValueResponse, KeyValueRequest,
     OBJECT_PREFIX, PROTO_VERSION, PutResponse, PutValueResponse, Request, Response,
     SetSessionRequest, SetSessionResponse, accept_version, decode_hex, methods,
     validate_action_key, validate_cas_digest,
 };
+pub use quota::{EvictionReport, LruIndex, PinWindow, ReapiQuota};
 pub use reapi::ReapiCasServer;
 pub use store::{Casproxy, Quota};
+pub use token::TokenGuard;
