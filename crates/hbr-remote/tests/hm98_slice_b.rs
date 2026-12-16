@@ -68,6 +68,7 @@ fn spec_digest() -> hbr_remote::digest::RemoteDigest {
         working_directory: "src".to_owned(),
         output_paths: vec!["a.o".to_owned()],
         input_tree_hex: "cd".repeat(32),
+        ..Default::default()
     };
     spec.action_digest(DigestFunction::Blake3)
 }
