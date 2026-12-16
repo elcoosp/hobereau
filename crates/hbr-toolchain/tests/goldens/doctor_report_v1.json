@@ -87,6 +87,14 @@
       "note": "security 5.9",
       "remediation": null,
       "status": "ok"
+    },
+    {
+      "code": "HBR-0318",
+      "message": "the Linux host lane is incomplete: the probe found none of clang, ld64.lld, pgr, swift on the PATH",
+      "name": "linux_sdk",
+      "note": "",
+      "remediation": "install the missing tool (swift, clang, lld or pgr) or import an SDK archive with `hobereau sdk import`, then rerun hobereau doctor; the lane never guesses a version it cannot read",
+      "status": "warn"
     }
   ],
   "healthy": true,
