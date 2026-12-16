@@ -403,6 +403,24 @@ crate = "hbr-toolchain"
 message = "the macOS security CLI is unavailable: {detail}"
 remediation = "use file or env credential sources on this host (the file source enforces mode 0600); keychain sources resolve only where the macOS security CLI is present, then rerun hobereau doctor"
 
+# Note (HM-101): the Linux-host lane's doctor diagnostics (the supported-
+# matrix refusal ADR-0031 encodes, and the lane's incompleteness signal —
+# a missing probe tool or an unparsable SDK version is a warn, never a
+# silent skip). Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-0317"
+name = "linux_sdk_pair_unsupported"
+crate = "hbr-toolchain"
+message = "the (Swift, SDK) pair is not in ADR-0031's supported matrix: {detail}"
+remediation = "ADR-0031 records the supported (Swift, SDK) matrix; upgrade the Linux toolchain or supply the SDK version the pair row names, then rerun hobereau doctor"
+
+[[diag]]
+code = "HBR-0318"
+name = "linux_sdk_lane_incomplete"
+crate = "hbr-toolchain"
+message = "the Linux host lane is incomplete: {detail}"
+remediation = "install the missing tool (swift, clang, lld or pgr) or import an SDK archive with `hobereau sdk import`, then rerun hobereau doctor; the lane never guesses a version it cannot read"
+
 [[diag]]
 code = "HBR-0401"
 name = "manifest_invalid"
@@ -3088,6 +3106,66 @@ crate = "hbr-casproxy"
 message = "the server refused the presented credential: {detail}"
 remediation = "check the credential against the token the server operator configured; the comparison is constant-time and the token never reaches a log line, so the refusal cannot leak which part matched"
 
+# Note (HM-101): the hbr-sdk import refusals ride in ascending order
+# between the HBR-20xx and HBR-27xx entries (the registry's append-only
+# order is global, not per-block). Append-only: nothing renumbered or
+# reused.
+[[diag]]
+code = "HBR-2601"
+name = "sdk_xar_malformed"
+crate = "hbr-sdk"
+message = "the archive's xar container is malformed: {detail}"
+remediation = "re-obtain the archive from the source the user supplied; the importer reads the xar table of contents as-is and never repairs a truncated or edited container"
+
+[[diag]]
+code = "HBR-2602"
+name = "sdk_payload_encoding_unknown"
+crate = "hbr-sdk"
+message = "the xip payload entry uses an encoding the importer does not decode: {encoding}"
+remediation = "the importer decodes the raw pbzx stream Apple's XIP packaging stores; an additionally encoded (gzip, bzip2 or base64) payload entry is not an Xcode XIP — verify the archive is a genuine Xcode.xip or SDK archive and re-run the import"
+
+[[diag]]
+code = "HBR-2603"
+name = "sdk_payload_corrupt"
+crate = "hbr-sdk"
+message = "the pbzx payload failed to decode: {detail}"
+remediation = "the payload chunks are independent xz streams; a failure mid-stream means the archive is truncated or corrupt — re-obtain the archive and re-run the import"
+
+[[diag]]
+code = "HBR-2604"
+name = "sdk_cpio_malformed"
+crate = "hbr-sdk"
+message = "the payload's cpio archive is malformed: {detail}"
+remediation = "the pbzx payload must decode to a newc-format cpio tree; a malformed entry stops the import rather than extracting a partial SDK — re-obtain the archive and re-run the import"
+
+[[diag]]
+code = "HBR-2605"
+name = "sdk_import_refused"
+crate = "hbr-sdk"
+message = "the archive is not an Xcode or SDK archive the importer accepts: {detail}"
+remediation = "supply the Xcode.xip, Xcode.app or SDK archive itself; the importer looks for the xar payload entry, decodes it and fingerprints the result — it never repairs, downloads or redistributes SDK content (ADR-0031)"
+
+[[diag]]
+code = "HBR-2606"
+name = "sdk_pair_unsupported"
+crate = "hbr-sdk"
+message = "the (Swift, SDK) pair is not in ADR-0031's supported matrix: {detail}"
+remediation = "ADR-0031 records the supported (Swift, SDK) matrix; upgrade the toolchain or supply the SDK version the pair row names, or record a matrix pass with evidence before extending support"
+
+[[diag]]
+code = "HBR-2607"
+name = "sdk_extract_failed"
+crate = "hbr-sdk"
+message = "the SDK extraction failed to write the tree: {detail}"
+remediation = "check the cache root's permissions and free space; a failed extraction is removed before the fingerprinted directory is created, so the cache never holds a half-written SDK"
+
+[[diag]]
+code = "HBR-2608"
+name = "sdk_cross_compile_failed"
+crate = "hbr-sdk"
+message = "the cross-compile action failed: {detail}"
+remediation = "read the tool's stderr in the detail; the plan the lane executes is deterministic (ADR-0031), so a failing action means the toolchain or the SDK disagrees with the plan — fix the host lane, never patch the plan"
+
 # Note (HM-65): the milestone front matter allocates hbr-bench the
 # "HBR-27xx" block for the performance-claims diagnostics (A1: an
 # unbacked claim fails the docs check; A2: a regressed hot path fails
@@ -3605,3 +3683,16 @@ last = "HBR-1799"
 crate = "hbr-remote"
 first = "HBR-1901"
 last = "HBR-1999"
+
+# Note (HM-101): the milestone front matter allocates hbr-sdk the
+# "HBR-26xx" block for the user-supplied-SDK import diagnostics (the xar
+# container refusals, the pbzx payload refusals, the cpio entry refusals,
+# the not-an-Apple-archive refusal, the unsupported (Swift, SDK) pair of
+# ADR-0031's matrix, and the extraction-write failure). The importer
+# never repairs, downloads or redistributes SDK content — every refusal
+# is typed, never a silent drop. Append-only: nothing renumbered or
+# reused.
+[[block]]
+crate = "hbr-sdk"
+first = "HBR-2601"
+last = "HBR-2699"
