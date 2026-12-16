@@ -2232,6 +2232,23 @@ pub const REMOTE_REMOTE_ENTRY_FOREIGN_NAMESPACE: u16 = 1912;
 pub const REMOTE_REMOTE_ENTRY_FOREIGN_NAMESPACE_MESSAGE: &str =
     "the action-result entry names a foreign namespace: {detail}";
 
+/// `HBR-1913` message template.
+pub const REMOTE_REMOTE_EXEC_FAILED: u16 = 1913;
+/// The message template of `HBR-1913` from the registry.
+pub const REMOTE_REMOTE_EXEC_FAILED_MESSAGE: &str = "the remote execution failed: {detail}";
+
+/// `HBR-1914` message template.
+pub const REMOTE_REMOTE_FALLBACK_LOCAL: u16 = 1914;
+/// The message template of `HBR-1914` from the registry.
+pub const REMOTE_REMOTE_FALLBACK_LOCAL_MESSAGE: &str =
+    "the action fell back to local execution: {detail}";
+
+/// `HBR-1915` message template.
+pub const REMOTE_REMOTE_WORKER_UNAVAILABLE: u16 = 1915;
+/// The message template of `HBR-1915` from the registry.
+pub const REMOTE_REMOTE_WORKER_UNAVAILABLE_MESSAGE: &str =
+    "no remote worker advertises the fingerprints the action requires: {detail}";
+
 /// `HBR-2001` message template.
 pub const CASPROXY_CASPROXY_VERSION_UNKNOWN: u16 = 2001;
 /// The message template of `HBR-2001` from the registry.
@@ -2255,6 +2272,12 @@ pub const CASPROXY_CASPROXY_QUOTA_EXCEEDED: u16 = 2004;
 /// The message template of `HBR-2004` from the registry.
 pub const CASPROXY_CASPROXY_QUOTA_EXCEEDED_MESSAGE: &str =
     "the proxy refused a put over the quota: {projected_bytes}/{max_bytes} bytes";
+
+/// `HBR-2005` message template.
+pub const CASPROXY_CASPROXY_DIGEST_MISMATCH: u16 = 2005;
+/// The message template of `HBR-2005` from the registry.
+pub const CASPROXY_CASPROXY_DIGEST_MISMATCH_MESSAGE: &str =
+    "the uploaded blob does not hash to the digest it names: {detail}";
 
 /// `HBR-2701` message template.
 pub const BENCH_LEDGER_INVALID: u16 = 2701;
