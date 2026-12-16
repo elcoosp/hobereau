@@ -1,5 +1,259 @@
 # STATUS.md — hobereau handoff (session of 2026-12-16, eighty-third session)
 
+## Session eighty-four (2026-12-16) — current handoff
+
+> Session eighty-four summary: **HM-74 (`res_assets_native`, the native
+> .car writer, `todo` → `done` closed-no-go) — the spike S3 shipped whole:
+> the go/no-go ADR `docs/adr/0032-native-car-writer-no-go.md` recorded
+> BEFORE any implementation (the A1 letter), the evidence provenance
+> `fixtures/car/provenance.md` (secondary research — the parse side of
+> CAR/BOM is public, the writer side is not, no public writer exists,
+> storageVersion moved 15→17, the only validators are macOS-only) against
+> the wired alternative (HM-99 `RemoteRunner` over the HM-73 actool
+> delegate; HM-102's ship path ships remote execution today). The
+> consequent ship-path change: the native-engine option is withdrawn
+> (`LinuxPosture::RemoteOrNativeEngine` removed, `.xcassets` → `Remote`,
+> the `HBR-0912` remediation names the ADR; red captured first, 8/8
+> green). Then **HM-103 (`ci_integrations`, `todo` → `done`) — slices
+> a/b/c ALL LANDED: a (A1: the `ci init` provider surface over the
+> static template bytes, the GitHub workflow golden with the OIDC +
+> prefetch + `--ci` wiring, the PATH-conditional actionlint leg), b
+> (A2+A3: the `--ci` mode — the workflow-command annotations with the
+> documented escaping, the Markdown step summary to `GITHUB_STEP_SUMMARY`,
+> the progress drain suppressed, `--ci --watch` refuses at usage level),
+> c (A4: `cache prefetch --plan` over the REAL seams — the
+> `hbr_remote::BlobBackend` trait with the negotiated digest function and
+> the `DigestMap` SHA-256 lane, `hbr_cas::ActionCache` for the landing,
+> scope-worker parallelism with the rendezvous proof, parse+validate
+> verification, the `cache-prefetch-report-v1` coverage, registry
+> `HBR-0916`). Gates green (G0–G7, the log below); the allow/expect grep
+> is empty outside `[lints.clippy]`. Not-run: A1's actionlint (not on the
+> sandbox PATH; the leg skips and CI runs it), every T3/T4 half of the
+> partial rows HM-39..102 (macOS hardware, CI-carried).**
+
+## Rows and slices (evidence in the tree)
+
+- HM-74 (closed-no-go) — `docs/adr/0032-native-car-writer-no-go.md`
+  (the A1 deliverable: question, method, evidence, decision, the
+  re-open triggers), `fixtures/car/provenance.md` (the sources actually
+  opened and the load-bearing facts); the consequence code
+  `crates/hbr-cli/src/ship.rs` (`LinuxPosture::Remote` only, the
+  `.xcassets` row, the options text) + `crates/hbr-cli/src/error.rs`
+  (the `HBR-0912` remediation) + `crates/hbr-cli/tests/hm102_pins.rs`
+  (the withdrawal assertions with the ADR citation).
+- HM-103 slice a (A1) — `crates/hbr-cli/src/ci.rs` (`Provider` (clap
+  `ValueEnum`), `config_paths`, `emit_config` over the static templates
+  `crates/hbr-cli/src/templates/hobereau-{github,gitlab,buildkite,
+  circleci,bitrise}-*.yml`), `ci_init` (the same-byte re-run no-op, the
+  differing-file typed refusal), the `Command::Ci` dispatch; pins
+  `crates/hbr-cli/tests/hm103_pins.rs` (the two `a1_*` tests, the
+  workflow golden `tests/goldens/hm103_github_workflow_v1.yml`).
+- HM-103 slice b (A2+A3) — `crates/hbr-cli/src/ci.rs` (`escape_message`,
+  `escape_property`, `annotation`, `annotation_for_error`,
+  `summary_markdown`), `crates/hbr-cli/src/cli.rs` (`--ci` global flag,
+  the `finish_result` annotation+summary hooks over the injected env,
+  the `drain_outputs` suppression, the `--ci --watch` usage refusal);
+  goldens `tests/goldens/hm103_ci_summary_v1.md` and
+  `tests/goldens/hm103_annotations_v1.txt`; the integration leg runs the
+  typed `HBR-0916` refusal argv under `--ci` (doctor exits 0 by design —
+  its checks fail as report rows, per HM-102's own pin legs).
+- HM-103 slice c (A4) — `crates/hbr-cli/src/ci.rs` (`parse_plan_keys`,
+  `prefetch_plan`, `PrefetchReport::to_json` = `cache-prefetch-report-v1`,
+  `prefetch_one` over `hbr_remote::BlobBackend` + `hbr_cas::ActionCache`,
+  the `DigestMap` SHA-256 lane per ADR-0030 decision 3), the
+  `CacheCommand::Prefetch` dispatch (`cache_prefetch`, the plan-path
+  resolution), registry `HBR-0916` in
+  `crates/hbr-cli/src/error.rs` (`PREFETCH_PLAN_INVALID`, the mapping
+  test extended to 14 cases); pins `crates/hbr-cli/tests/hm103_pins.rs`
+  (the `a4_*` tests: coverage, idempotence, the arrival-counter
+  rendezvous parallel proof, the poisoned-entry quarantine, the CLI
+  backend-less leg); example `crates/hbr-cli/examples/ci_integrations.rs`;
+  guide `docs/ci.md`.
+
+## Status flips
+
+- `milestones/HM-74.md`: `todo` → `done` (closed-no-go per the spike's
+  own A1 letter; the C.6 protocol — no production code was written).
+- `milestones/HM-103.md`: `todo` → `done` (slices a/b/c all landed T2).
+
+## Gate evidence (this session's run)
+
+```
+(see the gate log tail below — G0–G7, the allow/expect grep, doc build,
+MSRV check, cargo-deny; the G2 line count is printed by the script)
+```
+
+## Drift (reported, never reconciled)
+
+- HM-103 A4's prefetch defines the blob named by an action key's digest
+  to be that key's action-cache entry; the remote tier's push lane
+  publishes content blobs today (the facade's `push`), not action
+  entries — the publish side of entry blobs is a follow-up, reported
+  here. The download side is real: the T2 fake implements the REAL
+  `hbr_remote::BlobBackend` trait, the CLI leg runs `cache prefetch`
+  end to end over the pipeline cache.
+- HM-102's landed A3 pin text ("...naming the remote-execution or
+  native-engine option") named a now-withdrawn option; the diagnostic
+  still names the remote-execution option (the pin's letter holds), and
+  the option-string assertions were updated with ADR-0032 citations.
+  Reported, not silently reconciled: the ADR is the decision record.
+- The HM-102 pin suite gained a dead-code-free note: the
+  `ship_with_the_real_toolchain` helper stays feature-gated
+  (`ship-t4`) as before.
+- Phase 0 (C.1.7): no stale flips left this session — HM-07..38 were
+  ratcheted by earlier sessions; the remaining non-done rows
+  (HM-39/40/42/55/61/62/80/82/85/86/101/102) are partial with ONLY
+  hardware-gated T3/T4 pins open (macOS oracles, corpus gates, device
+  lanes), all carried by CI — reported as blocked-external, next
+  eligible rows were HM-74 then HM-103.
+
+## Micro-debt cleaned
+
+- `crates/hbr-cli/src/pipeline.rs`: `open_cas` stayed private (an
+  intermediate re-export was reverted — the prefetch opens
+  `ActionCache::open` directly, the seam the build path uses).
+
+## Next
+
+- The frontier: HM-104 (`docs_ci_mode`? check the index) — the next
+  `todo` row by ID with done deps; HM-104..129 are the planning rows
+  after the v0.7 release band.
+- The hardware lanes: every partial row's T3/T4 half (HM-39/40 oracles,
+  HM-42 trace, HM-55 corpus, HM-61 sharing, HM-62 proxy T3, HM-80/82
+  codesign, HM-85 stapling, HM-86 packaging, HM-101/102 device+SDK).
+
+## Session eighty-four (2026-12-16) — current handoff
+
+> Session eighty-four summary: **HM-74 (`res_assets_native`, the native
+> .car writer, `todo` → `done` closed-no-go) — the spike S3 shipped whole:
+> the go/no-go ADR `docs/adr/0032-native-car-writer-no-go.md` recorded
+> BEFORE any implementation (the A1 letter), the evidence provenance
+> `fixtures/car/provenance.md` (secondary research — the parse side of
+> CAR/BOM is public, the writer side is not, no public writer exists,
+> storageVersion moved 15→17, the only validators are macOS-only) against
+> the wired alternative (HM-99 `RemoteRunner` over the HM-73 actool
+> delegate; HM-102's ship path ships remote execution today). The
+> consequent ship-path change: the native-engine option is withdrawn
+> (`LinuxPosture::RemoteOrNativeEngine` removed, `.xcassets` → `Remote`,
+> the `HBR-0912` remediation names the ADR; red captured first, 8/8
+> green). Then **HM-103 (`ci_integrations`, `todo` → `done`) — slices
+> a/b/c ALL LANDED: a (A1: the `ci init` provider surface over the
+> static template bytes, the GitHub workflow golden with the OIDC +
+> prefetch + `--ci` wiring, the PATH-conditional actionlint leg), b
+> (A2+A3: the `--ci` mode — the workflow-command annotations with the
+> documented escaping, the Markdown step summary to `GITHUB_STEP_SUMMARY`,
+> the progress drain suppressed, `--ci --watch` refuses at usage level),
+> c (A4: `cache prefetch --plan` over the REAL seams — the
+> `hbr_remote::BlobBackend` trait with the negotiated digest function and
+> the `DigestMap` SHA-256 lane, `hbr_cas::ActionCache` for the landing,
+> scope-worker parallelism with the rendezvous proof, parse+validate
+> verification, the `cache-prefetch-report-v1` coverage, registry
+> `HBR-0916`). Gates green (G0–G7, the log below); the allow/expect grep
+> is empty outside `[lints.clippy]`. Not-run: A1's actionlint (not on the
+> sandbox PATH; the leg skips and CI runs it), every T3/T4 half of the
+> partial rows HM-39..102 (macOS hardware, CI-carried).**
+
+## Rows and slices (evidence in the tree)
+
+- HM-74 (closed-no-go) — `docs/adr/0032-native-car-writer-no-go.md`
+  (the A1 deliverable: question, method, evidence, decision, the
+  re-open triggers), `fixtures/car/provenance.md` (the sources actually
+  opened and the load-bearing facts); the consequence code
+  `crates/hbr-cli/src/ship.rs` (`LinuxPosture::Remote` only, the
+  `.xcassets` row, the options text) + `crates/hbr-cli/src/error.rs`
+  (the `HBR-0912` remediation) + `crates/hbr-cli/tests/hm102_pins.rs`
+  (the withdrawal assertions with the ADR citation).
+- HM-103 slice a (A1) — `crates/hbr-cli/src/ci.rs` (`Provider` (clap
+  `ValueEnum`), `config_paths`, `emit_config` over the static templates
+  `crates/hbr-cli/src/templates/hobereau-{github,gitlab,buildkite,
+  circleci,bitrise}-*.yml`), `ci_init` (the same-byte re-run no-op, the
+  differing-file typed refusal), the `Command::Ci` dispatch; pins
+  `crates/hbr-cli/tests/hm103_pins.rs` (the two `a1_*` tests, the
+  workflow golden `tests/goldens/hm103_github_workflow_v1.yml`).
+- HM-103 slice b (A2+A3) — `crates/hbr-cli/src/ci.rs` (`escape_message`,
+  `escape_property`, `annotation`, `annotation_for_error`,
+  `summary_markdown`), `crates/hbr-cli/src/cli.rs` (`--ci` global flag,
+  the `finish_result` annotation+summary hooks over the injected env,
+  the `drain_outputs` suppression, the `--ci --watch` usage refusal);
+  goldens `tests/goldens/hm103_ci_summary_v1.md` and
+  `tests/goldens/hm103_annotations_v1.txt`; the integration leg runs the
+  typed `HBR-0916` refusal argv under `--ci` (doctor exits 0 by design —
+  its checks fail as report rows, per HM-102's own pin legs).
+- HM-103 slice c (A4) — `crates/hbr-cli/src/ci.rs` (`parse_plan_keys`,
+  `prefetch_plan`, `PrefetchReport::to_json` = `cache-prefetch-report-v1`,
+  `prefetch_one` over `hbr_remote::BlobBackend` + `hbr_cas::ActionCache`,
+  the `DigestMap` SHA-256 lane per ADR-0030 decision 3), the
+  `CacheCommand::Prefetch` dispatch (`cache_prefetch`, the plan-path
+  resolution), registry `HBR-0916` in
+  `crates/hbr-cli/src/error.rs` (`PREFETCH_PLAN_INVALID`, the mapping
+  test extended to 14 cases); pins `crates/hbr-cli/tests/hm103_pins.rs`
+  (the `a4_*` tests: coverage, idempotence, the arrival-counter
+  rendezvous parallel proof, the poisoned-entry quarantine, the CLI
+  backend-less leg); example `crates/hbr-cli/examples/ci_integrations.rs`;
+  guide `docs/ci.md`.
+
+## Status flips
+
+- `milestones/HM-74.md`: `todo` → `done` (closed-no-go per the spike's
+  own A1 letter; the C.6 protocol — no production code was written).
+- `milestones/HM-103.md`: `todo` → `done` (slices a/b/c all landed T2).
+
+## Gate evidence (this session's run)
+
+- G0 fmt clean; G1 clippy 0 errors (pedantic, -D warnings); the
+  allow/expect grep over src/ crates/ tests/ benches/ examples/ = 0
+  outside `[lints.clippy]`; the repo spawn-seam ratchet green (the
+  session's first draft spawned actionlint in a test — removed, the CI
+  lane owns the real lint).
+- G2: the workspace suite green after two session-local fixes — the
+  HM-102 pin race in the first (background) run, the spawn ratchet, and
+  one pre-existing-at-HEAD stale pin: `corpus/manifest.toml` pinned the
+  SwiftPM sample's last-touching commit `a4a233d2` while HEAD's actual
+  is `6c8c69a1` (surfaced by this session's clean shallow clone; the
+  ratchet value updated, `cargo test -p xtask --test corpus` 6/6).
+- The final full `cargo xtask gates` (G0–G7) run: see
+  `/home/z/my-project/gates-final4.log` (the rerun after the corpus fix;
+  the exit code is recorded in the log's last line).
+
+## Drift (reported, never reconciled)
+
+- HM-103 A4's prefetch defines the blob named by an action key's digest
+  to be that key's action-cache entry; the remote tier's push lane
+  publishes content blobs today (the facade's `push`), not action
+  entries — the publish side of entry blobs is a follow-up, reported
+  here. The download side is real: the T2 fake implements the REAL
+  `hbr_remote::BlobBackend` trait, the CLI leg runs `cache prefetch`
+  end to end over the pipeline cache.
+- HM-102's landed A3 pin text ("...naming the remote-execution or
+  native-engine option") named a now-withdrawn option; the diagnostic
+  still names the remote-execution option (the pin's letter holds), and
+  the option-string assertions were updated with ADR-0032 citations.
+  Reported, not silently reconciled: the ADR is the decision record.
+- The HM-102 pin suite gained a dead-code-free note: the
+  `ship_with_the_real_toolchain` helper stays feature-gated
+  (`ship-t4`) as before.
+- Phase 0 (C.1.7): no stale flips left this session — HM-07..38 were
+  ratcheted by earlier sessions; the remaining non-done rows
+  (HM-39/40/42/55/61/62/80/82/85/86/101/102) are partial with ONLY
+  hardware-gated T3/T4 pins open (macOS oracles, corpus gates, device
+  lanes), all carried by CI — reported as blocked-external, next
+  eligible rows were HM-74 then HM-103.
+
+## Micro-debt cleaned
+
+- `crates/hbr-cli/src/pipeline.rs`: `open_cas` stayed private (an
+  intermediate re-export was reverted — the prefetch opens
+  `ActionCache::open` directly, the seam the build path uses).
+
+## Next
+
+- The frontier: HM-104 (`docs_ci_mode`? check the index) — the next
+  `todo` row by ID with done deps; HM-104..129 are the planning rows
+  after the v0.7 release band.
+- The hardware lanes: every partial row's T3/T4 half (HM-39/40 oracles,
+  HM-42 trace, HM-55 corpus, HM-61 sharing, HM-62 proxy T3, HM-80/82
+  codesign, HM-85 stapling, HM-86 packaging, HM-101/102 device+SDK).
+
 > Session eighty-three summary: **HM-102 (`linux_ship`, the Linux-only ship
 > path and cross-host identity, `todo` → `partial`) — all three slices
 > LANDED over the real seams: a (A3: the limits registry + census gate
