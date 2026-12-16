@@ -20,6 +20,14 @@ hbr-exec = { path = "../hbr-exec" }
 proptest = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+# The HM-101 xip fixture builders encode with the same crates the
+# hbr-sdk importer decodes with (xz for the pbzx chunks, zlib for the
+# xar TOC, sha1/sha256 for the TOC checksum styles), so the tests
+# exercise the real decoders round-trip instead of a mock stream.
+flate2 = { workspace = true }
+lzma-rs = { workspace = true }
+sha1 = { workspace = true }
+sha2 = { workspace = true }
 
 [dev-dependencies]
 hbr-fs = { path = "../hbr-fs" }
