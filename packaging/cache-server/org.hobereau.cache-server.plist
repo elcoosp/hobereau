@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The reference REAPI cache server's launchd job (HM-100 scope:
+     "Dockerfile, systemd, launchd"). Install to
+     /Library/LaunchDaemons/org.hobereau.cache-server.plist with the
+     binary at /usr/local/bin/hobereau-cache-server; the bearer token
+     rides the environment (--token-env HBR_CACHE_TOKEN), set through
+     launchctl setenv or the EnvironmentVariables dict below — never a
+     log line (HM-100 A3). -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>org.hobereau.cache-server</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/local/bin/hobereau-cache-server</string>
+        <string>--root</string>
+        <string>/var/lib/hobereau</string>
+        <string>--port</string>
+        <string>8980</string>
+        <string>--quota-bytes</string>
+        <string>0</string>
+        <string>--token-env</string>
+        <string>HBR_CACHE_TOKEN</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <!-- Set on the host: launchctl setenv HBR_CACHE_TOKEN <token>.
+             The empty default runs the anonymous posture. -->
+        <key>HBR_CACHE_TOKEN</key>
+        <string></string>
+    </dict>
+    <key>UserName</key>
+    <string>hobereau</string>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/var/log/hobereau-cache.log</string>
+    <key>StandardErrorPath</key>
+    <string>/var/log/hobereau-cache.log</string>
+</dict>
+</plist>
