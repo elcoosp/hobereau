@@ -36,7 +36,7 @@ pub(crate) mod codes {
     pub const PROFILE_JOURNAL_INVALID: u16 = 911;
     /// `HBR-0912`: a resource compiles only through a macOS-only tool on
     /// a Linux host (HM-102 A3); the message names the remote-execution
-    /// or native-engine option.
+    /// option (the native-engine option was withdrawn by ADR-0032).
     pub const SHIP_RESOURCE_UNSUPPORTED: u16 = 912;
     /// `HBR-0913`: the Linux ship path invoked a macOS-only process
     /// (HM-102 A2); the zero-macOS-process ledger refuses it.
@@ -47,6 +47,9 @@ pub(crate) mod codes {
     /// `HBR-0915`: the preflight found an error-severity finding, so the
     /// IPA is not validated (HM-102 A2).
     pub const SHIP_PREFLIGHT_FAILED: u16 = 915;
+    /// `HBR-0916`: a plan document the cache prefetch cannot use (HM-103
+    /// A4): not readable, not a hobereau plan, or a node without its key.
+    pub const PREFETCH_PLAN_INVALID: u16 = 916;
 }
 
 /// Errors raised by the `hobereau` CLI while wiring the workspace crates.
@@ -135,8 +138,8 @@ pub enum CliError {
     },
     /// A resource the app ships compiles only through a macOS-only tool,
     /// so the Linux ship path refuses it (HM-102 A3): the message names
-    /// the resource, its tool and the option (remote execution, or the
-    /// native engine where one is tracked).
+    /// the resource, its tool and the option — remote execution (the
+    /// native-engine option was withdrawn by ADR-0032, the HM-74 spike).
     #[error(
         "resource {path} ({kind}) compiles only through {tool}, which does not run on a Linux host: {options}"
     )]
@@ -181,6 +184,16 @@ pub enum CliError {
         count: usize,
         /// The findings' rule and evidence lines.
         evidence: String,
+    },
+    /// A plan document the cache prefetch cannot use (HM-103 A4,
+    /// `HBR-0916`): unreadable, not a hobereau plan document, or an
+    /// action node without its key.
+    #[error("the plan document {path} is not a hobereau plan document: {detail}")]
+    PrefetchPlanInvalid {
+        /// The plan document path (repo-relative or absolute).
+        path: String,
+        /// What is wrong (the read error or the malformed node).
+        detail: String,
     },
     /// A workspace crate reported a [`Diagnostic`] (its own registered
     /// code rides through): the command failed, exit code 1.
@@ -293,9 +306,9 @@ impl CliError {
                      Linux host: {options}"
                 ),
                 "route the compile through remote execution on a macOS worker (the hbr-remote \
-                 RemoteRunner decorates the tool seam, HM-99) or drop the resource; an asset \
-                 catalog can also wait for the native .car engine (HM-74, pending its go/no-go \
-                 ADR) — `hobereau doctor --host linux` lists every unsupported resource",
+                 RemoteRunner decorates the tool seam, HM-99) or drop the resource; the native \
+                 .car writer was closed NO-GO by the HM-74 spike (ADR-0032) — `hobereau doctor \
+                 --host linux` lists every unsupported resource",
                 path.clone(),
             ),
             CliError::ShipMacOsProcess { tool } => plain(
@@ -334,6 +347,14 @@ impl CliError {
                  carry each remediation) and ship again; the store refuses the artifact otherwise",
                 evidence.clone(),
             ),
+            CliError::PrefetchPlanInvalid { path, detail } => plain(
+                codes::PREFETCH_PLAN_INVALID,
+                format!("the plan document {path} is not a hobereau plan document: {detail}"),
+                "pass the plan `hobereau plan --json` wrote (its actions' keys are the \
+                 prefetch's input); an empty path means the plan document itself was not \
+                 parseable before a path was known",
+                detail.clone(),
+            ),
         }
     }
 
@@ -363,7 +384,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(CliError, &str); 13] = [
+        let cases: [(CliError, &str); 14] = [
             (
                 CliError::ManifestInvalid {
                     detail: "no [project]".to_owned(),
@@ -447,6 +468,13 @@ mod tests {
                     evidence: "minimum-os-version: below the floor".to_owned(),
                 },
                 "HBR-0915",
+            ),
+            (
+                CliError::PrefetchPlanInvalid {
+                    path: "hobereau-plan.json".to_owned(),
+                    detail: "the action a1 carries no key".to_owned(),
+                },
+                "HBR-0916",
             ),
         ];
         for (error, code) in cases {
