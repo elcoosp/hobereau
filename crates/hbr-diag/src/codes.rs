@@ -292,6 +292,18 @@ pub const TOOLCHAIN_KEYCHAIN_CLI_MISSING: u16 = 316;
 pub const TOOLCHAIN_KEYCHAIN_CLI_MISSING_MESSAGE: &str =
     "the macOS security CLI is unavailable: {detail}";
 
+/// `HBR-0317` message template.
+pub const TOOLCHAIN_LINUX_SDK_PAIR_UNSUPPORTED: u16 = 317;
+/// The message template of `HBR-0317` from the registry.
+pub const TOOLCHAIN_LINUX_SDK_PAIR_UNSUPPORTED_MESSAGE: &str =
+    "the (Swift, SDK) pair is not in ADR-0031's supported matrix: {detail}";
+
+/// `HBR-0318` message template.
+pub const TOOLCHAIN_LINUX_SDK_LANE_INCOMPLETE: u16 = 318;
+/// The message template of `HBR-0318` from the registry.
+pub const TOOLCHAIN_LINUX_SDK_LANE_INCOMPLETE_MESSAGE: &str =
+    "the Linux host lane is incomplete: {detail}";
+
 /// `HBR-0401` message template.
 pub const MODEL_MANIFEST_INVALID: u16 = 401;
 /// The message template of `HBR-0401` from the registry.
@@ -2290,6 +2302,52 @@ pub const CASPROXY_CASPROXY_TOKEN_INVALID: u16 = 2008;
 /// The message template of `HBR-2008` from the registry.
 pub const CASPROXY_CASPROXY_TOKEN_INVALID_MESSAGE: &str =
     "the server refused the presented credential: {detail}";
+
+/// `HBR-2601` message template.
+pub const SDK_SDK_XAR_MALFORMED: u16 = 2601;
+/// The message template of `HBR-2601` from the registry.
+pub const SDK_SDK_XAR_MALFORMED_MESSAGE: &str =
+    "the archive's xar container is malformed: {detail}";
+
+/// `HBR-2602` message template.
+pub const SDK_SDK_PAYLOAD_ENCODING_UNKNOWN: u16 = 2602;
+/// The message template of `HBR-2602` from the registry.
+pub const SDK_SDK_PAYLOAD_ENCODING_UNKNOWN_MESSAGE: &str =
+    "the xip payload entry uses an encoding the importer does not decode: {encoding}";
+
+/// `HBR-2603` message template.
+pub const SDK_SDK_PAYLOAD_CORRUPT: u16 = 2603;
+/// The message template of `HBR-2603` from the registry.
+pub const SDK_SDK_PAYLOAD_CORRUPT_MESSAGE: &str = "the pbzx payload failed to decode: {detail}";
+
+/// `HBR-2604` message template.
+pub const SDK_SDK_CPIO_MALFORMED: u16 = 2604;
+/// The message template of `HBR-2604` from the registry.
+pub const SDK_SDK_CPIO_MALFORMED_MESSAGE: &str =
+    "the payload's cpio archive is malformed: {detail}";
+
+/// `HBR-2605` message template.
+pub const SDK_SDK_IMPORT_REFUSED: u16 = 2605;
+/// The message template of `HBR-2605` from the registry.
+pub const SDK_SDK_IMPORT_REFUSED_MESSAGE: &str =
+    "the archive is not an Xcode or SDK archive the importer accepts: {detail}";
+
+/// `HBR-2606` message template.
+pub const SDK_SDK_PAIR_UNSUPPORTED: u16 = 2606;
+/// The message template of `HBR-2606` from the registry.
+pub const SDK_SDK_PAIR_UNSUPPORTED_MESSAGE: &str =
+    "the (Swift, SDK) pair is not in ADR-0031's supported matrix: {detail}";
+
+/// `HBR-2607` message template.
+pub const SDK_SDK_EXTRACT_FAILED: u16 = 2607;
+/// The message template of `HBR-2607` from the registry.
+pub const SDK_SDK_EXTRACT_FAILED_MESSAGE: &str =
+    "the SDK extraction failed to write the tree: {detail}";
+
+/// `HBR-2608` message template.
+pub const SDK_SDK_CROSS_COMPILE_FAILED: u16 = 2608;
+/// The message template of `HBR-2608` from the registry.
+pub const SDK_SDK_CROSS_COMPILE_FAILED_MESSAGE: &str = "the cross-compile action failed: {detail}";
 
 /// `HBR-2701` message template.
 pub const BENCH_LEDGER_INVALID: u16 = 2701;
