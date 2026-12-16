@@ -18,6 +18,7 @@
 
 pub mod build_info;
 pub mod casproxy;
+pub mod ci;
 pub mod cli;
 pub mod config;
 pub mod daemon;
