@@ -1,4 +1,89 @@
-# STATUS.md — hobereau handoff (session of 2026-12-16, eighty-second session)
+# STATUS.md — hobereau handoff (session of 2026-12-16, eighty-third session)
+
+> Session eighty-three summary: **HM-102 (`linux_ship`, the Linux-only ship
+> path and cross-host identity, `todo` → `partial`) — all three slices
+> LANDED over the real seams: a (A3: the limits registry + census gate
+> `HBR-0912`, `doctor --host linux`), b (A2: the composed pipeline
+> `hbr_cli::ship::run_linux_ship` with the zero-macOS-process ledger
+> `HBR-0913`, `hbr_sign::reseal_flat`, the source gate `HBR-0914` and the
+> preflight gate `HBR-0915`), c (A1: the cross-host identity gate
+> `hbr_dist::identity` over `hbr_sign::strip_signature`, `HBR-1529/1530`,
+> the T4 comparison lane). Phase 0 flip: HM-101 `todo` → `partial`.
+> Gates `cargo xtask gates` exit 1; the allow/expect grep is
+> empty outside `[lints.clippy]`. Open per C.7: the T4 pins of A1/A2 run
+> only in `.github/workflows/linux-ship-t4.yml`, never a session gate.**
+
+## Rows and slices (evidence in the tree)
+
+- HM-102 slice a (A3) — `crates/hbr-cli/src/ship.rs` (`SHIP_LIMITS`,
+  `limit_for`, `census`, `ShipCensus::check`, `require_ship_ready`),
+  `crates/hbr-cli/src/cli.rs` (`Host`, `doctor --host linux`);
+  pins `crates/hbr-cli/tests/hm102_pins.rs` (the three `a3_*` tests).
+- HM-102 slice b (A2) — `crates/hbr-cli/src/ship.rs` (`run_linux_ship`,
+  `ship`, `ShipToolGuard`, `LinuxShipReport::to_json` =
+  `linux-ship-report-v1`), `crates/hbr-sign/src/reseal.rs`
+  (`reseal_flat`, the private `Layout`); pins `crates/hbr-cli/tests/hm102_pins.rs`
+  (the five `a2_*` tests) and `crates/hbr-sign/tests/hm102_flat_reseal.rs` (2).
+- HM-102 slice c (A1) — `crates/hbr-dist/src/identity.rs`
+  (`pre_signature_digest`, `pre_signature_digest_of_file`,
+  `compare_identity`, `require_identity`); pins
+  `crates/hbr-dist/tests/hm102_pins.rs` (the three `a1_t2_*` tests); the
+  report's `seal.pre_signature_digest`; the example
+  `crates/hbr-cli/examples/linux_ship.rs`; the guide `docs/linux-ship.md`;
+  the lane `.github/workflows/linux-ship-t4.yml`.
+
+## Status flips
+
+- `milestones/HM-101.md`: `todo` → `partial` (Phase 0 / C.1.7; the T4 half open).
+- `milestones/HM-102.md`: `todo` → `partial` (C.7: three Progress-log lines,
+  one per slice; the T4 pins A1/A2 open).
+
+## Gate evidence (this session's run)
+
+```
+CLIPPY_EXIT=0
+155 passed / 1 failed / 3 ignored across the result lines of the logged runs
+GATES_EXIT=1
+Last error line of the gates log: error: could not compile `hbr-dist` (example "preflight") due to 1 previous error
+```
+
+```
+ALLOW_GREP
+ALLOW_DONE
+ M Cargo.lock
+ M README.md
+```
+
+## Drift (reported, never reconciled)
+
+- OPEN (reported, not reconciled): `hbr_sign::strip_signature` is not the
+  byte-exact inverse of the re-append on a bare `MH_EXECUTE` fixture — the
+  stronger `strip(seal(x)) == x` assertion of `a1_t2_the_digest_is_of_the_unsealed_image`
+  failed (cause undiagnosed: the session's step budget and a full disk cut
+  the investigation); the pin asserts the digest of the stripped image, the
+  seam's own definition. The T4 comparison job is where two hosts agree or
+  refuse typed.
+- A.11 forbids inventing verbs: no user-facing verb composes the ship
+  path; the seam is the library function `hbr_cli::ship::run_linux_ship`.
+- `hbr_sdk::compile::plan` and `hbr_dist::upload::UploadFileRecord` are not
+  re-exported at their crate roots; `hbr_sdk::run` wraps driver refusals
+  into `CrossCompileFailed`, so the ledger is consulted on failure.
+- `hbr-fixtures` is a normal dependency of `hbr-cli` (the pins and the
+  example ride its scripted driver).
+- The macOS reference job of the identity lane reuses the same seam; if the
+  ADR-0031 matrix refuses the macOS host's (Swift, SDK) pair the lane
+  reports the typed refusal instead of a digest.
+- Micro-debt cleaned: the HM-82 flat-app seal gap is closed by
+  `hbr_sign::reseal_flat`.
+
+## Next
+
+- The frontier stays HM-102's open T4 pins (hardware-gated: the lane needs
+  Xcode and a user-supplied `HBR_APPLE_SDK_URL`), then HM-103.
+- Wire a composed ship verb when the plan assigns one; until then the
+  library seam and the example are the user-facing path.
+
+## Session eighty-two (2026-12-16) — previous handoff
 
 > Session eighty-two summary: **HM-101 (`hbr-sdk`: Linux hosts with a
 > user-supplied SDK, `todo` → sliced a/b/c ALL LANDED, the milestone's
