@@ -3069,6 +3069,25 @@ crate = "hbr-casproxy"
 message = "the uploaded blob does not hash to the digest it names: {detail}"
 remediation = "the blob was refused and never entered the content store; re-upload the blob under the digest its own bytes hash to, and check the uploading client's digest function configuration"
 
+# Note (HM-100 A3): the reference cache server's write-auth refusals —
+# an unauthenticated write while tokens are required, and a presented
+# credential that does not match. Append-only: nothing renumbered or
+# reused.
+
+[[diag]]
+code = "HBR-2007"
+name = "casproxy_write_unauthenticated"
+crate = "hbr-casproxy"
+message = "the server refused an unauthenticated write: {detail}"
+remediation = "present the configured bearer token in the Authorization header of every write request; reads stay open when tokens are required, only the write verbs are gated"
+
+[[diag]]
+code = "HBR-2008"
+name = "casproxy_token_invalid"
+crate = "hbr-casproxy"
+message = "the server refused the presented credential: {detail}"
+remediation = "check the credential against the token the server operator configured; the comparison is constant-time and the token never reaches a log line, so the refusal cannot leak which part matched"
+
 # Note (HM-65): the milestone front matter allocates hbr-bench the
 # "HBR-27xx" block for the performance-claims diagnostics (A1: an
 # unbacked claim fails the docs check; A2: a regressed hot path fails
