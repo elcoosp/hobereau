@@ -1,0 +1,13 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "greeting" : {
+      "comment" : "The fixture app's one line",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hello from Linux" } },
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Hallo von Linux" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}
