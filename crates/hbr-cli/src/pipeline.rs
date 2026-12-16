@@ -117,7 +117,10 @@ pub(crate) struct BuildContext {
 /// catalog's per-target coverage report: which of the target's defined
 /// settings the table maps, which are known compile-affecting but
 /// not-supported (the A2 notices, `HBR-0621`), and which are not
-/// compile-affecting at all.
+/// compile-affecting at all. The `--host linux` flag (HM-102) adds the
+/// ship-path section: the resource census against the limits registry,
+/// also appended as a `linux_ship` check that fails with the typed
+/// `HBR-0912` diagnostic when a resource needs a macOS-only tool.
 ///
 /// # Errors
 ///
@@ -125,13 +128,32 @@ pub(crate) struct BuildContext {
 /// caller maps `healthy` to the exit code); a project that cannot load
 /// reports the coverage section with the error instead.
 pub fn doctor(pipeline: &Pipeline, settings_coverage: bool) -> CliResult<serde_json::Value> {
+    doctor_with_host(pipeline, settings_coverage, false)
+}
+
+/// [`doctor`] plus the HM-102 `--host linux` section: with `linux_ship`
+/// set, the resource census over the repo against the limits registry
+/// rides the `linux_ship` key and is appended to `checks` as the
+/// `linux_ship` check — `ok` when every resource compiles natively,
+/// `fail` carrying the typed `HBR-0912` diagnostic otherwise (and the
+/// report turns unhealthy). Without the flag the document is exactly the
+/// [`doctor`] document.
+///
+/// # Errors
+///
+/// Never fails: see [`doctor`].
+pub fn doctor_with_host(
+    pipeline: &Pipeline,
+    settings_coverage: bool,
+    linux_ship: bool,
+) -> CliResult<serde_json::Value> {
     let env = effective_env(&pipeline.env);
     let tmp = pipeline.root.join(".hobereau/tmp");
     let _ = std::fs::create_dir_all(&tmp);
     let context =
         hbr_toolchain::doctor::DoctorContext::minimal(&env, pipeline.driver.as_ref(), &tmp);
     let report = hbr_toolchain::doctor::DoctorReport::run(&context);
-    let checks: Vec<serde_json::Value> = report
+    let mut checks: Vec<serde_json::Value> = report
         .checks()
         .iter()
         .map(|check| doctor_check_json(check, &pipeline.root))
@@ -141,12 +163,80 @@ pub fn doctor(pipeline: &Pipeline, settings_coverage: bool) -> CliResult<serde_j
     } else {
         None
     };
-    Ok(serde_json::json!({
+    let mut healthy = report.is_healthy();
+    let ship = linux_ship.then(|| {
+        let section = linux_ship_section(&pipeline.root, &mut checks);
+        healthy &= checks
+            .iter()
+            .all(|check| check.get("status").is_none_or(|status| status != "fail"));
+        section
+    });
+    let mut value = serde_json::json!({
         "command": "doctor",
-        "healthy": report.is_healthy(),
+        "healthy": healthy,
         "checks": checks,
         "settings_coverage": coverage,
-    }))
+    });
+    if let Some(ship) = ship {
+        value["linux_ship"] = ship;
+    }
+    Ok(value)
+}
+
+/// The `doctor --host linux` section (HM-102): the resource census over
+/// the repo against the limits registry, appended to `checks` as the
+/// `linux_ship` check — `ok` when every resource compiles natively,
+/// `fail` carrying the typed `HBR-0912` diagnostic otherwise.
+fn linux_ship_section(root: &Path, checks: &mut Vec<serde_json::Value>) -> serde_json::Value {
+    let census = match crate::ship::census(root) {
+        Ok(census) => census,
+        Err(error) => {
+            let diagnostic = error.diagnostic();
+            checks.push(serde_json::json!({
+                "name": "linux_ship",
+                "status": "fail",
+                "note": diagnostic.message(),
+                "code": diagnostic.code().to_string(),
+                "remediation": diagnostic.remediation(),
+            }));
+            return serde_json::json!({ "error": diagnostic.message() });
+        }
+    };
+    let ready = census.ship_ready();
+    let refusal = census
+        .unsupported
+        .first()
+        .filter(|_| !ready)
+        .map(|resource| resource.to_error().diagnostic());
+    checks.push(serde_json::json!({
+        "name": "linux_ship",
+        "status": if ready { "ok" } else { "fail" },
+        "note": linux_ship_note(&census),
+        "code": refusal.as_ref().map(|diagnostic| diagnostic.code().to_string()),
+        "remediation": refusal.as_ref().map(hbr_diag::Diagnostic::remediation),
+    }));
+    census.to_json()
+}
+
+/// The human note of the `linux_ship` check: what compiles here, or the
+/// sorted list of what does not.
+fn linux_ship_note(census: &crate::ship::ShipCensus) -> String {
+    if census.ship_ready() {
+        return format!(
+            "{} resource(s) compile natively on Linux; no macOS-only resource",
+            census.supported.len()
+        );
+    }
+    let blocked: Vec<String> = census
+        .unsupported
+        .iter()
+        .map(|resource| format!("{} ({}, {})", resource.path, resource.kind, resource.tool))
+        .collect();
+    format!(
+        "{} resource(s) need macOS-only tools: {}",
+        blocked.len(),
+        blocked.join(", ")
+    )
 }
 
 /// Renders one doctor check as JSON, applying the HM-59 A4 peregrine.lock
