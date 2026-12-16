@@ -88,7 +88,7 @@ pub use requirements::{
     DesignatedRequirementTemplate, MatchExpression, RequirementExpression,
     compiled_designated_requirement,
 };
-pub use reseal::{ResealReport, reseal};
+pub use reseal::{ResealReport, reseal, reseal_flat};
 pub use signer::{AdhocSigner, IdentitySigner, SealedImage, Signer, SigningIdentity};
 pub use verify::{VerifyMismatch, VerifyReport, verify_image};
 
