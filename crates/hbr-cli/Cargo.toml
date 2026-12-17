@@ -57,6 +57,11 @@ hbr-resources = { path = "../hbr-resources" }
 hbr-sdk = { path = "../hbr-sdk" }
 hbr-sign = { path = "../hbr-sign" }
 hbr-swiftpm = { path = "../hbr-swiftpm" }
+# The HM-107 `test` command rides hbr-test's real swift-testing reader
+# (the version-gated stream parser, the discovery-via-list reading and
+# the events-model fold the journal records) — the plan-owned test
+# orchestration crate; the CLI only orchestrates and maps exit codes.
+hbr-test = { path = "../hbr-test" }
 # The HM-103 cache prefetch rides hbr-remote's real `BlobBackend` trait
 # (the negotiated digest function + the DigestMap) and hbr-cas's store.
 hbr-remote = { path = "../hbr-remote" }
