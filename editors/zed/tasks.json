@@ -1,0 +1,27 @@
+// Zed tasks (HM-107 A4): the real hobereau verbs (the append-only CLI
+// surface), mirroring the VS Code contributions.
+{
+  "tasks": [
+    {
+      "label": "hobereau build",
+      "command": "hobereau build",
+      "use_new_terminal": false,
+      "allow_concurrent_runs": false,
+      "reveal": "always"
+    },
+    {
+      "label": "hobereau test",
+      "command": "hobereau test",
+      "use_new_terminal": false,
+      "allow_concurrent_runs": false,
+      "reveal": "always"
+    },
+    {
+      "label": "hobereau plan",
+      "command": "hobereau plan",
+      "use_new_terminal": false,
+      "allow_concurrent_runs": false,
+      "reveal": "never"
+    }
+  ]
+}
