@@ -1,0 +1,193 @@
+{
+  "name": "hobereau",
+  "displayName": "Hobereau",
+  "description": "First-class hobereau builds, tests and debugging outside Xcode: tasks, problem matchers, destination/scheme pickers and a Test Explorer over the real CLI.",
+  "version": "0.8.0",
+  "publisher": "elcoosp",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/elcoosp/hobereau"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Testing"
+  ],
+  "activationEvents": [
+    "onCommand:hobereau.pickScheme",
+    "onCommand:hobereau.pickDestination",
+    "onCommand:hobereau.pickTarget",
+    "onCommand:hobereau.refreshTests",
+    "onCommand:hobereau.insertBuildServerJson"
+  ],
+  "main": "./out/src/extension.js",
+  "contributes": {
+    "taskDefinitions": [
+      {
+        "type": "hobereau",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The hobereau CLI verb the task runs (build, test, plan, ...)."
+          },
+          "selection": {
+            "type": "object",
+            "description": "Optional v0.2 project selection flags (--scheme/--target/--configuration/--destination/--sdk/--arch)."
+          }
+        }
+      }
+    ],
+    "tasks": [
+      {
+        "type": "hobereau",
+        "label": "hobereau: build",
+        "command": "build",
+        "group": {
+          "kind": "build",
+          "isDefault": true
+        },
+        "problemMatcher": [
+          "$hobereau-swift"
+        ]
+      },
+      {
+        "type": "hobereau",
+        "label": "hobereau: test",
+        "command": "test",
+        "group": "test",
+        "problemMatcher": []
+      },
+      {
+        "type": "hobereau",
+        "label": "hobereau: plan",
+        "command": "plan",
+        "problemMatcher": []
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "hobereau-swift",
+        "label": "Hobereau swift/clang diagnostics",
+        "owner": "hobereau",
+        "source": "hobereau",
+        "fileLocation": [
+          "relative",
+          "${workspaceFolder}"
+        ],
+        "pattern": [
+          {
+            "regexp": "^(.+?):(\\d+):(\\d+):\\s+(error|warning|note):\\s+(.*)$",
+            "file": 1,
+            "line": 2,
+            "column": 3,
+            "severity": 4,
+            "message": 5
+          }
+        ],
+        "severity": [
+          "error",
+          "warning",
+          "info"
+        ]
+      },
+      {
+        "name": "hobereau-swift-fatal",
+        "label": "Hobereau fatal compiler diagnostics",
+        "owner": "hobereau",
+        "source": "hobereau",
+        "fileLocation": [
+          "relative",
+          "${workspaceFolder}"
+        ],
+        "pattern": [
+          {
+            "regexp": "^(?:error:\\s+)?(.+?):(\\d+):(\\d+):\\s+fatal error:\\s+(.*)$",
+            "file": 1,
+            "line": 2,
+            "column": 3,
+            "severity": "error",
+            "message": 4
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "command": "hobereau.pickScheme",
+        "title": "Hobereau: Select Scheme",
+        "category": "Hobereau"
+      },
+      {
+        "command": "hobereau.pickDestination",
+        "title": "Hobereau: Select Destination",
+        "category": "Hobereau"
+      },
+      {
+        "command": "hobereau.pickTarget",
+        "title": "Hobereau: Select Target",
+        "category": "Hobereau"
+      },
+      {
+        "command": "hobereau.pickConfiguration",
+        "title": "Hobereau: Select Configuration",
+        "category": "Hobereau"
+      },
+      {
+        "command": "hobereau.refreshTests",
+        "title": "Hobereau: Refresh Test Explorer",
+        "category": "Hobereau",
+        "icon": "$(refresh)"
+      }
+    ],
+    "configuration": {
+      "title": "Hobereau",
+      "properties": {
+        "hobereau.cliPath": {
+          "type": "string",
+          "default": "hobereau",
+          "description": "The hobereau binary the extension invokes (an absolute path or a PATH name)."
+        },
+        "hobereau.repoRoot": {
+          "type": "string",
+          "default": "${workspaceFolder}",
+          "description": "The worktree root `--repo` names (defaults to the workspace folder)."
+        }
+      }
+    },
+    "menus": {
+      "testing/item/context": [
+        {
+          "command": "hobereau.refreshTests",
+          "when": "testProvider == hobereau"
+        }
+      ]
+    },
+    "jsonValidation": [
+      {
+        "fileMatch": "hobereau.toml",
+        "url": "./schemas/hobereau-manifest-v1.json"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "pretest": "npm run compile",
+    "test:t1": "node --test out/test/t1/*.test.js",
+    "test:harness": "node out/test/suite/runTest.js",
+    "test": "npm run test:t1 && npm run test:harness"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.90.0",
+    "@vscode/test-electron": "^2.4.1",
+    "mocha": "^10.7.0",
+    "typescript": "^5.5.0"
+  }
+}
