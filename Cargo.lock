@@ -1129,6 +1129,7 @@ dependencies = [
  "hbr-sdk",
  "hbr-sign",
  "hbr-swiftpm",
+ "hbr-test",
  "hbr-toolchain",
  "hbr-tui",
  "object 0.37.3",
