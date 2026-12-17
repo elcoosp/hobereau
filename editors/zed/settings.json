@@ -1,0 +1,20 @@
+// Zed settings (HM-107 A4): sourcekit-lsp discovers the build server
+// through buildServer.json in the workspace root; `hobereau bsp` writes
+// it (HM-106 slice c) before the LSP starts. JSON-with-comments (Zed's
+// native format); the CI lane JSON5-parses it.
+{
+  "languages": {
+    "Swift": {
+      "language_servers": ["sourcekit-lsp", "!zls"],
+      "format_on_save": "off"
+    }
+  },
+  "lsp": {
+    "sourcekit-lsp": {
+      "binary": {
+        "path": "/usr/bin/sourcekit-lsp",
+        "arguments": []
+      }
+    }
+  }
+}
