@@ -1,0 +1,25 @@
+// Recorded from the real `hobereau list --repo <scratch> --json` output on the
+// hello-macos fixture project (HM-107 T1 fixture).
+{
+  "configurations": [
+    "Debug",
+    "Release"
+  ],
+  "project": "HelloApp",
+  "schema": "hobereau-list-v1",
+  "schemes": [
+    "HelloApp"
+  ],
+  "targets": [
+    {
+      "name": "HelloApp",
+      "product": "Application",
+      "sources": 1
+    },
+    {
+      "name": "HelloAppTests",
+      "product": "TestBundle",
+      "sources": 1
+    }
+  ]
+}
