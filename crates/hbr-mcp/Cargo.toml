@@ -1,0 +1,73 @@
+[package]
+name = "hbr-mcp"
+description = "MCP (Model Context Protocol) server for hobereau: the newline-delimited JSON-RPC stdio seam coding agents speak — tools/list + tools/call over the real surfaces (the CLI verb dispatch for the query verbs, the real pipeline with an external cancellation token for build, the hbr-device simctl seam for run/screenshot, the hbr-events journal for diagnostics/profile), resources for journals/plan/diagnostics/code docs, read-only by default with the write-capable tools gated behind [mcp] allow in .hobereau/mcp.toml, paged bounded outputs with registered-secret and checkout-path redaction, and JSON Schemas golden-stable per tool (HM-108)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The registry diagnostics (HBR-24xx), the `Code` type and the registry
+# lookups the explain_code tool serves (the same append-only registry the
+# `hobereau explain` verb renders).
+hbr-diag = { path = "../hbr-diag" }
+# The CLI verb dispatch: the query verbs (list_targets, show_settings,
+# why, diagnostics-side plan, doctor, test, profile_summary, clean) run
+# through the REAL argv surface `hbr_cli::run_argv_with_output` — the
+# same clap parse, exit codes and one-final-JSON-object contract the
+# binary answers — never through a mirror.
+hbr-cli = { path = "../hbr-cli" }
+# The build tool rides the REAL pipeline with an externally owned
+# cancellation token (`hbr_cli::build_selected_with_cancel`, HM-108 A4):
+# cancelling the MCP call cancels the scheduler run through the real
+# HM-13 machinery. The token type is re-exported for the config's
+# injection seam.
+hbr-graph = { path = "../hbr-graph" }
+# The journal seam: the diagnostics/profile_summary tools and the journal
+# resources read the REAL NDJSON journals through `JournalReader`, and
+# the registered-secret redactor (HM-11 A4) scrubs tool output.
+hbr-events = { path = "../hbr-events" }
+# The run/screenshot tools ride the real simctl verb runner (macOS lane);
+# a host without the tool resolves to the honest typed refusal.
+hbr-device = { path = "../hbr-device" }
+# The real spawn driver for the pipeline the build tool constructs when
+# the session carries no injected driver, and the ToolDriver trait the
+# simctl adapter wraps.
+hbr-exec = { path = "../hbr-exec" }
+# The layered configuration (HM-20): the session resolves cache.dir (the
+# journals root) through the same layered seam the CLI resolves, over the
+# defaults, the manifest and the HBR_* env.
+hbr-model = { path = "../hbr-model" }
+# The build tool names the profile (`Profile::Default`) the real pipeline
+# entry takes; no compile logic lives here.
+hbr-compile = { path = "../hbr-compile" }
+# The build tool names the backend policy (`BackendConfig::Auto`) the
+# pipeline struct carries; no link logic lives here.
+hbr-link = { path = "../hbr-link" }
+# serde/serde_json are on the approved list and already production
+# dependencies of hbr-sign / hbr-daemon / hbr-cli / hbr-dist / hbr-device
+# / hbr-tui; the MCP envelopes are serde_json::Value trees with typed DTOs.
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+# toml parses `.hobereau/mcp.toml` (the [mcp] allow list) — the same
+# approved crate the diagnostic registry and the hobereau.toml manifest
+# use; no other use.
+toml = { workspace = true }
+
+[dev-dependencies]
+# The T2 fixtures: the scripted FakeDriver, the SwiftPM fixture tree and
+# the golden harness (the sanctioned test-support crate — never a
+# production dependency).
+hbr-fixtures = { path = "../hbr-fixtures" }
+# proptest is named by the HM-108 A3 pin ("property test") and already a
+# workspace dependency of hbr-fixtures (HM-08).
+proptest = { workspace = true }
+
+[[example]]
+name = "mcp_transcript"

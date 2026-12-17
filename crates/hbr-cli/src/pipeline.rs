@@ -486,6 +486,36 @@ pub fn build_selected(
     timing: bool,
     err: &mut dyn IoWrite,
 ) -> CliResult<serde_json::Value> {
+    build_selected_with_cancel(
+        pipeline,
+        selection,
+        result_json,
+        profile,
+        timing,
+        err,
+        &CancelToken::new(),
+    )
+}
+
+/// [`build_selected`] with an external [`CancelToken`] (HM-108 A4): the
+/// MCP server passes the token its `notifications/cancelled` handler
+/// owns, so cancelling the MCP call cancels the scheduler run through the
+/// real HM-13 machinery. The CLI verbs mint an uncancelled token.
+///
+/// # Errors
+///
+/// [`CliError::Usage`] for ambiguous selectors; [`CliError::Failure`] and
+/// [`CliError::Orchestration`] (`HBR-0902`) ride through from the load,
+/// the settings stack and the build stages, and for an unknown `--target`.
+pub fn build_selected_with_cancel(
+    pipeline: &Pipeline,
+    selection: &crate::query::Selection,
+    result_json: Option<&Path>,
+    profile: hbr_compile::Profile,
+    timing: bool,
+    err: &mut dyn IoWrite,
+    cancel: &CancelToken,
+) -> CliResult<serde_json::Value> {
     let root = selection.project_root(&pipeline.root)?;
     let pipeline = pipeline_at(pipeline, &root);
     // HM-60 A3: the journal opens BEFORE the scan so the `scan` phase's
@@ -519,11 +549,14 @@ pub fn build_selected(
     let report = run_scheduler(
         &pipeline,
         &context,
-        graph,
-        Arc::clone(&journal),
-        pipeline.jobs,
-        build_id.clone(),
-        Arc::clone(&journalled),
+        SchedulerRun {
+            graph,
+            journal: Arc::clone(&journal),
+            jobs: pipeline.jobs,
+            build_id: build_id.clone(),
+            driver: Arc::clone(&journalled),
+            cancel: cancel.clone(),
+        },
     )?;
     progress(
         &pipeline,
@@ -531,6 +564,25 @@ pub fn build_selected(
         &format!("ran {} cached {}", report.ran, report.cached),
     );
     if !report.is_success() {
+        // HM-108 A4: an externally cancelled run is a first-class
+        // outcome — the MCP caller reads the cancelled count out of the
+        // report, not a generic failure. The CLI verbs own a fresh
+        // uncancelled token and never enter this arm.
+        if cancel.is_cancelled() {
+            return Ok(serde_json::json!({
+                "command": "build",
+                "build_id": build_id.as_str(),
+                "journal": pipeline.cache_dir.join("journals").join(format!("{}.ndjson", build_id.as_str())).display().to_string(),
+                "ran": report.ran,
+                "cached": report.cached,
+                "skipped": report.skipped,
+                "cancelled": report.cancelled,
+                "failed": report.failed,
+                "targets": [],
+                "profile": profile.as_str(),
+                "verdict": "cancelled",
+            }));
+        }
         let diagnostic = report.diagnostics.first().cloned().unwrap_or_else(|| {
             Diagnostic::new(
                 Code::new(902),
@@ -616,6 +668,7 @@ fn build_result_json(
         "journal": journal_path.display().to_string(),
         "ran": report.ran,
         "cached": report.cached,
+        "cancelled": report.cancelled,
         "targets": target_output_summaries(signed),
         "selection": selection_json(selection),
         "profile": profile.as_str(),
@@ -1276,20 +1329,28 @@ fn progress(pipeline: &Pipeline, stage: &str, detail: &str) {
     }
 }
 
-/// Runs the §5.3 scheduler over the graph (ready-queue, bounded
-/// concurrency, `CacheProvider` short-circuit, cancellation and a
-/// jobserver when one is configured — HM-13). `driver` is the
-/// journalled wrapper every action's [`ExecCtx`] sees.
-fn run_scheduler(
-    pipeline: &Pipeline,
-    context: &BuildContext,
+/// The scheduler run's inputs beyond the pipeline and the context: the
+/// journalled driver every action's [`ExecCtx`] sees, the open journal,
+/// the bounded concurrency and the externally owned cancellation token
+/// (HM-108 A4 passes the MCP session's token here).
+struct SchedulerRun {
     graph: ActionGraph,
     journal: Arc<Journal>,
     jobs: usize,
     build_id: BuildId,
     driver: Arc<dyn ToolDriver>,
+    cancel: CancelToken,
+}
+
+/// Runs the §5.3 scheduler over the graph (ready-queue, bounded
+/// concurrency, `CacheProvider` short-circuit, cancellation and a
+/// jobserver when one is configured — HM-13).
+fn run_scheduler(
+    pipeline: &Pipeline,
+    context: &BuildContext,
+    run: SchedulerRun,
 ) -> CliResult<RunReport> {
-    let jobs = jobs.max(1);
+    let jobs = run.jobs.max(1);
     let scratch = scratch_dir_for(pipeline)?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(jobs.min(4))
@@ -1316,15 +1377,16 @@ fn run_scheduler(
     let state = StateStore::open(&pipeline.root.join(".hobereau").join("state"))
         .map_err(|error| CliError::Failure(error.diagnostic()))?;
     let scheduler = Scheduler::new(
-        Arc::new(graph),
+        Arc::new(run.graph),
         Arc::new(cache),
-        journal,
+        run.journal,
         jobs,
-        build_id,
+        run.build_id,
         &scratch,
     )
     .with_state(state)
-    .with_driver(driver);
+    .with_cancel(run.cancel)
+    .with_driver(run.driver);
     runtime
         .block_on(scheduler.run())
         .map_err(|error| CliError::Failure(error.diagnostic()))

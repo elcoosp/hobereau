@@ -1,5 +1,78 @@
 # STATUS.md — hobereau handoff (session of 2026-12-17, eighty-sixth session)
 
+# STATUS.md — hobereau handoff (session of 2026-12-17, eighty-eighth session)
+
+## Session eighty-eight (2026-12-17) — current handoff
+
+> Session eighty-eight summary: **HM-108 (`hbr-mcp`, the MCP server for
+> AI agents, `todo` → `done`) — slices a/b/c ALL LANDED: a (the new
+> `crates/hbr-mcp` workspace member: the newline-delimited JSON-RPC 2.0
+> stdio transport, the `initialize`/`tools/list`/`tools/call`/
+> `resources/*`/`notifications/cancelled` protocol core, the twelve
+> tools over the real seams — the CLI argv dispatch for the verb-backed
+> tools, the journal reader for diagnostics, the registry for
+> explain_code, the simctl runner for run/screenshot with the typed
+> `HBR-2406` refusal, the REAL pipeline for build — and A2's write
+> gating: `clean`/`run`/`build` answer `HBR-2402` unless
+> `.hobereau/mcp.toml` names them in `[mcp] allow`, fail-closed
+> `HBR-2408` on a malformed config), b (A1: the golden-stable schema
+> document `hm108_tools_list_v1.json` with input+output schemas per
+> tool, the schema gate refusing invalid inputs `HBR-2409` before
+> anything runs, and the recorded transcript replaying deterministically
+> — `hm108_replay_v1.jsonl`, two passes byte-identical), c (A3: paged
+> outputs with the `paging` object and the 100-page-size clamp, the
+> HM-11 redactor scrubbing registered secrets (plain/base64/hex) and
+> re-anchoring the checkout root to `@repo/` end-to-end (the `why`
+> error carrying the absolute root renders `@repo/`; the journal
+> fixture's embedded secret never renders) + the proptest; A4:
+> `notifications/cancelled` cancels the REAL scheduler run through the
+> new `hbr_cli::build_selected_with_cancel` seam (the `CancelToken`
+> threaded through `SchedulerRun` → `Scheduler::with_cancel`; a
+> cancelled run returns the report with the scheduler's `cancelled`
+> count and `verdict: "cancelled"` — the SlowCompileDriver test proves
+> the report recorded the cancellation). Gates green (see the PR body).
+> Not-run: the real device lane (no simulator on Linux — the typed
+> refusal is exercised), the optional local-HTTP transport (deferred,
+> scope wording "optional", reported in Drift).**
+
+## Rows and slices (evidence in the tree)
+
+- HM-108 slice a — `crates/hbr-mcp/` (the crate: `Cargo.toml`, `src/lib.rs`,
+  `src/error.rs` (`McpError` → HBR-24xx), `src/rpc.rs` (the line-delimited
+  JSON-RPC transport), `src/tools.rs` (the twelve-tool table with both
+  schemas + the paging contract), `src/session.rs` (the dispatch over the
+  real seams, the sandbox, the redaction walk, the build spawn),
+  `src/serve.rs` (reader thread + command channel + worker threads),
+  `src/bin/hobereau-mcp.rs` (the spawned-process edge)),
+  `crates/hbr-diag/registry.toml` (the hbr-mcp block + 10 codes, global
+  ascending order) + codegen 492, `crates/hbr-cli/src/pipeline.rs`
+  (`build_selected_with_cancel` + `SchedulerRun` + the cancelled-run
+  first-class outcome), `Cargo.toml` + `Cargo.lock` (the new member).
+- HM-108 slice b — `crates/hbr-mcp/src/schema.rs` (the validator over
+  the used JSON-Schema subset), `tests/goldens/hm108_tools_list_v1.json`,
+  the schema gate (`HBR-2409`), `tests/goldens/hm108_replay_v1.jsonl` +
+  `tests/fixtures/hm108_transcript_v1.jsonl`.
+- HM-108 slice c — the paging/redaction halves + the proptest
+  (`src/session.rs` unit tests), `tests/fixtures/hm108_journal_v1.ndjson`,
+  `examples/mcp_transcript.rs` (exit 0), `docs/mcp.md`.
+
+## Status flips
+
+- `milestones/HM-108.md`: `todo` → `done` (all four pins landed at
+  T1/T2; the tiers are `[T1, T2]` — no hardware lane exists for this
+  row; the optional HTTP transport deferral rides the PR Drift section).
+
+## Gate evidence (this session's run)
+
+```
+cargo fmt --all --check (G0); cargo xtask gates G0-G7 — the full
+transcript rides the PR body. The allow/expect grep over crates/ xtask
+tests/benches/examples = 0 matches. Pins 6/6 + 4 unit tests green;
+examples: mcp_transcript exit 0.
+```
+
+## Explicitly left undone (next milestones)
+
 # STATUS.md — hobereau handoff (session of 2026-12-17, eighty-seventh session)
 
 ## Session eighty-seven (2026-12-17) — current handoff

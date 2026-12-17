@@ -1,0 +1,3 @@
+{"action_id":"swiftc:HelloApp","build_id":"hm108","code":"HBR-0902","kind":"diagnostic","message":"the build failed: the write-capable tool output carries the hm108-secret-value and the scratch marker","schema":1,"ts_ms":1700000000000}
+{"action_id":"swiftc:HelloApp","build_id":"hm108","code":"HBR-0611","kind":"diagnostic","message":"the module interface does not parse","schema":1,"ts_ms":1700000000001}
+{"action_id":"swiftc:HelloApp","build_id":"hm108","code":"HBR-0612","kind":"diagnostic","message":"the scan refused the input shape","schema":1,"ts_ms":1700000000002}

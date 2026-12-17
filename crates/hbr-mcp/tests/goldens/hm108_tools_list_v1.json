@@ -1,0 +1,856 @@
+{
+  "tools": [
+    {
+      "description": "Runs the real pipeline (scan, compile, link, bundle) over the workspace root through `hbr_cli::build_selected_with_cancel` — the same scheduler the `hobereau build` verb runs, with the MCP-owned cancellation token wired in. Write-capable: a build mutates the cache and the outputs.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "kind": "write",
+      "name": "build",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cancelled": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "object"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "report": {
+            "type": "object"
+          },
+          "stderr_tail": {
+            "minLength": 0,
+            "type": "string"
+          },
+          "tool": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "ok",
+          "cancelled",
+          "report"
+        ],
+        "type": "object"
+      },
+      "title": "Build the workspace"
+    },
+    {
+      "description": "Runs the `hobereau test` verb through the real CLI dispatch: `--list` emits the collected tests over the real swift-testing lowering; run mode spawns the real runner.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "list": {
+            "type": "boolean"
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "kind": "read-only",
+      "name": "test",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "exit": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "output": {
+            "type": "object"
+          },
+          "paging": {
+            "additionalProperties": false,
+            "properties": {
+              "next_page": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "page": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "page_size": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page",
+              "page_size",
+              "total",
+              "next_page"
+            ],
+            "type": "object"
+          },
+          "stderr_tail": {
+            "minLength": 0,
+            "type": "string"
+          },
+          "tool": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "exit",
+          "ok",
+          "output"
+        ],
+        "type": "object"
+      },
+      "title": "Run or list tests"
+    },
+    {
+      "description": "Runs `hobereau list --json` through the real CLI dispatch — the lowered target table (name, product, sources) as the editors read it.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "page_size": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "kind": "read-only",
+      "name": "list_targets",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "exit": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "output": {
+            "type": "object"
+          },
+          "paging": {
+            "additionalProperties": false,
+            "properties": {
+              "next_page": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "page": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "page_size": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page",
+              "page_size",
+              "total",
+              "next_page"
+            ],
+            "type": "object"
+          },
+          "stderr_tail": {
+            "minLength": 0,
+            "type": "string"
+          },
+          "tool": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "exit",
+          "ok",
+          "output"
+        ],
+        "type": "object"
+      },
+      "title": "List the workspace targets"
+    },
+    {
+      "description": "Runs `hobereau show-settings --json` through the real CLI dispatch — the settings engine's resolved values for the selected tuple.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "kind": "read-only",
+      "name": "show_settings",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "exit": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "output": {
+            "type": "object"
+          },
+          "paging": {
+            "additionalProperties": false,
+            "properties": {
+              "next_page": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "page": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "page_size": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page",
+              "page_size",
+              "total",
+              "next_page"
+            ],
+            "type": "object"
+          },
+          "stderr_tail": {
+            "minLength": 0,
+            "type": "string"
+          },
+          "tool": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "exit",
+          "ok",
+          "output"
+        ],
+        "type": "object"
+      },
+      "title": "Show resolved build settings"
+    },
+    {
+      "description": "Runs `hobereau why <query> --json` through the real CLI dispatch — the reason chain for a target, file or action over the state store and the journals.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "kind": "read-only",
+      "name": "why",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "exit": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "output": {
+            "type": "object"
+          },
+          "paging": {
+            "additionalProperties": false,
+            "properties": {
+              "next_page": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "page": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "page_size": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page",
+              "page_size",
+              "total",
+              "next_page"
+            ],
+            "type": "object"
+          },
+          "stderr_tail": {
+            "minLength": 0,
+            "type": "string"
+          },
+          "tool": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "exit",
+          "ok",
+          "output"
+        ],
+        "type": "object"
+      },
+      "title": "Explain a rebuild"
+    },
+    {
+      "description": "Reads the latest build journal (or the named build id) through the real `JournalReader` and serves its Diagnostic events, paged.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "build_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "page": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "page_size": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "kind": "read-only",
+      "name": "diagnostics",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "build_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "diagnostics": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "action_id": {
+                  "minLength": 0,
+                  "type": "string"
+                },
+                "code": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "message": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "ts_ms": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "paging": {
+            "additionalProperties": false,
+            "properties": {
+              "next_page": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "page": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "page_size": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page",
+              "page_size",
+              "total",
+              "next_page"
+            ],
+            "type": "object"
+          },
+          "tool": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "build_id",
+          "diagnostics",
+          "paging"
+        ],
+        "type": "object"
+      },
+      "title": "Journal diagnostics"
+    },
+    {
+      "description": "Runs `hobereau clean` through the real CLI dispatch. Write-capable: denied unless [mcp] allow names it.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "kind": "write",
+      "name": "clean",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "exit": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "output": {
+            "type": "object"
+          },
+          "paging": {
+            "additionalProperties": false,
+            "properties": {
+              "next_page": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "page": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "page_size": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page",
+              "page_size",
+              "total",
+              "next_page"
+            ],
+            "type": "object"
+          },
+          "stderr_tail": {
+            "minLength": 0,
+            "type": "string"
+          },
+          "tool": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "exit",
+          "ok",
+          "output"
+        ],
+        "type": "object"
+      },
+      "title": "Clean the build outputs"
+    },
+    {
+      "description": "Launches the app on the named simulator or device through the real simctl seam (`simctl launch --console-pty`) with the console output captured. Write-capable: launches a process.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "bundle_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "udid": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "udid",
+          "bundle_id"
+        ],
+        "type": "object"
+      },
+      "kind": "write",
+      "name": "run",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "bundle_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "console": {
+            "minLength": 0,
+            "type": "string"
+          },
+          "tool": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "udid": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "udid",
+          "bundle_id",
+          "console"
+        ],
+        "type": "object"
+      },
+      "title": "Run the product on a device"
+    },
+    {
+      "description": "Captures the named simulator's screen through the real simctl seam (`simctl screenshot`) into a workspace path and serves the PNG bytes.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "out": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "udid": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "udid",
+          "out"
+        ],
+        "type": "object"
+      },
+      "kind": "read-only",
+      "name": "screenshot",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "png_base64": {
+            "minLength": 0,
+            "type": "string"
+          },
+          "tool": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "written": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "written",
+          "bytes",
+          "png_base64"
+        ],
+        "type": "object"
+      },
+      "title": "Capture a device screenshot"
+    },
+    {
+      "description": "Serves the long-form documentation of an HBR-xxxx code from the append-only registry (the same seam `hobereau explain` renders).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "kind": "read-only",
+      "name": "explain_code",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "crate": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "message": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "tool": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "code",
+          "name",
+          "crate",
+          "message",
+          "remediation"
+        ],
+        "type": "object"
+      },
+      "title": "Explain a diagnostic code"
+    },
+    {
+      "description": "Runs `hobereau doctor --json` through the real CLI dispatch — the per-check toolchain probe with its diagnostics.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "settings_coverage": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "kind": "read-only",
+      "name": "doctor",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "exit": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "output": {
+            "type": "object"
+          },
+          "paging": {
+            "additionalProperties": false,
+            "properties": {
+              "next_page": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "page": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "page_size": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page",
+              "page_size",
+              "total",
+              "next_page"
+            ],
+            "type": "object"
+          },
+          "stderr_tail": {
+            "minLength": 0,
+            "type": "string"
+          },
+          "tool": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "exit",
+          "ok",
+          "output"
+        ],
+        "type": "object"
+      },
+      "title": "Probe the toolchain"
+    },
+    {
+      "description": "Runs `hobereau profile <journal> --json` through the real CLI dispatch — the per-phase timing breakdown over the real journal reader.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "journal": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "journal"
+        ],
+        "type": "object"
+      },
+      "kind": "read-only",
+      "name": "profile_summary",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "exit": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "output": {
+            "type": "object"
+          },
+          "paging": {
+            "additionalProperties": false,
+            "properties": {
+              "next_page": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "page": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "page_size": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "page",
+              "page_size",
+              "total",
+              "next_page"
+            ],
+            "type": "object"
+          },
+          "stderr_tail": {
+            "minLength": 0,
+            "type": "string"
+          },
+          "tool": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "exit",
+          "ok",
+          "output"
+        ],
+        "type": "object"
+      },
+      "title": "Summarize a build journal"
+    }
+  ]
+}

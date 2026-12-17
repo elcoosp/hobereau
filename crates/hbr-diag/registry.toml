@@ -3341,6 +3341,76 @@ crate = "hbr-tui"
 message = "the warnings baseline does not read: {detail}"
 remediation = "regenerate the baseline with the ratchet's render (warnings-baseline-v1 NDJSON keys) and commit it; a stale baseline never blocks, only new warnings do"
 
+[[diag]]
+code = "HBR-2401"
+name = "mcp_protocol_invalid"
+crate = "hbr-mcp"
+message = "the MCP envelope is malformed: {detail}"
+remediation = "send the documented MCP methods over the newline-delimited JSON-RPC 2.0 stdio transport; the server answers JSON-RPC 2.0 error objects with the registry code in the data field"
+
+[[diag]]
+code = "HBR-2402"
+name = "mcp_tool_denied"
+crate = "hbr-mcp"
+message = "the write-capable tool {tool} is not enabled: {detail}"
+remediation = "add the tool name to the [mcp] allow list in .hobereau/mcp.toml; the server is read-only until a human edits the allow list"
+
+[[diag]]
+code = "HBR-2403"
+name = "mcp_tool_unknown"
+crate = "hbr-mcp"
+message = "the named tool is not served: {detail}"
+remediation = "list the served tools with tools/list; tool names are the stable strings the schemas golden pins"
+
+[[diag]]
+code = "HBR-2404"
+name = "mcp_path_outside_root"
+crate = "hbr-mcp"
+message = "the path escapes the workspace sandbox: {detail}"
+remediation = "pass a path inside the workspace root; the server resolves arguments against the root and never reads or writes outside it"
+
+[[diag]]
+code = "HBR-2405"
+name = "mcp_journal_unreadable"
+crate = "hbr-mcp"
+message = "the journal is unreadable: {detail}"
+remediation = "run a build first so the journal exists under <cache>/journals, or name a build id the directory carries"
+
+[[diag]]
+code = "HBR-2406"
+name = "mcp_device_unavailable"
+crate = "hbr-mcp"
+message = "no device or simulator answers: {detail}"
+remediation = "boot a simulator or connect a device first; the run and screenshot tools ride the real device seam and refuse typed when it is absent"
+
+[[diag]]
+code = "HBR-2407"
+name = "mcp_build_launch_failed"
+crate = "hbr-mcp"
+message = "the build failed to launch: {detail}"
+remediation = "check the workspace root and the resolved settings; the build rides the real pipeline and the failure names the underlying diagnostic"
+
+[[diag]]
+code = "HBR-2408"
+name = "mcp_config_invalid"
+crate = "hbr-mcp"
+message = "the MCP config is malformed: {detail}"
+remediation = "write .hobereau/mcp.toml as [mcp] allow = [\"<tool-name>\"]; the server fails closed on unparsable config rather than widening the write surface"
+
+[[diag]]
+code = "HBR-2409"
+name = "mcp_params_invalid"
+crate = "hbr-mcp"
+message = "the tool input is invalid: {detail}"
+remediation = "validate the arguments against the tool's declared inputSchema from tools/list; the server refuses schema-invalid input before it runs anything"
+
+[[diag]]
+code = "HBR-2410"
+name = "mcp_resource_unknown"
+crate = "hbr-mcp"
+message = "the named resource does not exist: {detail}"
+remediation = "list the served resources with resources/list; journal resources name a build id the journals directory carries"
+
 # Note (HM-101): the hbr-sdk import refusals ride in ascending order
 # between the HBR-20xx and HBR-27xx entries (the registry's append-only
 # order is global, not per-block). Append-only: nothing renumbered or
@@ -3956,3 +4026,17 @@ last = "HBR-2399"
 crate = "hbr-bsp"
 first = "HBR-2101"
 last = "HBR-2199"
+
+# Note (HM-108): the milestone front matter allocates hbr-mcp the
+# "HBR-24xx" block for the MCP server's refusals (the malformed protocol
+# envelope, the write-tool denial, the unknown tool, the sandbox escape,
+# the unreadable journal, the unavailable device, the failed build launch,
+# the malformed MCP config, the schema-invalid tool input and the unknown
+# resource URI). Read-only by default: the write-capable tools answer a
+# typed denial until `[mcp] allow` names them. Append-only: nothing
+# renumbered or reused.
+
+[[block]]
+crate = "hbr-mcp"
+first = "HBR-2401"
+last = "HBR-2499"

@@ -1352,6 +1352,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbr-mcp"
+version = "0.1.0"
+dependencies = [
+ "hbr-cli",
+ "hbr-compile",
+ "hbr-device",
+ "hbr-diag",
+ "hbr-events",
+ "hbr-exec",
+ "hbr-fixtures",
+ "hbr-graph",
+ "hbr-link",
+ "hbr-model",
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "hbr-model"
 version = "0.1.0"
 dependencies = [

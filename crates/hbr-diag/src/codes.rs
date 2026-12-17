@@ -2458,6 +2458,58 @@ pub const TUI_TUI_BASELINE_UNREADABLE: u16 = 2307;
 pub const TUI_TUI_BASELINE_UNREADABLE_MESSAGE: &str =
     "the warnings baseline does not read: {detail}";
 
+/// `HBR-2401` message template.
+pub const MCP_MCP_PROTOCOL_INVALID: u16 = 2401;
+/// The message template of `HBR-2401` from the registry.
+pub const MCP_MCP_PROTOCOL_INVALID_MESSAGE: &str = "the MCP envelope is malformed: {detail}";
+
+/// `HBR-2402` message template.
+pub const MCP_MCP_TOOL_DENIED: u16 = 2402;
+/// The message template of `HBR-2402` from the registry.
+pub const MCP_MCP_TOOL_DENIED_MESSAGE: &str =
+    "the write-capable tool {tool} is not enabled: {detail}";
+
+/// `HBR-2403` message template.
+pub const MCP_MCP_TOOL_UNKNOWN: u16 = 2403;
+/// The message template of `HBR-2403` from the registry.
+pub const MCP_MCP_TOOL_UNKNOWN_MESSAGE: &str = "the named tool is not served: {detail}";
+
+/// `HBR-2404` message template.
+pub const MCP_MCP_PATH_OUTSIDE_ROOT: u16 = 2404;
+/// The message template of `HBR-2404` from the registry.
+pub const MCP_MCP_PATH_OUTSIDE_ROOT_MESSAGE: &str =
+    "the path escapes the workspace sandbox: {detail}";
+
+/// `HBR-2405` message template.
+pub const MCP_MCP_JOURNAL_UNREADABLE: u16 = 2405;
+/// The message template of `HBR-2405` from the registry.
+pub const MCP_MCP_JOURNAL_UNREADABLE_MESSAGE: &str = "the journal is unreadable: {detail}";
+
+/// `HBR-2406` message template.
+pub const MCP_MCP_DEVICE_UNAVAILABLE: u16 = 2406;
+/// The message template of `HBR-2406` from the registry.
+pub const MCP_MCP_DEVICE_UNAVAILABLE_MESSAGE: &str = "no device or simulator answers: {detail}";
+
+/// `HBR-2407` message template.
+pub const MCP_MCP_BUILD_LAUNCH_FAILED: u16 = 2407;
+/// The message template of `HBR-2407` from the registry.
+pub const MCP_MCP_BUILD_LAUNCH_FAILED_MESSAGE: &str = "the build failed to launch: {detail}";
+
+/// `HBR-2408` message template.
+pub const MCP_MCP_CONFIG_INVALID: u16 = 2408;
+/// The message template of `HBR-2408` from the registry.
+pub const MCP_MCP_CONFIG_INVALID_MESSAGE: &str = "the MCP config is malformed: {detail}";
+
+/// `HBR-2409` message template.
+pub const MCP_MCP_PARAMS_INVALID: u16 = 2409;
+/// The message template of `HBR-2409` from the registry.
+pub const MCP_MCP_PARAMS_INVALID_MESSAGE: &str = "the tool input is invalid: {detail}";
+
+/// `HBR-2410` message template.
+pub const MCP_MCP_RESOURCE_UNKNOWN: u16 = 2410;
+/// The message template of `HBR-2410` from the registry.
+pub const MCP_MCP_RESOURCE_UNKNOWN_MESSAGE: &str = "the named resource does not exist: {detail}";
+
 /// `HBR-2601` message template.
 pub const SDK_SDK_XAR_MALFORMED: u16 = 2601;
 /// The message template of `HBR-2601` from the registry.

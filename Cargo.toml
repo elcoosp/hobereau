@@ -31,6 +31,7 @@ members = [
   "crates/hbr-test",
   "crates/hbr-tui",
   "crates/hbr-bsp",
+  "crates/hbr-mcp",
   "xtask",
 ]
 
