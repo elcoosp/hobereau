@@ -1,5 +1,113 @@
 # STATUS.md — hobereau handoff (session of 2026-12-17, eighty-sixth session)
 
+# STATUS.md — hobereau handoff (session of 2026-12-17, eighty-seventh session)
+
+## Session eighty-seven (2026-12-17) — current handoff
+
+> Session eighty-seven summary: **HM-107 (`editors`, the editor
+> integrations, `todo` → `done`) — slices a/b/c ALL LANDED: a (the
+> `editors/vscode` TypeScript extension: the `hobereau` custom task type
+> carrying the real verbs, the `$hobereau-swift` matchers over the real
+> swiftc/clang diagnostic shape, the A2 pickers reading the real
+> `hobereau list --json` (`hobereau-list-v1`) and persisting the
+> selection to the workspace-state memento `hobereau.selection.v1`, the
+> manifest schema `schemas/hobereau-manifest-v1.json` mirroring the HM-20
+> keys; A1's headless harness green locally — VS Code 1.151.0 under Xvfb
+> via @vscode/test-electron, 4/4), b (the `hobereau test` surface — the
+> new `crates/hbr-cli/src/test_cmd.rs`: `test --list --json` emits
+> `hobereau-test-list-v1` over the real lowering with cases read through
+> the real `hbr_test::swift_testing::parse_stream`/`discover_tests` from
+> the recorded runner streams, honest `discovery: "absent"` + guidance
+> and never fake cases; run mode spawns the real
+> `swift test --enable-swift-testing --event-stream-output-path` through
+> the sanctioned ToolDriver seam, folds through `events_from_stream`,
+> journals via the real `Journal`, and reports `hobereau-test-run-v1`
+> with the report + events the Test Explorer renders, `ok` mapped to the
+> exit via `verdict_exit`; typed refusals HBR-0917/0918/0919 appended
+> (codegen 482); the TS Test Explorer (`src/testexplorer.ts`) lists from
+> test-list-v1 and renders results from the event stream), c (A4:
+> `editors/zed` settings/tasks JSON-with-comments naming the real verbs,
+> `editors/neovim/hobereau.lua` — the nvim-dap adapter over the real
+> lldb-dap with the HM-90 source map and sourcekit-lsp over `hobereau
+> bsp`'s discovery files, `.github/workflows/editors.yml` running npm
+> test + the JSON parse + `luac5.4 -p`), `docs/editors.md` and
+> `crates/hbr-cli/examples/editors.rs` (green: the three documents print;
+> the run fixture's provenance rides its header). T1 fixtures are REAL
+> recordings (list-v1 from the real binary on hello-macos; test-list-v1
+> from the real `hobereau test --list --json` on a scratch `.testTarget`
+> package; test-run-v1 from the example's real fold path). Gates green
+> (G0–G7 rerun after the fmt pass; see the PR body). Not-run: the
+> `luac5.4 -p` lane itself (CI-owned; this host carries no lua — the
+> wiring and the JSON halves run locally), the real `swift test` spawn
+> (HBR-0919's honest refusal exercised here), marketplace/Open VSX
+> publishing (release-pipeline scope).**
+
+## Rows and slices (evidence in the tree)
+
+- HM-107 slice a — `editors/vscode/package.json` (taskDefinitions/tasks/
+  problemMatchers/commands/configuration/jsonValidation), `src/cli.ts`
+  (the thin client: the one-final-object contract parse, exit codes 0/1/2),
+  `src/shapes.ts` (the pure T1 document layer), `src/pickers.ts` (A2),
+  `src/extension.ts` (the task provider), `test/t1/parsers.test.ts` (8/8
+  over the real recorded fixtures) + `test/suite/` (the headless harness,
+  4/4).
+- HM-107 slice b — `crates/hbr-cli/src/test_cmd.rs` (`test_list`/
+  `test_run`, the stream parse/fold/journal pipeline), `src/cli.rs`
+  (`Command::Test`, the verb label, the verdict exit), `src/error.rs`
+  (the `Test*` variants + codes 0917/0919), `crates/hbr-diag/registry.toml`
+  (+0917/0918/0919) + codegen 482, `tests/hm107_pins.rs` (5/5: A1 surface,
+  A2 shape, A3 list+run, A4 parse), `editors/vscode/src/testexplorer.ts`.
+- HM-107 slice c — `editors/zed/settings.json` + `tasks.json`,
+  `editors/neovim/hobereau.lua`, `.github/workflows/editors.yml`,
+  `docs/editors.md`, `crates/hbr-cli/examples/editors.rs`.
+
+## Status flips
+
+- `milestones/HM-107.md`: `todo` → `done` (tiers T1/T2 only; the A4 Lua
+  parse lane is wired in CI and runs there — the pin's own "parse in CI"
+  wording).
+
+## Gate evidence (this session's run)
+
+```
+cargo fmt --all (after the first G0 red); cargo xtask gates (G0–G7)
+re-run — see the PR body for the final transcript. The allow/expect
+grep over crates/ xtask tests/benches/examples = 0 matches. npm: T1
+8/8 + the headless harness 4/4 under Xvfb. Examples: editors.rs exit 0.
+```
+
+## Explicitly left undone (next milestones)
+
+- **HM-108 (hbr-mcp: the MCP server for AI agents) is next and eligible**
+  (size L; depends HM-56/94/11 — all landed). Read `milestones/HM-108.md`
+  fully; the HM-107 synthesis (real seams + thin client) is the model.
+- The marketplace/Open VSX publishing of the VS Code extension stays in
+  the release pipeline scope (HM-107's scope line) — the packaging files
+  carry no publisher credentials by design.
+- The pre-existing HBR-0916 drift (code references without a registry
+  entry) is reported in the PR body, not reconciled (C.8).
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `milestones/HM-108.md` fully, then
+   inventory the MCP surface it pins (the stdio + local HTTP shapes over
+   the real verbs).
+2. The HM-107 gotchas: the run mode records the runner stream at
+   `.hobereau/test-streams/<target>.jsonl` (the list reads the same
+   bytes; a hand-edited stream refuses HBR-0917); the run document's
+   `ok` maps to the exit code; the extension's T1 fixtures carry
+   provenance headers and must be re-recorded from the real binary when
+   the CLI documents evolve; the editors CI lane (`editors.yml`) owns the
+   `luac5.4 -p` parse and the headless harness (xvfb-run -a npm test).
+3. Registry: hbr-cli's next codes continue inside `HBR-0917..0919`'s
+   block (`HBR-0920+`).
+4. Gates before handoff: `cargo xtask gates`, the allow/expect grep, the
+   touched examples, `cd editors/vscode && npm test`, then refresh
+   `ship.toml` + `.github/pr-body.md` + this file, and zip the full tree.
+
+---
+
 ## Session eighty-six (2026-12-17) — current handoff
 
 > Session eighty-six summary: **HM-106 (`bsp`, the Build Server Protocol
