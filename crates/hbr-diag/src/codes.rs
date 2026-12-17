@@ -1269,6 +1269,24 @@ pub const CLI_SHIP_PREFLIGHT_FAILED: u16 = 915;
 /// The message template of `HBR-0915` from the registry.
 pub const CLI_SHIP_PREFLIGHT_FAILED_MESSAGE: &str = "the preflight over {ipa} reported {count} error-severity findings; the IPA is not validated: {evidence}";
 
+/// `HBR-0917` message template.
+pub const CLI_TEST_STREAM_UNREADABLE: u16 = 917;
+/// The message template of `HBR-0917` from the registry.
+pub const CLI_TEST_STREAM_UNREADABLE_MESSAGE: &str =
+    "the recorded swift-testing event stream for {target} does not read: {detail}";
+
+/// `HBR-0918` message template.
+pub const CLI_TEST_LANE_UNAVAILABLE: u16 = 918;
+/// The message template of `HBR-0918` from the registry.
+pub const CLI_TEST_LANE_UNAVAILABLE_MESSAGE: &str =
+    "the test target {target} rides the {lane} lane, which runs only on a macOS host";
+
+/// `HBR-0919` message template.
+pub const CLI_TEST_RUNNER_UNAVAILABLE: u16 = 919;
+/// The message template of `HBR-0919` from the registry.
+pub const CLI_TEST_RUNNER_UNAVAILABLE_MESSAGE: &str =
+    "the swift toolchain does not answer on this host: {detail}";
+
 /// `HBR-1001` message template.
 pub const XTASK_FRONT_MATTER_INVALID: u16 = 1001;
 /// The message template of `HBR-1001` from the registry.
