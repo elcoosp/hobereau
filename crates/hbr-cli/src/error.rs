@@ -50,6 +50,15 @@ pub(crate) mod codes {
     /// `HBR-0916`: a plan document the cache prefetch cannot use (HM-103
     /// A4): not readable, not a hobereau plan, or a node without its key.
     pub const PREFETCH_PLAN_INVALID: u16 = 916;
+    /// `HBR-0917`: a recorded swift-testing event stream does not read
+    /// (HM-107): the list refuses rather than guessing.
+    pub const TEST_STREAM_UNREADABLE: u16 = 917;
+    /// `HBR-0918`: a test target rides the xctest lane, which runs only
+    /// on a macOS host (HM-107); the run document's `notes` carry it.
+    pub const TEST_LANE_UNAVAILABLE: u16 = 918;
+    /// `HBR-0919`: the swift toolchain does not answer on this host
+    /// (HM-107); the run mode spawns the real runner and refuses typed.
+    pub const TEST_RUNNER_UNAVAILABLE: u16 = 919;
 }
 
 /// Errors raised by the `hobereau` CLI while wiring the workspace crates.
@@ -193,6 +202,23 @@ pub enum CliError {
         /// The plan document path (repo-relative or absolute).
         path: String,
         /// What is wrong (the read error or the malformed node).
+        detail: String,
+    },
+    /// A recorded swift-testing event stream does not read (HM-107,
+    /// `HBR-0917`): the list refuses rather than guessing the cases.
+    #[error("the recorded event stream for {target} does not read: {detail}")]
+    TestStreamUnreadable {
+        /// The test target the stream belongs to.
+        target: String,
+        /// What the real hbr-test parser refused.
+        detail: String,
+    },
+    /// The swift toolchain does not answer on this host (HM-107,
+    /// `HBR-0919`): the run mode spawns the real `swift test` runner
+    /// through the sanctioned seam and refuses typed otherwise.
+    #[error("the swift toolchain does not answer on this host: {detail}")]
+    TestRunnerUnavailable {
+        /// The spawn's own diagnostic (the code and message).
         detail: String,
     },
     /// A workspace crate reported a [`Diagnostic`] (its own registered
@@ -355,6 +381,23 @@ impl CliError {
                  parseable before a path was known",
                 detail.clone(),
             ),
+            CliError::TestStreamUnreadable { target, detail } => plain(
+                codes::TEST_STREAM_UNREADABLE,
+                format!("the recorded event stream for {target} does not read: {detail}"),
+                "run `hobereau test` once — the real runner records its stream at \
+                 .hobereau/test-streams/<target>.jsonl through the documented \
+                 --event-stream-output-path, and the list reads the same bytes through the \
+                 real hbr-test parser; a hand-edited stream refuses typed",
+                detail.clone(),
+            ),
+            CliError::TestRunnerUnavailable { detail } => plain(
+                codes::TEST_RUNNER_UNAVAILABLE,
+                format!("the swift toolchain does not answer on this host: {detail}"),
+                "install a Swift toolchain (swift.org) so `swift test` can run; the run mode \
+                 spawns the real runner through the sanctioned ToolDriver seam and never \
+                 fakes a run",
+                detail.clone(),
+            ),
         }
     }
 
@@ -384,7 +427,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(CliError, &str); 14] = [
+        let cases: [(CliError, &str); 16] = [
             (
                 CliError::ManifestInvalid {
                     detail: "no [project]".to_owned(),
@@ -475,6 +518,19 @@ mod tests {
                     detail: "the action a1 carries no key".to_owned(),
                 },
                 "HBR-0916",
+            ),
+            (
+                CliError::TestStreamUnreadable {
+                    target: "HelloAppTests".to_owned(),
+                    detail: "an unknown stream version refuses typed".to_owned(),
+                },
+                "HBR-0917",
+            ),
+            (
+                CliError::TestRunnerUnavailable {
+                    detail: "1006: the tool cannot spawn".to_owned(),
+                },
+                "HBR-0919",
             ),
         ];
         for (error, code) in cases {
