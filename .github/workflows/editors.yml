@@ -1,0 +1,34 @@
+# The editors lane (HM-107): the VS Code extension suite (A1's headless
+# harness over the downloaded VS Code), the Zed JSON tasks and the Neovim
+# Lua parse (A4's "parse in CI").
+name: editors
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  editors:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install lua (the Neovim parse lane)
+        run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - name: The extension suite (compile + T1 + headless harness)
+        working-directory: editors/vscode
+        run: |
+          npm install --no-fund --no-audit
+          npm test
+      - name: The Zed setup files parse (JSON with comments)
+        run: |
+          node -e "
+          const fs = require('fs');
+          const strip = (t) => t.replace(/^\/\/.*$/gm, '');
+          for (const name of ['editors/zed/settings.json', 'editors/zed/tasks.json']) {
+            JSON.parse(strip(fs.readFileSync(name, 'utf8')));
+            console.log(name + ' parses');
+          }"
+      - name: The Neovim setup file parses (luac -p)
+        run: luac5.4 -p editors/neovim/hobereau.lua
