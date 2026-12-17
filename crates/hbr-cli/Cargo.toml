@@ -27,6 +27,10 @@ bin-dir = "hobereau{ binary-ext }"
 
 [dependencies]
 hbr-daemon = { path = "../hbr-daemon" }
+# The Build Server Protocol session and the compdb export (HM-106): the
+# `bsp` command serves the real JSON-RPC session over stdio and `compdb`
+# writes the validated compilation database through the atomic seam.
+hbr-bsp = { path = "../hbr-bsp" }
 blake3 = { workspace = true }
 clap = { workspace = true }
 hbr-bundle = { path = "../hbr-bundle" }

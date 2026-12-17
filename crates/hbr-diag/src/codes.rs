@@ -2347,6 +2347,61 @@ pub const CASPROXY_CASPROXY_TOKEN_INVALID: u16 = 2008;
 pub const CASPROXY_CASPROXY_TOKEN_INVALID_MESSAGE: &str =
     "the server refused the presented credential: {detail}";
 
+/// `HBR-2101` message template.
+pub const BSP_BSP_WORKSPACE_UNSUPPORTED: u16 = 2101;
+/// The message template of `HBR-2101` from the registry.
+pub const BSP_BSP_WORKSPACE_UNSUPPORTED_MESSAGE: &str =
+    "the workspace root carries no importable project: {detail}";
+
+/// `HBR-2102` message template.
+pub const BSP_BSP_TARGET_UNKNOWN: u16 = 2102;
+/// The message template of `HBR-2102` from the registry.
+pub const BSP_BSP_TARGET_UNKNOWN_MESSAGE: &str =
+    "the named build target is not in the workspace: {detail}";
+
+/// `HBR-2103` message template.
+pub const BSP_BSP_SOURCE_UNKNOWN: u16 = 2103;
+/// The message template of `HBR-2103` from the registry.
+pub const BSP_BSP_SOURCE_UNKNOWN_MESSAGE: &str = "the file maps to no build target: {detail}";
+
+/// `HBR-2104` message template.
+pub const BSP_BSP_OPTIONS_PLAN_FAILED: u16 = 2104;
+/// The message template of `HBR-2104` from the registry.
+pub const BSP_BSP_OPTIONS_PLAN_FAILED_MESSAGE: &str =
+    "the build settings synthesis failed: {detail}";
+
+/// `HBR-2105` message template.
+pub const BSP_BSP_PROTOCOL_INVALID: u16 = 2105;
+/// The message template of `HBR-2105` from the registry.
+pub const BSP_BSP_PROTOCOL_INVALID_MESSAGE: &str = "the request is malformed: {detail}";
+
+/// `HBR-2106` message template.
+pub const BSP_BSP_DISCOVERY_WRITE_FAILED: u16 = 2106;
+/// The message template of `HBR-2106` from the registry.
+pub const BSP_BSP_DISCOVERY_WRITE_FAILED_MESSAGE: &str =
+    "the discovery file write failed: {detail}";
+
+/// `HBR-2107` message template.
+pub const BSP_BSP_COMPDB_INVALID: u16 = 2107;
+/// The message template of `HBR-2107` from the registry.
+pub const BSP_BSP_COMPDB_INVALID_MESSAGE: &str = "the compilation database is invalid: {detail}";
+
+/// `HBR-2108` message template.
+pub const BSP_BSP_JOURNAL_UNREADABLE: u16 = 2108;
+/// The message template of `HBR-2108` from the registry.
+pub const BSP_BSP_JOURNAL_UNREADABLE_MESSAGE: &str = "the journal feed does not read: {detail}";
+
+/// `HBR-2109` message template.
+pub const BSP_BSP_REPLAY_MISMATCH: u16 = 2109;
+/// The message template of `HBR-2109` from the registry.
+pub const BSP_BSP_REPLAY_MISMATCH_MESSAGE: &str =
+    "the replay diverged from the recording: {detail}";
+
+/// `HBR-2110` message template.
+pub const BSP_BSP_DAEMON_BUILD_FAILED: u16 = 2110;
+/// The message template of `HBR-2110` from the registry.
+pub const BSP_BSP_DAEMON_BUILD_FAILED_MESSAGE: &str = "the daemon-hosted build failed: {detail}";
+
 /// `HBR-2301` message template.
 pub const TUI_TUI_JOURNAL_UNREADABLE: u16 = 2301;
 /// The message template of `HBR-2301` from the registry.

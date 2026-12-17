@@ -1,0 +1,63 @@
+[package]
+name = "hbr-bsp"
+description = "Build Server Protocol server for hobereau: the JSON-RPC seam SourceKit-LSP (and every editor) speaks — initialize, workspace/buildTargets, buildTarget/sources, buildTarget/prepare, buildTarget/compile, textDocument/sourceKitOptions over the real planning stack (hbr-swiftpm / hbr-pbxproj → hbr-model resolved settings → hbr-compile argv factories) with hermeticity tokens resolved, build/sourceKitOptionsChanged pushes for registered files, task progress folded from the real journal event model, buildServer.json + .bsp discovery generation and the compile_commands.json export for clangd (HM-106)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The registry diagnostics (HBR-21xx) and the Diagnostic contract every
+# crate's error enum maps into.
+hbr-diag = { path = "../hbr-diag" }
+# P5 "one model, many importers": the BSP session lower into hbr-model —
+# the workspace, targets, settings stack (resolved_settings) and the
+# settings context are all model types; nothing downstream of this crate
+# sees importer types.
+hbr-model = { path = "../hbr-model" }
+# The SwiftPM importer: a Package.swift workspace lowers through the real
+# seam (the same path the CLI build uses), never through a mirror.
+hbr-swiftpm = { path = "../hbr-swiftpm" }
+# The pbxproj importer: an .xcodeproj workspace lowers through the real
+# seam (HM-40's pbxproj sample pattern).
+hbr-pbxproj = { path = "../hbr-pbxproj" }
+# The argv factories: sourceKitOptions equals the planned argv synthesized
+# by the real swift_compile_argv / clang_compile_argv with tokens resolved
+# (HM-106 A2).
+hbr-compile = { path = "../hbr-compile" }
+# Discovery files and the compdb export land through the atomic-write seam.
+hbr-fs = { path = "../hbr-fs" }
+# Task progress folds the REAL journal event model (the single
+# observability seam, P7) into BSP task notifications.
+hbr-events = { path = "../hbr-events" }
+# buildTarget/compile rides the daemon client seam (HM-56): the server
+# asks the running hobereaud to host the build (the spawned-process edge);
+# a missing daemon resolves to an honest typed refusal, never a fake run.
+hbr-daemon = { path = "../hbr-daemon" }
+# serde/serde_json are on the approved list and already production
+# dependencies of hbr-sign / hbr-daemon / hbr-cli / hbr-dist / hbr-device
+# / hbr-tui; the JSON-RPC envelopes are serde_json::Value trees with
+# typed DTOs.
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[features]
+# The T3 lane (ARCHITECTURE A.12): the ignored sourcekit-lsp tests run
+# only under this feature, on the macOS nightly job — never a session
+# gate (C.3).
+corpus = []
+
+[dev-dependencies]
+# The golden/replay harness writes journals through the real writer so the
+# task-progress fold runs over genuinely emitted entries (the reader is
+# the production hbr-events seam).
+hbr-events = { path = "../hbr-events" }
+
+[[example]]
+name = "bsp_replay"

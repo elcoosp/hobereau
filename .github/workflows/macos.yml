@@ -70,7 +70,7 @@ jobs:
           pgr --version
           sha256sum peregrine/target/release/pgr
       - name: T3 tier — run the corpus-feature ignored tests
-        run: cargo test --workspace --features xtask/corpus,hbr-link/corpus,hbr-compile/corpus -- --ignored
+        run: cargo test --workspace --features xtask/corpus,hbr-link/corpus,hbr-compile/corpus,hbr-bsp/corpus -- --ignored
       - name: R0 corpus run over the pinned SwiftPM sample
         # The recorded retry policy: one automatic retry (two attempts,
         # a claims-ledger row per attempt); a non-reproducible verdict
@@ -151,3 +151,12 @@ jobs:
             examples/hello-macos/build/
             corpus/ledger.jsonl
           if-no-files-found: ignore
+
+      - name: BSP session — record sourcekit-lsp over hobereau bsp (HM-106 T3)
+        run: |
+          # The corpus sample's root rides the environment the T3 test
+          # reads; the live session drives initialize → buildTargets →
+          # sourceKitOptions and asserts the resolved argv (A5).
+          export HBR_CORPUS_ROOT="$PWD/examples/hello-macos"
+          export HBR_BSP_SERVER="$PWD/target/debug/hobereau bsp"
+          cargo test -p hbr-bsp --features hbr-bsp/corpus --test hm106_pins -- --ignored a5

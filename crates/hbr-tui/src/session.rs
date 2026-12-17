@@ -205,7 +205,7 @@ impl<B: Backend> Session<B> {
 
     /// The rendered screen as text: per-line trailing-space-trimmed
     /// buffer content, newline-terminated — the byte form the goldens
-    /// compare. Only on backends that implement [`BufferRead`] (the
+    /// compare. Only on backends that implement `BufferRead` (the
     /// test backends; a real terminal's buffer is not observable).
     #[must_use]
     pub fn snapshot(&self) -> String

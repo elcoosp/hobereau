@@ -16,6 +16,7 @@
 
 #![deny(missing_docs)]
 
+pub mod bsp;
 pub mod build_info;
 pub mod casproxy;
 pub mod ci;

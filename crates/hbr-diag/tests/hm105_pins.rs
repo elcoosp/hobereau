@@ -68,7 +68,6 @@ fn a1_recorded_swiftc_and_clang_outputs_parse_into_diagnostics() {
         json.contains("-Wunused-variable"),
         "categories render: {json}"
     );
-
 }
 
 // HM-105 scope: the ld undefined-symbol block parses for the A3

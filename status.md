@@ -1,4 +1,112 @@
-# STATUS.md — hobereau handoff (session of 2026-12-16, eighty-third session)
+# STATUS.md — hobereau handoff (session of 2026-12-17, eighty-sixth session)
+
+## Session eighty-six (2026-12-17) — current handoff
+
+> Session eighty-six summary: **HM-106 (`bsp`, the Build Server Protocol
+> server, `todo` → `partial` per C.7) — slices a/b/c ALL LANDED: a (the
+> new `hbr-bsp` crate, workspace member: the JSON-RPC core over the LSP
+> base-protocol `Content-Length` framing with real stdio pipes in tests,
+> the typed BSP DTOs incl. the SourceKit-LSP extension shapes
+> `textDocument/sourceKitOptions` / `build/sourceKitOptionsChanged` /
+> `textDocument/registerForChanges` / `buildTarget/prepare` per the
+> swift.org BSP-extension proposal, the typed HBR-21xx error block), b
+> (A2: `sourceKitOptions` equals the REAL planned argv — the sample
+> lowers through `hbr_swiftpm::lower_package_at`, settings expand through
+> `hbr_model::resolved_settings` with the CLI layer carrying the A3
+> overrides, argv from the real `hbr_compile` factories with the
+> hermeticity tokens resolved via `options::resolve_tokens`; A3:
+> `apply_setting_override` re-resolves every registered file and emits
+> `build/sourceKitOptionsChanged` exactly for the files whose recomputed
+> argv changed; A4: the compdb export walks the REAL target table, one
+> `CompdbEntry` per C-family TU, `validate_compdb` enforces the clangd
+> shape, `write_compdb` lands atomically), c (A1: the recorded-session
+> replay drives the recorded sourcekit-lsp-shaped transcript through the
+> SAME session and pins every frame modulo the `@repo`/`@sdk` anchoring —
+> fixture `tests/fixtures/hm106_session_v1.jsonl` (scripted, labeled;
+> the real capture rides the nightly macOS job), golden
+> `tests/goldens/hm106_replay_v1.txt`; task progress folds REAL
+> `JournalReader` entries into taskStart/taskProgress/taskFinish;
+> discovery writes `buildServer.json` + `.bsp/hobereau.json` through the
+> atomic seam; `buildTarget/compile` rides the REAL daemon client seam —
+> `build_via_daemon`, with the honest typed HBR-2110 refusal under
+> HBR_NO_DAEMON, never a fake run). Wiring: `hobereau bsp` (the real
+> server process, smoke-tested over real stdio frames) and
+> `hobereau compdb` (smoke-tested: the C fixture yields one real-clang
+> entry; hello-macos yields zero — honest). Gates green (G0–G7, the log
+> below); the allow/expect grep is empty. Not-run: A5 (the T3
+> sourcekit-lsp corpus lane — the ignored, corpus-gated test spawns the
+> REAL sourcekit-lsp against `hobereau bsp`; wired in
+> `.github/workflows/macos.yml`), every T3/T4 half of the partial rows
+> (macOS hardware, CI-carried).**
+
+## Rows and slices (evidence in the tree)
+
+- HM-106 slice a — `crates/hbr-bsp/src/rpc.rs` (the framing + JSON-RPC
+  envelopes, `read_message`/`write_message` over real pipes),
+  `src/proto.rs` (the typed DTOs), `src/error.rs` (`BspError` →
+  HBR-2101..2110, `diagnostic()`), `Cargo.toml` (the new workspace
+  member), registry 2101..2110 appended + `cargo xtask codegen` (479
+  constants).
+- HM-106 slice b — `src/session.rs::BspSession` (open → real lowering;
+  `source_kit_options` → real synthesis chain; `synthesize_argv`), 
+  `src/options.rs::resolve_tokens` (the A2 token resolution: anchors,
+  path-value flags, bare inputs), `src/compdb.rs` (A4: export/validate/
+  write).
+- HM-106 slice c — `src/replay.rs` (`RecordedSession`, `replay_session`,
+  `compare_replay`, `normalize_roots`, the golden harness),
+  `src/progress.rs::task_progress_from_journal` (the event-model fold),
+  `src/discovery.rs::write_discovery`, `src/compile.rs::
+  daemon_compile_edge` (the daemon seam), `src/serve.rs::serve_stdio`
+  (the real stdio loop), CLI wiring `crates/hbr-cli/src/bsp.rs` +
+  `cli.rs` (`Command::Bsp`, `Command::Compdb`), example
+  `examples/bsp_replay.rs`, T3 lane `.github/workflows/macos.yml` +
+  the corpus-gated A5 test.
+
+## Status flips
+
+- `milestones/HM-106.md`: `todo` → `partial` (a/b/c landed T1/T2; A5 is
+  the open T3 pin — hardware-gated per C.7, rides the nightly macOS
+  lane).
+
+## Gate evidence (this session's run)
+
+```
+`cargo xtask gates` (G0 fmt, G1 clippy -D warnings pedantic, G2 tests
+--all-features, G3 benches, G4 deny, G5 r0, G6 doc -D warnings, G7 MSRV
+1.90) — see the transcript in this session's PR body; run under
+CARGO_INCREMENTAL=0 and zero-debuginfo profiles. The allow/expect grep
+over crates/ xtask tests/benches/examples = 0 matches.
+```
+
+## Explicitly left undone (next milestones)
+
+- **HM-107 (editors/vscode) is next and eligible** once HM-106 is marked
+  (depends HM-106/90/94 — all landed in code); it is a TypeScript
+  extension row (`editors/vscode`), sized L, sliced along the scope
+  lines.
+- A5 (HM-106 T3) rides the nightly macOS job; the fixture refresh with a
+  REAL sourcekit-lsp recording is that lane's first run.
+- The Phase 0 ratchet (C.1.7) from the brief was already completed by
+  prior sessions: HM-07..38 carry `done`, HM-39/40 carry `partial` with
+  the T2 halves landed and the T3 halves hardware-gated.
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `milestones/HM-107.md` fully, then
+   inventory `editors/vscode` (the row creates the directory).
+2. The HM-106 gotchas: the session's `sdk_root: None` plans SDK-less
+   (`@sdk` stays visible in argv by design — `tokens_resolved` is false
+   until a probed SDK rides); the module-cache fingerprint is the
+   config's `toolchain_fingerprint` (`cli-serve` for the CLI surface,
+   `hm106-fp` for the pins/fixture); the replay golden regenerates only
+   with `HBR_UPDATE_GOLDENS=1`; the compile edge refuses honestly when
+   the daemon cannot spawn (HBR-2110) — never fake a run.
+3. Registry: hbr-bsp's next codes continue inside `HBR-2101..2199`.
+4. Gates before handoff: `cargo xtask gates`, the allow/expect grep, the
+   touched examples, then refresh `ship.toml` + `.github/pr-body.md` +
+   this file, and zip the full tree.
+
 
 # STATUS.md — hobereau handoff (session of 2026-12-16, eighty-fifth session)
 

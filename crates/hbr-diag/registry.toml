@@ -3183,6 +3183,83 @@ crate = "hbr-casproxy"
 message = "the server refused the presented credential: {detail}"
 remediation = "check the credential against the token the server operator configured; the comparison is constant-time and the token never reaches a log line, so the refusal cannot leak which part matched"
 
+# Note (HM-106): the milestone front matter allocates hbr-bsp the
+# "HBR-21xx" block for the Build Server Protocol server's refusals (the
+# unsupported workspace root, the unknown target, the unmapped file, the
+# options-synthesis failure, the malformed request, the discovery-write
+# failure, the invalid compilation database, the unreadable journal, the
+# replay mismatch and the daemon build failure). Append-only: nothing
+# renumbered or reused.
+[[diag]]
+code = "HBR-2101"
+name = "bsp_workspace_unsupported"
+crate = "hbr-bsp"
+message = "the workspace root carries no importable project: {detail}"
+remediation = "open the server on a directory that carries a Package.swift or an .xcodeproj, or run `hobereau init` to scaffold one"
+
+[[diag]]
+code = "HBR-2102"
+name = "bsp_target_unknown"
+crate = "hbr-bsp"
+message = "the named build target is not in the workspace: {detail}"
+remediation = "refresh the target list with workspace/buildTargets and address one of the returned URIs"
+
+[[diag]]
+code = "HBR-2103"
+name = "bsp_source_unknown"
+crate = "hbr-bsp"
+message = "the file maps to no build target: {detail}"
+remediation = "check the file lives under a target's source root and matches a known source extension; the server maps files through the real importer's target table"
+
+[[diag]]
+code = "HBR-2104"
+name = "bsp_options_plan_failed"
+crate = "hbr-bsp"
+message = "the build settings synthesis failed: {detail}"
+remediation = "check the target's build settings and the file's target membership; the synthesis runs the real planning stack, so a planning refusal names the underlying diagnostic"
+
+[[diag]]
+code = "HBR-2105"
+name = "bsp_protocol_invalid"
+crate = "hbr-bsp"
+message = "the request is malformed: {detail}"
+remediation = "send the documented BSP method and parameter shapes; the server answers JSON-RPC 2.0 error objects with the registry code in the data field"
+
+[[diag]]
+code = "HBR-2106"
+name = "bsp_discovery_write_failed"
+crate = "hbr-bsp"
+message = "the discovery file write failed: {detail}"
+remediation = "check the workspace root is writable; the discovery files land through the atomic-write seam and never clobber a file a client owns"
+
+[[diag]]
+code = "HBR-2107"
+name = "bsp_compdb_invalid"
+crate = "hbr-bsp"
+message = "the compilation database is invalid: {detail}"
+remediation = "regenerate the database with the compdb export; every entry carries the directory, file and arguments keys and the arguments are the real factory output"
+
+[[diag]]
+code = "HBR-2108"
+name = "bsp_journal_unreadable"
+crate = "hbr-bsp"
+message = "the journal feed does not read: {detail}"
+remediation = "check the journal path; task progress folds schema-1 NDJSON journal lines through the real reader"
+
+[[diag]]
+code = "HBR-2109"
+name = "bsp_replay_mismatch"
+crate = "hbr-bsp"
+message = "the replay diverged from the recording: {detail}"
+remediation = "re-record the session against the current server, or refresh the fixture with the recording harness; a divergence names the first frame that differs"
+
+[[diag]]
+code = "HBR-2110"
+name = "bsp_daemon_build_failed"
+crate = "hbr-bsp"
+message = "the daemon-hosted build failed: {detail}"
+remediation = "start the daemon first (hobereau daemon start), or run the build directly with hobereau build; the compile request never fakes a run the daemon did not host"
+
 # Note (HM-104): the milestone allocates hbr-tui the "HBR-23xx" block for
 # the terminal-dashboard diagnostics (the journal-feed refusals, the
 # terminal-session failure, the daemon attach refusal, the replay-speed
@@ -3844,3 +3921,11 @@ last = "HBR-2699"
 crate = "hbr-tui"
 first = "HBR-2301"
 last = "HBR-2399"
+
+# Note (HM-106): the milestone front matter allocates hbr-bsp the
+# "HBR-21xx" block for the Build Server Protocol server's refusals.
+# Append-only: nothing renumbered or reused.
+[[block]]
+crate = "hbr-bsp"
+first = "HBR-2101"
+last = "HBR-2199"

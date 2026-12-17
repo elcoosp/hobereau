@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 use std::io::Write as IoWrite;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -338,6 +338,20 @@ enum Command {
         #[arg(long, value_enum, default_value_t = ProgressArg::Auto)]
         progress: ProgressArg,
     },
+    /// The Build Server Protocol server (HM-106): serves the JSON-RPC
+    /// surface SourceKit-LSP speaks over stdio until `shutdown`/`exit`.
+    /// A BSP client spawns it through the discovery files the root
+    /// carries.
+    Bsp,
+    /// Export the clangd compilation database (HM-106 A4): every
+    /// C-family TU of the real target table, each argv the real factory
+    /// output with tokens resolved, validated and written atomically.
+    Compdb {
+        /// The output path (default `build/compile_commands.json` under
+        /// the root).
+        #[arg(long, value_name = "PATH")]
+        out: Option<PathBuf>,
+    },
 }
 
 /// The HM-101 sdk operations (ADR-0031 §"Consequences"): the import verb
@@ -663,8 +677,10 @@ pub fn run_argv_with_output(
         | Command::XcodeEnv
         | Command::Profile { .. }
         | Command::Sdk { .. }
-        | Command::Tui { .. } => Err(pre_pipeline_only(
-            "the cas, xcode-env, profile, sdk and tui commands dispatch before the pipeline stage",
+        | Command::Tui { .. }
+        | Command::Bsp
+        | Command::Compdb { .. } => Err(pre_pipeline_only(
+            "the cas, xcode-env, profile, sdk, tui, bsp and compdb commands dispatch before the pipeline stage",
         )),
     };
     // The post-command drains: the progress buffer (suppressed under
@@ -722,6 +738,8 @@ fn command_label(command: &Command) -> &'static str {
         Command::Profile { .. } => "profile",
         Command::Sdk { .. } => "sdk",
         Command::Tui { .. } => "tui",
+        Command::Bsp => "bsp",
+        Command::Compdb { .. } => "compdb",
     }
 }
 
@@ -1009,7 +1027,75 @@ fn pre_pipeline_dispatch(
         };
         return Some(tui_command_exit(cli, &invocation, env, out, err));
     }
+    if let Command::Bsp = &cli.command {
+        let serve_env: BTreeMap<String, String> =
+            env.cloned().unwrap_or_else(|| std::env::vars().collect());
+        let root = cli
+            .repo
+            .clone()
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        return Some(bsp_command_exit(&root, &serve_env, err));
+    }
+    if let Command::Compdb { out: out_path } = &cli.command {
+        let serve_env: BTreeMap<String, String> =
+            env.cloned().unwrap_or_else(|| std::env::vars().collect());
+        let root = cli
+            .repo
+            .clone()
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        return Some(compdb_command_exit(
+            cli,
+            &root,
+            out_path.as_deref(),
+            &serve_env,
+            out,
+            err,
+        ));
+    }
     None
+}
+
+/// The `bsp` server's dispatch (HM-106): the session loop runs on the
+/// process's stdio; a refused start prints the diagnostic and exits 1.
+fn bsp_command_exit(root: &Path, env: &BTreeMap<String, String>, err: &mut dyn IoWrite) -> i32 {
+    match crate::bsp::bsp_command(root, env) {
+        Ok(exit) => exit,
+        Err(error) => {
+            let _ = writeln!(err, "{}", error.diagnostic().message());
+            error.exit_code()
+        }
+    }
+}
+
+/// The `compdb` command's dispatch (HM-106 A4): the export writes through
+/// the atomic seam and the report prints (JSON under `--json`, the human
+/// line stderr otherwise).
+fn compdb_command_exit(
+    cli: &Cli,
+    root: &Path,
+    out_path: Option<&Path>,
+    env: &BTreeMap<String, String>,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    match crate::bsp::compdb_command(root, out_path, env) {
+        Ok(report) => {
+            if cli.flags.json {
+                let _ = writeln!(out, "{report}");
+            } else {
+                let _ = writeln!(
+                    out,
+                    "wrote {} entries to {}",
+                    report["entries"], report["written"]
+                );
+            }
+            0
+        }
+        Err(error) => {
+            let _ = writeln!(err, "{}", error.diagnostic().message());
+            error.exit_code()
+        }
+    }
 }
 
 /// The `tui` command's pre-pipeline dispatch (HM-104, A.11 v0.8): the

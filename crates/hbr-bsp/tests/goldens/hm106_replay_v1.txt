@@ -1,0 +1,33 @@
+# hm106 replay transcript (recorded_by: hobereau session (scripted fixture; the real sourcekit-lsp capture rides the nightly macOS job))
+## client
+{"id":1,"jsonrpc":"2.0","method":"initialize","params":{"bspVersion":"2.0.0","capabilities":{},"displayName":"sourcekit-lsp (recorded)","rootUri":"file://@repo/","version":"99.0"}}
+{"id":2,"jsonrpc":"2.0","method":"workspace/buildTargets","params":{}}
+{"id":3,"jsonrpc":"2.0","method":"buildTarget/sources","params":{"targets":[{"uri":"bsp://HelloApp/HelloApp"}]}}
+{"id":4,"jsonrpc":"2.0","method":"textDocument/sourceKitOptions","params":{"target":{"uri":"bsp://HelloApp/HelloApp"},"textDocument":{"uri":"file://@repo/Sources/HelloApp/Hello.swift"}}}
+{"id":5,"jsonrpc":"2.0","method":"textDocument/registerForChanges","params":{"action":"register","target":{"uri":"bsp://HelloApp/HelloApp"},"textDocument":{"uri":"file://@repo/Sources/HelloApp/Hello.swift"}}}
+{"id":6,"jsonrpc":"2.0","method":"buildTarget/prepare","params":{"targets":[{"uri":"bsp://HelloApp/HelloApp"}]}}
+{"id":7,"jsonrpc":"2.0","method":"buildTarget/compile","params":{"targets":[{"uri":"bsp://HelloApp/HelloApp"}]}}
+{"id":8,"jsonrpc":"2.0","method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}
+## recorded-server
+{"id":1,"jsonrpc":"2.0","result":{"bspVersion":"2.0.0","capabilities":{"compileProvider":{"language_ids":["swift","c","cpp","objective-c","objective-c++"]},"inverseSourceProvider":true,"sourcesProvider":true},"name":"hobereau-bsp","version":"0.1.0"}}
+{"id":2,"jsonrpc":"2.0","result":{"targets":[{"baseDirectory":"file://@repo","capabilities":{"canCompile":true,"canRun":false,"canTest":false},"displayName":"HelloApp","id":{"uri":"bsp://HelloApp/HelloApp"},"languageIds":["swift"],"tags":["application"]}]}}
+{"id":3,"jsonrpc":"2.0","result":{"items":[{"sources":[{"kind":"file","uri":"file://@repo/Sources/HelloApp/Hello.swift"}],"target":{"uri":"bsp://HelloApp/HelloApp"}}]}}
+{"id":4,"jsonrpc":"2.0","result":{"compilerArguments":["swiftc","-module-name","HelloApp","-swift-version","5","-enable-batch-mode","-target","arm64-apple-macos13.0","-sdk","@sdk","-module-cache-path","@repo/build/modcache/hm106-fp","-file-prefix-map=@repo=@repo","-debug-prefix-map=@repo=@repo","-emit-dependencies","-output-file-map","@repo/build/HelloApp/output-file-map.json"],"workingDirectory":"@repo"}}
+{"id":5,"jsonrpc":"2.0","result":{}}
+{"id":6,"jsonrpc":"2.0","result":{}}
+{"jsonrpc":"2.0","method":"build/taskStart","params":{"message":"compiling HelloApp","taskId":{"id":"build"}}}
+{"jsonrpc":"2.0","method":"build/taskFinish","params":{"data":{"originId":null,"target":"bsp://HelloApp/HelloApp"},"dataKind":"compile-report","message":"the daemon-hosted build failed: the daemon path was abandoned (no daemon binary found beside the running executable)","status":"failed","taskId":{"id":"build:HelloApp","parent":"build"}}}
+{"error":{"code":-32000,"data":{"code":2110,"remediation":"start the daemon first (hobereau daemon start), or run the build directly with hobereau build; the compile request never fakes a run the daemon did not host"},"message":"the daemon-hosted build failed: the daemon path was abandoned (no daemon binary found beside the running executable)"},"id":7,"jsonrpc":"2.0"}
+{"id":8,"jsonrpc":"2.0"}
+## produced-server
+{"id":1,"jsonrpc":"2.0","result":{"bspVersion":"2.0.0","capabilities":{"compileProvider":{"language_ids":["swift","c","cpp","objective-c","objective-c++"]},"inverseSourceProvider":true,"sourcesProvider":true},"name":"hobereau-bsp","version":"0.1.0"}}
+{"id":2,"jsonrpc":"2.0","result":{"targets":[{"baseDirectory":"file://@repo","capabilities":{"canCompile":true,"canRun":false,"canTest":false},"displayName":"HelloApp","id":{"uri":"bsp://HelloApp/HelloApp"},"languageIds":["swift"],"tags":["application"]}]}}
+{"id":3,"jsonrpc":"2.0","result":{"items":[{"sources":[{"kind":"file","uri":"file://@repo/Sources/HelloApp/Hello.swift"}],"target":{"uri":"bsp://HelloApp/HelloApp"}}]}}
+{"id":4,"jsonrpc":"2.0","result":{"compilerArguments":["swiftc","-module-name","HelloApp","-swift-version","5","-enable-batch-mode","-target","arm64-apple-macos13.0","-sdk","@sdk","-module-cache-path","@repo/build/modcache/hm106-fp","-file-prefix-map=@repo=@repo","-debug-prefix-map=@repo=@repo","-emit-dependencies","-output-file-map","@repo/build/HelloApp/output-file-map.json"],"workingDirectory":"@repo"}}
+{"id":5,"jsonrpc":"2.0","result":{}}
+{"id":6,"jsonrpc":"2.0","result":{}}
+{"jsonrpc":"2.0","method":"build/taskStart","params":{"message":"compiling HelloApp","taskId":{"id":"build"}}}
+{"jsonrpc":"2.0","method":"build/taskFinish","params":{"data":{"originId":null,"target":"bsp://HelloApp/HelloApp"},"dataKind":"compile-report","message":"the daemon-hosted build failed: the daemon path was abandoned (no daemon binary found beside the running executable)","status":"failed","taskId":{"id":"build:HelloApp","parent":"build"}}}
+{"error":{"code":-32000,"data":{"code":2110,"remediation":"start the daemon first (hobereau daemon start), or run the build directly with hobereau build; the compile request never fakes a run the daemon did not host"},"message":"the daemon-hosted build failed: the daemon path was abandoned (no daemon binary found beside the running executable)"},"id":7,"jsonrpc":"2.0"}
+{"id":8,"jsonrpc":"2.0"}

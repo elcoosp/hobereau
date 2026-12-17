@@ -1,0 +1,243 @@
+{
+  "client": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "initialize",
+      "params": {
+        "bspVersion": "2.0.0",
+        "capabilities": {},
+        "displayName": "sourcekit-lsp (recorded)",
+        "rootUri": "file://@repo/",
+        "version": "99.0"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "workspace/buildTargets",
+      "params": {}
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "method": "buildTarget/sources",
+      "params": {
+        "targets": [
+          {
+            "uri": "bsp://HelloApp/HelloApp"
+          }
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "method": "textDocument/sourceKitOptions",
+      "params": {
+        "target": {
+          "uri": "bsp://HelloApp/HelloApp"
+        },
+        "textDocument": {
+          "uri": "file://@repo/Sources/HelloApp/Hello.swift"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 5,
+      "method": "textDocument/registerForChanges",
+      "params": {
+        "action": "register",
+        "target": {
+          "uri": "bsp://HelloApp/HelloApp"
+        },
+        "textDocument": {
+          "uri": "file://@repo/Sources/HelloApp/Hello.swift"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 6,
+      "method": "buildTarget/prepare",
+      "params": {
+        "targets": [
+          {
+            "uri": "bsp://HelloApp/HelloApp"
+          }
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 7,
+      "method": "buildTarget/compile",
+      "params": {
+        "targets": [
+          {
+            "uri": "bsp://HelloApp/HelloApp"
+          }
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 8,
+      "method": "shutdown"
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "exit"
+    }
+  ],
+  "server": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "bspVersion": "2.0.0",
+        "capabilities": {
+          "compileProvider": {
+            "language_ids": [
+              "swift",
+              "c",
+              "cpp",
+              "objective-c",
+              "objective-c++"
+            ]
+          },
+          "inverseSourceProvider": true,
+          "sourcesProvider": true
+        },
+        "name": "hobereau-bsp",
+        "version": "0.1.0"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "result": {
+        "targets": [
+          {
+            "baseDirectory": "file://@repo",
+            "capabilities": {
+              "canCompile": true,
+              "canRun": false,
+              "canTest": false
+            },
+            "displayName": "HelloApp",
+            "id": {
+              "uri": "bsp://HelloApp/HelloApp"
+            },
+            "languageIds": [
+              "swift"
+            ],
+            "tags": [
+              "application"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "result": {
+        "items": [
+          {
+            "sources": [
+              {
+                "kind": "file",
+                "uri": "file://@repo/Sources/HelloApp/Hello.swift"
+              }
+            ],
+            "target": {
+              "uri": "bsp://HelloApp/HelloApp"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "result": {
+        "compilerArguments": [
+          "swiftc",
+          "-module-name",
+          "HelloApp",
+          "-swift-version",
+          "5",
+          "-enable-batch-mode",
+          "-target",
+          "arm64-apple-macos13.0",
+          "-sdk",
+          "@sdk",
+          "-module-cache-path",
+          "@repo/build/modcache/hm106-fp",
+          "-file-prefix-map=@repo=@repo",
+          "-debug-prefix-map=@repo=@repo",
+          "-emit-dependencies",
+          "-output-file-map",
+          "@repo/build/HelloApp/output-file-map.json"
+        ],
+        "workingDirectory": "@repo"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 5,
+      "result": {}
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 6,
+      "result": {}
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "build/taskStart",
+      "params": {
+        "message": "compiling HelloApp",
+        "taskId": {
+          "id": "build"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "build/taskFinish",
+      "params": {
+        "data": {
+          "originId": null,
+          "target": "bsp://HelloApp/HelloApp"
+        },
+        "dataKind": "compile-report",
+        "message": "the daemon-hosted build failed: the daemon path was abandoned (no daemon binary found beside the running executable)",
+        "status": "failed",
+        "taskId": {
+          "id": "build:HelloApp",
+          "parent": "build"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 7,
+      "error": {
+        "code": -32000,
+        "message": "the daemon-hosted build failed: the daemon path was abandoned (no daemon binary found beside the running executable)",
+        "data": {
+          "code": 2110,
+          "remediation": "start the daemon first (hobereau daemon start), or run the build directly with hobereau build; the compile request never fakes a run the daemon did not host"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 8
+    }
+  ],
+  "recorded_by": "hobereau session (scripted fixture; the real sourcekit-lsp capture rides the nightly macOS job)"
+}

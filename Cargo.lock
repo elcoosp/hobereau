@@ -1029,6 +1029,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbr-bsp"
+version = "0.1.0"
+dependencies = [
+ "hbr-compile",
+ "hbr-daemon",
+ "hbr-diag",
+ "hbr-events",
+ "hbr-fs",
+ "hbr-model",
+ "hbr-pbxproj",
+ "hbr-swiftpm",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "hbr-bundle"
 version = "0.1.0"
 dependencies = [
@@ -1091,6 +1108,7 @@ dependencies = [
  "blake3",
  "clap",
  "criterion",
+ "hbr-bsp",
  "hbr-bundle",
  "hbr-cas",
  "hbr-casproxy",
