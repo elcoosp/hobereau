@@ -35,6 +35,37 @@ enum Host {
     Linux,
 }
 
+/// The `--progress` modes the `tui` command accepts (HM-104 scope:
+/// `--progress auto|tui|plain|json|ninja`); the spellings are the
+/// `hbr-tui` mode names verbatim.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum ProgressArg {
+    /// Detect by the TTY answer: dashboard on a TTY, plain lines on a
+    /// non-TTY (A2).
+    Auto,
+    /// The full ratatui dashboard.
+    Tui,
+    /// Plain line mode without escape sequences.
+    Plain,
+    /// One schema-versioned JSON object.
+    Json,
+    /// `[k/n]` progress lines (ninja style).
+    Ninja,
+}
+
+impl ProgressArg {
+    /// The `hbr-tui` mode this argument selects.
+    fn mode(self) -> hbr_tui::ProgressMode {
+        match self {
+            ProgressArg::Auto => hbr_tui::ProgressMode::Auto,
+            ProgressArg::Tui => hbr_tui::ProgressMode::Tui,
+            ProgressArg::Plain => hbr_tui::ProgressMode::Plain,
+            ProgressArg::Json => hbr_tui::ProgressMode::Json,
+            ProgressArg::Ninja => hbr_tui::ProgressMode::Ninja,
+        }
+    }
+}
+
 /// The `hobereau` command line (A.11).
 #[derive(Parser)]
 #[command(
@@ -286,6 +317,26 @@ enum Command {
         /// The sdk operation.
         #[command(subcommand)]
         command: SdkCommand,
+    },
+    /// The terminal dashboard (HM-104, A.11 v0.8): replays a recorded
+    /// journal with proportional timing (A4), attaches to the running
+    /// daemon, or renders the plain/json/ninja fallbacks (A2); the
+    /// cancel key ends the session with the documented interrupted code
+    /// (A3).
+    Tui {
+        /// The recorded journal to replay (schema-1 NDJSON).
+        #[arg(long, value_name = "JOURNAL")]
+        replay: Option<String>,
+        /// Attach to the running daemon's status over its socket.
+        #[arg(long)]
+        attach: bool,
+        /// The replay speed multiplier (10 = 10x).
+        #[arg(long, default_value_t = 1.0)]
+        speed: f64,
+        /// The progress output mode (A2: a non-TTY auto falls back to
+        /// plain lines without escape sequences).
+        #[arg(long, value_enum, default_value_t = ProgressArg::Auto)]
+        progress: ProgressArg,
     },
 }
 
@@ -605,12 +656,16 @@ pub fn run_argv_with_output(
         // pipeline stage too (the global cache, not the repo's pipeline).
         // HM-64: the profile surface likewise (the journal path comes
         // from argv, the pipeline never runs). HM-101: the sdk surface
-        // likewise (the cache root is the user's global cache).
-        Command::Cas { .. } | Command::XcodeEnv | Command::Profile { .. } | Command::Sdk { .. } => {
-            Err(pre_pipeline_only(
-                "the cas, xcode-env, profile and sdk commands dispatch before the pipeline stage",
-            ))
-        }
+        // likewise (the cache root is the user's global cache). HM-104:
+        // the tui surface likewise (the journal path and the daemon
+        // socket come from argv).
+        Command::Cas { .. }
+        | Command::XcodeEnv
+        | Command::Profile { .. }
+        | Command::Sdk { .. }
+        | Command::Tui { .. } => Err(pre_pipeline_only(
+            "the cas, xcode-env, profile, sdk and tui commands dispatch before the pipeline stage",
+        )),
     };
     // The post-command drains: the progress buffer (suppressed under
     // `--ci` — HM-103 A2 disables interactive output), the `--verbose`
@@ -666,6 +721,7 @@ fn command_label(command: &Command) -> &'static str {
         Command::XcodeEnv => "xcode-env",
         Command::Profile { .. } => "profile",
         Command::Sdk { .. } => "sdk",
+        Command::Tui { .. } => "tui",
     }
 }
 
@@ -938,7 +994,54 @@ fn pre_pipeline_dispatch(
             err,
         ));
     }
+    if let Command::Tui {
+        replay,
+        attach,
+        speed,
+        progress,
+    } = &cli.command
+    {
+        let invocation = crate::tui::TuiInvocation {
+            replay: replay.clone(),
+            attach: *attach,
+            speed: *speed,
+            progress: progress.mode(),
+        };
+        return Some(tui_command_exit(cli, &invocation, env, out, err));
+    }
     None
+}
+
+/// The `tui` command's pre-pipeline dispatch (HM-104, A.11 v0.8): the
+/// journal path and the daemon socket come from argv and the global
+/// cache — the pipeline never runs.
+fn tui_command_exit(
+    cli: &Cli,
+    invocation: &crate::tui::TuiInvocation,
+    env: Option<&BTreeMap<String, String>>,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    let serve_env: BTreeMap<String, String> =
+        env.cloned().unwrap_or_else(|| std::env::vars().collect());
+    match crate::tui::tui_command(invocation, &serve_env, out) {
+        Ok(outcome) => {
+            // The one-final-object contract: `--json` emits the object on
+            // stdout; the human line rides stderr through the caller's
+            // drain — the interactive leg prints only the trailing
+            // newline.
+            if cli.flags.json {
+                let _ = writeln!(out, "{}", outcome.value);
+            } else {
+                let _ = writeln!(err, "{}", outcome.value);
+            }
+            outcome.exit
+        }
+        Err(error) => {
+            let _ = writeln!(err, "{}", error.diagnostic().message());
+            error.exit_code()
+        }
+    }
 }
 
 /// The `profile` command's pre-pipeline dispatch (HM-64, A.11 v0.3): the

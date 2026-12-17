@@ -1,0 +1,4 @@
+undefined: _OBJC_CLASS_$_DateFormatter
+  Foundation (near): NSDateFormatter
+undefined: _CGColorSpaceCreate
+  CoreGraphics (near): _CGColorSpaceCreateDeviceRGB

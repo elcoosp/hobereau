@@ -1,0 +1,8 @@
+/Users/demo/Sources/Render/Tiles.c:12:5: error: use of undeclared identifier 'setColor'
+    setColor(view, .red);
+    ^~~~~~~~
+    tintColor
+/Users/demo/Sources/Render/Tiles.c:12:5: note: did you mean 'tintColor'?
+/Users/demo/Sources/Render/Tiles.c:15:9: warning: unused variable 'index' [-Wunused-variable]
+    int index = row;
+        ^

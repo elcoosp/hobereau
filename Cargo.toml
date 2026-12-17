@@ -29,6 +29,7 @@ members = [
   "crates/hbr-device",
   "crates/hbr-remote",
   "crates/hbr-test",
+  "crates/hbr-tui",
   "xtask",
 ]
 
@@ -209,3 +210,11 @@ quick-xml = "0.38"
 # first-party unsafe. License MIT OR Apache-2.0 (deny.toml approved
 # set).
 sha1 = { version = "0.10", default-features = false, features = ["std"] }
+# ratatui is named by HM-104 itself ("ratatui UI: graph status, parallel
+# lanes, running commands, grouped navigable diagnostics, cache stats"):
+# the terminal dashboard's widget layer. The snapshot pins (HM-104 A1)
+# render on ratatui's own `TestBackend`, so the CI lane stays deterministic
+# without a TTY. License MIT OR Apache-2.0 (deny.toml approved set); MSRV
+# 1.74 — well below the workspace 1.90 claim (ADR-0015).
+ratatui = { version = "0.29", default-features = false, features = ["crossterm"] }
+

@@ -1,0 +1,153 @@
+[
+  {
+    "schema": 1,
+    "code": "HBR-0017",
+    "severity": "error",
+    "message": "use of undeclared identifier 'setColor'",
+    "remediation": "read the tool's own text in the message; the recorded span, notes and fix-its render in the dashboard",
+    "context": {
+      "tool_column": "5",
+      "tool_file": "/Users/demo/Sources/Render/Tiles.c",
+      "tool_line": "12"
+    },
+    "labels": [
+      {
+        "span": {
+          "file": "/Users/demo/Sources/Render/Tiles.c",
+          "start": {
+            "line": 12,
+            "column": 5
+          },
+          "end": {
+            "line": 12,
+            "column": 13
+          }
+        },
+        "message": "the recorded caret range",
+        "primary": true
+      }
+    ],
+    "notes": [
+      "/Users/demo/Sources/Render/Tiles.c:12:5: did you mean 'tintColor'?"
+    ],
+    "fix": {
+      "title": "apply the recorded fix-it",
+      "edits": [
+        {
+          "span": {
+            "file": "/Users/demo/Sources/Render/Tiles.c",
+            "start": {
+              "line": 12,
+              "column": 5
+            },
+            "end": {
+              "line": 12,
+              "column": 13
+            }
+          },
+          "replacement": "tintColor"
+        }
+      ]
+    },
+    "related": []
+  },
+  {
+    "schema": 1,
+    "code": "HBR-0017",
+    "severity": "warning",
+    "message": "unused variable 'index'",
+    "remediation": "read the tool's own text in the message; the recorded span, notes and fix-its render in the dashboard",
+    "context": {
+      "category": "-Wunused-variable",
+      "tool_column": "9",
+      "tool_file": "/Users/demo/Sources/Render/Tiles.c",
+      "tool_line": "15"
+    },
+    "labels": [
+      {
+        "span": {
+          "file": "/Users/demo/Sources/Render/Tiles.c",
+          "start": {
+            "line": 15,
+            "column": 9
+          },
+          "end": {
+            "line": 15,
+            "column": 10
+          }
+        },
+        "message": "the recorded caret range",
+        "primary": true
+      }
+    ],
+    "notes": [],
+    "fix": null,
+    "related": []
+  },
+  {
+    "schema": 1,
+    "code": "HBR-0017",
+    "severity": "error",
+    "message": "use of unresolved identifier 'sharde'",
+    "remediation": "read the tool's own text in the message; the recorded span, notes and fix-its render in the dashboard",
+    "context": {
+      "tool_column": "16",
+      "tool_file": "/Users/demo/Sources/App/ViewModel.swift",
+      "tool_line": "7"
+    },
+    "labels": [
+      {
+        "span": {
+          "file": "/Users/demo/Sources/App/ViewModel.swift",
+          "start": {
+            "line": 7,
+            "column": 16
+          },
+          "end": {
+            "line": 7,
+            "column": 22
+          }
+        },
+        "message": "the recorded caret range",
+        "primary": true
+      }
+    ],
+    "notes": [
+      "/Users/demo/Sources/App/ViewModel.swift:7:16: did you mean 'shared'?"
+    ],
+    "fix": null,
+    "related": []
+  },
+  {
+    "schema": 1,
+    "code": "HBR-0017",
+    "severity": "error",
+    "message": "cannot convert value of type 'Int' to expected argument type 'String'",
+    "remediation": "read the tool's own text in the message; the recorded span, notes and fix-its render in the dashboard",
+    "context": {
+      "tool_column": "24",
+      "tool_file": "/Users/demo/Sources/App/ViewModel.swift",
+      "tool_line": "10"
+    },
+    "labels": [
+      {
+        "span": {
+          "file": "/Users/demo/Sources/App/ViewModel.swift",
+          "start": {
+            "line": 10,
+            "column": 24
+          },
+          "end": {
+            "line": 10,
+            "column": 25
+          }
+        },
+        "message": "the recorded caret range",
+        "primary": true
+      }
+    ],
+    "notes": [],
+    "fix": null,
+    "related": []
+  }
+]

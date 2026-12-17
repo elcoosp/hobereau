@@ -31,7 +31,7 @@
 //! `hbr-sdk`'s cross-compile, `hbr-resources`' native engines,
 //! `hbr-bundle`'s flat assembly, `hbr-sign`'s flat re-seal, `hbr-dist`'s
 //! IPA writer, preflight and `UploadBackend` — behind a tool-seam ledger
-//! ([`ShipToolGuard`]) that refuses every macOS-only process before the
+//! (`ShipToolGuard`) that refuses every macOS-only process before the
 //! inner driver can spawn it: a run that reaches its IPA has spawned
 //! none, by construction.
 

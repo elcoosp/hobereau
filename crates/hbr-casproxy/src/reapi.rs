@@ -533,7 +533,7 @@ impl ReapiCasServer {
     /// `UpdateActionResult` and the HTTP lane's PUT — presents
     /// `Bearer <token>` or is refused typed. Reads stay open (the gate is
     /// a write gate). The token lives in the secrets layer
-    /// ([`Secret`]: zeroized on drop, never `Debug`, never logged — the
+    /// (`Secret`: zeroized on drop, never `Debug`, never logged — the
     /// server journals method shapes only, never headers).
     ///
     /// # Errors

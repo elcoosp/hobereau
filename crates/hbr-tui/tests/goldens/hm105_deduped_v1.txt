@@ -1,0 +1,4 @@
+warning /App/demo/Sources/App/tu1.c:8:5 unused variable 'i'
+warning /App/demo/Sources/App/tu2.c:8:5 unused variable 'i'
+warning /App/demo/Sources/App/tu3.c:8:5 unused variable 'i'
+warning /Users/demo/Sources/Shared/Compat.h:14:9 'deprecated' is deprecated (x3)

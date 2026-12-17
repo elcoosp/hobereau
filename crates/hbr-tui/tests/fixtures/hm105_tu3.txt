@@ -1,0 +1,6 @@
+/Users/demo/Sources/Shared/Compat.h:14:9: warning: 'deprecated' is deprecated
+    return oldAPI(x);
+    ^^^^^^^^^^^^^^^^^
+/App/demo/Sources/App/tu3.c:8:5: warning: unused variable 'i' [-Wunused-variable]
+    int i = 0;
+        ^

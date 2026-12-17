@@ -1,0 +1,10 @@
+--- !tapi-tbd-v3
+archs:           [ arm64 ]
+platform:        ios
+install-name:    /System/Library/Frameworks/Foundation.framework/Foundation
+exports:
+  - archs:           [ arm64 ]
+    symbols:
+      - _NSLog
+      - _NSStringFromClass
+    objc-classes:    [ NSDateFormatter, NSFormatter, NSObject ]

@@ -1,0 +1,8 @@
+Undefined symbols for architecture arm64:
+  "_OBJC_CLASS_$_DateFormatter", referenced from:
+      -[FlightViewModel render] in FlightViewModel.o
+  "_CGColorSpaceCreate", referenced from:
+      -[FlightViewModel paint] in FlightViewModel.o
+      -[FlightViewModel refresh] in FlightViewModel.o
+ld: symbol(s) not found for architecture arm64
+clang: error: linker command failed with exit code 1 (use -v to see invocation)

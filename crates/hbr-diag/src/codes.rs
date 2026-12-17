@@ -80,6 +80,17 @@ pub const FS_TREE_COPY: u16 = 15;
 /// The message template of `HBR-0015` from the registry.
 pub const FS_TREE_COPY_MESSAGE: &str = "tree copy failed: {root}";
 
+/// `HBR-0016` message template.
+pub const DIAG_COMPILER_LINE_UNREADABLE: u16 = 16;
+/// The message template of `HBR-0016` from the registry.
+pub const DIAG_COMPILER_LINE_UNREADABLE_MESSAGE: &str =
+    "compiler output line {line_no} does not read as a known diagnostic shape: {detail}";
+
+/// `HBR-0017` message template.
+pub const DIAG_COMPILER_DIAGNOSTIC: u16 = 17;
+/// The message template of `HBR-0017` from the registry.
+pub const DIAG_COMPILER_DIAGNOSTIC_MESSAGE: &str = "{message}";
+
 /// `HBR-0101` message template.
 pub const CAS_KEY_INVALID: u16 = 101;
 /// The message template of `HBR-0101` from the registry.
@@ -2335,6 +2346,44 @@ pub const CASPROXY_CASPROXY_TOKEN_INVALID: u16 = 2008;
 /// The message template of `HBR-2008` from the registry.
 pub const CASPROXY_CASPROXY_TOKEN_INVALID_MESSAGE: &str =
     "the server refused the presented credential: {detail}";
+
+/// `HBR-2301` message template.
+pub const TUI_TUI_JOURNAL_UNREADABLE: u16 = 2301;
+/// The message template of `HBR-2301` from the registry.
+pub const TUI_TUI_JOURNAL_UNREADABLE_MESSAGE: &str = "the tui journal feed does not read: {detail}";
+
+/// `HBR-2302` message template.
+pub const TUI_TUI_TERMINAL_FAILED: u16 = 2302;
+/// The message template of `HBR-2302` from the registry.
+pub const TUI_TUI_TERMINAL_FAILED_MESSAGE: &str = "the terminal session failed: {detail}";
+
+/// `HBR-2303` message template.
+pub const TUI_TUI_ATTACH_FAILED: u16 = 2303;
+/// The message template of `HBR-2303` from the registry.
+pub const TUI_TUI_ATTACH_FAILED_MESSAGE: &str = "the daemon attach failed: {detail}";
+
+/// `HBR-2304` message template.
+pub const TUI_TUI_SPEED_INVALID: u16 = 2304;
+/// The message template of `HBR-2304` from the registry.
+pub const TUI_TUI_SPEED_INVALID_MESSAGE: &str =
+    "the replay speed is not a positive number: {speed}";
+
+/// `HBR-2305` message template.
+pub const TUI_TUI_MODE_INVALID: u16 = 2305;
+/// The message template of `HBR-2305` from the registry.
+pub const TUI_TUI_MODE_INVALID_MESSAGE: &str = "the progress mode is unknown: {text}";
+
+/// `HBR-2306` message template.
+pub const TUI_TUI_TBD_INDEX_UNREADABLE: u16 = 2306;
+/// The message template of `HBR-2306` from the registry.
+pub const TUI_TUI_TBD_INDEX_UNREADABLE_MESSAGE: &str =
+    "the SDK tbd export index does not read: {detail}";
+
+/// `HBR-2307` message template.
+pub const TUI_TUI_BASELINE_UNREADABLE: u16 = 2307;
+/// The message template of `HBR-2307` from the registry.
+pub const TUI_TUI_BASELINE_UNREADABLE_MESSAGE: &str =
+    "the warnings baseline does not read: {detail}";
 
 /// `HBR-2601` message template.
 pub const SDK_SDK_XAR_MALFORMED: u16 = 2601;

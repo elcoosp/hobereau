@@ -1,0 +1,16 @@
+== hobereau build hm104-demo ==
+state: done ok (5 actions: 5 done, 1 cached, 0 failed)
+cache: local 1 hit / 0 miss (saved 300ms); remote 0 hit / 1 miss
+phase: compile
+lanes:
+  lane 1: a1 swiftc [ok 120ms]
+  lane 1: a2 clang [cached]
+  lane 1: a4 ld [ok 95ms]
+  lane 1: a5 swiftc [ok 640ms]
+  lane 2: a3 swiftc [ok 180ms]
+diagnostics:
+  HBR-0204 x1: module cache path mismatch between incremental runs
+fallbacks:
+  a4 fell back to ld64 (peregrine rejected -interposable)
+resources: cpu 62.5% mem 512000KiB
+keys: q quit  c cancel  r retry-failed  j/k diagnostics

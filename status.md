@@ -1,5 +1,123 @@
 # STATUS.md — hobereau handoff (session of 2026-12-16, eighty-third session)
 
+# STATUS.md — hobereau handoff (session of 2026-12-16, eighty-fifth session)
+
+## Session eighty-five (2026-12-16) — current handoff
+
+> Session eighty-five summary: **HM-104 (`tui`, the terminal dashboard,
+> `todo` → `done`) — slices a/b/c ALL LANDED: a (the `hbr-tui` crate —
+> the plan-assigned noun, workspace member — with `DashboardModel`
+> folding the REAL journal seam (`JournalReader::read_all`) into lanes,
+> grouped diagnostics, per-tier cache stats; the `--progress
+> auto|tui|plain|json|ninja` modes with A2's non-TTY plain fallback,
+> zero escape bytes), b (A1: the ratatui dashboard via generic
+> `Session<B>` — goldens at 80x24 AND 120x40 from the RECORDED journal
+> fixture), c (A3: the cancel key drives the REAL scheduler cancellation
+> path — the pin builds a live `ActionGraph` + `Scheduler::with_cancel`,
+> cancels mid-run, `report.cancelled >= 1`, exit 130; A4: proportional
+> replay, T1 exact budgets + T2 real-sleep 1x-vs-100x). The `hobereau
+> tui` command is wired pre-pipeline with `--replay/--attach/--speed/
+> --progress`; the smoke test answered from a LIVE daemon over the real
+> socket. Then **HM-105 (`diag_ux`, compiler diagnostics UX, `todo` →
+> `done`) — slices a/b/c ALL LANDED: a (the recorded-output parsers in
+> `hbr-diag::compiler` — clang/swiftc text grammar with exact spans,
+> notes, fix-its and `[-W...]` categories; the ld undefined-symbol
+> block; `HBR-0016`/`0017`), b (A2 dedupe with occurrence counts across
+> three recorded TU streams + A4 the warnings-baseline ratchet
+> (`warnings-baseline-v1`, fails only on new) + per-category -Werror),
+> c (A3: framework suggestions from recorded tapi-tbd-v3 stubs, exact-
+> then-near ranking, golden). Gates green (G0–G7, the log below); the
+> allow/expect grep is empty. Not-run: the TTY raw-mode leg (no TTY in
+> the sandbox; the pin-tested path renders on TestBackend and the
+> command is smoke-tested), actool/ibtool/.dia parsers (T3 recorded
+> captures), every T3/T4 half of the partial rows (macOS hardware,
+> CI-carried).**
+
+## Rows and slices (evidence in the tree)
+
+- HM-104 slice a — `crates/hbr-tui/src/model.rs` (`DashboardModel`:
+  the fold over `hbr_events::{Entry, Event}`, Kahn-lane assignment,
+  grouped diagnostics, tier stats), `render.rs` (`choose_mode`,
+  `render_plain`/`render_json`/`render_ninja`, `hbr-tui-progress-v1`),
+  `crates/hbr-tui/Cargo.toml` (the new workspace member).
+- HM-104 slice b — `crates/hbr-tui/src/ui.rs::draw` +
+  `session.rs::Session<B>` (TestBackend snapshot path); goldens
+  `crates/hbr-tui/tests/goldens/hm104_tui_{80x24,120x40}_v1.txt`,
+  `hm104_plain_v1.txt` from `tests/fixtures/hm104_recorded.ndjson`.
+- HM-104 slice c — `crates/hbr-tui/tests/hm104_pins.rs::a3_*` (the REAL
+  hbr-graph `Scheduler::with_cancel` + `CancelToken` cancel path,
+  `INTERRUPTED_EXIT_CODE = 130`), `replay.rs::replay_delays/
+  replay_entries` (A4), `tty.rs::Interactive` (the crossterm glue),
+  `attach.rs` (the real `hbr_daemon::client::status` seam), the CLI
+  wiring `crates/hbr-cli/src/cli.rs` (`Command::Tui`,
+  `pre_pipeline_dispatch`, exit 130) + `crates/hbr-cli/src/tui.rs`.
+- HM-105 slice a — `crates/hbr-diag/src/compiler.rs`
+  (`parse_text_diagnostics`, `parse_undefined_symbols`); fixtures
+  `crates/hbr-diag/tests/fixtures/hm105_{clang,swiftc}_recorded.txt`,
+  `hm105_ld_undefined.txt`.
+- HM-105 slice b — `crates/hbr-tui/src/dedupe.rs` (`dedupe`,
+  `enforce_category_policy`), `ratchet.rs` (`warnings-baseline-v1`,
+  `HBR-2307`), TU fixtures `crates/hbr-tui/tests/fixtures/hm105_tu*.txt`.
+- HM-105 slice c — `crates/hbr-tui/src/suggest.rs` (`parse_tbd_index`,
+  `suggest_frameworks`, `render_suggestions`), tbd fixtures.
+
+## Status flips
+
+- `milestones/HM-104.md`: `todo` → `done` (a/b/c all landed T2).
+- `milestones/HM-105.md`: `todo` → `done` (a/b/c all landed T2; the
+  actool/ibtool/.dia parsers the scope names are the T3 follow-up the
+  pins do not name — reported in the PR drift section, never silently
+  skipped).
+
+## Gate evidence (this session's run)
+
+```
+G0–G7 via `cargo xtask gates` (fmt, clippy -D warnings pedantic,
+tests --all-features, benches, deny, r0, doc -D warnings, MSRV 1.90);
+run under CARGO_INCREMENTAL=0 and zero-debuginfo profiles (the sandbox
+disk is 10 GB and the default profiles fill it — the command lines are
+CI-verbatim, only the env differs). See the log below.
+```
+
+## Drift (reported, never reconciled)
+
+- The A.5 dep-graph line `hbr-tui <- diag, events, daemon (client
+  side), model` — the model edge is NOT landed: the dashboard consumes
+  the event model only; landing an unused `hbr-model` dependency would
+  violate the no-empty-placeholders rule. The daemon edge is the client
+  side only (`attach.rs`), as the qualifier says.
+- `tui --attach` renders the `daemon-status-v1` document today;
+  streaming a live daemon build into the dashboard needs a daemon
+  event-feed seam (follow-up, not a pin).
+- HM-105's scope names actool/ibtool/.dia parsers; the pins name
+  swiftc/clang/ld — only the pinned three landed; the others need
+  recorded macOS captures (T3).
+- The suggestion matcher is prefix/containment over recorded stubs, not
+  a full symbol demangler.
+- Repo-hygiene fixes carried (pre-existing gate breakage): the
+  registry's global-ascending order kept for the new codes,
+  `cargo xtask codegen` re-run (codes.rs is the registry codegen), the
+  corpus manifest re-pinned to the sample's real last-touching commit
+  (`corpus/manifest.toml`, a4a233d — 4 commits had touched
+  examples/hello-macos after the old pin), two broken rustdoc links
+  fixed (`hbr-casproxy/src/reapi.rs` `Secret`, `hbr-cli/src/ship.rs`
+  `ShipToolGuard`).
+- New third-party dep: `ratatui` 0.29 (named by HM-104's scope line
+  itself; crossterm rides ratatui's re-export; MIT OR Apache-2.0, MSRV
+  1.74 < 1.90, licenses in deny.toml's approved set).
+
+## Micro-debt cleaned
+
+- `corpus/manifest.toml` re-pin; the two rustdoc link fixes; the
+  registry order + codegen (all listed above).
+
+## Next
+
+- The frontier: HM-106 (`hbr-bsp`, XL) — the next `todo` row by ID
+  whose deps are done (HM-56, HM-42, HM-105). HM-107 needs HM-90/94
+  (done) + HM-106.
+
+
 ## Session eighty-four (2026-12-16) — current handoff
 
 > Session eighty-four summary: **HM-74 (`res_assets_native`, the native

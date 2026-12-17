@@ -1,0 +1,60 @@
+[package]
+name = "hbr-tui"
+description = "Terminal dashboard for hobereau: a ratatui UI over the single observability seam that folds the event model into graph status, parallel lanes, running commands, grouped navigable diagnostics and cache stats, replays recorded journals with proportional timing, falls back to plain line mode without escape sequences on a non-TTY, and cancels a live build through the scheduler cancellation path (HM-104)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hbr-diag = { path = "../hbr-diag" }
+# The dashboard's data source is the event model itself (HM-104 A1:
+# "renders deterministic snapshots from a recorded journal"): the journal
+# reader and the Event enum are the real seam, no mirror.
+hbr-events = { path = "../hbr-events" }
+# `tui --attach` rides the daemon's real client seam (A.5: hbr-tui <- daemon,
+# client side): the status query is a real Unix-socket connect against the
+# running hobereaud; hbr-daemon carries no dependency back on hbr-tui, so
+# the edge stays acyclic.
+hbr-daemon = { path = "../hbr-daemon" }
+# ratatui is named by HM-104's scope line itself ("ratatui UI"); the
+# crossterm backend rides ratatui's own re-export so the key-event types
+# are exactly the ones the backend consumes.
+ratatui = { workspace = true }
+# The events model's payload values (the JSON progress mode and the
+# daemon's status reply) are serde_json::Value trees; serde_json is on
+# the approved list and already a production dependency of hbr-sign /
+# hbr-daemon / hbr-cli / hbr-dist / hbr-device.
+# The warnings baseline ratchet reads schema-tagged NDJSON records;
+# serde_json is on the approved list and already a workspace production
+# dependency (see above).
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+# HM-104 A3 drives the REAL scheduler cancellation path: the pin's test
+# builds a live ActionGraph + Scheduler (hbr-graph's production types)
+# and cancels it from the dashboard's cancel key. The edge is a
+# dev-dependency only: the production session exposes an injected cancel
+# hook, which the CLI wires to the scheduler's CancelToken (the ROADMAP
+# dep-graph line for hbr-tui does not list hbr-graph).
+hbr-graph = { path = "../hbr-graph" }
+# The A3 fake action's key is a real ActionKey (the same KeyBuilder
+# construction the graph pins' fakes use); the production selection
+# walks the graph and never builds keys itself.
+hbr-cas = { path = "../hbr-cas" }
+# The A3 pin's scheduler run needs the real exec driver seam (RealDriver
+# is the runner the graph's own pins use on every host).
+hbr-exec = { path = "../hbr-exec" }
+# tokio drives the A3 scheduler task (the same rt the scheduler's own
+# pins use; the workspace already carries it).
+tokio = { workspace = true }
+
+[[example]]
+name = "tui_replay"

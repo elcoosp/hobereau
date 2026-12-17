@@ -1,0 +1,24 @@
+hobereau tui — build hm104-demo — done ok
+actions: 5 known, 5 done, 1 cached, 0 failed — phase compile — cpu 62.5% mem 512
+cache: local 1 hit / 0 miss (saved 300ms); remote 0 hit / 1 miss
+┌parallel lanes────────────────────────────────────────────────────────────────┐
+│lane 1: a1 swiftc [ok] 120ms                                                  │
+│lane 1: a2 clang [cached]                                                     │
+│lane 1: a4 ld [ok] 95ms                                                       │
+│lane 1: a5 swiftc [ok] 640ms                                                  │
+│lane 2: a3 swiftc [ok] 180ms                                                  │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+┌diagnostics (j/k)─────────────────────────────────────────────────────────────┐
+│HBR-0204 x1: module cache path mismatch between incremental runs              │
+│fallback: a4 -> ld64 (peregrine rejected -interposable)                       │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+q quit  c cancel  r retry-failed  j/k diagnostics

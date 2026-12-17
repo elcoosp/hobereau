@@ -1,0 +1,7 @@
+/Users/demo/Sources/App/ViewModel.swift:7:16: error: use of unresolved identifier 'sharde'
+    let count = sharde().count
+            ^~~~~~
+/Users/demo/Sources/App/ViewModel.swift:7:16: note: did you mean 'shared'?
+/Users/demo/Sources/App/ViewModel.swift:10:24: error: cannot convert value of type 'Int' to expected argument type 'String'
+    render(count)
+           ^

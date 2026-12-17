@@ -26,8 +26,12 @@ pub mod severity;
 pub mod source;
 pub mod span;
 
+pub mod compiler;
 pub use code::Code;
 pub use codegen::generate_codes;
+pub use compiler::{
+    UndefinedSymbol, UndefinedSymbols, parse_text_diagnostics, parse_undefined_symbols,
+};
 pub use diagnostic::Diagnostic;
 pub use error::DiagError;
 pub use registry::{Block, Registry, RegistryEntry, registry};

@@ -115,6 +115,25 @@ crate = "hbr-fs"
 message = "tree copy failed: {root}"
 remediation = "check directory permissions and free space at the copy destination"
 
+# Note (HM-105): the milestone allocates hbr-diag the HBR-0016/0017
+# pair for the recorded compiler-output parsers (the unparseable-line
+# refusal and the code stamped on every parsed compiler diagnostic —
+# the tool's own identity rides the message and context). Append-only:
+# nothing renumbered or reused.
+[[diag]]
+code = "HBR-0016"
+name = "compiler_line_unreadable"
+crate = "hbr-diag"
+message = "compiler output line {line_no} does not read as a known diagnostic shape: {detail}"
+remediation = "compare the recorded output against the classic human grammar (file:line:col: severity: message with caret, fix-it and note lines); the dashboard replays recorded captures, not live logs"
+
+[[diag]]
+code = "HBR-0017"
+name = "compiler_diagnostic"
+crate = "hbr-diag"
+message = "{message}"
+remediation = "read the tool's own text in the message; the recorded span, notes and fix-its render in the dashboard"
+
 [[diag]]
 code = "HBR-0101"
 name = "key_invalid"
@@ -3164,6 +3183,60 @@ crate = "hbr-casproxy"
 message = "the server refused the presented credential: {detail}"
 remediation = "check the credential against the token the server operator configured; the comparison is constant-time and the token never reaches a log line, so the refusal cannot leak which part matched"
 
+# Note (HM-104): the milestone allocates hbr-tui the "HBR-23xx" block for
+# the terminal-dashboard diagnostics (the journal-feed refusals, the
+# terminal-session failure, the daemon attach refusal, the replay-speed
+# refusal and the progress-mode refusal). Append-only: nothing
+# renumbered or reused.
+[[diag]]
+code = "HBR-2301"
+name = "tui_journal_unreadable"
+crate = "hbr-tui"
+message = "the tui journal feed does not read: {detail}"
+remediation = "check the journal path; the dashboard replays schema-1 NDJSON journal lines (cache dirs keep them under journals/)"
+
+[[diag]]
+code = "HBR-2302"
+name = "tui_terminal_failed"
+crate = "hbr-tui"
+message = "the terminal session failed: {detail}"
+remediation = "run --progress plain (or --progress json|ninja) when no interactive terminal is available"
+
+[[diag]]
+code = "HBR-2303"
+name = "tui_attach_failed"
+crate = "hbr-tui"
+message = "the daemon attach failed: {detail}"
+remediation = "start the daemon first (hobereau daemon start), verify the socket directory, or replay a recorded journal with tui --replay <journal>"
+
+[[diag]]
+code = "HBR-2304"
+name = "tui_speed_invalid"
+crate = "hbr-tui"
+message = "the replay speed is not a positive number: {speed}"
+remediation = "pass a positive --speed multiplier, for example --speed 10 for a 10x replay"
+
+[[diag]]
+code = "HBR-2305"
+name = "tui_mode_invalid"
+crate = "hbr-tui"
+message = "the progress mode is unknown: {text}"
+remediation = "choose one of the documented modes: auto, tui, plain, json, ninja"
+
+[[diag]]
+code = "HBR-2306"
+name = "tui_tbd_index_unreadable"
+crate = "hbr-tui"
+message = "the SDK tbd export index does not read: {detail}"
+remediation = "check the recorded .tbd stub against the tapi-tbd-v3/v4 shape (install-name plus exports lists); the suggestions read the index, never download SDK content"
+
+[[diag]]
+code = "HBR-2307"
+name = "tui_baseline_unreadable"
+crate = "hbr-tui"
+message = "the warnings baseline does not read: {detail}"
+remediation = "regenerate the baseline with the ratchet's render (warnings-baseline-v1 NDJSON keys) and commit it; a stale baseline never blocks, only new warnings do"
+
 # Note (HM-101): the hbr-sdk import refusals ride in ascending order
 # between the HBR-20xx and HBR-27xx entries (the registry's append-only
 # order is global, not per-block). Append-only: nothing renumbered or
@@ -3470,6 +3543,15 @@ crate = "hbr-diag"
 first = "HBR-0001"
 last = "HBR-0002"
 
+# Note (HM-105): the second hbr-diag block claims the compiler-parser
+# pair in the shared 00xx range (the registry's low codes are shared
+# per-crate; see the HM-03 note). Append-only: nothing renumbered or
+# reused.
+[[block]]
+crate = "hbr-diag"
+first = "HBR-0016"
+last = "HBR-0017"
+
 [[block]]
 crate = "hbr-fs"
 first = "HBR-0003"
@@ -3754,3 +3836,11 @@ last = "HBR-1999"
 crate = "hbr-sdk"
 first = "HBR-2601"
 last = "HBR-2699"
+
+# Note (HM-104): the milestone front matter allocates hbr-tui the
+# "HBR-23xx" block for the terminal-dashboard diagnostics. Append-only:
+# nothing renumbered or reused.
+[[block]]
+crate = "hbr-tui"
+first = "HBR-2301"
+last = "HBR-2399"

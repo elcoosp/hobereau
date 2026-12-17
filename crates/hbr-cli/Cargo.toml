@@ -65,6 +65,12 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 
+# The HM-104 terminal dashboard: the `tui` command wires the real
+# hbr-tui crate (the ratatui dashboard, the replay clock, the plain/
+# json/ninja fallbacks and the daemon attach leg) — the plan-assigned
+# crate for the noun; hbr-cli only orchestrates and maps exit codes.
+hbr-tui = { path = "../hbr-tui" }
+
 [dev-dependencies]
 criterion = { workspace = true }
 # The HM-101 `sdk import` CLI test drives the real importer over a

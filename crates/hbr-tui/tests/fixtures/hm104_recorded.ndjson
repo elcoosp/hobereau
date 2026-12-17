@@ -1,0 +1,18 @@
+{"build_id":"hm104-demo","kind":"build_start","schema":1,"ts_ms":0}
+{"build_id":"hm104-demo","kind":"phase","phase":"compile","schema":1,"ts_ms":0}
+{"action_id":"a1","build_id":"hm104-demo","deps":[],"domain":"swiftc","key":"hbr:v1:swiftc:aaaa","kind":"action_start","schema":1,"ts_ms":5}
+{"action_id":"a2","build_id":"hm104-demo","deps":[],"domain":"clang","key":"hbr:v1:clang:bbbb","kind":"action_start","schema":1,"ts_ms":5}
+{"action_id":"a2","build_id":"hm104-demo","cost_ms":300,"key":"hbr:v1:clang:bbbb","kind":"cache_hit","schema":1,"tier":"local","ts_ms":40}
+{"action_id":"a1","build_id":"hm104-demo","domain":"swiftc","dur_ms":120,"key":"hbr:v1:swiftc:aaaa","kind":"action_end","schema":1,"ts_ms":60}
+{"action_id":"a3","build_id":"hm104-demo","deps":["a1","a2"],"domain":"swiftc","key":"hbr:v1:swiftc:cccc","kind":"action_start","schema":1,"ts_ms":70}
+{"action_id":"a3","build_id":"hm104-demo","code":"HBR-0204","kind":"diagnostic","message":"module cache path mismatch between incremental runs","schema":1,"ts_ms":75}
+{"action_id":"a3","build_id":"hm104-demo","domain":"swiftc","dur_ms":180,"key":"hbr:v1:swiftc:cccc","kind":"action_end","schema":1,"ts_ms":110}
+{"action_id":"a4","backend":"ld64","build_id":"hm104-demo","kind":"fallback","reason":"peregrine rejected -interposable","schema":1,"ts_ms":120}
+{"action_id":"a4","build_id":"hm104-demo","deps":[],"domain":"ld","key":"hbr:v1:ld:dddd","kind":"action_start","schema":1,"ts_ms":125}
+{"action_id":"a4","build_id":"hm104-demo","domain":"ld","dur_ms":95,"key":"hbr:v1:ld:dddd","kind":"action_end","schema":1,"ts_ms":150}
+{"action_id":"a4","argv_digest":"3f2a","build_id":"hm104-demo","dur_ms":95,"exit":0,"kind":"tool_exec","maxrss_kb":4096,"schema":1,"ts_ms":150}
+{"action_id":"a5","build_id":"hm104-demo","key":"hbr:v1:swiftc:eeee","kind":"cache_miss","schema":1,"tier":"remote","ts_ms":160}
+{"action_id":"a5","build_id":"hm104-demo","deps":[],"domain":"swiftc","key":"hbr:v1:swiftc:eeee","kind":"action_start","schema":1,"ts_ms":165}
+{"action_id":"a5","build_id":"hm104-demo","domain":"swiftc","dur_ms":640,"key":"hbr:v1:swiftc:eeee","kind":"action_end","schema":1,"ts_ms":300}
+{"build_id":"hm104-demo","cpu_pct":62.5,"kind":"resource_sample","mem_kb":512000,"schema":1,"ts_ms":310}
+{"build_id":"hm104-demo","kind":"build_end","ok":true,"schema":1,"ts_ms":320}
