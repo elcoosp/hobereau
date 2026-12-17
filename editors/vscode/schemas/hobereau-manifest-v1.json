@@ -1,0 +1,91 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/elcoosp/hobereau/main/editors/vscode/schemas/hobereau-manifest-v1.json",
+  "title": "hobereau.toml (hobereau-manifest-v1)",
+  "description": "The HM-20 manifest the hobereau build system reads. The keys mirror crates/hbr-model/src/manifest.rs; the schema is additive (C.8) — new keys extend, existing keys never re-name.",
+  "type": "object",
+  "required": ["project"],
+  "additionalProperties": false,
+  "properties": {
+    "project": {
+      "type": "object",
+      "description": "The project identity (HM-20).",
+      "required": ["name", "platforms", "min_os"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "description": "The project name (`HelloApp`)." },
+        "platforms": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["macos", "ios", "watchos", "tvos", "visionos"] },
+          "description": "The platforms the project builds for (phase 1: macOS)."
+        },
+        "min_os": { "type": "string", "description": "The minimum deployment OS version (`13.0`)." },
+        "bundle_identifier": { "type": "string", "description": "The CFBundleIdentifier the bundle stage stamps (the additive HM-12 field)." }
+      }
+    },
+    "toolchain": {
+      "type": "object",
+      "description": "The toolchain selection.",
+      "additionalProperties": false,
+      "properties": {
+        "developer_dir": { "type": "string", "description": "The DEVELOPER_DIR override the probe honors." }
+      }
+    },
+    "link": {
+      "type": "object",
+      "description": "The §5.5 link backend policy.",
+      "additionalProperties": false,
+      "properties": {
+        "backend": { "type": "string", "enum": ["auto", "peregrine", "ld64"], "description": "The backend selection (auto probes peregrine first)." },
+        "peregrine": { "type": "string", "description": "The peregrine binary path override." }
+      }
+    },
+    "cache": {
+      "type": "object",
+      "description": "The cache roots and verification.",
+      "additionalProperties": false,
+      "properties": {
+        "dir": { "type": "string", "description": "The cache root (`~` expanded; HBR_CACHE_DIR overrides)." },
+        "verify": { "type": "boolean", "description": "Re-execute cache-hit compile actions and compare digests (§5.2)." }
+      }
+    },
+    "build": {
+      "type": "object",
+      "description": "The scheduler knobs.",
+      "additionalProperties": false,
+      "properties": {
+        "jobs": { "type": "integer", "minimum": 0, "description": "Bounded scheduler concurrency; 0 means num_cpus." }
+      }
+    },
+    "compile": {
+      "type": "object",
+      "description": "The compile stage knobs.",
+      "additionalProperties": false,
+      "properties": {
+        "swift": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "incremental": { "type": "string", "enum": ["off", "batch", "file"], "description": "The file-granular incremental Swift policy (HM-46)." }
+          }
+        }
+      }
+    },
+    "macros": {
+      "type": "object",
+      "description": "The macro plugin trust list (the §6 sandbox).",
+      "additionalProperties": false,
+      "properties": {
+        "trusted": { "type": "array", "items": { "type": "string" }, "description": "The macro plugin identities allowed to run." }
+      }
+    },
+    "scripts": {
+      "type": "object",
+      "description": "The package script policy.",
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "type": "string", "enum": ["deny", "ask", "allow"], "description": "Whether build scripts run (default deny)." }
+      }
+    }
+  }
+}
