@@ -1678,6 +1678,33 @@ crate = "hbr-cli"
 message = "the preflight over {ipa} reported {count} error-severity findings; the IPA is not validated: {evidence}"
 remediation = "fix every error-severity finding the preflight report names (HM-84's rules carry each remediation) and ship again; the store refuses the artifact otherwise"
 
+# HM-107 (the editor integrations row): the `hobereau test` surface's three
+# typed refusals. The list reads recorded swift-testing streams (a stream
+# that does not read is 0917); the xctest lanes run only on macOS
+# hardware (0918); the run mode spawns the real `swift test` runner
+# through the sanctioned ToolDriver seam and refuses typed when no
+# toolchain answers (0919). Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-0917"
+name = "test_stream_unreadable"
+crate = "hbr-cli"
+message = "the recorded swift-testing event stream for {target} does not read: {detail}"
+remediation = "run `hobereau test` once — the real runner records its stream at .hobereau/test-streams/<target>.jsonl through the documented --event-stream-output-path, and the list reads the same bytes through the real hbr-test parser"
+
+[[diag]]
+code = "HBR-0918"
+name = "test_lane_unavailable"
+crate = "hbr-cli"
+message = "the test target {target} rides the {lane} lane, which runs only on a macOS host"
+remediation = "run the xctest lanes on macOS (the corpus lane in CI carries them); the swift-testing lane is the host-independent surface this command drives"
+
+[[diag]]
+code = "HBR-0919"
+name = "test_runner_unavailable"
+crate = "hbr-cli"
+message = "the swift toolchain does not answer on this host: {detail}"
+remediation = "install a Swift toolchain (swift.org) so `swift test` can run; the run mode spawns the real runner through the sanctioned ToolDriver seam and never fakes a run"
+
 [[diag]]
 code = "HBR-1001"
 name = "front_matter_invalid"
