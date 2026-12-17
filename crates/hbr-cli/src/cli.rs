@@ -24,6 +24,7 @@ use crate::init;
 use crate::pipeline::{self, Pipeline};
 use crate::project;
 use crate::query;
+use crate::test_cmd;
 use crate::verify;
 use crate::version;
 use crate::why;
@@ -263,6 +264,20 @@ enum Command {
         /// check the rendered settings against.
         #[arg(long, value_name = "PATH")]
         oracle: Option<String>,
+    },
+    /// Run the project's tests (HM-107 A3): `test --list` emits the
+    /// `hobereau-test-list-v1` document the editors' Test Explorer reads
+    /// (targets over the real lowering, cases from the recorded
+    /// swift-testing streams); plain `test` spawns the real `swift test`
+    /// runner through the sanctioned seam and reports results from the
+    /// event stream (`hobereau-test-run-v1`).
+    Test {
+        /// The v0.2 project selection flags.
+        #[command(flatten)]
+        selection: SelectionArgs,
+        /// List the collected tests instead of running them.
+        #[arg(long)]
+        list: bool,
     },
     /// The resident daemon surface (HM-56, A.11 v0.3): `status` prints the
     /// `daemon-status-v1` document, `stop` asks the daemon to exit and
@@ -655,6 +670,14 @@ pub fn run_argv_with_output(
         Command::Explain { code } => explain::explain(code),
         Command::Resolve { update, offline } => project::resolve(&pipeline, update, *offline),
         Command::List { selection } => query::list(&pipeline, &selection.clone().into_selection()),
+        Command::Test { selection, list } => {
+            let selected = selection.clone().into_selection();
+            if *list {
+                test_cmd::test_list(&pipeline, &selected)
+            } else {
+                test_cmd::test_run(&pipeline, &selected)
+            }
+        }
         Command::ShowSettings { selection, oracle } => {
             show_settings_selected(&pipeline, selection, oracle.as_ref())
         }
@@ -729,6 +752,7 @@ fn command_label(command: &Command) -> &'static str {
         Command::Explain { .. } => "explain",
         Command::Resolve { .. } => "resolve",
         Command::List { .. } => "list",
+        Command::Test { .. } => "test",
         Command::ShowSettings { .. } => "show-settings",
         Command::Init { .. } => "init",
         Command::ImportReport { .. } => "import-report",
@@ -1331,6 +1355,9 @@ fn verdict_exit(command: &Command, value: &serde_json::Value) -> i32 {
     match command {
         Command::Verify if value["reproducible"] == false => 1,
         Command::Diff { .. } if value["identical"] == false => 1,
+        // HM-107 A3: the run verdict rides the document (`ok`), so the
+        // final object always prints and the exit carries the verdict.
+        Command::Test { .. } if value["ok"] == false => 1,
         _ => 0,
     }
 }
