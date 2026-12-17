@@ -1,0 +1,68 @@
+// Recorded from the real `hobereau test --list --repo <scratch> --json` output on
+// a scratch package with a .testTarget and the recorded swift-testing stream
+// (fixtures/test/swift-testing-stream.jsonl, the bytes HM-92 pins).
+{
+  "notes": [],
+  "project": "HelloApp",
+  "schema": "hobereau-test-list-v1",
+  "targets": [
+    {
+      "cases": [
+        {
+          "displayName": "Total with tax",
+          "id": "CartTests.CartTotalTests/totalWithTax()/CartTotalTests.swift:12:5",
+          "kind": "function",
+          "name": "totalWithTax()",
+          "parameterized": false,
+          "source": {
+            "column": 5,
+            "fileID": "CartTests/CartTotalTests.swift",
+            "filePath": "tests/CartTests/CartTotalTests.swift",
+            "line": 12
+          }
+        },
+        {
+          "displayName": "Total with empty cart",
+          "id": "CartTests.CartTotalTests/totalWithEmptyCart()/CartTotalTests.swift:18:5",
+          "kind": "function",
+          "name": "totalWithEmptyCart()",
+          "parameterized": false,
+          "source": {
+            "column": 5,
+            "fileID": "CartTests/CartTotalTests.swift",
+            "filePath": "tests/CartTests/CartTotalTests.swift",
+            "line": 18
+          }
+        },
+        {
+          "displayName": "Pricing tier",
+          "id": "CartTests.PricingTests/tier(tier:)/CartPricingTests.swift:9:5",
+          "kind": "function",
+          "name": "tier(tier:)",
+          "parameterized": true,
+          "source": {
+            "column": 5,
+            "fileID": "CartTests/CartPricingTests.swift",
+            "filePath": "tests/CartTests/CartPricingTests.swift",
+            "line": 9
+          }
+        },
+        {
+          "displayName": "Discount applies",
+          "id": "CartTests.PricingTests/discountApplies()/CartPricingTests.swift:22:5",
+          "kind": "function",
+          "name": "discountApplies()",
+          "parameterized": false,
+          "source": {
+            "column": 5,
+            "fileID": "CartTests/CartPricingTests.swift",
+            "filePath": "tests/CartTests/CartPricingTests.swift",
+            "line": 22
+          }
+        }
+      ],
+      "discovery": "recorded",
+      "name": "HelloAppTests"
+    }
+  ]
+}
