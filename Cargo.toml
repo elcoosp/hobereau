@@ -33,6 +33,8 @@ members = [
   "crates/hbr-bsp",
   "crates/hbr-mcp",
   "crates/hbr-xcodegen",
+  "crates/hbr-plugin",
+  "crates/hbr-plugin-sdk",
   "xtask",
 ]
 
