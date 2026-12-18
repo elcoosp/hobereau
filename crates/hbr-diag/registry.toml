@@ -3324,6 +3324,76 @@ crate = "hbr-bsp"
 message = "the daemon-hosted build failed: {detail}"
 remediation = "start the daemon first (hobereau daemon start), or run the build directly with hobereau build; the compile request never fakes a run the daemon did not host"
 
+[[diag]]
+code = "HBR-2201"
+name = "plugin_manifest_invalid"
+crate = "hbr-plugin"
+message = "plugin declaration is invalid: {detail}"
+remediation = "fix the [plugins.*] table against the documented shape: one table per plugin with url, digest and capabilities, and one actions.<name> sub-table per action with capability, inputs and outputs"
+
+[[diag]]
+code = "HBR-2202"
+name = "plugin_digest_mismatch"
+crate = "hbr-plugin"
+message = "plugin {plugin} binary digest {actual} differs from the pinned digest {expected}"
+remediation = "re-pin the digest to the binary you audited with the plugin add command, or restore the audited binary; a changed digest means the bytes changed"
+
+[[diag]]
+code = "HBR-2203"
+name = "plugin_protocol_version"
+crate = "hbr-plugin"
+message = "plugin {plugin} speaks protocol version {plugin_version}; this build speaks version {host_version}"
+remediation = "rebuild the plugin against the protocol version this host speaks, or pin the plugin to a release that speaks it; the version rides the initialize handshake on every run"
+
+[[diag]]
+code = "HBR-2204"
+name = "plugin_capability_ungranted"
+crate = "hbr-plugin"
+message = "plugin {plugin} was invoked for capability {capability} but the declaration grants {declared}"
+remediation = "add the capability to the plugin's capabilities list in hobereau.toml, or remove the action that needs it; grants are the user-side trust decision"
+
+[[diag]]
+code = "HBR-2205"
+name = "plugin_url_refused"
+crate = "hbr-plugin"
+message = "plugin {plugin} url {url} is remote; hobereau never auto-downloads plugins"
+remediation = "download and audit the plugin yourself, place the binary in the worktree or point url at a file:// path, then pin its digest"
+
+[[diag]]
+code = "HBR-2206"
+name = "plugin_output_invalid"
+crate = "hbr-plugin"
+message = "plugin {plugin} output does not match the plugin protocol schema: {detail}"
+remediation = "check the plugin emits one JSON-RPC response object per invocation with result.outputs entries carrying only declared paths and a content or content_base64 field"
+
+[[diag]]
+code = "HBR-2207"
+name = "plugin_run_failed"
+crate = "hbr-plugin"
+message = "plugin {plugin} failed with exit {exit}: {detail}"
+remediation = "read the captured stdout and stderr of the run; run the plugin outside the build to see its full output"
+
+[[diag]]
+code = "HBR-2208"
+name = "plugin_digest_required"
+crate = "hbr-plugin"
+message = "plugin {plugin} declares no digest"
+remediation = "pin the plugin's digest with the plugin add command; a plugin without a pinned digest never runs"
+
+[[diag]]
+code = "HBR-2209"
+name = "plugin_conformance_failed"
+crate = "hbr-plugin"
+message = "plugin failed conformance check {check}: {detail}"
+remediation = "run the harness again after fixing the plugin; every check names the protocol exchange that failed"
+
+[[diag]]
+code = "HBR-2210"
+name = "plugin_input_unreadable"
+crate = "hbr-plugin"
+message = "declared input {path} of plugin {plugin} is unreadable: {detail}"
+remediation = "the declared input must exist when the action keys; check the action's inputs against the worktree"
+
 # Note (HM-104): the milestone allocates hbr-tui the "HBR-23xx" block for
 # the terminal-dashboard diagnostics (the journal-feed refusals, the
 # terminal-session failure, the daemon attach refusal, the replay-speed
@@ -4149,3 +4219,16 @@ last = "HBR-2499"
 crate = "hbr-xcodegen"
 first = "HBR-2501"
 last = "HBR-2599"
+# Note (HM-112): the milestone front matter allocates hbr-plugin the
+# "HBR-22xx" block for the out-of-process plugin host's refusals (the
+# malformed declaration, the digest mismatch A1, the protocol-version
+# mismatch A3, the ungranted capability, the remote-url fence, the
+# output-schema refusal, the failed run, the missing digest, the
+# conformance failure and the unreadable declared input). Plugins are
+# deny-by-default: no digest, no run. Append-only: nothing renumbered or
+# reused.
+
+[[block]]
+crate = "hbr-plugin"
+first = "HBR-2201"
+last = "HBR-2299"
