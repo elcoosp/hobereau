@@ -480,7 +480,9 @@ impl LayeredConfig {
 }
 
 /// The section names of the phase-1 schema (the did-you-mean candidates
-/// for unknown headers).
+/// for unknown headers). `plugins` is the HM-112 declaration section:
+/// the per-plugin tables ride their own parser (hbr-plugin), the config
+/// layer only needs to know the section is first-class.
 fn sections() -> impl Iterator<Item = &'static str> {
     [
         "project",
@@ -488,6 +490,7 @@ fn sections() -> impl Iterator<Item = &'static str> {
         "link",
         "cache",
         "build",
+        "plugins",
         "schema_version",
     ]
     .into_iter()
@@ -571,7 +574,13 @@ fn scan_keys(text: &str, file: &str) -> Vec<KeyRef> {
                 continue;
             };
             let name = header[..end].trim();
-            let known = known_sections.contains(&name) || RESERVED_TABLES.contains(&name);
+            // `plugins` and every `plugins.<name>` / `plugins.<name>.actions.<name>`
+            // sub-table are first-class (HM-112): the per-plugin tables ride
+            // hbr-plugin's own parser, the config layer never warns on them.
+            let known = known_sections.contains(&name)
+                || RESERVED_TABLES.contains(&name)
+                || name == "plugins"
+                || name.starts_with("plugins.");
             section = Some(name.to_owned());
             refs.push(KeyRef {
                 name: name.to_owned(),
@@ -602,7 +611,10 @@ fn scan_keys(text: &str, file: &str) -> Vec<KeyRef> {
             None => key.to_owned(),
         };
         let known = KNOWN_KEYS.iter().any(|spec| spec.key == name)
-            || (section.is_none() && key == "schema_version");
+            || (section.is_none() && key == "schema_version")
+            || section
+                .as_deref()
+                .is_some_and(|section| section == "plugins" || section.starts_with("plugins."));
         refs.push(KeyRef {
             name,
             span: Span::new(
@@ -714,6 +726,27 @@ pub fn config_json_schema() -> serde_json::Value {
             "build": section("build", &[]),
             "macros": section("macros", &[]),
             "scripts": section("scripts", &[]),
+            // The HM-112 plugin declarations: per-plugin objects with
+            // url, digest, capabilities and actions sub-tables — parsed
+            // by hbr-plugin, open here (the schema documents the shape
+            // without enumerating user-chosen plugin names).
+            "plugins": json!({
+                "type": "object",
+                "description": "out-of-process plugin declarations (HM-112): one object \
+                               per plugin with url (local path or file://), the pinned \
+                               BLAKE3 digest, the granted capabilities and the \
+                               actions.<name> sub-tables",
+                "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                        "url": {"type": "string"},
+                        "digest": {"type": "string"},
+                        "capabilities": {"type": "array", "items": {"type": "string"}},
+                        "actions": {"type": "object"}
+                    },
+                    "required": ["url", "digest"],
+                },
+            }),
             "targets": reserved(),
             "destinations": reserved(),
             "signing": reserved(),
