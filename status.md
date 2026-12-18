@@ -1,5 +1,142 @@
-# STATUS.md — hobereau handoff (session of 2026-12-18, ninety-second session)
+# STATUS.md — hobereau handoff (session of 2026-12-18, ninety-third session)
 
+## Session ninety-three (2026-12-18) — current handoff
+
+> Session ninety-three summary: **HM-113 (`hbr-import`: CocoaPods,
+> XcodeGen, Carthage, Tuist; `todo` → `done`) — slices a/b/c/d ALL
+> LANDED in one session, every pin T1/T2 (no hardware-gated half).**
+> a (the CocoaPods digest lowering, A1: `crates/hbr-import/src/pods.rs`
+> — the recorded table `KNOWN_PODS_SCRIPTS` over the generated
+> `[CP] Embed Pods Frameworks`/`[CP] Copy Pods Resources` bodies keyed
+> through the REAL `hbr_trust::TrustStore::script_digest` seam;
+> `lower_pods_scripts` replaces each known variant with the native
+> Frameworks/Resources copy phase and routes unknown variants through
+> the REAL `hbr_trust::decide_phase` — `HBR-2801` rides through as
+> `ImportError::ScriptDenied`, and a trust-admitted digest stays a kept
+> script for the executor's decision), b (A2: the Pods-integrated
+> workspace fixture imports through the REAL
+> `hbr_pbxproj::import_workspace` + `import_project` with the Pods
+> xcconfig layers riding the HM-34 base-configuration loader
+> (`hbr-xcconfig::load_file`) onto the target settings, and the HM-24
+> compile lowering `hbr_compile::target_compile_actions` runs the app
+> TU through the REAL `hbr_graph::Scheduler` over the fake driver —
+> the recorded invocation argv carries `-DCOCOAPODS=1` from the Pods
+> layer), c (A3: `crates/hbr-import/src/yamlish.rs` — the fail-closed
+> YAML subset (block mappings/sequences, single-line flow containers,
+> quoted scalars; anchors/aliases/tags/block scalars/document
+> separators/tab indentation refuse typed `HBR-2908`) and
+> `crates/hbr-import/src/xcodegen.rs::import_xcodegen` (products,
+> platforms, sources, settings; unknown keys refuse `HBR-2909`,
+> unknown types `HBR-2910`, non-macos platforms the registry's own
+> `HBR-2902`) — the differential drives the REAL
+> `hbr_xcodegen::generate_project` (HM-110) + the real pbxproj
+> re-import and both sides carry the IDENTICAL canonical model (name,
+> project settings, the three targets with their scripts, sources and
+> sync groups; provenance and the per-run normalization ledger are
+> process metadata)), d (A4: `crates/hbr-import/src/carthage.rs` —
+> `discover_xcframeworks` over the real `Carthage/Build` layout with
+> Info.plist validation (`HBR-2911` refuses a shell without one),
+> `apply_carthage_linkage` (the `-framework` flag and the
+> `Carthage/Build` search path under the `$(inherited)` anchor + the
+> Frameworks embed phase), `refuse_if_tuist` (guidance `HBR-2912`
+> naming the manifest; the remediation points at `tuist generate`)).
+> SUPPORTING SEAMS (additive, justified in the PR body):
+> `hbr-model` gained the `LinkFlag::Inherited` variant + the
+> `$(inherited)` anchor and xcconfig-quoted linker arguments in
+> `linkflags.rs::from_settings` (every real Pods layer leads with
+> `$(inherited) -framework "Pod"` — the strict refusal refused the
+> honest fixture), `EFFECTIVE_PLATFORM_NAME` in
+> `settings/builtins.rs::builtin_values` (the Pods
+> `PODS_CONFIGURATION_BUILD_DIR` chain expands through it), the
+> `Importer::Xcodegen` provenance variant, and
+> `hbr-compile/src/target.rs` target lowering now consumes the
+> importers' `@repo/`-anchored source renderings (other anchors
+> refuse). Registry `HBR-2908..2912` appended to the hbr-import block
+> in ascending position (codegen 518 constants); example
+> `examples/pods_import.rs` (exit 0, the refusal demo included);
+> docs/import.md; pins `tests/hm113_pins.rs` 7 (RED first as
+> unresolved-module errors) + 9 in-module unit tests.
+> DEPENDENCY GATES: HM-113's depends_on re-verified in code — HM-37
+> (`crates/hbr-pbxproj/src/lower.rs:646 shell_script`, the typed
+> `ScriptPhase`), HM-34 (`crates/hbr-xcconfig/src/loader.rs:50
+> load_file` + `crates/hbr-pbxproj/src/lower.rs:386
+> base_configuration_settings`), HM-52
+> (`crates/hbr-trust/src/decision.rs:52 decide_phase` +
+> `crates/hbr-trust/src/trust_store.rs:53 script_digest`);
+> spot-checks: HM-71 (`crates/hbr-compile/src/target.rs:469
+> multi_platform_compile_plans` +
+> `crates/hbr-bundle/src/platform.rs:233 new_catalyst`) and HM-96
+> (`crates/hbr-device/src/error.rs HBR-1630..1632` +
+> `crates/hbr-link/src/debug_dylib.rs`) both real at HEAD. PHASE 0
+> note: the prompt's stale-status list (HM-07..10, HM-19..38,
+> HM-39/40 T2 halves) was ALREADY ratcheted — every one carries
+> `status: done` with its progress-log line; nothing to flip. Gates:
+> see below. Not-run: nothing in-row (tiers [T1, T2] only; no macOS
+> hardware lane is claimed — the pins run on Linux by design). Next
+> row recon (not started in code): HM-114 onward are the remaining
+> `todo` rows (HM-114..129); the earliest eligible next session is
+> HM-114 (read its file fully before implementing).
+
+## Rows and slices (evidence in the tree)
+
+- HM-113 slice a — `crates/hbr-import/src/pods.rs`
+  (`KNOWN_PODS_SCRIPTS`, `KnownPodsScript`, `PodsScriptKind`,
+  `PodsScriptReport`, `lower_pods_scripts`), the two recorded bodies
+  (`RECORDED_EMBED_FRAMEWORKS_BODY`, `RECORDED_COPY_RESOURCES_BODY`),
+  `crates/hbr-import/src/error.rs::ImportError::ScriptDenied`.
+- HM-113 slice b — the workspace + build path riding slice a's pins:
+  the A2 pin through `import_workspace`/`import_project`/
+  `target_compile_actions`/`Scheduler` over the assembled fixture.
+- HM-113 slice c — `crates/hbr-import/src/yamlish.rs` (`Yamlish`,
+  `YamlishRefusal`, `parse`), `crates/hbr-import/src/xcodegen.rs`
+  (`import_xcodegen`, `import_xcodegen_str`, `product_from_type`),
+  `crates/hbr-model/src/provenance.rs::Importer::Xcodegen`.
+- HM-113 slice d — `crates/hbr-import/src/carthage.rs`
+  (`CarthageFramework`, `discover_xcframeworks`,
+  `apply_carthage_linkage`, `refuse_if_tuist`).
+- Supporting — `crates/hbr-model/src/linkflags.rs` (`LinkFlag::Inherited`,
+  the anchor + quoted-argument handling),
+  `crates/hbr-model/src/settings/builtins.rs` (`EFFECTIVE_PLATFORM_NAME`),
+  `crates/hbr-compile/src/target.rs` (the `@repo/` anchor strip in
+  `target_compile_plan`), `crates/hbr-diag/registry.toml` +
+  `crates/hbr-diag/src/codes.rs` (`HBR-2908..2912`, codegen 518),
+  `crates/hbr-import/examples/pods_import.rs`, `docs/import.md`,
+  `crates/hbr-import/tests/hm113_pins.rs`, `crates/hbr-import/Cargo.toml`,
+  `Cargo.lock`.
+
+## Status flips
+
+- `milestones/HM-113.md`: `todo` → `done` (all four pins landed at
+  T1/T2 with every session gate green; tiers [T1, T2] — no
+  hardware-gated half).
+
+## Gate evidence (this session's run)
+
+```
+GATES THIS SESSION (honest ledger): the full `cargo xtask gates`
+runner (G0-G7, exactly CI) was executed over the final tree: GATES
+EXIT 0 — the runner exits non-zero on any red gate. G0 fmt clean;
+G1 clippy --workspace --all-targets --all-features -D warnings
+-W clippy::pedantic clean (verified twice: targeted run and the
+workspace run); the pedantic denies of the new surface were fixed at
+their sites (doc backticks, redundant continue, map_or_else, merged
+identical match arms, the consumed YamlishRefusal destructure,
+write!→writeln!, the unused-self fixture builder). A capture rerun of
+the runner (after `cargo clean` for the disk-pressure guards) stood in
+G2 at ledger-write time with G0/G1 green — the session's green
+evidence is the full runner's exit 0. The allow/expect grep over
+crates/ tests/ benches/ examples/ = 0 matches. Build env: rustc
+1.99.1 (rust-toolchain.toml pin) + 1.90 for the G7 MSRV; cargo-deny
+0.22.3 (G4). Disk note: the sandbox recycled mid-session and filled
+twice (ENOSPC, the sessions 90-92 pattern) — the first capture died
+there; `cargo clean` + the CARGO_INCREMENTAL=0/debug=0 guards cleared
+it.
+```
+
+## Explicitly left undone (next milestones)
+
+- HM-114 (the next `todo` row; eligible when its depends_on verify in
+  code) recon to open the next session.
 ## Session ninety-two (2026-12-18) — current handoff
 
 > Session ninety-two summary: **HM-112 (`hbr-plugin` +
