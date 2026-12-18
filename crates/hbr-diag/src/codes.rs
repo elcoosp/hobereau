@@ -1287,6 +1287,23 @@ pub const CLI_TEST_RUNNER_UNAVAILABLE: u16 = 919;
 pub const CLI_TEST_RUNNER_UNAVAILABLE_MESSAGE: &str =
     "the swift toolchain does not answer on this host: {detail}";
 
+/// `HBR-0920` message template.
+pub const CLI_PREIMAGE_LEAK: u16 = 920;
+/// The message template of `HBR-0920` from the registry.
+pub const CLI_PREIMAGE_LEAK_MESSAGE: &str =
+    "key preimage for {action} leaks an absolute path at {field}: {path}";
+
+/// `HBR-0921` message template.
+pub const CLI_PREIMAGE_UNPARSABLE: u16 = 921;
+/// The message template of `HBR-0921` from the registry.
+pub const CLI_PREIMAGE_UNPARSABLE_MESSAGE: &str =
+    "recorded key preimage for {action} does not reconstruct: {detail}";
+
+/// `HBR-0922` message template.
+pub const CLI_BUILD_JOURNAL_UNRECORDED: u16 = 922;
+/// The message template of `HBR-0922` from the registry.
+pub const CLI_BUILD_JOURNAL_UNRECORDED_MESSAGE: &str = "no journal records build {build}";
+
 /// `HBR-1001` message template.
 pub const XTASK_FRONT_MATTER_INVALID: u16 = 1001;
 /// The message template of `HBR-1001` from the registry.
@@ -1397,6 +1414,11 @@ pub const EVENTS_EVENTS_ATTRIBUTION_INVALID: u16 = 1109;
 /// The message template of `HBR-1109` from the registry.
 pub const EVENTS_EVENTS_ATTRIBUTION_INVALID_MESSAGE: &str =
     "compiler timing artifact cannot be ingested: {detail}";
+
+/// `HBR-1110` message template.
+pub const EVENTS_PREIMAGE_INVALID: u16 = 1110;
+/// The message template of `HBR-1110` from the registry.
+pub const EVENTS_PREIMAGE_INVALID_MESSAGE: &str = "key preimage rendering is invalid: {detail}";
 
 /// `HBR-1201` message template.
 pub const XCCONFIG_XCCONFIG_SYNTAX: u16 = 1201;
