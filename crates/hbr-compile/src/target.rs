@@ -244,8 +244,30 @@ pub fn target_compile_plan(
     // PCH's key is embedded into every clang unit's key.
     let pch = lower_prefix_header(config, target, &settings, &platform, &min_os)?;
 
-    let swift_sources: Vec<String> = target
+    // The importers lower `@repo/`-anchored renderings (HM-35's
+    // ResolvedPath display rides the sources verbatim); the compile
+    // units consume the repo-relative path the token namespace stores
+    // (HM-113 A2: the Pods-integrated import compiles). Anchors other
+    // than `@repo` are not repo files and refuse below.
+    let sources: Vec<String> = target
         .sources
+        .iter()
+        .map(|source| {
+            source.strip_prefix("@repo/").map_or_else(
+                || {
+                    if source.starts_with('@') {
+                        Err(CompileError::DepPathOutside {
+                            path: source.clone(),
+                        })
+                    } else {
+                        Ok(source.clone())
+                    }
+                },
+                |rel| Ok(rel.to_owned()),
+            )
+        })
+        .collect::<CompileResult<Vec<String>>>()?;
+    let swift_sources: Vec<String> = sources
         .iter()
         .filter(|s| swift_extension(s))
         .cloned()
@@ -256,7 +278,7 @@ pub fn target_compile_plan(
     let mut actions: Vec<Arc<dyn Action>> = Vec::with_capacity(target.sources.len());
     let mut objects: Vec<ObjectArtifact> = Vec::new();
     let mut swift_lowered = false;
-    for source in &target.sources {
+    for source in &sources {
         if clang_source(source) {
             let stem = source_stem(source);
             let unit = ClangUnit {
