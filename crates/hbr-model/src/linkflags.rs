@@ -14,7 +14,11 @@ use std::collections::BTreeMap;
 
 /// One typed `OTHER_LDFLAGS` token (HM-37 A3). The set covers the tokens
 /// the hermetic v0.2 model acts on; anything else refuses naming the
-/// token instead of silently passing it through.
+/// token instead of silently passing it through. HM-113 adds the
+/// `$(inherited)` anchor: every real Pods xcconfig layers its flags as
+/// `$(inherited) -framework "Pod"`, so the anchor is meaningful data
+/// (it survives to HM-19's expansion) rather than an unmapped flag, and
+/// the two-token arguments lose their xcconfig double quotes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LinkFlag {
     /// `-l<name>`: link the library `<name>`.
@@ -27,6 +31,9 @@ pub enum LinkFlag {
     WeakLibrary(String),
     /// `-rpath <path>`: add a runtime search path.
     RPath(String),
+    /// The `$(inherited)` inheritance anchor, carried verbatim for the
+    /// HM-19 settings expansion (HM-113: the Pods layer shape).
+    Inherited,
 }
 
 impl LinkFlag {
@@ -40,6 +47,7 @@ impl LinkFlag {
             LinkFlag::WeakFramework(name) => format!("weak-framework {name}"),
             LinkFlag::WeakLibrary(name) => format!("weak-library {name}"),
             LinkFlag::RPath(path) => format!("rpath {path}"),
+            LinkFlag::Inherited => "inherited".to_owned(),
         }
     }
 }
@@ -134,12 +142,30 @@ impl LinkFlags {
                 index += 1;
                 continue;
             }
+            // The HM-113 inheritance anchor: `$(inherited)` is the
+            // settings-expansion syntax the Pods layers lead with, not a
+            // linker flag — carried verbatim like any other `$(VAR)`
+            // token this module documents.
+            if token == "$(inherited)" {
+                ldflags.push(LinkFlag::Inherited);
+                index += 1;
+                continue;
+            }
             // The two-token forms: flag plus argument; a mapped flag
-            // without its argument refuses naming the flag.
-            let argument = raw
+            // without its argument refuses naming the flag. The xcconfig
+            // double quotes group the argument and never reach the typed
+            // record (`-framework "Alamofire"` links `Alamofire`).
+            let raw_argument = raw
                 .get(index + 1)
                 .cloned()
                 .ok_or_else(|| refusal(setting, token))?;
+            let argument = match raw_argument
+                .strip_prefix('"')
+                .and_then(|stripped| stripped.strip_suffix('"'))
+            {
+                Some(stripped) => stripped.to_owned(),
+                None => raw_argument,
+            };
             ldflags.push(match token {
                 "-framework" => LinkFlag::Framework(argument),
                 "-weak_framework" => LinkFlag::WeakFramework(argument),
