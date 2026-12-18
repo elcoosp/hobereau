@@ -15,6 +15,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use hbr_exec::{RealDriver, RecordingDriver, ToolDriver};
 use hbr_link::BackendConfig;
 
+use crate::build_diff;
 use crate::config;
 use crate::diff;
 use crate::error::{CliError, CliResult};
@@ -22,6 +23,7 @@ use crate::explain;
 use crate::graph::{self, GraphFormat};
 use crate::init;
 use crate::pipeline::{self, Pipeline};
+use crate::preimage;
 use crate::project;
 use crate::query;
 use crate::test_cmd;
@@ -189,6 +191,12 @@ enum Command {
         /// The target name, repo-relative file or action id.
         #[arg(value_name = "TARGET|FILE|ACTION")]
         query: String,
+        /// HM-109: invert the question — why did this NOT rebuild. The
+        /// answer names each matched action's latest verdict (`cached`
+        /// with the serving tier, or `ran` with its recorded reason); an
+        /// unmatched query answers `matched: false` honestly.
+        #[arg(long)]
+        not: bool,
     },
     /// Render the compile-action DAG.
     Graph {
@@ -202,6 +210,16 @@ enum Command {
         #[arg(value_name = "A")]
         a: String,
         /// The second artifact (repo-relative).
+        #[arg(value_name = "B")]
+        b: String,
+    },
+    /// Compare two recorded builds' journals (HM-109 A3): the added,
+    /// removed and changed actions with reasons and durations.
+    DiffBuilds {
+        /// The first build id (a journal under the cache directory).
+        #[arg(value_name = "A")]
+        a: String,
+        /// The second build id.
         #[arg(value_name = "B")]
         b: String,
     },
@@ -489,6 +507,11 @@ pub enum CacheCommand {
         #[arg(long, value_name = "PATH")]
         plan: std::path::PathBuf,
     },
+    /// The cache-miss doctor (HM-109 A2/A4): fold the recorded journals'
+    /// key-preimage events into a bounded ring per action id, name the
+    /// differing preimage field between consecutive keys of the same
+    /// action id and report absolute-path leakage with the argv index.
+    Doctor,
 }
 
 /// The `ci` subcommands (HM-103): the provider config emitter.
@@ -660,13 +683,17 @@ pub fn run_argv_with_output(
         Command::Cache {
             command: CacheCommand::Prefetch { plan },
         } => crate::ci::cache_prefetch(&pipeline, plan),
+        Command::Cache {
+            command: CacheCommand::Doctor,
+        } => preimage::cache_doctor(&pipeline),
         Command::Ci {
             command: CiCommand::Init { provider },
         } => crate::ci::ci_init(&pipeline.root, *provider),
         Command::Verify => verify::verify(&pipeline),
-        Command::Why { query } => why::why(&pipeline, query),
+        Command::Why { query, not } => why::why(&pipeline, query, *not),
         Command::Graph { format } => graph::graph(&pipeline, *format),
         Command::Diff { a, b } => diff::diff(&pipeline, a, b),
+        Command::DiffBuilds { a, b } => build_diff::diff_builds(&pipeline, a, b),
         Command::Explain { code } => explain::explain(code),
         Command::Resolve { update, offline } => project::resolve(&pipeline, update, *offline),
         Command::List { selection } => query::list(&pipeline, &selection.clone().into_selection()),
@@ -749,6 +776,7 @@ fn command_label(command: &Command) -> &'static str {
         Command::Why { .. } => "why",
         Command::Graph { .. } => "graph",
         Command::Diff { .. } => "diff",
+        Command::DiffBuilds { .. } => "diff-builds",
         Command::Explain { .. } => "explain",
         Command::Resolve { .. } => "resolve",
         Command::List { .. } => "list",
@@ -1354,7 +1382,16 @@ fn command_root(path: Option<&str>) -> (PathBuf, String) {
 fn verdict_exit(command: &Command, value: &serde_json::Value) -> i32 {
     match command {
         Command::Verify if value["reproducible"] == false => 1,
-        Command::Diff { .. } if value["identical"] == false => 1,
+        // HM-109 A3: diff-builds mirrors the artifact diff's diff(1)
+        // semantics — a difference exits 1, the object still prints.
+        Command::Diff { .. } | Command::DiffBuilds { .. } if value["identical"] == false => 1,
+        // HM-109 A4: the cache-miss doctor exits 1 when a key preimage
+        // leaked an absolute path (the hermeticity defect); a clean scan
+        // — or a diagnosis that only names differing fields between
+        // consecutive keys, the NORMAL miss shape — exits 0.
+        Command::Cache {
+            command: CacheCommand::Doctor,
+        } if value["clean"] == false => 1,
         // HM-107 A3: the run verdict rides the document (`ok`), so the
         // final object always prints and the exit carries the verdict.
         Command::Test { .. } if value["ok"] == false => 1,
