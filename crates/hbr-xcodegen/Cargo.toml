@@ -1,0 +1,53 @@
+[package]
+name = "hbr-xcodegen"
+description = "Xcode project generation and lossless editing for hobereau: the deterministic objectVersion-77 `.xcodeproj` writer (synchronized folders, per-target shell-script build phases that invoke `hobereau`, shared schemes) and the CST-backed lossless pbxproj editor (HM-110)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The registry diagnostics (HBR-25xx) and the `Diagnostic` mapping every
+# crate error carries.
+hbr-diag = { path = "../hbr-diag" }
+# The canonical IR the generator consumes (`Project`/`Target`/`Product`)
+# and the product-type registry consult (`spec`) — never a mirrored
+# product table.
+hbr-model = { path = "../hbr-model" }
+# The real pbxproj seams: `sync::enumerate` plans the synchronized
+# folders (disk-backed, the same enumeration import runs), the parser /
+# CST power the lossless editor, and `import_project` is the round-trip
+# oracle (HM-110 A1) — the generated document must lower through the
+# real HM-36 stack back to the source model.
+hbr-pbxproj = { path = "../hbr-pbxproj" }
+# The atomic write seam the generated files land through.
+hbr-fs = { path = "../hbr-fs" }
+# The deterministic object ids are BLAKE3 digests of the object's
+# semantic identity (HM-110 A2) — the same approved hash the CAS, the
+# action cache and hbr-sign use.
+blake3 = { workspace = true }
+# The `generate-report-v1` document is a serde_json value, the same
+# report shape every CLI verb prints.
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[features]
+# The T3 lane (HM-110 A4): the real `xcodebuild -list` acceptance spawns
+# the macOS toolchain; the session sandbox has no Xcode, so the test is
+# feature-gated + `#[ignore]`d and the macOS corpus job runs it.
+xcodegen-t3 = []
+
+[[example]]
+name = "generate_xcodeproj"
+
+[dev-dependencies]
+# The T3 lane spawns `xcodebuild -list` through the sanctioned seam
+# (HM-07 A1: the repository-wide spawn-seam test forbids any direct
+# `std::process::Command` outside crates/hbr-exec).
+hbr-exec = { path = "../hbr-exec" }

@@ -140,18 +140,23 @@ pub fn enumerate(
     }
 
     let mut files = Vec::new();
-    walk(&dir, rel_dir, exceptions, &mut files)?;
+    walk(&dir, rel_dir, rel_dir, exceptions, &mut files)?;
     // Sorted at import (the pin): two runs — and two checkout roots —
     // produce identical order.
     files.sort();
     Ok(files)
 }
 
-/// Recursive sorted walk; `rel_prefix` is the group folder's repo-relative
-/// rendering.
+/// Recursive sorted walk; `rel_prefix` is the walked directory's
+/// repo-relative rendering and `group_prefix` the synchronized folder's
+/// (fixed across the recursion — the membership exceptions are
+/// GROUP-relative, e.g. `Sub/inner.swift`, so the subtraction below
+/// must always run against the folder the enumerate call named, never
+/// against the nested directory the walk descended into).
 fn walk(
     dir: &Path,
     rel_prefix: &str,
+    group_prefix: &str,
     exceptions: &SyncExceptions,
     out: &mut Vec<EnumeratedFile>,
 ) -> PbxprojResult<()> {
@@ -177,7 +182,7 @@ fn walk(
             format!("{rel_prefix}/{name}")
         };
         let rel_from_group = rel_in_group
-            .strip_prefix(rel_prefix)
+            .strip_prefix(group_prefix)
             .unwrap_or(&rel_in_group)
             .trim_start_matches('/')
             .to_owned();
@@ -185,7 +190,7 @@ fn walk(
             if exceptions.excludes(&rel_from_group) {
                 continue;
             }
-            walk(&path, &rel_in_group, exceptions, out)?;
+            walk(&path, &rel_in_group, group_prefix, exceptions, out)?;
         } else if !exceptions.excludes(&rel_from_group) {
             let kind = classify(&rel_in_group);
             out.push(EnumeratedFile {
@@ -241,6 +246,38 @@ mod tests {
         let files = enumerate(&root, "Sources", &exceptions).expect("walks");
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].rel, "Sources/kept.swift");
+    }
+
+    // The membership exceptions are GROUP-relative at every depth (the
+    // `SyncExceptions` doc's `Sub/inner.swift` example): a nested file
+    // exception must carve the nested file out, not just top-level
+    // entries. (HM-110 exposed this walk subtracting the NESTED
+    // directory prefix below depth 1, which never matched a nested
+    // exception.)
+    #[test]
+    fn nested_file_exceptions_are_group_relative() {
+        let root = scratch("nested-file-ex");
+        fs::create_dir_all(root.join("Sources/Sub/Deeper")).expect("dirs");
+        for file in [
+            "Sources/kept.swift",
+            "Sources/Sub/inner.swift",
+            "Sources/Sub/Deeper/innermost.swift",
+        ] {
+            fs::write(root.join(file), "//").expect("file");
+        }
+        let exceptions = SyncExceptions {
+            files: BTreeSet::from([
+                "Sub/inner.swift".to_owned(),
+                "Sub/Deeper/innermost.swift".to_owned(),
+            ]),
+            folders: BTreeSet::new(),
+        };
+        let files = enumerate(&root, "Sources", &exceptions).expect("walks");
+        assert_eq!(
+            files.iter().map(|f| f.rel.as_str()).collect::<Vec<_>>(),
+            vec!["Sources/kept.swift"],
+            "both nested exceptions carved out, group-relative"
+        );
     }
 
     #[test]

@@ -2532,6 +2532,28 @@ pub const MCP_MCP_RESOURCE_UNKNOWN: u16 = 2410;
 /// The message template of `HBR-2410` from the registry.
 pub const MCP_MCP_RESOURCE_UNKNOWN_MESSAGE: &str = "the named resource does not exist: {detail}";
 
+/// `HBR-2501` message template.
+pub const XCODEGEN_XCODEGEN_SHAPE_REFUSED: u16 = 2501;
+/// The message template of `HBR-2501` from the registry.
+pub const XCODEGEN_XCODEGEN_SHAPE_REFUSED_MESSAGE: &str =
+    "the project model is not in the generateable shape: {detail}";
+
+/// `HBR-2502` message template.
+pub const XCODEGEN_XCODEGEN_CHECK_MISMATCH: u16 = 2502;
+/// The message template of `HBR-2502` from the registry.
+pub const XCODEGEN_XCODEGEN_CHECK_MISMATCH_MESSAGE: &str = "generate --check found drift: {detail}";
+
+/// `HBR-2503` message template.
+pub const XCODEGEN_XCODEGEN_EDIT_REFUSED: u16 = 2503;
+/// The message template of `HBR-2503` from the registry.
+pub const XCODEGEN_XCODEGEN_EDIT_REFUSED_MESSAGE: &str = "the pbxproj edit refused: {detail}";
+
+/// `HBR-2504` message template.
+pub const XCODEGEN_XCODEGEN_IDENTITY_COLLISION: u16 = 2504;
+/// The message template of `HBR-2504` from the registry.
+pub const XCODEGEN_XCODEGEN_IDENTITY_COLLISION_MESSAGE: &str =
+    "two objects claim one deterministic object id: {detail}";
+
 /// `HBR-2601` message template.
 pub const SDK_SDK_XAR_MALFORMED: u16 = 2601;
 /// The message template of `HBR-2601` from the registry.

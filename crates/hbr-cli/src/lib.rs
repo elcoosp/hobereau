@@ -27,6 +27,7 @@ pub mod daemon;
 pub mod diff;
 pub mod error;
 pub mod explain;
+pub mod generate;
 pub mod graph;
 pub mod init;
 pub mod journal;

@@ -1,0 +1,172 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		4687d57b0fd0d9eb47b0027b /* XCBuildConfiguration */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SWIFT_VERSION = "6.0";
+			};
+			name = "Debug";
+		};
+		528ac0fe7a9cc1de19b5760d /* PBXShellScriptBuildPhase */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = YES;
+			buildActionMask = 2147483647;
+			files = ();
+			name = "Run hobereau (App)";
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = "/bin/sh";
+			shellScript = "exec hobereau build --target App";
+		};
+		6366559f0f6ba2e29fcd97dc /* XCBuildConfiguration */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				MACOSX_DEPLOYMENT_TARGET = "13.0";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.example.app";
+				SDKROOT = "macosx";
+			};
+			name = "Debug";
+		};
+		6549a16c7610d17b0445fe96 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"Info.plist",
+				"deep/notes.md",
+			);
+			target = 8b608caef969612fb9e1a35b /* PBXNativeTarget */;
+		};
+		6698413910c53674355a91ee /* XCBuildConfiguration */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				MACOSX_DEPLOYMENT_TARGET = "13.0";
+				SDKROOT = "macosx";
+			};
+			name = "Debug";
+		};
+		6bf2a710e6b6806bf91ab3b7 /* XCConfigurationList */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6698413910c53674355a91ee /* XCBuildConfiguration */,
+				e652664922a703e8a4426c65 /* XCBuildConfiguration */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7e6c7670c5b696683b1e2583 /* XCConfigurationList */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4687d57b0fd0d9eb47b0027b /* XCBuildConfiguration */,
+				b75d7c78f4abbc2089a26e0f /* XCBuildConfiguration */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		89ccd420b8f98fdafc4bdf8a /* PBXGroup */ = {
+			isa = PBXGroup;
+			children = (
+				983da74f4d4e29ea0675f7f1 /* PBXFileSystemSynchronizedRootGroup */,
+				8b608caef969612fb9e1a35b /* PBXNativeTarget */,
+			);
+			name = "Demo";
+			sourceTree = "<group>";
+		};
+		8b608caef969612fb9e1a35b /* PBXNativeTarget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = f6e7a5c1c26aca99f2315bf6 /* XCConfigurationList */;
+			buildPhases = (
+				528ac0fe7a9cc1de19b5760d /* PBXShellScriptBuildPhase */,
+			);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (
+				983da74f4d4e29ea0675f7f1 /* PBXFileSystemSynchronizedRootGroup */,
+			);
+			name = "App";
+			productName = "App";
+			productType = "com.apple.product-type.application";
+		};
+		983da74f4d4e29ea0675f7f1 /* PBXFileSystemSynchronizedRootGroup */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "Sources/App";
+			sourceTree = "<group>";
+			exceptions = (
+				6549a16c7610d17b0445fe96 /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
+			);
+		};
+		af257ef0970cbb174d552299 /* XCBuildConfiguration */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				MACOSX_DEPLOYMENT_TARGET = "13.0";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.example.app";
+				SDKROOT = "macosx";
+			};
+			name = "Release";
+		};
+		b75d7c78f4abbc2089a26e0f /* XCBuildConfiguration */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SWIFT_VERSION = "6.0";
+			};
+			name = "Release";
+		};
+		dc6b8aab95dd8649335056ca /* PBXProject */ = {
+			isa = PBXProject;
+			buildConfigurationList = 7e6c7670c5b696683b1e2583 /* XCConfigurationList */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				"en",
+				"Base",
+			);
+			mainGroup = 89ccd420b8f98fdafc4bdf8a /* PBXGroup */;
+			name = "Demo";
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				8b608caef969612fb9e1a35b /* PBXNativeTarget */,
+				e1cbd7e1a5801597190174b8 /* PBXAggregateTarget */,
+			);
+		};
+		e1cbd7e1a5801597190174b8 /* PBXAggregateTarget */ = {
+			isa = PBXAggregateTarget;
+			buildConfigurationList = 6bf2a710e6b6806bf91ab3b7 /* XCConfigurationList */;
+			buildPhases = (
+				e3a41925822af6f6b3e5476c /* PBXShellScriptBuildPhase */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = "Hobereau";
+		};
+		e3a41925822af6f6b3e5476c /* PBXShellScriptBuildPhase */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = YES;
+			buildActionMask = 2147483647;
+			files = ();
+			name = "Run hobereau";
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = "/bin/sh";
+			shellScript = "exec hobereau build";
+		};
+		e652664922a703e8a4426c65 /* XCBuildConfiguration */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				MACOSX_DEPLOYMENT_TARGET = "13.0";
+				SDKROOT = "macosx";
+			};
+			name = "Release";
+		};
+		f6e7a5c1c26aca99f2315bf6 /* XCConfigurationList */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6366559f0f6ba2e29fcd97dc /* XCBuildConfiguration */,
+				af257ef0970cbb174d552299 /* XCBuildConfiguration */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = dc6b8aab95dd8649335056ca /* PBXProject */;
+}

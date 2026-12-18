@@ -3448,6 +3448,39 @@ crate = "hbr-mcp"
 message = "the named resource does not exist: {detail}"
 remediation = "list the served resources with resources/list; journal resources name a build id the journals directory carries"
 
+# Note (HM-110): the hbr-xcodegen generation and edit refusals ride in
+# ascending order between the HBR-24xx and HBR-26xx entries (the
+# registry's append-only order is global, not per-block). The generator
+# refuses a model it cannot represent instead of silently dropping it,
+# `generate --check` refuses a byte mismatch, the CST editor refuses an
+# edit whose anchor the lossless tree does not locate, and the id
+# allocator refuses a collision. Append-only: nothing renumbered or
+# reused.
+[[diag]]
+code = "HBR-2501"
+name = "xcodegen_shape_refused"
+crate = "hbr-xcodegen"
+message = "the project model is not in the generateable shape: {detail}"
+remediation = "check that every target file exists under the repo root and classifies the way Xcode's synchronized folders classify, and that the model carries no phase, dependency edge or platform the synchronized shape cannot represent; the report names every normalization that was applied"
+[[diag]]
+code = "HBR-2502"
+name = "xcodegen_check_mismatch"
+crate = "hbr-xcodegen"
+message = "generate --check found drift: {detail}"
+remediation = "re-run `hobereau generate` to rewrite the project from the current model, or inspect the named file before regenerating; Xcode rewrites generated projects on open and regeneration is the documented recovery"
+[[diag]]
+code = "HBR-2503"
+name = "xcodegen_edit_refused"
+crate = "hbr-xcodegen"
+message = "the pbxproj edit refused: {detail}"
+remediation = "check the named anchor exists in the document and carries a buildSettings dictionary; the editor splices only through anchors the lossless CST locates and never inserts a target or configuration list that is not there"
+[[diag]]
+code = "HBR-2504"
+name = "xcodegen_identity_collision"
+crate = "hbr-xcodegen"
+message = "two objects claim one deterministic object id: {detail}"
+remediation = "rename one of the colliding objects; the ids are BLAKE3 digests of each object's semantic identity, so a collision between distinct identities names a generator bug to report"
+
 # Note (HM-101): the hbr-sdk import refusals ride in ascending order
 # between the HBR-20xx and HBR-27xx entries (the registry's append-only
 # order is global, not per-block). Append-only: nothing renumbered or
@@ -4077,3 +4110,16 @@ last = "HBR-2199"
 crate = "hbr-mcp"
 first = "HBR-2401"
 last = "HBR-2499"
+
+# Note (HM-110): the milestone front matter allocates hbr-xcodegen the
+# "HBR-25xx" block for the generation and lossless-edit refusals (the
+# unrepresentable-model refusal HBR-2501, the --check drift HBR-2502,
+# the edit-anchor refusal HBR-2503 and the deterministic-id collision
+# HBR-2504). Generation is one-way (the milestone's risk row: Xcode
+# rewrites projects on open — the deterministic regeneration is the
+# recovery). Append-only: nothing renumbered or reused.
+
+[[block]]
+crate = "hbr-xcodegen"
+first = "HBR-2501"
+last = "HBR-2599"

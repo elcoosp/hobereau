@@ -61,6 +61,11 @@ hbr-swiftpm = { path = "../hbr-swiftpm" }
 # (the version-gated stream parser, the discovery-via-list reading and
 # the events-model fold the journal records) — the plan-owned test
 # orchestration crate; the CLI only orchestrates and maps exit codes.
+# The HM-110 `generate` verb rides the real xcodegen crate: the
+# deterministic objectVersion-77 writer (synchronized folders, the
+# external build target, the shared schemes) and the CST-backed
+# lossless editor.
+hbr-xcodegen = { path = "../hbr-xcodegen" }
 hbr-test = { path = "../hbr-test" }
 # The HM-103 cache prefetch rides hbr-remote's real `BlobBackend` trait
 # (the negotiated digest function + the DigestMap) and hbr-cas's store.
@@ -85,6 +90,9 @@ criterion = { workspace = true }
 # The HM-101 `sdk import` CLI test drives the real importer over a
 # fixture xip (hbr-fixtures::xip) under a temp cache root.
 tempfile = "3"
+# The HM-110 CLI pins import the generated document through the real
+# HM-36 lowering (the round-trip contract, asserted at the CLI level).
+hbr-pbxproj = { path = "../hbr-pbxproj" }
 
 [[bin]]
 name = "hobereau"

@@ -63,7 +63,7 @@ mod sync;
 mod workspace_doc;
 mod xml;
 
-pub use cst::{Cst, CstNode, Header, NodeKind};
+pub use cst::{Cst, CstNode, Header, NodeKind, decode_string};
 pub use destination::parse_destination;
 pub use error::{ParseLimits, PbxprojError, PbxprojResult};
 pub use graph::{ObjectGraph, PbxObject};

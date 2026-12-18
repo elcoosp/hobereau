@@ -385,6 +385,18 @@ enum Command {
         #[arg(long, value_name = "PATH")]
         out: Option<PathBuf>,
     },
+    /// Generate the deterministic `.xcodeproj` for the selected project
+    /// (HM-110): synchronized folders over the real target table, the
+    /// `hobereau` external build target and one shared scheme per
+    /// native target. Xcode becomes the viewer/debugger; builds stay
+    /// hobereau's. Regeneration is byte-identical, so `--check` refuses
+    /// a drift (`HBR-2502`) instead of writing.
+    Generate {
+        /// Verify the on-disk project matches a fresh generation
+        /// instead of writing; a byte mismatch refuses typed (exit 1).
+        #[arg(long)]
+        check: bool,
+    },
 }
 
 /// The HM-101 sdk operations (ADR-0031 §"Consequences"): the import verb
@@ -612,7 +624,7 @@ pub fn run_argv_with_output(
     // before the pipeline stage — they answer in a directory that carries
     // no manifest (the daemon fronts the resident process; the proxy fronts
     // the global cache, not the repo's pipeline; ADR-0024 §"Decision" 4).
-    if let Some(code) = pre_pipeline_dispatch(&cli, &serve_env, env, out, err) {
+    if let Some(code) = pre_pipeline_dispatch(&cli, &serve_env, env, driver.as_ref(), out, err) {
         return Ok(code);
     }
     let driver_injected = driver.is_some();
@@ -729,8 +741,9 @@ pub fn run_argv_with_output(
         | Command::Sdk { .. }
         | Command::Tui { .. }
         | Command::Bsp
-        | Command::Compdb { .. } => Err(pre_pipeline_only(
-            "the cas, xcode-env, profile, sdk, tui, bsp and compdb commands dispatch before the pipeline stage",
+        | Command::Compdb { .. }
+        | Command::Generate { .. } => Err(pre_pipeline_only(
+            "the cas, xcode-env, profile, sdk, tui, bsp, compdb and generate commands dispatch before the pipeline stage",
         )),
     };
     // The post-command drains: the progress buffer (suppressed under
@@ -792,6 +805,7 @@ fn command_label(command: &Command) -> &'static str {
         Command::Tui { .. } => "tui",
         Command::Bsp => "bsp",
         Command::Compdb { .. } => "compdb",
+        Command::Generate { .. } => "generate",
     }
 }
 
@@ -1032,6 +1046,7 @@ fn pre_pipeline_dispatch(
     cli: &Cli,
     serve_env: &BTreeMap<String, String>,
     env: Option<&BTreeMap<String, String>>,
+    driver: Option<&Arc<dyn ToolDriver>>,
     out: &mut dyn IoWrite,
     err: &mut dyn IoWrite,
 ) -> Option<i32> {
@@ -1088,6 +1103,15 @@ fn pre_pipeline_dispatch(
             .unwrap_or_else(|| std::path::PathBuf::from("."));
         return Some(bsp_command_exit(&root, &serve_env, err));
     }
+    if let Command::Generate { check } = &cli.command {
+        let root = cli
+            .repo
+            .clone()
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        return Some(generate_command_exit(
+            cli, &root, *check, serve_env, driver, out, err,
+        ));
+    }
     if let Command::Compdb { out: out_path } = &cli.command {
         let serve_env: BTreeMap<String, String> =
             env.cloned().unwrap_or_else(|| std::env::vars().collect());
@@ -1139,6 +1163,46 @@ fn compdb_command_exit(
                     out,
                     "wrote {} entries to {}",
                     report["entries"], report["written"]
+                );
+            }
+            0
+        }
+        Err(error) => {
+            let _ = writeln!(err, "{}", error.diagnostic().message());
+            error.exit_code()
+        }
+    }
+}
+
+/// The `generate` command's dispatch (HM-110): the report prints (JSON
+/// under `--json`, the human line stderr otherwise); `--check` drift is
+/// a typed refusal with exit 1.
+fn generate_command_exit(
+    cli: &Cli,
+    root: &Path,
+    check: bool,
+    env: &BTreeMap<String, String>,
+    driver: Option<&Arc<dyn ToolDriver>>,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    match crate::generate::generate_command(root, env, check, driver) {
+        Ok(report) => {
+            if cli.flags.json {
+                let _ = writeln!(out, "{report}");
+            } else if check {
+                let _ = writeln!(
+                    out,
+                    "{} matches the current model (objectVersion {})",
+                    report["project_dir"], report["object_version"]
+                );
+            } else {
+                let _ = writeln!(
+                    out,
+                    "wrote {} ({} target(s), {} scheme(s))",
+                    report["project_dir"],
+                    report["targets"].as_array().map_or(0, Vec::len),
+                    report["schemes"].as_array().map_or(0, Vec::len),
                 );
             }
             0

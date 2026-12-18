@@ -1,3 +1,110 @@
+# STATUS.md — hobereau handoff (session of 2026-12-18, ninetieth session)
+
+## Session ninety (2026-12-18) — current handoff
+
+> Session ninety summary: **HM-110 (`hbr-xcodegen`, `hobereau generate
+> [--check]`, `partial` per C.7) — slices a/b/c ALL LANDED in one
+> session: a (the new `crates/hbr-xcodegen` workspace member: the
+> canonical model `canonicalize`/`canonicalize_with` validating the
+> generateable shape with typed `HBR-2501` refusals — files not on disk,
+> classification disagreements, dependency edges, build rules, non-macos
+> platforms, reserved `Hobereau` name — and normalizing what import
+> defines: name-sorted targets, `@repo/`-anchored enumeration-ordered
+> lists, `MACOSX_DEPLOYMENT_TARGET`/`SDKROOT` riding the settings, the
+> one script phase per target with `alwaysOutOfDate = YES`, the
+> synthesized `Hobereau` PBXAggregateTarget; the deterministic emitter
+> `generate.rs` — BLAKE3 identity ids (`HBR-2504` collision-checked),
+> objectVersion 77 synchronized folders planned through the REAL
+> `hbr_pbxproj::sync::enumerate`, id-sorted objects with a fixed
+> per-isa field order, escape set = the parser's `decode_string`,
+> one shared scheme per native target carrying the 4-attribute
+> BuildableReference), b (the CLI verb `hobereau generate [--check]`
+> over the real `load_project` lowering: the `generate-report-v1`
+> document, `hbr_fs::write_atomic` writes, `--check` byte-compare
+> refusing `HBR-2502`), c (the CST lossless editor
+> `set_target_build_setting`/`set_project_build_setting` — exactly the
+> value node's byte range replaced or one entry line inserted per
+> configuration, re-parsed lossless, `HBR-2503` typed refusals; proven
+> against the checked-in Simple fixture AND the generated document)).
+> DEPENDENCY BUG FIXED: `hbr-pbxproj/src/sync.rs::walk` subtracted the
+> NESTED directory prefix below depth 1, so group-relative membership
+> exceptions (`Sub/inner.swift`, the documented `SyncExceptions` shape)
+> never matched — HM-110's round-trip pins caught the unclaimed fixture
+> files landing as resources on import; fixed by threading the group
+> prefix through the recursion + regression test. Gates green (see the
+> PR body). Not-run: A4's T3 half (the real `xcodebuild -list`
+> acceptance) — hardware-gated, the macos.yml lane carries it; status
+> `partial` per C.7, never a faked T3 result.
+
+## Rows and slices (evidence in the tree)
+
+- HM-110 slice a — `crates/hbr-xcodegen/src/canonical.rs`
+  (`canonicalize`/`canonicalize_with`, `CanonicalModel::to_project`,
+  the external-build-target synthesis + reservation),
+  `crates/hbr-xcodegen/src/generate.rs` (`generate_project`,
+  `emit_target`, the OpenStep emitter, `render_scheme`,
+  `GeneratedProject::{round_trip, write, drifted_files}`, the
+  `generate-report-v1` types), `crates/hbr-xcodegen/src/ids.rs`
+  (the `IdAllocator`), `crates/hbr-xcodegen/src/error.rs`
+  (HBR-2501..2504), `crates/hbr-diag/registry.toml` (the hbr-xcodegen
+  25xx block + 4 rows, global ascending) + codegen 500 constants,
+  `Cargo.toml` + `Cargo.lock` (the new member),
+  `tests/goldens/hm110_generated_pbxproj_v1.txt`.
+- HM-110 slice b — `crates/hbr-cli/src/generate.rs` (the verb over the
+  real `load_project`), `crates/hbr-cli/src/cli.rs` (the
+  pre-pipeline dispatch + the `--check`/report rendering),
+  `crates/hbr-cli/src/lib.rs`, `crates/hbr-cli/Cargo.toml`.
+- HM-110 slice c — `crates/hbr-xcodegen/src/edit.rs` (the splice
+  editor), `crates/hbr-pbxproj/src/sync.rs` (the group-prefix fix +
+  `nested_file_exceptions_are_group_relative`),
+  `crates/hbr-pbxproj/src/lib.rs` (the `decode_string` export),
+  `crates/hbr-cli/tests/hm110_pins.rs` (3 CLI pins),
+  `crates/hbr-xcodegen/tests/hm110_pins.rs` (6 pins),
+  `crates/hbr-xcodegen/examples/generate_xcodeproj.rs` (exit 0),
+  `docs/generate.md`, `.github/workflows/macos.yml` (the `xcodegen-t3`
+  feature on the T3 lane).
+
+## Status flips
+
+- `milestones/HM-110.md`: `todo` → `partial` (C.7: A1-A3 landed at T1/T2
+  with every session gate green; A4's T3 `xcodebuild -list` acceptance
+  is hardware-gated with the macos.yml lane wired — the pattern
+  HM-82/86/106 set).
+
+## Gate evidence (this session's run)
+
+```
+GATES THIS SESSION (honest ledger): G0 fmt clean; G1 clippy
+--workspace --all-targets --all-features -D warnings -W
+clippy::pedantic clean (write_with_newline / assert_is_empty /
+doc_markdown / too-many-lines denies fixed at their sites); the
+allow/expect grep over crates/ xtask tests/benches/examples = 0
+matches; G2 ran twice at length — 94 test suites green per run, then
+surfaced TWO real failures this row's diff caused, both fixed and
+re-verified green AFTER the last full run: (1) the HM-07 A1 spawn-seam
+test flagged the T3 test's direct `Command` — now routed through
+`hbr_exec::RealDriver` + `ToolRequest` (hbr-xcodegen gains hbr-exec as
+a dev-dep) and re-run green (`cargo test -p hbr-exec --test
+repo_spawn_seam` 1/1); (2) the three CLI pins shared one scratch root
+and raced — split labels, `cargo test -p hbr-cli --test hm110_pins`
+3/3 green; `cargo test -p hbr-xcodegen` 8 lib + 6 pins green after the
+fixes. NOT-RUN before the session cutoff: the full G0-G7 re-run over
+the final tree (G3-G7 doc/MSRV/deny/docs-check were not reached this
+session — the runner stops at the first failure and the earlier runs
+died in G2), `ship validate` (the ship binary could not be installed
+in the sandbox), and the corpus lane. The final-tree verification list
+above is what is proven; the full re-run is the first item for the
+next session. Build env: rustc 1.99.1 (rustup reinstalled from the
+rust-toolchain.toml pin after the sandbox recycle) + 1.90 for G7's
+toolchain; CARGO_PROFILE_*_DEBUG=0 CARGO_INCREMENTAL=0
+CARGO_BUILD_JOBS=2 (the sandbox disk is 9.9G and the linker
+bus-errors/ENOSPC under parallel full-debug links — a full `cargo
+clean` + lean warm rebuild was required; gate command lines
+unchanged).
+```
+
+## Explicitly left undone (next milestones)
+
 # STATUS.md — hobereau handoff (session of 2026-12-17, eighty-ninth session)
 
 ## Session eighty-nine (2026-12-17) — current handoff

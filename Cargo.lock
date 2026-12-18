@@ -1124,6 +1124,7 @@ dependencies = [
  "hbr-import",
  "hbr-link",
  "hbr-model",
+ "hbr-pbxproj",
  "hbr-remote",
  "hbr-resources",
  "hbr-sdk",
@@ -1132,6 +1133,7 @@ dependencies = [
  "hbr-test",
  "hbr-toolchain",
  "hbr-tui",
+ "hbr-xcodegen",
  "object 0.37.3",
  "serde_json",
  "tempfile",
@@ -1595,6 +1597,21 @@ dependencies = [
  "hbr-diag",
  "hbr-fixtures",
  "hbr-model",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "hbr-xcodegen"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "hbr-diag",
+ "hbr-exec",
+ "hbr-fs",
+ "hbr-model",
+ "hbr-pbxproj",
  "serde",
  "serde_json",
  "thiserror",
