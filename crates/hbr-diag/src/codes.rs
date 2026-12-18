@@ -2442,6 +2442,63 @@ pub const BSP_BSP_DAEMON_BUILD_FAILED: u16 = 2110;
 /// The message template of `HBR-2110` from the registry.
 pub const BSP_BSP_DAEMON_BUILD_FAILED_MESSAGE: &str = "the daemon-hosted build failed: {detail}";
 
+/// `HBR-2201` message template.
+pub const PLUGIN_PLUGIN_MANIFEST_INVALID: u16 = 2201;
+/// The message template of `HBR-2201` from the registry.
+pub const PLUGIN_PLUGIN_MANIFEST_INVALID_MESSAGE: &str = "plugin declaration is invalid: {detail}";
+
+/// `HBR-2202` message template.
+pub const PLUGIN_PLUGIN_DIGEST_MISMATCH: u16 = 2202;
+/// The message template of `HBR-2202` from the registry.
+pub const PLUGIN_PLUGIN_DIGEST_MISMATCH_MESSAGE: &str =
+    "plugin {plugin} binary digest {actual} differs from the pinned digest {expected}";
+
+/// `HBR-2203` message template.
+pub const PLUGIN_PLUGIN_PROTOCOL_VERSION: u16 = 2203;
+/// The message template of `HBR-2203` from the registry.
+pub const PLUGIN_PLUGIN_PROTOCOL_VERSION_MESSAGE: &str = "plugin {plugin} speaks protocol version {plugin_version}; this build speaks version {host_version}";
+
+/// `HBR-2204` message template.
+pub const PLUGIN_PLUGIN_CAPABILITY_UNGRANTED: u16 = 2204;
+/// The message template of `HBR-2204` from the registry.
+pub const PLUGIN_PLUGIN_CAPABILITY_UNGRANTED_MESSAGE: &str =
+    "plugin {plugin} was invoked for capability {capability} but the declaration grants {declared}";
+
+/// `HBR-2205` message template.
+pub const PLUGIN_PLUGIN_URL_REFUSED: u16 = 2205;
+/// The message template of `HBR-2205` from the registry.
+pub const PLUGIN_PLUGIN_URL_REFUSED_MESSAGE: &str =
+    "plugin {plugin} url {url} is remote; hobereau never auto-downloads plugins";
+
+/// `HBR-2206` message template.
+pub const PLUGIN_PLUGIN_OUTPUT_INVALID: u16 = 2206;
+/// The message template of `HBR-2206` from the registry.
+pub const PLUGIN_PLUGIN_OUTPUT_INVALID_MESSAGE: &str =
+    "plugin {plugin} output does not match the plugin protocol schema: {detail}";
+
+/// `HBR-2207` message template.
+pub const PLUGIN_PLUGIN_RUN_FAILED: u16 = 2207;
+/// The message template of `HBR-2207` from the registry.
+pub const PLUGIN_PLUGIN_RUN_FAILED_MESSAGE: &str =
+    "plugin {plugin} failed with exit {exit}: {detail}";
+
+/// `HBR-2208` message template.
+pub const PLUGIN_PLUGIN_DIGEST_REQUIRED: u16 = 2208;
+/// The message template of `HBR-2208` from the registry.
+pub const PLUGIN_PLUGIN_DIGEST_REQUIRED_MESSAGE: &str = "plugin {plugin} declares no digest";
+
+/// `HBR-2209` message template.
+pub const PLUGIN_PLUGIN_CONFORMANCE_FAILED: u16 = 2209;
+/// The message template of `HBR-2209` from the registry.
+pub const PLUGIN_PLUGIN_CONFORMANCE_FAILED_MESSAGE: &str =
+    "plugin failed conformance check {check}: {detail}";
+
+/// `HBR-2210` message template.
+pub const PLUGIN_PLUGIN_INPUT_UNREADABLE: u16 = 2210;
+/// The message template of `HBR-2210` from the registry.
+pub const PLUGIN_PLUGIN_INPUT_UNREADABLE_MESSAGE: &str =
+    "declared input {path} of plugin {plugin} is unreadable: {detail}";
+
 /// `HBR-2301` message template.
 pub const TUI_TUI_JOURNAL_UNREADABLE: u16 = 2301;
 /// The message template of `HBR-2301` from the registry.
