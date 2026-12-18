@@ -1,0 +1,74 @@
+{
+  "a": "hm109-a",
+  "added": [
+    {
+      "action": "scan:app",
+      "dur_ms": 0,
+      "key": "hbr:v1:scan:b7097183e3ea96a2b13c254edf39195b127bafd3b1cbe916edb88703df6be125",
+      "reason": {
+        "dep": null,
+        "kind": "first_build",
+        "new_digest": null,
+        "note": "first build: no recorded state",
+        "old_digest": null,
+        "token": null
+      },
+      "verdict": "ran"
+    }
+  ],
+  "b": "hm109-b",
+  "changed": [
+    {
+      "action": "clang:lib",
+      "dur_ms_a": 0,
+      "dur_ms_b": 0,
+      "key_a": "hbr:v1:clang:2da6d94dba5bdd648e174b2d4bb9e953729dc0fa9ad94f51e45a4bbd99b4127f",
+      "key_b": "hbr:v1:clang:618918621ae0d9c3ac2d5dff0823c75547892d090e13cf585dfcceca78feab00",
+      "reason": {
+        "dep": null,
+        "kind": "input_changed",
+        "new_digest": "de8a61763eb7475aaf31a8085a7bf2c39a6586e6fd3618b46fea646e794fc2a2",
+        "note": "input @repo/src/lib.c changed: 851ccfc47f4663732926ee53532a9f84f9e31047e28218e45191cf2fd2ee3c68 -> de8a61763eb7475aaf31a8085a7bf2c39a6586e6fd3618b46fea646e794fc2a2",
+        "old_digest": "851ccfc47f4663732926ee53532a9f84f9e31047e28218e45191cf2fd2ee3c68",
+        "token": "@repo/src/lib.c"
+      },
+      "verdict_a": "ran",
+      "verdict_b": "ran"
+    },
+    {
+      "action": "swiftc:app",
+      "dur_ms_a": 0,
+      "dur_ms_b": 0,
+      "key_a": "hbr:v1:swiftc:a6ed51cc50bb2ce73164f231afa5f822b7701bc447a85d531449da1a73fde24b",
+      "key_b": "hbr:v1:swiftc:363d261d9f0a3e8baf8eefb14e04a40426a997a9aade2bd7d13296db571a3483",
+      "reason": {
+        "dep": "clang:extra",
+        "kind": "dep_output_changed",
+        "new_digest": null,
+        "note": "dependency output changed: clang:extra",
+        "old_digest": null,
+        "token": null
+      },
+      "verdict_a": "ran",
+      "verdict_b": "ran"
+    }
+  ],
+  "command": "diff-builds",
+  "identical": false,
+  "removed": [
+    {
+      "action": "clang:extra",
+      "dur_ms": 0,
+      "key": "hbr:v1:clang:b514fba92eee429b4e072c2b139ef4e915d39add30136da29ff0e4b8860ce0c0",
+      "reason": {
+        "dep": null,
+        "kind": "first_build",
+        "new_digest": null,
+        "note": "first build: no recorded state",
+        "old_digest": null,
+        "token": null
+      },
+      "verdict": "ran"
+    }
+  ]
+}
