@@ -16,9 +16,17 @@ hbr-diag = { path = "../hbr-diag" }
 hbr-model = { path = "../hbr-model" }
 hbr-pbxproj = { path = "../hbr-pbxproj" }
 hbr-swiftpm = { path = "../hbr-swiftpm" }
+hbr-trust = { path = "../hbr-trust" }
+hbr-xcodegen = { path = "../hbr-xcodegen" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+hbr-cas = { path = "../hbr-cas" }
+hbr-compile = { path = "../hbr-compile" }
+hbr-events = { path = "../hbr-events" }
+hbr-exec = { path = "../hbr-exec" }
 hbr-fixtures = { path = "../hbr-fixtures" }
+hbr-graph = { path = "../hbr-graph" }
+tokio = { workspace = true }
