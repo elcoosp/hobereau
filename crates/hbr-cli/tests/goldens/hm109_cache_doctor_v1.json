@@ -1,0 +1,26 @@
+{
+  "actions": 4,
+  "clean": true,
+  "command": "cache",
+  "diffs": [
+    {
+      "action": "clang:lib",
+      "detail": "digest 851ccfc47f4663732926ee53532a9f84f9e31047e28218e45191cf2fd2ee3c68 vs de8a61763eb7475aaf31a8085a7bf2c39a6586e6fd3618b46fea646e794fc2a2",
+      "field": "inputs[@repo/src/lib.c]",
+      "from_key": "hbr:v1:clang:2da6d94dba5bdd648e174b2d4bb9e953729dc0fa9ad94f51e45a4bbd99b4127f",
+      "to_key": "hbr:v1:clang:618918621ae0d9c3ac2d5dff0823c75547892d090e13cf585dfcceca78feab00"
+    },
+    {
+      "action": "swiftc:app",
+      "detail": "one preimage ends here",
+      "field": "argv[3]",
+      "from_key": "hbr:v1:swiftc:a6ed51cc50bb2ce73164f231afa5f822b7701bc447a85d531449da1a73fde24b",
+      "to_key": "hbr:v1:swiftc:363d261d9f0a3e8baf8eefb14e04a40426a997a9aade2bd7d13296db571a3483"
+    }
+  ],
+  "journals": 2,
+  "leaks": [],
+  "preimages": 6,
+  "ring_capacity": 8,
+  "subcommand": "doctor"
+}
