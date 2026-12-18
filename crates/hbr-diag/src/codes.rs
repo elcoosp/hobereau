@@ -2800,6 +2800,35 @@ pub const IMPORT_STORYBOARD_XIB: u16 = 2907;
 /// The message template of `HBR-2907` from the registry.
 pub const IMPORT_STORYBOARD_XIB_MESSAGE: &str = "storyboard or xib {path} requires ibtool";
 
+/// `HBR-2908` message template.
+pub const IMPORT_YAML_CONSTRUCT_UNSUPPORTED: u16 = 2908;
+/// The message template of `HBR-2908` from the registry.
+pub const IMPORT_YAML_CONSTRUCT_UNSUPPORTED_MESSAGE: &str =
+    "project.yml carries a YAML construct outside the supported subset: {detail}";
+
+/// `HBR-2909` message template.
+pub const IMPORT_XCODEGEN_KEY_UNSUPPORTED: u16 = 2909;
+/// The message template of `HBR-2909` from the registry.
+pub const IMPORT_XCODEGEN_KEY_UNSUPPORTED_MESSAGE: &str =
+    "project.yml key {key} is outside the lowered XcodeGen subset";
+
+/// `HBR-2910` message template.
+pub const IMPORT_XCODEGEN_TARGET_INVALID: u16 = 2910;
+/// The message template of `HBR-2910` from the registry.
+pub const IMPORT_XCODEGEN_TARGET_INVALID_MESSAGE: &str = "XcodeGen target cannot lower: {detail}";
+
+/// `HBR-2911` message template.
+pub const IMPORT_CARTHAGE_XCFRAMEWORK_INVALID: u16 = 2911;
+/// The message template of `HBR-2911` from the registry.
+pub const IMPORT_CARTHAGE_XCFRAMEWORK_INVALID_MESSAGE: &str =
+    "Carthage xcframework cannot lower: {detail}";
+
+/// `HBR-2912` message template.
+pub const IMPORT_TUIST_DETECTED: u16 = 2912;
+/// The message template of `HBR-2912` from the registry.
+pub const IMPORT_TUIST_DETECTED_MESSAGE: &str =
+    "Tuist manifest {path} detected; import the project tuist generates";
+
 /// `HBR-3001` message template.
 pub const PBXPROJ_PARSE_DEPTH_LIMIT: u16 = 3001;
 /// The message template of `HBR-3001` from the registry.
