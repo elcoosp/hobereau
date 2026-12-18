@@ -3804,6 +3804,41 @@ message = "storyboard or xib {path} requires ibtool"
 remediation = "precompile the storyboard or xib with ibtool outside hobereau and reference the compiled output until HM-75 lands"
 
 [[diag]]
+code = "HBR-2908"
+name = "yaml_construct_unsupported"
+crate = "hbr-import"
+message = "project.yml carries a YAML construct outside the supported subset: {detail}"
+remediation = "rewrite the construct with plain block mappings and sequences; anchors, aliases, tags, block scalars, document separators and tab indentation are refused"
+
+[[diag]]
+code = "HBR-2909"
+name = "xcodegen_key_unsupported"
+crate = "hbr-import"
+message = "project.yml key {key} is outside the lowered XcodeGen subset"
+remediation = "drop the key or lower it manually; the lowered set is name, options, settings and targets with their documented members"
+
+[[diag]]
+code = "HBR-2910"
+name = "xcodegen_target_invalid"
+crate = "hbr-import"
+message = "XcodeGen target cannot lower: {detail}"
+remediation = "map the target to one of the supported types or import the generated project instead of the manifest"
+
+[[diag]]
+code = "HBR-2911"
+name = "carthage_xcframework_invalid"
+crate = "hbr-import"
+message = "Carthage xcframework cannot lower: {detail}"
+remediation = "rebuild the framework with carthage build or drop it from the import"
+
+[[diag]]
+code = "HBR-2912"
+name = "tuist_detected"
+crate = "hbr-import"
+message = "Tuist manifest {path} detected; import the project tuist generates"
+remediation = "run tuist generate and point hobereau at the generated .xcodeproj; hobereau does not read the Tuist manifest"
+
+[[diag]]
 code = "HBR-3001"
 name = "parse_depth_limit"
 crate = "hbr-pbxproj"
