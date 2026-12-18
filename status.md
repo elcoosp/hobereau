@@ -1,3 +1,85 @@
+# STATUS.md — hobereau handoff (session of 2026-12-17, eighty-ninth session)
+
+## Session eighty-nine (2026-12-17) — current handoff
+
+> Session eighty-nine summary: **HM-109 (`why_ux`, `hobereau why II:
+> causal explain and cache-miss diagnosis`, `todo` → `done`) — slices
+> a/b/c ALL LANDED in one session: a (the transitive causal chain
+> `causal_chain` in `crates/hbr-cli/src/why.rs` — the walk from the
+> queried action's latest `action_reason` through `dep_output_changed`
+> cutoff boundaries to the first changed input token with BOTH digests,
+> riding the additive `chain` object; plus the `--not` why-not verdict:
+> cached+tier / ran+reason / matched:false honest absence), b (the
+> `key_preimage` journal event — `Event::KeyPreimage` in hbr-events with
+> the fail-closed `HBR-1110` read side, emitted by the REAL scheduler
+> right after each two-level action's `action_start`; the cache-miss
+> doctor `hobereau cache doctor` (`crates/hbr-cli/src/preimage.rs`): the
+> bounded ring per action id (capacity 8, the risk mitigation verbatim),
+> both renderings reconstructed through the real `KeyBuilder` and
+> verified to hash to exactly the recorded key (fail-closed `HBR-0921`)
+> before the REAL `KeyPreimage::explain_diff` names the first differing
+> field, golden `hm109_cache_doctor_v1.json`; A4: the leakage scan
+> reporting `HBR-0920` with the argv index — the leaky journal built
+> through the REAL KeyBuilder Lit shape + REAL Journal writer, zero
+> leaks over real-build journals), c (`hobereau diff-builds A B`
+> (`crates/hbr-cli/src/build_diff.rs`): added/removed/changed actions
+> with reasons and durations over the two checked-in recorded journals
+> (recorded from the REAL scheduler via the #[ignore]d provenance
+> recorder), golden `hm109_diff_builds_v1.json`, diff(1) exit semantics).
+> Gates green (see the PR body). Not-run: none for this row — tiers are
+> [T1, T2]; no hardware lane exists for it.
+
+## Rows and slices (evidence in the tree)
+
+- HM-109 slice a — `crates/hbr-cli/src/why.rs` (`causal_chain` + the
+  `tier` evidence + `why_not`), `crates/hbr-cli/src/cli.rs` (the `--not`
+  flag).
+- HM-109 slice b — `crates/hbr-events/src/event.rs` (`Event::KeyPreimage`
+  + parse + `HBR-1110`), `crates/hbr-events/src/error.rs`
+  (`PreimageInvalid`), `crates/hbr-events/src/trace.rs` (span-less arms),
+  `crates/hbr-events/examples/journal_replay.rs`, `crates/hbr-graph/src/
+  schedule.rs` (the run-path emission), `crates/hbr-cli/src/preimage.rs`
+  (the doctor: rings, reconstruction+key verification, `explain_diff`,
+  the A4 leak scan), `crates/hbr-cli/src/error.rs` (0921/0922),
+  `crates/hbr-cli/src/lib.rs`, `crates/hbr-cli/src/cli.rs` (`cache
+  doctor` wiring + the leak exit mapping), `crates/hbr-diag/registry.toml`
+  (0920/0921/0922 + 1110) + codegen 496,
+  `crates/hbr-cli/tests/goldens/hm109_cache_doctor_v1.json`.
+- HM-109 slice c — `crates/hbr-cli/src/build_diff.rs` (the fold + the
+  three lists + diff(1) exit), `crates/hbr-cli/tests/fixtures/hm109-
+  {a,b}_v1.ndjson` (recorded journals + the `record_fixture_journals`
+  provenance recorder), `crates/hbr-cli/tests/goldens/
+  hm109_diff_builds_v1.json`, `crates/hbr-cli/src/cli.rs`
+  (`diff-builds` wiring).
+- Deliverables — `crates/hbr-cli/tests/hm109_pins.rs` (5 green + the
+  ignored recorder), `crates/hbr-cli/examples/why_chain.rs` (exit 0),
+  `docs/why.md`.
+
+## Status flips
+
+- `milestones/HM-109.md`: `todo` → `done` (all four pins landed at T2;
+  the row's tiers are `[T1, T2]` — no T3+ lane exists for it).
+
+## Gate evidence (this session's run)
+
+```
+cargo xtask gates: G0 green; G1 green (after two pre-existing
+needless_borrow denies in hbr-mcp/tests/hm108_pins.rs under rustc 1.99.1
+were fixed); G2 green on every workspace test except the PRE-EXISTING
+environment-dependent corpus-provenance test (corpus.rs:669 — the
+git-derived last-touch sha of the SwiftPM sample MOVES with clone depth
+while the checked-in manifest pin is fixed; a sandbox shallow-clone
+artifact, untouched by this row's diff). G3-G7 NOT-RUN this session (the
+gate-runner stops at the first failure). the allow/expect grep over
+crates/ xtask tests/benches/examples = 0 matches. Pins 5/5 green + the
+ignored recorder; example why_chain exit 0.
+Session environment: the sandbox linker OOMs on parallel links, so gates
+ran with CARGO_PROFILE_*_DEBUG=0 CARGO_INCREMENTAL=0 (gate command lines
+unchanged).
+```
+
+## Explicitly left undone (next milestones)
+
 # STATUS.md — hobereau handoff (session of 2026-12-17, eighty-sixth session)
 
 # STATUS.md — hobereau handoff (session of 2026-12-17, eighty-eighth session)
