@@ -412,6 +412,39 @@ enum Command {
         )]
         args: Vec<String>,
     },
+    /// The out-of-process plugin surface (HM-112, A.11 v0.8): `plugin
+    /// add <url>@<digest>` pins an audited local binary into
+    /// `hobereau.toml` (never a download — remote schemes refuse typed)
+    /// and `plugin list` prints the declared plugins as the
+    /// `plugin-list-v1` document.
+    Plugin {
+        /// The plugin operation.
+        #[command(subcommand)]
+        command: PluginCommand,
+    },
+}
+
+/// The HM-112 plugin operations: the add verb writes the digest-pinned
+/// declaration (the user vendors the binary and computes the digest —
+/// hobereau never auto-downloads); list reads the declarations back.
+#[derive(Subcommand)]
+enum PluginCommand {
+    /// Pin an audited local plugin binary into `hobereau.toml` as
+    /// `[plugins.<name>]`: the actual BLAKE3 digest of the binary must
+    /// equal the pinned one (fail closed, `HBR-2202`) and a
+    /// already-declared name refuses (`HBR-2201`).
+    Add {
+        /// The `<url>@<digest>` spec: a local path or `file://` url plus
+        /// the pinned 64-hex BLAKE3 digest.
+        #[arg(value_name = "URL@DIGEST")]
+        spec: String,
+        /// The plugin's name (default: the binary's file stem).
+        #[arg(long, value_name = "NAME")]
+        name: Option<String>,
+    },
+    /// Print the `plugin-list-v1` document over the parsed
+    /// `[plugins.*]` tables.
+    List,
 }
 
 /// The HM-101 sdk operations (ADR-0031 §"Consequences"): the import verb
@@ -758,8 +791,9 @@ pub fn run_argv_with_output(
         | Command::Bsp
         | Command::Compdb { .. }
         | Command::Generate { .. }
-        | Command::Xcodebuild { .. } => Err(pre_pipeline_only(
-            "the cas, xcode-env, profile, sdk, tui, bsp, compdb, generate and xcodebuild commands dispatch before the pipeline stage",
+        | Command::Xcodebuild { .. }
+        | Command::Plugin { .. } => Err(pre_pipeline_only(
+            "the cas, xcode-env, profile, sdk, tui, bsp, compdb, generate, xcodebuild and plugin commands dispatch before the pipeline stage",
         )),
     };
     // The post-command drains: the progress buffer (suppressed under
@@ -823,6 +857,7 @@ fn command_label(command: &Command) -> &'static str {
         Command::Compdb { .. } => "compdb",
         Command::Generate { .. } => "generate",
         Command::Xcodebuild { .. } => "xcodebuild",
+        Command::Plugin { .. } => "plugin",
     }
 }
 
@@ -1154,6 +1189,13 @@ fn pre_pipeline_dispatch(
             err,
         ));
     }
+    if let Command::Plugin { command } = &cli.command {
+        let root = cli
+            .repo
+            .clone()
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        return Some(plugin_command_exit(cli, &root, command, out, err));
+    }
     None
 }
 
@@ -1237,6 +1279,60 @@ fn generate_command_exit(
             let _ = writeln!(err, "{}", error.diagnostic().message());
             error.exit_code()
         }
+    }
+}
+
+/// The `plugin` command's pre-pipeline dispatch (HM-112, A.11 v0.8):
+/// the declarations live in the worktree's `hobereau.toml` and the
+/// pinned binaries are local — the pipeline never runs.
+fn plugin_command_exit(
+    cli: &Cli,
+    root: &Path,
+    command: &PluginCommand,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    let result = match command {
+        PluginCommand::Add { spec, name } => {
+            crate::plugin_cmd::plugin_add_command(root, spec, name.clone())
+        }
+        PluginCommand::List => crate::plugin_cmd::plugin_list_command(root),
+    };
+    match result {
+        Ok(value) => {
+            if cli.flags.json {
+                let _ = writeln!(out, "{value}");
+            } else {
+                let _ = writeln!(out, "{}", human_plugin_line(&value));
+            }
+            0
+        }
+        Err(error) => {
+            let _ = writeln!(err, "{}", error.diagnostic().message());
+            error.exit_code()
+        }
+    }
+}
+
+/// The human rendering of the plugin reports (the `--json` flag prints
+/// the document verbatim instead).
+fn human_plugin_line(value: &serde_json::Value) -> String {
+    match value.get("schema").and_then(|schema| schema.as_str()) {
+        Some("plugin-add-v1") => format!(
+            "pinned plugin {} (digest {}…) into hobereau.toml",
+            value["plugin"].as_str().unwrap_or("?"),
+            value["digest"]
+                .as_str()
+                .unwrap_or("?")
+                .chars()
+                .take(8)
+                .collect::<String>()
+        ),
+        Some("plugin-list-v1") => {
+            let count = value["plugins"].as_array().map_or(0, Vec::len);
+            format!("{count} plugin(s) declared in hobereau.toml")
+        }
+        _ => value.to_string(),
     }
 }
 
