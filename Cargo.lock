@@ -1125,6 +1125,7 @@ dependencies = [
  "hbr-link",
  "hbr-model",
  "hbr-pbxproj",
+ "hbr-plugin",
  "hbr-remote",
  "hbr-resources",
  "hbr-sdk",
@@ -1400,6 +1401,36 @@ dependencies = [
  "hbr-xcconfig",
  "proptest",
  "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "hbr-plugin"
+version = "0.1.0"
+dependencies = [
+ "hbr-cas",
+ "hbr-diag",
+ "hbr-events",
+ "hbr-exec",
+ "hbr-fs",
+ "hbr-graph",
+ "hbr-model",
+ "hbr-trust",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "toml",
+]
+
+[[package]]
+name = "hbr-plugin-sdk"
+version = "0.1.0"
+dependencies = [
+ "hbr-exec",
+ "hbr-fs",
+ "hbr-plugin",
  "serde_json",
  "thiserror",
 ]
