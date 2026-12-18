@@ -1534,13 +1534,26 @@ async fn miss_outcome(
     env.journal.emit(Event::ActionStart {
         action_id: id.to_string(),
         domain: key.domain().to_string(),
-        key: key_text,
+        key: key_text.clone(),
         deps: {
             let mut deps: Vec<String> = action.deps().iter().map(ToString::to_string).collect();
             deps.sort();
             deps
         },
     });
+    // HM-109: the typed preimage rides the run path right after its
+    // `action_start`, so the cache-miss doctor can name the differing
+    // preimage field between consecutive keys of the same action id (A2)
+    // and detect absolute-path leakage with the argv index (A4). Only
+    // two-level actions carry one: single-level keys have no observable
+    // preimage behind the HM-13 seam.
+    if let Some(trace) = trace {
+        env.journal.emit(Event::KeyPreimage {
+            action_id: id.to_string(),
+            key: key_text,
+            preimage: trace.explain().value().clone(),
+        });
+    }
 
     let ctx = ExecCtx {
         build_id: env.build_id.clone(),
