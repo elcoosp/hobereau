@@ -10,13 +10,13 @@
 //!   `discovery: "absent"` with an empty case list and the typed
 //!   guidance in `notes` — the command never invents cases.
 //! - `hobereau test` (run mode) spawns the real `swift test` runner
-//!   through the sanctioned [`ToolDriver`] seam with the documented
+//!   through the sanctioned `ToolDriver` seam with the documented
 //!   `--event-stream-output-path` (the runner records its JSON Lines
 //!   stream there, `.hobereau/test-streams/<target>.jsonl`), folds the
 //!   stream through the real events model and journals every event (the
 //!   durable stream the extension's fallback reads). The final object
 //!   (`hobereau-test-run-v1`) carries the report counts and the events;
-//!   `ok` maps to the exit code via [`crate::cli::verdict_exit`].
+//!   `ok` maps to the exit code via the CLI's `verdict_exit` mapping.
 //!
 //! The xctest lanes (`hbr-test`'s `TestLane::MacosXctest`/
 //! `SimulatorXcodebuild` delegation) stay in the plan-owned crate on the

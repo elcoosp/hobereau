@@ -17,6 +17,12 @@ pub(crate) mod codes {
     pub const EDIT_REFUSED: u16 = 2503;
     /// `HBR-2504`: two objects claim one deterministic object id.
     pub const IDENTITY_COLLISION: u16 = 2504;
+    /// `HBR-2505`: the xcodebuild shim refuses an unsupported flag.
+    pub const COMPAT_FLAG_REFUSED: u16 = 2505;
+    /// `HBR-2506`: the xcodebuild invocation is incomplete or contradictory.
+    pub const COMPAT_INVOCATION_INCOMPLETE: u16 = 2506;
+    /// `HBR-2507`: the shim cannot lower the named project surface.
+    pub const COMPAT_PROJECT_REFUSED: u16 = 2507;
 }
 
 /// Everything the generation and edit surface can refuse, mapped into
@@ -58,6 +64,32 @@ pub enum XcodegenError {
         /// The colliding id and both identities.
         detail: String,
     },
+    /// The xcodebuild compatibility shim refused a flag it cannot honor
+    /// (HM-111 A2): the flag is not on the compat surface, so running on
+    /// would silently drop an option the caller asked for.
+    #[error("the xcodebuild shim refuses the flag {detail}")]
+    CompatFlagRefused {
+        /// The refused flag and the surface it is not on.
+        detail: String,
+    },
+    /// The xcodebuild invocation's shape is incomplete or contradictory:
+    /// a dangling flag value, two actions, two query surfaces, an action
+    /// plus a query surface, or the ambiguous `-project` + `-workspace`
+    /// selector pair. The shim never guesses a missing piece.
+    #[error("the xcodebuild invocation is incomplete: {detail}")]
+    CompatInvocationIncomplete {
+        /// The incomplete or contradictory piece.
+        detail: String,
+    },
+    /// The shim cannot lower the named project surface: the `-project`
+    /// value is not the `.xcodeproj` shape, the `-workspace` value is not
+    /// the `.xcworkspace` shape, or the surface names no manifest or
+    /// package the lowering reads.
+    #[error("the xcodebuild shim cannot lower the named project surface: {detail}")]
+    CompatProjectRefused {
+        /// The surfacing detail (the offending value and its shape).
+        detail: String,
+    },
 }
 
 impl XcodegenError {
@@ -96,6 +128,29 @@ impl XcodegenError {
                 "rename one of the colliding objects; the ids are BLAKE3 digests of \
                  each object's semantic identity, so a collision between distinct \
                  identities names a generator bug to report",
+            ),
+            XcodegenError::CompatFlagRefused { detail } => (
+                codes::COMPAT_FLAG_REFUSED,
+                format!("the xcodebuild shim refuses the flag {detail}"),
+                "drop the flag or use the documented hobereau equivalent; \
+                 docs/XCODEBUILD-COMPAT.md lists every supported flag with its \
+                 status and fixture, and the shim never ignores an option it \
+                 cannot honor",
+            ),
+            XcodegenError::CompatInvocationIncomplete { detail } => (
+                codes::COMPAT_INVOCATION_INCOMPLETE,
+                format!("the xcodebuild invocation is incomplete: {detail}"),
+                "give every flag its value in xcodebuild's `-flag value` shape and \
+                 name an action (build, test, archive or clean) or a query surface \
+                 (-list, -showBuildSettings); the shim never guesses a missing piece",
+            ),
+            XcodegenError::CompatProjectRefused { detail } => (
+                codes::COMPAT_PROJECT_REFUSED,
+                format!("the xcodebuild shim cannot lower the named project surface: {detail}"),
+                "point -project at an .xcodeproj generated from the manifest \
+                 (`hobereau generate`) or at a directory that carries a hobereau.toml \
+                 or Package.swift; a foreign project lowers through \
+                 `hobereau import-report` first, never through the shim",
             ),
         };
         Diagnostic::new(Code::new(code), message, remediation)

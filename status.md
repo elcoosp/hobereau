@@ -1,3 +1,105 @@
+# STATUS.md — hobereau handoff (session of 2026-12-18, ninety-first session)
+
+## Session ninety-one (2026-12-18) — current handoff
+
+> Session ninety-one summary: **HM-111 (`xcodebuild_compat`, `hobereau
+> xcodebuild …`, `todo` → `done`) — slices a/b/c ALL LANDED in one
+> session: a (the compat surface in `crates/hbr-xcodegen/src/compat.rs`:
+> `parse_invocation` over the plan's Scope-in argv — the `-flag value`
+> flags, the boolean flags, the four actions, `KEY=VALUE` overrides, the
+> recorded default action — the typed refusals HBR-2505/2506/2507, the
+> `COMPAT_ROWS`/`HANDLED_FLAGS` table data, the recorded
+> `** BUILD SUCCEEDED **`/`** BUILD FAILED **` markers and exit 0/65/2,
+> the `-list` and `-showBuildSettings` renderings in the recorded text
+> and array-of-targets JSON shapes), b (the runner
+> `crates/hbr-cli/src/xcodebuild.rs` + the verbatim-argv `Xcodebuild`
+> verb dispatched pre-pipeline: `-list`/`-showBuildSettings` lower
+> through the REAL `load_project`, the settings resolve through
+> `hbr_model::resolved_settings` over the full catalog — the emitted
+> `buildSettings` map EQUALS the oracle resolution (A4 e2e pin); the
+> actions run the real pipeline (`build_selected_with_layer` with the
+> `KEY=VALUE` riding the new explicit CLI layer, `clean`, `test` honest
+> failure, `archive` through the real `hbr_dist::archive::write_archive`
+> with identity read from the built `Info.plist`); the opt-in
+> `--install-shim PATH` (a foreign file refuses — the fence), c (the
+> docs ratchet `docs/XCODEBUILD-COMPAT.md` — one row per surface piece
+> with status+fixture, enforced by the A1 doc test; the example
+> `examples/xcodebuild_compat.rs` runs end to end on Linux; the
+> configuration pair is single-sourced as `compat::CONFIGURATIONS`).
+> DEPENDENCY GATES fixed at this row's gate run: HM-110's `xcodegen-t3`
+> lane test did not compile under `--all-features` at HEAD (request
+> shape updated to the current `hbr-exec` API) and six pre-existing
+> broken intra-doc links across hbr-cli/hbr-mcp/hbr-bsp broke G6 —
+> both drift items ride the PR body. Gates: see below. Not-run: nothing
+> in-row (tiers T1/T2 only); the sandbox has no real xcodebuild/swiftc —
+> all T2 runs ride the scripted `FakeDriver` (the HM-55/102/110
+> posture), and no macOS hardware lane is claimed.
+
+## Rows and slices (evidence in the tree)
+
+- HM-111 slice a — `crates/hbr-xcodegen/src/compat.rs`
+  (`parse_invocation`, `Invocation`/`Query`/`Action`,
+  `COMPAT_ROWS`/`HANDLED_FLAGS`/`ACTIONS`/`CONFIGURATIONS`,
+  `render_list_text`/`render_list_json`/`render_settings_text`/
+  `render_settings_json`, the marker/exit consts),
+  `crates/hbr-xcodegen/src/error.rs` (the three compat refusals),
+  `crates/hbr-diag/registry.toml` + `crates/hbr-diag/src/codes.rs`
+  (HBR-2505..2507, codegen 503 constants),
+  `crates/hbr-xcodegen/tests/hm111_pins.rs` (20 pins),
+  `crates/hbr-xcodegen/src/lib.rs` (exports),
+  `crates/hbr-xcodegen/src/generate.rs` (`compat::CONFIGURATIONS`
+  single source).
+- HM-111 slice b — `crates/hbr-cli/src/xcodebuild.rs` (the runner:
+  query dispatch, action dispatch, the archive seal, the installer),
+  `crates/hbr-cli/src/cli.rs` (the verbatim-argv verb + the
+  pre-pipeline dispatch + `pipeline_from` pub(crate)),
+  `crates/hbr-cli/src/pipeline.rs` (`CliLayer` +
+  `build_selected_with_layer`, additive),
+  `crates/hbr-cli/src/lib.rs`, `crates/hbr-cli/tests/hm111_pins.rs`
+  (13 pins).
+- HM-111 slice c — `docs/XCODEBUILD-COMPAT.md` (the A1 table + the
+  recorded shapes + install), `crates/hbr-cli/examples/
+  xcodebuild_compat.rs` (e2e over fakes, exit 0),
+  `crates/hbr-xcodegen/tests/hm110_pins.rs` (the T3 lane compile fix —
+  drift).
+
+## Status flips
+
+- `milestones/HM-111.md`: `todo` → `done` (all four pins landed at
+  T1/T2 with every session gate green; the row carries tiers [T1, T2]
+  only — no hardware-gated half).
+
+## Gate evidence (this session's run)
+
+```
+GATES THIS SESSION (honest ledger): the full `cargo xtask gates` runner
+was executed this session; per-gate verdicts over the final tree: G0 fmt
+clean; G1 clippy --workspace --all-targets --all-features -D warnings -W
+clippy::pedantic clean (11 pedantic denies in the new compat surface
+fixed at their sites: struct_excessive_bools resolved by the Query enum,
+missing_panics_doc, write_with_newline, needless_borrow, map_or_else,
+too-many-arguments resolved by the additive CliLayer seam); G2 test
+--workspace --all-features green on the final full run (one
+parallel-load flake in hbr-toolchain hm66_pins failed the first run and
+passed standalone immediately after — the same scratch-collision class
+session 90 recorded); G3 benches green; G4 cargo-deny licenses+bans
+green; G5 r0 green; G6 doc --workspace --no-deps green AFTER fixing
+eight pre-existing broken intra-doc links across hbr-cli (test_cmd,
+generate), hbr-mcp (serve, rpc), hbr-bsp (serve, options),
+hbr-xcodegen (canonical), hbr-events (event) — all drifted in at HEAD,
+G6 never having run on the final session-90 tree; G7 MSRV
+`cargo +1.90 check --workspace --all-targets` green (exit 0, targeted —
+the runner's earlier full passes stopped at G6/G2 before reaching G7;
+the 1.90 toolchain installed this session). The allow/expect grep over
+crates/ tests/ benches/ examples/ xtask = 0 matches. Build env: rustc
+1.99.1 (rustup reinstalled from the rust-toolchain.toml pin after the
+sandbox recycle) + 1.90 for G7; CARGO_PROFILE_*_DEBUG=0
+CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=2, one `cargo clean` after the
+sandbox disk hit ENOSPC (9.9G — the same pressure session 90 recorded).
+```
+
+## Explicitly left undone (next milestones)
+
 # STATUS.md — hobereau handoff (session of 2026-12-18, ninetieth session)
 
 ## Session ninety (2026-12-18) — current handoff

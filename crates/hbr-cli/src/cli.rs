@@ -397,6 +397,21 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
+    /// The `xcodebuild` compatibility shim (HM-111): the raw
+    /// xcodebuild argv rides verbatim — the single-dash surface never
+    /// reaches clap's parser. The recorded markers and exit codes, the
+    /// query surfaces over the real lowering, and the opt-in
+    /// `--install-shim PATH` (the fence: no silent installation) live
+    /// in the `hbr_cli::xcodebuild` runner.
+    Xcodebuild {
+        /// The xcodebuild argv, captured verbatim.
+        #[arg(
+            trailing_var_arg = true,
+            allow_hyphen_values = true,
+            value_name = "XCODEBUILD_ARGV"
+        )]
+        args: Vec<String>,
+    },
 }
 
 /// The HM-101 sdk operations (ADR-0031 §"Consequences"): the import verb
@@ -742,8 +757,9 @@ pub fn run_argv_with_output(
         | Command::Tui { .. }
         | Command::Bsp
         | Command::Compdb { .. }
-        | Command::Generate { .. } => Err(pre_pipeline_only(
-            "the cas, xcode-env, profile, sdk, tui, bsp, compdb and generate commands dispatch before the pipeline stage",
+        | Command::Generate { .. }
+        | Command::Xcodebuild { .. } => Err(pre_pipeline_only(
+            "the cas, xcode-env, profile, sdk, tui, bsp, compdb, generate and xcodebuild commands dispatch before the pipeline stage",
         )),
     };
     // The post-command drains: the progress buffer (suppressed under
@@ -806,6 +822,7 @@ fn command_label(command: &Command) -> &'static str {
         Command::Bsp => "bsp",
         Command::Compdb { .. } => "compdb",
         Command::Generate { .. } => "generate",
+        Command::Xcodebuild { .. } => "xcodebuild",
     }
 }
 
@@ -1052,6 +1069,15 @@ fn pre_pipeline_dispatch(
 ) -> Option<i32> {
     if let Command::Daemon { command } = &cli.command {
         return Some(daemon_command_exit(cli, command, env, out, err));
+    }
+    // HM-111: the xcodebuild shim dispatches before the pipeline stage —
+    // it carries its own exit-code contract (0/65, the recorded
+    // xcodebuild codes) and lowers the project surface itself.
+    if let Command::Xcodebuild { args } = &cli.command {
+        let root = cli.repo.clone().unwrap_or_default();
+        return Some(crate::xcodebuild::xcodebuild_command_exit(
+            cli, &root, args, env, driver, out, err,
+        ));
     }
     if let Command::Cas { command } = &cli.command {
         return Some(cas_command_exit(cli, command, serve_env, out, err));
@@ -1473,7 +1499,7 @@ fn verdict_exit(command: &Command, value: &serde_json::Value) -> i32 {
 ///
 /// The config stage's errors (`HBR-0901` for an unparseable layer,
 /// `HBR-0902` for an unusable `cache.dir`).
-fn pipeline_from(
+pub(crate) fn pipeline_from(
     cli: &Cli,
     driver: Option<Arc<dyn ToolDriver>>,
     env: Option<&BTreeMap<String, String>>,

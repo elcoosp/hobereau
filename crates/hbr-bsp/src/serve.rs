@@ -17,7 +17,7 @@ use crate::session::{BspSession, BspSessionConfig};
 /// The loop never returns an error — transport failures resolve to the
 /// exit code (a server process communicates through its exit, not a
 /// panic); the `Err` arm exists for the typed-config path
-/// ([`BspError`] from [`BspSession::open`]).
+/// ([`crate::error::BspError`] from [`BspSession::open`]).
 pub fn serve_stdio<R: BufRead, W: Write>(
     config: &BspSessionConfig,
     reader: &mut R,

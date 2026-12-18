@@ -353,21 +353,20 @@ fn a4_xcodebuild_list_accepts_the_generated_project_and_shows_the_expected_schem
     let project_dir = root.join(&generated.project_dir_name);
 
     // The spawn rides the sanctioned `hbr-exec` seam (HM-07 A1: no
-    // direct process spawn outside `crates/hbr-exec`).
+    // direct process spawn outside `crates/hbr-exec`); the request shape
+    // is the current `ToolRequest` (HM-111 drift: the lane test had been
+    // written against an older API shape and never compiled under
+    // `--all-features` — the previous session's ledger marked the
+    // final-tree gate re-run NOT-RUN).
     let driver = hbr_exec::RealDriver::new();
-    let response = driver
-        .run(&hbr_exec::ToolRequest::new(
-            &["xcodebuild", "-list", "-project"],
-            &root,
-            "xcodegen-t3",
-        ))
-        .and_then(|mut request| {
-            request
-                .argv
-                .push(project_dir.to_string_lossy().into_owned());
-            driver.run(&request)
-        })
-        .expect("xcodebuild runs on the macOS lane");
+    let project_arg = project_dir.to_string_lossy().into_owned();
+    let request = hbr_exec::ToolRequest::new(
+        &["xcodebuild", "-list", "-project", project_arg.as_str()],
+        &root,
+        "xcodegen-t3",
+    );
+    let response =
+        hbr_exec::ToolDriver::run(&driver, &request).expect("xcodebuild runs on the macOS lane");
     assert!(
         response.exit == 0 && response.signal.is_none(),
         "xcodebuild -list accepts the generated project: {}",

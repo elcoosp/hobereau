@@ -146,7 +146,7 @@ pub fn canonicalize(project: &Project, root: &Path) -> XcodegenResult<CanonicalM
 
 /// The option-carrying form of [`canonicalize`]: the script phases'
 /// `hobereau` invocation is part of the canonical shape, so a
-/// non-default [`GenerateOptions::hobereau_invocation`] canonicalizes
+/// non-default [`crate::generate::GenerateOptions::hobereau_invocation`] canonicalizes
 /// with it (the round-trip equality holds per options).
 ///
 /// # Errors

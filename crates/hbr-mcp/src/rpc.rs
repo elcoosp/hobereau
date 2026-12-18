@@ -107,7 +107,7 @@ pub struct ResponseError {
 }
 
 impl ResponseError {
-    /// Builds the typed error from an [`McpError`]: the input-shaped
+    /// Builds the typed error from an [`crate::error::McpError`]: the input-shaped
     /// refusals (`ParamsInvalid`, `ToolUnknown`) answer the JSON-RPC
     /// invalid-params code `-32602`; every registry-mapped refusal keeps
     /// `-32000` with `data.code` carrying the `HBR-24xx` value and

@@ -27,7 +27,7 @@ use crate::project::load_project;
 /// [`CliError::Orchestration`] for a load failure,
 /// [`CliError::Failure`] carrying the registry diagnostic for a
 /// generateable-shape refusal (`HBR-2501`) or a `--check` drift
-/// (`HBR-2502`), and [`CliError::Io`] for a failed write.
+/// (`HBR-2502`), and [`CliError::Orchestration`] for a failed write.
 pub fn generate_command(
     root: &Path,
     env: &BTreeMap<String, String>,

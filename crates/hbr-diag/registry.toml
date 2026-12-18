@@ -3481,6 +3481,32 @@ crate = "hbr-xcodegen"
 message = "two objects claim one deterministic object id: {detail}"
 remediation = "rename one of the colliding objects; the ids are BLAKE3 digests of each object's semantic identity, so a collision between distinct identities names a generator bug to report"
 
+# Note (HM-111): the xcodebuild compatibility refusals ride in ascending
+# order between the HBR-2504 and HBR-26xx entries (the registry's
+# append-only order is global, not per-block). The shim refuses a flag it
+# cannot honor instead of silently dropping it, refuses an invocation
+# whose shape it cannot parse instead of guessing, and refuses a project
+# surface it cannot lower instead of building the wrong thing.
+# Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-2505"
+name = "xcodegen_compat_flag_refused"
+crate = "hbr-xcodegen"
+message = "the xcodebuild shim refuses the flag {detail}"
+remediation = "drop the flag or use the documented hobereau equivalent; docs/XCODEBUILD-COMPAT.md lists every supported flag with its status and fixture, and the shim never ignores an option it cannot honor"
+[[diag]]
+code = "HBR-2506"
+name = "xcodegen_compat_invocation_incomplete"
+crate = "hbr-xcodegen"
+message = "the xcodebuild invocation is incomplete: {detail}"
+remediation = "give every flag its value in xcodebuild's `-flag value` shape and name an action (build, test, archive or clean) or a query surface (-list, -showBuildSettings); the shim never guesses a missing piece"
+[[diag]]
+code = "HBR-2507"
+name = "xcodegen_compat_project_refused"
+crate = "hbr-xcodegen"
+message = "the xcodebuild shim cannot lower the named project surface: {detail}"
+remediation = "point -project at an .xcodeproj generated from the manifest (`hobereau generate`) or at a directory that carries a hobereau.toml or Package.swift; a foreign project lowers through `hobereau import-report` first, never through the shim"
+
 # Note (HM-101): the hbr-sdk import refusals ride in ascending order
 # between the HBR-20xx and HBR-27xx entries (the registry's append-only
 # order is global, not per-block). Append-only: nothing renumbered or

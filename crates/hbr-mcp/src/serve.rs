@@ -30,7 +30,7 @@ enum LoopEvent {
 /// The loop never returns an error — transport failures resolve to the
 /// exit code (a server process communicates through its exit, not a
 /// panic); the `Err` arm exists for the typed-config path
-/// ([`McpError`] from [`McpSession::open`]).
+/// ([`crate::error::McpError`] from [`McpSession::open`]).
 pub fn serve_stdio<R: BufRead + Send + 'static, W: Write + 'static>(
     config: &McpSessionConfig,
     mut reader: R,

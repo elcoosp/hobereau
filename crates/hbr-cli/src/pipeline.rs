@@ -516,12 +516,57 @@ pub fn build_selected_with_cancel(
     err: &mut dyn IoWrite,
     cancel: &CancelToken,
 ) -> CliResult<serde_json::Value> {
+    build_selected_with_layer(
+        pipeline,
+        selection,
+        result_json,
+        &CliLayer {
+            profile,
+            overrides: &BTreeMap::new(),
+        },
+        timing,
+        err,
+        cancel,
+    )
+}
+
+/// The settings-stack CLI layer one build run composes: the profile
+/// preset's overrides plus the explicit `KEY=VALUE` words (HM-111), the
+/// explicit ones winning (the more specific word wins).
+pub struct CliLayer<'a> {
+    /// The profile preset whose overrides ride the layer first.
+    pub profile: hbr_compile::Profile,
+    /// The explicit overrides (`hobereau xcodebuild`'s `KEY=VALUE`).
+    pub overrides: &'a BTreeMap<String, String>,
+}
+
+/// [`build_selected_with_cancel`] with an explicit settings-stack CLI
+/// layer (HM-111): the `hobereau xcodebuild` shim's `KEY=VALUE` overrides
+/// ride the same layer the profile presets ride — composed per target
+/// inside `compile_graph` via the real `target_settings_stack`, the CLI
+/// layer's explicit words winning over the profile's.
+///
+/// # Errors
+///
+/// [`CliError::Usage`] for ambiguous selectors; [`CliError::Failure`] and
+/// [`CliError::Orchestration`] (`HBR-0902`) ride through from the load,
+/// the settings stack and the build stages, and for an unknown `--target`.
+pub fn build_selected_with_layer(
+    pipeline: &Pipeline,
+    selection: &crate::query::Selection,
+    result_json: Option<&Path>,
+    layer: &CliLayer,
+    timing: bool,
+    err: &mut dyn IoWrite,
+    cancel: &CancelToken,
+) -> CliResult<serde_json::Value> {
     let root = selection.project_root(&pipeline.root)?;
     let pipeline = pipeline_at(pipeline, &root);
     // HM-60 A3: the journal opens BEFORE the scan so the `scan` phase's
     // `ts_ms` measures the workspace load. The profile overrides ride the
     // settings stack's CLI layer (HM-60 A2) — composed per target inside
-    // `compile_graph` via the real `target_settings_stack`.
+    // `compile_graph` via the real `target_settings_stack`; the HM-111
+    // `KEY=VALUE` overrides merge on top (the more specific word wins).
     let (build_id, journal) = open_journal(&pipeline);
     let journalled: Arc<dyn ToolDriver> = Arc::new(JournalDriver::new(
         Arc::clone(&pipeline.driver),
@@ -530,7 +575,10 @@ pub fn build_selected_with_cancel(
     journal.emit(Event::Phase {
         phase: "scan".to_owned(),
     });
-    let profile_overrides = profile.overrides();
+    let mut profile_overrides = layer.profile.overrides();
+    for (key, value) in layer.overrides {
+        profile_overrides.insert(key.clone(), value.clone());
+    }
     let (context, workspace_summary) = build_context_for(&pipeline, selection)?;
     journal.emit(Event::Phase {
         phase: "compile".to_owned(),
@@ -579,7 +627,7 @@ pub fn build_selected_with_cancel(
                 "cancelled": report.cancelled,
                 "failed": report.failed,
                 "targets": [],
-                "profile": profile.as_str(),
+                "profile": layer.profile.as_str(),
                 "verdict": "cancelled",
             }));
         }
@@ -623,7 +671,7 @@ pub fn build_selected_with_cancel(
         &report,
         &signed,
         selection,
-        profile,
+        layer.profile,
         workspace_summary,
     );
     // HM-60 A3: `build --timing` reads the journal and renders the

@@ -187,7 +187,7 @@ pub enum Event {
         expanded: Vec<String>,
     },
     /// The typed key preimage behind one executed action's key (HM-109):
-    /// the [`KeyPreimage`](hbr_cas) `explain` rendering, journaled on the
+    /// the `KeyPreimage` `explain` rendering, journaled on the
     /// run path right after its `action_start`. The cache-miss doctor
     /// folds these into a bounded ring per action id and names the
     /// differing preimage field between consecutive keys (HM-109 A2) and

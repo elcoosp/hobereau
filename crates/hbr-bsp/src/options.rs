@@ -11,7 +11,7 @@
 //! with tokens resolved") from the real factory output without a mirror
 //! factory.
 //!
-//! [`changed_options_notifications`] is the A3 engine: it recomputes the
+//! `changed_options_notifications` is the A3 engine: it recomputes the
 //! registered files' argv and returns the files whose options changed.
 
 use std::path::Path;

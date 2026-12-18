@@ -2554,6 +2554,24 @@ pub const XCODEGEN_XCODEGEN_IDENTITY_COLLISION: u16 = 2504;
 pub const XCODEGEN_XCODEGEN_IDENTITY_COLLISION_MESSAGE: &str =
     "two objects claim one deterministic object id: {detail}";
 
+/// `HBR-2505` message template.
+pub const XCODEGEN_XCODEGEN_COMPAT_FLAG_REFUSED: u16 = 2505;
+/// The message template of `HBR-2505` from the registry.
+pub const XCODEGEN_XCODEGEN_COMPAT_FLAG_REFUSED_MESSAGE: &str =
+    "the xcodebuild shim refuses the flag {detail}";
+
+/// `HBR-2506` message template.
+pub const XCODEGEN_XCODEGEN_COMPAT_INVOCATION_INCOMPLETE: u16 = 2506;
+/// The message template of `HBR-2506` from the registry.
+pub const XCODEGEN_XCODEGEN_COMPAT_INVOCATION_INCOMPLETE_MESSAGE: &str =
+    "the xcodebuild invocation is incomplete: {detail}";
+
+/// `HBR-2507` message template.
+pub const XCODEGEN_XCODEGEN_COMPAT_PROJECT_REFUSED: u16 = 2507;
+/// The message template of `HBR-2507` from the registry.
+pub const XCODEGEN_XCODEGEN_COMPAT_PROJECT_REFUSED_MESSAGE: &str =
+    "the xcodebuild shim cannot lower the named project surface: {detail}";
+
 /// `HBR-2601` message template.
 pub const SDK_SDK_XAR_MALFORMED: u16 = 2601;
 /// The message template of `HBR-2601` from the registry.

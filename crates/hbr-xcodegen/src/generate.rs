@@ -509,7 +509,9 @@ fn emit_config_list(
     target: Option<&str>,
 ) -> XcodegenResult<()> {
     let mut config_ids = Vec::new();
-    for configuration in ["Debug", "Release"] {
+    // The canonical configuration pair (the compat surface's single
+    // source — the `-list` rendering and the generated lists agree).
+    for configuration in crate::compat::CONFIGURATIONS {
         let id = match target {
             Some(name) => ids.assign(&format!(
                 "XCBuildConfiguration|target|{name}|{configuration}"
@@ -525,7 +527,7 @@ fn emit_config_list(
             vec![
                 Field::atom("isa", "XCBuildConfiguration"),
                 Field::Dict(String::from("buildSettings"), body),
-                Field::Str(String::from("name"), configuration.to_owned()),
+                Field::Str(String::from("name"), (*configuration).to_owned()),
             ],
         );
         config_ids.push((id, String::from("XCBuildConfiguration")));

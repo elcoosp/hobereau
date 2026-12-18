@@ -41,12 +41,17 @@
 //! model exactly, and the report records every normalization applied.
 
 pub mod canonical;
+pub mod compat;
 pub mod edit;
 pub mod error;
 pub mod generate;
 pub mod ids;
 
 pub use canonical::{CanonicalModel, CanonicalTarget, SyncGroupPlan, canonicalize};
+pub use compat::{
+    Action, Invocation, ListDocument, Query, SettingsDocument, parse_invocation, render_list_json,
+    render_list_text, render_settings_json, render_settings_text,
+};
 pub use edit::{EditReport, Splice, set_project_build_setting, set_target_build_setting};
 pub use error::{XcodegenError, XcodegenResult};
 pub use generate::{GenerateOptions, GenerateReport, GeneratedProject, generate_project};
