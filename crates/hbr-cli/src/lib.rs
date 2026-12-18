@@ -32,6 +32,7 @@ pub mod graph;
 pub mod init;
 pub mod journal;
 pub mod pipeline;
+pub mod plugin_cmd;
 pub mod preimage;
 pub mod profile;
 pub mod project;
