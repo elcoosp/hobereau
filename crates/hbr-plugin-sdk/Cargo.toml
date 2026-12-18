@@ -1,0 +1,30 @@
+[package]
+name = "hbr-plugin-sdk"
+description = "The hobereau plugin SDK (HM-112): the protocol types plugin authors implement against, the conformance harness that proves a plugin speaks the versioned JSON-RPC contract, and the reference plugins (Rust binary, Swift source)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The protocol types and the host the harness drives (one direction: the
+# SDK sits on top of the host, never the reverse).
+hbr-plugin = { path = "../hbr-plugin" }
+# The driver trait the harness is parameterized over (callers pass the
+# RealDriver; the sanctioned spawn seam stays inside hbr-exec).
+hbr-exec = { path = "../hbr-exec" }
+# The BLAKE3 digest the binary-present check hashes with.
+hbr-fs = { path = "../hbr-fs" }
+# The JSON-RPC codec of the reference plugin (`ref_echo`) and the
+# harness's capability-word reads.
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[[bin]]
+name = "ref_echo"
+path = "src/bin/ref_echo.rs"
