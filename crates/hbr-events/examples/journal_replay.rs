@@ -156,6 +156,9 @@ fn summarize(event: &Event) -> String {
             action_id,
             expanded,
         } => format!("action {action_id} expands into {} actions", expanded.len()),
+        Event::KeyPreimage { action_id, key, .. } => {
+            format!("action {action_id} journals its key preimage for {key}")
+        }
         Event::ToolExec {
             action_id,
             argv_digest,
