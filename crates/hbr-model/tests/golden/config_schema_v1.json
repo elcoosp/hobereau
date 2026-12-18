@@ -57,6 +57,34 @@
       "required": [],
       "type": "object"
     },
+    "plugins": {
+      "additionalProperties": {
+        "properties": {
+          "actions": {
+            "type": "object"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "digest"
+        ],
+        "type": "object"
+      },
+      "description": "out-of-process plugin declarations (HM-112): one object per plugin with url (local path or file://), the pinned BLAKE3 digest, the granted capabilities and the actions.<name> sub-tables",
+      "type": "object"
+    },
     "project": {
       "additionalProperties": false,
       "properties": {
