@@ -66,6 +66,9 @@ hbr-swiftpm = { path = "../hbr-swiftpm" }
 # external build target, the shared schemes) and the CST-backed
 # lossless editor.
 hbr-xcodegen = { path = "../hbr-xcodegen" }
+# The HM-112 `plugin add`/`plugin list` surface rides the real host
+# (the digest gate, the no-auto-download fence, the typed refusals).
+hbr-plugin = { path = "../hbr-plugin" }
 hbr-test = { path = "../hbr-test" }
 # The HM-103 cache prefetch rides hbr-remote's real `BlobBackend` trait
 # (the negotiated digest function + the DigestMap) and hbr-cas's store.
