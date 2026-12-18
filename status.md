@@ -1,3 +1,154 @@
+# STATUS.md — hobereau handoff (session of 2026-12-18, ninety-second session)
+
+## Session ninety-two (2026-12-18) — current handoff
+
+> Session ninety-two summary: **HM-112 (`hbr-plugin` +
+> `hbr-plugin-sdk`, `hobereau plugin add/list`, `todo` → `done`) —
+> slices a/b/c ALL LANDED in one session: a (the versioned JSON-RPC
+> protocol over stdio in `crates/hbr-plugin/src/protocol.rs` —
+> `initialize` + `plugin/perform`, one request per spawn, the
+> fail-closed `Handshake::negotiate` (A3, `HBR-2203` with the fix in
+> the remediation) — and the digest-pinned declaration parser
+> `manifest.rs::PluginDeclaration::parse_toml` over the
+> `hobereau.toml` `[plugins.*]` tables: no digest refuses
+> (`HBR-2208`), remote urls refuse (`HBR-2205` — the no-auto-download
+> fence), unknown capability words and duplicates refuse
+> (`HBR-2201`), the five capability words of the scope parse), b (the
+> host: `host.rs::PluginHost::verify_digest` re-checks the pinned
+> BLAKE3 digest before EVERY spawn and refuses typed (`HBR-2202`, A1)
+> — `handshake`/`perform` run through the REAL `hbr_exec::ToolDriver`
+> seam behind the trust model's `SandboxPolicy` (declared reads =
+> inputs + the plugin binary, writes = the declared outputs, network
+> denied, the HM-52 posture); capability grants checked
+> (`HBR-2204`); returned outputs validated against the declared set
+> (`HBR-2206`); and the graph node `action.rs::GraphPluginAction`
+> implementing the real `hbr_graph::Action` — the
+> `hbr_cas::Domain::Plugin` key over the pinned digest, the protocol
+> version, the action name and every declared input's digest (A2);
+> the invocation-counter test drives the REAL `hbr_graph::Scheduler` +
+> `CasCache`: build 1 spawns the plugin twice (handshake + perform),
+> build 2 is a cache hit with the counter UNCHANGED, an input edit
+> moves the key and re-runs), c (the SDK `crates/hbr-plugin-sdk`: the
+> conformance harness `harness.rs::conformance` over the real spawn
+> seam — binary-present / hello-ok / protocol-version-match /
+> capabilities-declared / perform-roundtrip checks with the honest
+> bytes on failure; the Rust reference plugin `src/bin/ref_echo.rs`
+> passes the suite and a garbage binary fails it (A4); the Swift
+> reference `examples/swift/ref_plugin.swift` ships as source — the
+> Linux sandbox has no swiftc, its conformance run rides the macOS
+> lane, NOT-RUN here; the CLI surface `crates/hbr-cli/src/
+> plugin_cmd.rs` — `plugin add <url>@<digest>` verifies the pin
+> against the audited bytes and appends the `[plugins.<name>]` table
+> (remote url, lying digest, duplicate name all refuse typed over the
+> real binary), `plugin list` prints `plugin-list-v1`; the additive
+> `hbr_model::config` change makes `[plugins.*]` a known section (no
+> unknown-key warning) and the JSON schema documents the shape — the
+> golden regenerated via `HBR_UPDATE_GOLDENS=1`; example
+> `examples/plugin_echo.rs` runs end to end on Linux with the refusal
+> demo; docs `docs/plugins.md`; registry `HBR-2201..2210` appended
+> (the 22xx block sits in ascending order between the bsp 21xx and
+> tui 23xx entries — the first append landed at EOF and broke the
+> ascending-order validation, caught by G2 and re-spliced; codegen
+> 513 constants). DEPENDENCY GATES: HM-112's
+> depends_on re-verified in code — HM-52 (`crates/hbr-trust/src/
+> action.rs::run_declared` + `SandboxPolicy`, the digest-trust
+> posture), HM-13 (`crates/hbr-graph/src/schedule.rs::Scheduler` +
+> `cache.rs::CasCache`), HM-20 (`crates/hbr-model/src/config.rs::
+> LayeredConfig`); spot-checks: HM-79 (`crates/hbr-model/src/
+> secret.rs::Secret` + zeroize) and HM-97 (`crates/hbr-remote/src/
+> error.rs` quarantine/fallback) both real at HEAD. Gates: see
+> below. Not-run: nothing in-row (tiers [T1, T2] only); the Swift
+> reference plugin compiles only on a macOS host (no swiftc in the
+> sandbox — its conformance run rides the macOS CI lane); no macOS
+> hardware lane is claimed. Next row recon (not started in code —
+> the step budget closed before implementation): HM-113
+> (CocoaPods/Carthage/XcodeGen/Tuist importers; the seams verified:
+> `hbr_pbxproj::lower::import_project` lowers script phases
+> (HM-37), `hbr_model::ScriptPhase` carries the verbatim body,
+> `hbr_trust::TrustStore::script_digest` is the digest seam, the
+> pbxproj import already lowers baseConfigurationReference xcconfigs
+> through the real `hbr-xcconfig` loader, `hbr_pbxproj::
+> workspace_doc::import_workspace` exists, `hbr_bundle::FrameworkPlan`
+> covers embed plans; design: a digest table over recorded
+> `[CP] Embed Pods Frameworks`/`[CP] Copy Pods Resources` bodies with
+> fail-closed unknown variants, Pods xcconfig settings riding the
+> real import, an XcodeGen project.yml native importer with the
+> generated-pbxproj differential (provenance-normalized), Carthage
+> prebuilt xcframework slices, Tuist detection with guidance).
+
+## Rows and slices (evidence in the tree)
+
+- HM-112 slice a — `crates/hbr-plugin/src/protocol.rs`
+  (`PROTOCOL_VERSION`, `HelloRequest`/`HelloResult`,
+  `PerformRequest`/`PerformResult`, `OutputFile`, `Handshake::
+  negotiate`), `crates/hbr-plugin/src/manifest.rs`
+  (`PluginDeclaration::parse_toml`, `PluginActionSpec`,
+  `Capability`, `plugin_name_valid`), `crates/hbr-plugin/src/
+  error.rs` (the ten typed refusals `HBR-2201..2210`), `crates/
+  hbr-diag/registry.toml` + `crates/hbr-diag/src/codes.rs` (the
+  hbr-plugin 22xx block, codegen 513 constants),
+  `crates/hbr-model/src/config.rs` (the additive `plugins` section:
+  scan_keys tolerance, the schema property, did-you-mean),
+  `crates/hbr-model/tests/golden/config_schema_v1.json` (regenerated),
+  `crates/hbr-plugin/tests/hm112_pins.rs` (9 pins, RED first as 4
+  unresolved-module errors).
+- HM-112 slice b — `crates/hbr-plugin/src/host.rs` (`PluginHost`:
+  verify_digest / handshake / perform / sandbox_policy /
+  check_capability, the base64 content codec),
+  `crates/hbr-plugin/src/action.rs` (`GraphPluginAction` over the
+  real `hbr_graph::Action`, the `Domain::Plugin` key builder, the
+  worktree materialization).
+- HM-112 slice c — `crates/hbr-plugin-sdk/Cargo.toml`,
+  `crates/hbr-plugin-sdk/src/lib.rs` (the author-facing re-exports),
+  `crates/hbr-plugin-sdk/src/harness.rs` (the conformance suite),
+  `crates/hbr-plugin-sdk/src/bin/ref_echo.rs` (the Rust reference
+  plugin), `crates/hbr-plugin-sdk/examples/swift/ref_plugin.swift`
+  (the Swift reference source), `crates/hbr-plugin-sdk/tests/
+  conformance.rs` (A4, 2 pins over the spawned binary),
+  `crates/hbr-cli/src/plugin_cmd.rs` + `crates/hbr-cli/src/cli.rs` +
+  `crates/hbr-cli/src/lib.rs` + `crates/hbr-cli/Cargo.toml` (the
+  `plugin` verb), `crates/hbr-cli/tests/hm112_plugin_pins.rs` (4 CLI
+  pins), `crates/hbr-plugin/examples/plugin_echo.rs` (e2e, exit 0),
+  `docs/plugins.md`, `Cargo.toml` + `Cargo.lock` (the two workspace
+  members).
+
+## Status flips
+
+- `milestones/HM-112.md`: `todo` → `done` (all four pins landed at
+  T1/T2 with every session gate green; the row carries tiers
+  [T1, T2] only — no hardware-gated half).
+
+## Gate evidence (this session's run)
+
+```
+GATES THIS SESSION (honest ledger): the full `cargo xtask gates`
+runner was executed to completion this session over the final tree:
+GATES EXIT: 0, "all gates green" — G0 fmt clean; G1 clippy --workspace
+--all-targets --all-features -D warnings -W clippy::pedantic clean
+(eight pedantic denies in the new plugin surface fixed at their sites:
+missing_panics_doc resolved by mapping the two serde_json serialize
+expects into typed OutputInvalid, collapsible-if, contains-instead-of-
+any, redundant closure, must_use-on-Result, doc backticks, doc list
+indentation, format-append); G2 test --workspace --all-features green
+(the first run caught the registry-order defect: the 22xx block
+appended at EOF broke the ascending append-only validation — re-spliced
+in ascending position between the 21xx and 23xx entries, codegen
+re-run, standalone hbr-cas registry test green, then the full runner
+re-executed); G3 benches green (two runs died on ENOSPC — the 9.9G
+sandbox disk filled with bench CAS packs in /tmp and the debug-full
+target dir; fixed with CARGO_PROFILE_*_DEBUG=0 CARGO_INCREMENTAL=0
+CARGO_BUILD_JOBS=2, one cargo clean, /tmp bench leftovers removed —
+the same pressure sessions 90/91 recorded); G4 cargo-deny
+licenses+bans green (cargo-deny 0.22.3 installed this session after
+the sandbox recycle dropped it); G5 r0 green; G6 doc --workspace
+--no-deps green; G7 MSRV `cargo +1.90 check --workspace
+--all-targets` green. The allow/expect grep over crates/ tests/
+benches/ examples/ xtask = 0 matches. Build env: rustc 1.99.1
+(rustup reinstalled from the rust-toolchain.toml pin) + 1.90 for G7.
+```
+
+## Explicitly left undone (next milestones)
+
 # STATUS.md — hobereau handoff (session of 2026-12-18, ninety-first session)
 
 ## Session ninety-one (2026-12-18) — current handoff
