@@ -186,6 +186,25 @@ pub enum Event {
         /// The sorted ids of the actions the graph gained.
         expanded: Vec<String>,
     },
+    /// The typed key preimage behind one executed action's key (HM-109):
+    /// the [`KeyPreimage`](hbr_cas) `explain` rendering, journaled on the
+    /// run path right after its `action_start`. The cache-miss doctor
+    /// folds these into a bounded ring per action id and names the
+    /// differing preimage field between consecutive keys (HM-109 A2) and
+    /// any absolute-path leakage with the argv index (HM-109 A4).
+    KeyPreimage {
+        /// The action this event is about.
+        action_id: String,
+        /// The action key the preimage hashes to
+        /// (`hbr:v1:<domain>:<blake3-hex>`).
+        key: String,
+        /// The preimage rendering — a JSON object with the schema
+        /// version, domain, toolchain/SDK fingerprints, typed argv, sorted
+        /// inputs, settings and dependency output digests, exactly as the
+        /// hbr-cas `explain` rendering lays them out. A non-object payload
+        /// fails the read side with [`EventsError::PreimageInvalid`].
+        preimage: serde_json::Value,
+    },
     /// One tool invocation observed through the driver seam.
     ToolExec {
         /// The action that invoked the tool.
@@ -253,6 +272,7 @@ impl Event {
             Event::Diagnostic { .. } => "diagnostic",
             Event::ActionReason { .. } => "action_reason",
             Event::ActionExpanded { .. } => "action_expanded",
+            Event::KeyPreimage { .. } => "key_preimage",
             Event::ToolExec { .. } => "tool_exec",
             Event::Phase { .. } => "phase",
             Event::ResourceSample { .. } => "resource_sample",
@@ -334,6 +354,17 @@ impl Event {
                 action_id,
                 expanded,
             } => action_expanded_map(action_id, expanded),
+            Event::KeyPreimage {
+                action_id,
+                key,
+                preimage,
+            } => {
+                let mut map = Map::new();
+                map.insert("action_id".to_owned(), Value::from(action_id.clone()));
+                map.insert("key".to_owned(), Value::from(key.clone()));
+                map.insert("preimage".to_owned(), preimage.clone());
+                map
+            }
             Event::ToolExec {
                 action_id,
                 argv_digest,
@@ -436,6 +467,11 @@ impl Event {
                 expanded: map
                     .get("expanded")
                     .map_or(Ok(Vec::new()), deps_from_value)?,
+            }),
+            "key_preimage" => Ok(Event::KeyPreimage {
+                action_id: get_str(map, "action_id")?,
+                key: get_str(map, "key")?,
+                preimage: get_preimage(map)?,
             }),
             "tool_exec" => Ok(Event::ToolExec {
                 action_id: get_str(map, "action_id")?,
@@ -633,6 +669,24 @@ fn get_tier(map: &Map<String, Value>) -> Result<CacheTier, EventsError> {
             detail: format!("field {key:?} must be a string, got {other}"),
         }),
         None => Err(field_missing(key)),
+    }
+}
+
+/// The `preimage` field of a `key_preimage` event (HM-109): the payload
+/// must be a JSON object — the hbr-cas `explain` rendering. Anything else
+/// fails closed with [`EventsError::PreimageInvalid`] (HBR-1110), the
+/// code the cache-miss doctor's honesty rests on: a malformed rendering
+/// is never diffed.
+fn get_preimage(map: &Map<String, Value>) -> Result<Value, EventsError> {
+    let key = "preimage";
+    match map.get(key) {
+        Some(value @ Value::Object(_)) => Ok(value.clone()),
+        Some(other) => Err(EventsError::PreimageInvalid {
+            detail: format!("field {key:?} must be an object, got {other}"),
+        }),
+        None => Err(EventsError::PreimageInvalid {
+            detail: format!("field {key:?} is missing"),
+        }),
     }
 }
 
