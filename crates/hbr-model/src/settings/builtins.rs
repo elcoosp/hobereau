@@ -111,6 +111,23 @@ impl SettingsContext {
                 "PLATFORM_NAME".to_owned(),
                 self.platform.as_str().to_owned(),
             ),
+            // HM-113: `EFFECTIVE_PLATFORM_NAME` — the SDK suffix the
+            // pods-style layers chain through
+            // (`PODS_CONFIGURATION_BUILD_DIR = ...$(EFFECTIVE_PLATFORM_NAME)`).
+            // The device flavors below; the simulator flavors ride the
+            // environment (HM-66+), and macOS carries the empty suffix
+            // exactly as xcodebuild reports it.
+            (
+                "EFFECTIVE_PLATFORM_NAME".to_owned(),
+                match self.platform {
+                    Platform::MacOs => String::new(),
+                    Platform::Ios => "-iphoneos".to_owned(),
+                    Platform::TvOs => "-appletvos".to_owned(),
+                    Platform::WatchOs => "-watchos".to_owned(),
+                    Platform::VisionOs => "-xros".to_owned(),
+                    Platform::Catalyst => "-maccatalyst".to_owned(),
+                },
+            ),
         ]
         .into_iter()
         .collect()
