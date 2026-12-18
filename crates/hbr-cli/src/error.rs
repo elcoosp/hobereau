@@ -59,6 +59,16 @@ pub(crate) mod codes {
     /// `HBR-0919`: the swift toolchain does not answer on this host
     /// (HM-107); the run mode spawns the real runner and refuses typed.
     pub const TEST_RUNNER_UNAVAILABLE: u16 = 919;
+    /// `HBR-0920`: the cache-miss doctor found an absolute path inside a
+    /// recorded key preimage (HM-109 A4); the finding names the argv index.
+    pub const PREIMAGE_LEAK: u16 = 920;
+    /// `HBR-0921`: a recorded key preimage does not reconstruct to its
+    /// key, so the doctor refuses to diff it rather than guessing a
+    /// field (HM-109 A2).
+    pub const PREIMAGE_UNPARSABLE: u16 = 921;
+    /// `HBR-0922`: diff-builds named a build id no journal records
+    /// (HM-109 A3).
+    pub const BUILD_JOURNAL_UNRECORDED: u16 = 922;
 }
 
 /// Errors raised by the `hobereau` CLI while wiring the workspace crates.
@@ -220,6 +230,25 @@ pub enum CliError {
     TestRunnerUnavailable {
         /// The spawn's own diagnostic (the code and message).
         detail: String,
+    },
+    /// A recorded key preimage does not reconstruct to its recorded key
+    /// (HM-109 A2, `HBR-0921`): the rendering is malformed, or its
+    /// fields no longer hash to the key the event carries. The
+    /// cache-miss doctor refuses to diff what it cannot reconstruct
+    /// exactly — never a guessed field.
+    #[error("recorded key preimage for {action} does not reconstruct: {detail}")]
+    PreimageUnparsable {
+        /// The action the rendering claims to describe.
+        action: String,
+        /// What the reconstruction rejected.
+        detail: String,
+    },
+    /// diff-builds named a build id no journal records (HM-109 A3,
+    /// `HBR-0922`).
+    #[error("no journal records build {build}")]
+    BuildUnrecorded {
+        /// The build id that has no journal.
+        build: String,
     },
     /// A workspace crate reported a [`Diagnostic`] (its own registered
     /// code rides through): the command failed, exit code 1.
@@ -398,6 +427,21 @@ impl CliError {
                  fakes a run",
                 detail.clone(),
             ),
+            CliError::PreimageUnparsable { action, detail } => plain(
+                codes::PREIMAGE_UNPARSABLE,
+                format!("recorded key preimage for {action} does not reconstruct: {detail}"),
+                "rebuild so the journal records a fresh preimage rendering; the doctor diffs \
+                 only renderings the hbr-cas explain shape reconstructs and never guesses a \
+                 field",
+                detail.clone(),
+            ),
+            CliError::BuildUnrecorded { build } => plain(
+                codes::BUILD_JOURNAL_UNRECORDED,
+                format!("no journal records build {build}"),
+                "run `hobereau build` first; diff-builds compares the journals of two recorded \
+                 builds under the configured cache directory",
+                build.clone(),
+            ),
         }
     }
 
@@ -427,7 +471,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(CliError, &str); 16] = [
+        let cases: [(CliError, &str); 18] = [
             (
                 CliError::ManifestInvalid {
                     detail: "no [project]".to_owned(),
@@ -531,6 +575,19 @@ mod tests {
                     detail: "1006: the tool cannot spawn".to_owned(),
                 },
                 "HBR-0919",
+            ),
+            (
+                CliError::PreimageUnparsable {
+                    action: "clang:lib".to_owned(),
+                    detail: "argv[2] is not a lit".to_owned(),
+                },
+                "HBR-0921",
+            ),
+            (
+                CliError::BuildUnrecorded {
+                    build: "nope".to_owned(),
+                },
+                "HBR-0922",
             ),
         ];
         for (error, code) in cases {
