@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 /// The importer that lowered a node into the model (HM-18 A1: importer
-/// identity as data, not types).
+/// identity as data, not types; the set extends additively — HM-113
+/// adds the `XcodeGen` `project.yml` importer).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Importer {
     /// The `hobereau.toml` manifest loader ([`crate::Manifest`]).
@@ -19,6 +20,8 @@ pub enum Importer {
     Pbxproj,
     /// The `SwiftPM` importer (HM-21+).
     SwiftPm,
+    /// The `XcodeGen` `project.yml` importer (HM-113).
+    Xcodegen,
 }
 
 impl Importer {
@@ -30,6 +33,7 @@ impl Importer {
             Importer::Manifest => "manifest",
             Importer::Pbxproj => "pbxproj",
             Importer::SwiftPm => "swiftpm",
+            Importer::Xcodegen => "xcodegen",
         }
     }
 }
