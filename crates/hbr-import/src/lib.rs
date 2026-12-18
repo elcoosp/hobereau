@@ -30,19 +30,36 @@
 //! - [`error`] — the typed error enum mapped to the registry's
 //!   `HBR-29xx` block; parser diagnostics ride through with the owning
 //!   importer's code ([`error::ImportError`]).
+//! - [`pods`] — the `CocoaPods` import (HM-113): the recorded digest table
+//!   over the generated `[CP]` script variants and the native lowering;
+//!   unknown variants refuse under the real trust model.
 //!
 //! FENCE (HM-54): no migration of settings into the manifest beyond
 //! overrides — the report never edits project files, and implementing an
 //! unsupported feature early is a defect, not a finding.
+//! HM-113 sharpens the `CocoaPods` leg: the generated `[CP]` scripts no
+//! longer ride the unsupported-feature path at all — the recorded
+//! variants lower to native copy actions (A1) and the Pods xcconfig
+//! layers apply through the real base-configuration import (A2).
 
 #![deny(missing_docs)]
 
+pub mod carthage;
 pub mod detect;
 pub mod error;
+pub mod pods;
 pub mod registry;
 pub mod report;
+pub mod xcodegen;
+pub mod yamlish;
+
+pub use carthage::{
+    CarthageFramework, apply_carthage_linkage, discover_xcframeworks, refuse_if_tuist,
+};
 
 pub use detect::{Detection, ProjectKind};
 pub use error::{ImportError, ImportResult};
+pub use pods::{KNOWN_PODS_SCRIPTS, KnownPodsScript, PodsScriptKind, PodsScriptReport};
 pub use registry::{FeatureEntry, REGISTRY, Severity, registry_json};
 pub use report::{DetectionJson, Finding, ImportReport, REPORT_SCHEMA, Readiness, analyze};
+pub use xcodegen::{import_xcodegen, import_xcodegen_str};
