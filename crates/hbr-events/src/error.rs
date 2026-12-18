@@ -26,6 +26,9 @@ mod codes {
     pub const PROFILE_INVALID: u16 = 1108;
     /// `HBR-1109`: a compiler timing artifact is structurally broken.
     pub const ATTRIBUTION_INVALID: u16 = 1109;
+    /// `HBR-1110`: a key preimage rendering is not a valid explain
+    /// object (HM-109).
+    pub const PREIMAGE_INVALID: u16 = 1110;
 }
 
 /// Remediation hints for the registry codes this crate emits, kept in
@@ -59,6 +62,9 @@ mod remediations {
                                            (trace events) or a swiftc -stats-output-dir JSON \
                                            file; the readers are tolerant of unknown records \
                                            but not of malformed JSON";
+    pub const PREIMAGE_INVALID: &str = "emit preimages through Event::KeyPreimage so the payload \
+                                        is the KeyPreimage::explain object; a malformed \
+                                        rendering is never diffed, it refuses";
 }
 
 /// Errors raised by `hbr-events` operations. Every variant maps to a
@@ -128,6 +134,15 @@ pub enum EventsError {
     #[error("trace document is not a valid Trace Event Format document: {detail}")]
     TraceInvalid {
         /// What is wrong and which trace event is involved.
+        detail: String,
+    },
+    /// A `key_preimage` event's payload is not a valid preimage
+    /// rendering: not an object, or missing (`HBR-1110`, HM-109). A
+    /// malformed rendering is never diffed — the cache-miss doctor fails
+    /// closed on it.
+    #[error("key preimage rendering is invalid: {detail}")]
+    PreimageInvalid {
+        /// What is wrong with the payload.
         detail: String,
     },
 }
@@ -202,6 +217,12 @@ impl EventsError {
                     codes::ATTRIBUTION_INVALID,
                     remediations::ATTRIBUTION_INVALID,
                     format!("compiler timing artifact cannot be ingested: {detail}"),
+                    vec![("detail", detail.clone())],
+                ),
+                EventsError::PreimageInvalid { detail } => (
+                    codes::PREIMAGE_INVALID,
+                    remediations::PREIMAGE_INVALID,
+                    format!("key preimage rendering is invalid: {detail}"),
                     vec![("detail", detail.clone())],
                 ),
             };
