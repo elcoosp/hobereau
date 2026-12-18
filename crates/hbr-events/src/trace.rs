@@ -171,7 +171,11 @@ fn action_id_of(event: &Event) -> Option<&str> {
         | Event::ActionReason { action_id, .. }
         | Event::ActionExpanded { action_id, .. }
         | Event::ToolExec { action_id, .. } => Some(action_id),
-        Event::BuildStart
+        // KeyPreimage (HM-109) is key metadata beside its action_start;
+        // it rides no trace span of its own, so the Perfetto document of
+        // an existing journal is unchanged by the new kind.
+        Event::KeyPreimage { .. }
+        | Event::BuildStart
         | Event::BuildEnd { .. }
         | Event::Phase { .. }
         | Event::ResourceSample { .. }
@@ -237,7 +241,9 @@ fn trace_event(entry: &Entry, lanes: &BTreeMap<String, u64>) -> Value {
 fn args_for(event: &Event) -> Map<String, Value> {
     let mut args = Map::new();
     match event {
-        Event::BuildStart => {}
+        // KeyPreimage (HM-109) never becomes a trace event (see
+        // action_id_of); the arm rides the empty BuildStart body.
+        Event::BuildStart | Event::KeyPreimage { .. } => {}
         Event::BuildEnd { ok } => {
             args.insert("ok".to_owned(), Value::from(*ok));
         }
@@ -380,10 +386,13 @@ fn tool_exec_args(
 fn cat_for(event: &Event) -> &'static str {
     match event {
         Event::BuildStart | Event::BuildEnd { .. } => "build",
+        // KeyPreimage (HM-109) never becomes a trace event (see
+        // action_id_of); the category rides the action group.
         Event::ActionStart { .. }
         | Event::ActionEnd { .. }
         | Event::ActionReason { .. }
-        | Event::ActionExpanded { .. } => "action",
+        | Event::ActionExpanded { .. }
+        | Event::KeyPreimage { .. } => "action",
         Event::CacheHit { .. } | Event::CacheMiss { .. } => "cache",
         Event::Fallback { .. } => "policy",
         Event::Diagnostic { .. } => "diagnostic",
