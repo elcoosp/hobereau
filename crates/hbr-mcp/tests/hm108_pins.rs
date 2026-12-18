@@ -193,7 +193,7 @@ fn a1_tool_io_validates_against_the_generated_schemas_golden() {
         params: Value::Null,
     };
     let outcome = session.handle(&list);
-    let result = result_of(&outcome.replies.first().expect("tools/list answers"));
+    let result = result_of(outcome.replies.first().expect("tools/list answers"));
     let golden =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/goldens/hm108_tools_list_v1.json");
     golden_check_pretty_json(&golden, result, hbr_fixtures::GoldenMode::from_env())
@@ -538,7 +538,7 @@ fn a3_outputs_contain_no_secrets_or_absolute_checkout_paths() {
         params: serde_json::json!({ "uri": "hobereau://journal/hm108" }),
     };
     let outcome = session.handle(&read);
-    let rendered = result_of(&outcome.replies.first().expect("answers")).to_string();
+    let rendered = result_of(outcome.replies.first().expect("answers")).to_string();
     assert!(
         !rendered.contains("hm108-secret-value"),
         "A3: the resource scrubs: {rendered}"
