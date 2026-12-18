@@ -17,6 +17,7 @@
 #![deny(missing_docs)]
 
 pub mod bsp;
+pub mod build_diff;
 pub mod build_info;
 pub mod casproxy;
 pub mod ci;
@@ -30,6 +31,7 @@ pub mod graph;
 pub mod init;
 pub mod journal;
 pub mod pipeline;
+pub mod preimage;
 pub mod profile;
 pub mod project;
 pub mod query;
