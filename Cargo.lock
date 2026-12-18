@@ -1323,14 +1323,22 @@ dependencies = [
 name = "hbr-import"
 version = "0.1.0"
 dependencies = [
+ "hbr-cas",
+ "hbr-compile",
  "hbr-diag",
+ "hbr-events",
+ "hbr-exec",
  "hbr-fixtures",
+ "hbr-graph",
  "hbr-model",
  "hbr-pbxproj",
  "hbr-swiftpm",
+ "hbr-trust",
+ "hbr-xcodegen",
  "serde",
  "serde_json",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]
