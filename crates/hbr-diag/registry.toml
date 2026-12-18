@@ -1705,6 +1705,33 @@ crate = "hbr-cli"
 message = "the swift toolchain does not answer on this host: {detail}"
 remediation = "install a Swift toolchain (swift.org) so `swift test` can run; the run mode spawns the real runner through the sanctioned ToolDriver seam and never fakes a run"
 
+# HM-109 (why II: causal explain and cache-miss diagnosis) continues the
+# hbr-cli block: the cache-miss doctor's findings and refusals. 0920 is
+# the leakage finding the doctor reports (a key preimage that carries an
+# absolute path, named with the argv index); 0921 refuses to guess over a
+# malformed recorded rendering; 0922 refuses diff-builds over a build id
+# no journal records. Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-0920"
+name = "preimage_leak"
+crate = "hbr-cli"
+message = "key preimage for {action} leaks an absolute path at {field}: {path}"
+remediation = "rewrite the producer's argv against the worktree root through the sanctioned KeyRewriter seam (hbr-cas) so only @repo/@cas/@sdk/@toolchain-anchored tokens enter a key; the preimage contract (A.6) admits no absolute paths"
+
+[[diag]]
+code = "HBR-0921"
+name = "preimage_unparsable"
+crate = "hbr-cli"
+message = "recorded key preimage for {action} does not reconstruct: {detail}"
+remediation = "rebuild so the journal records a fresh preimage rendering; the doctor diffs only renderings the hbr-cas explain shape reconstructs and never guesses a field"
+
+[[diag]]
+code = "HBR-0922"
+name = "build_journal_unrecorded"
+crate = "hbr-cli"
+message = "no journal records build {build}"
+remediation = "run `hobereau build` first; diff-builds compares the journals of two recorded builds under the configured cache directory"
+
 [[diag]]
 code = "HBR-1001"
 name = "front_matter_invalid"
@@ -1851,6 +1878,16 @@ name = "events_attribution_invalid"
 crate = "hbr-events"
 message = "compiler timing artifact cannot be ingested: {detail}"
 remediation = "pass the raw compiler artifact: clang -ftime-trace JSON (trace events) or a swiftc -stats-output-dir JSON file; the readers are tolerant of unknown records but not of malformed JSON"
+
+# HM-109 (why II): the key_preimage event's fail-closed read side. A
+# payload that is not the hbr-cas explain object never enters a diff.
+# Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-1110"
+name = "preimage_invalid"
+crate = "hbr-events"
+message = "key preimage rendering is invalid: {detail}"
+remediation = "emit preimages through Event::KeyPreimage so the payload is the KeyPreimage::explain object; a malformed rendering is never diffed, it refuses"
 
 [[diag]]
 code = "HBR-1201"
