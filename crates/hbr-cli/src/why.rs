@@ -19,9 +19,10 @@
 //!
 //! The chain adds each match's dependency closure (the `action_start`
 //! edges), so the answer names the producers too. An unmatched query is
-//! `HBR-0907`.
+//! `HBR-0907` for the forward form; the `--not` form answers `matched:
+//! false` honestly (the absence of evidence IS the why-not answer).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use hbr_events::JournalReader;
@@ -30,6 +31,13 @@ use hbr_graph::{ActionId, StateStore};
 
 use crate::error::{CliError, CliResult};
 use crate::pipeline::Pipeline;
+
+/// The causal walk's depth bound (HM-109 A1): a cycle-safe cap on the
+/// `dep_output_changed` edges the chain follows. The action graph is
+/// acyclic by construction, but the evidence fold is read from journals,
+/// so the walk must stay finite even over damaged or adversarial
+/// evidence.
+const CHAIN_DEPTH: usize = 64;
 
 /// One evidence item the journals carry per action.
 #[derive(Default)]
@@ -44,6 +52,9 @@ struct ActionEvidence {
     /// Whether the action's LATEST build verdict was a cache hit (a
     /// `cache_hit` in the newest journal that mentions the action).
     cached: bool,
+    /// The wire tier tag of the latest cache hit (`local`/`remote`),
+    /// the why-not evidence (HM-109).
+    tier: Option<String>,
 }
 
 impl ActionEvidence {
@@ -82,6 +93,12 @@ impl ActionEvidence {
                         .to_owned(),
                 );
                 self.cached = true;
+                self.tier = Some(
+                    map.get("tier")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                );
             }
             "action_reason" => {
                 self.reason = Some(reason_json(map));
@@ -175,24 +192,116 @@ fn matching_actions(
     matched
 }
 
-/// `hobereau why <target|file|action>` (HM-31 A2): the reason chain from
-/// the per-repo state and the journals. The JSON carries
-/// `{command, query, actions: [...]}` with one node per chain action —
-/// id, domain, key, recorded output digest, dependency ids, the cached
-/// verdict and the rebuild reason (`input_changed` names the changed
-/// input token and BOTH digests). The CLI maps an unmatched query to
-/// `HBR-0907` (exit 1).
+/// The transitive causal chain the forward form reports (HM-109 A1):
+/// walking from the queried action's latest reason THROUGH the cutoff
+/// boundaries (`dep_output_changed` edges) to the first changed input —
+/// the token with BOTH digests, the root cause of the rebuild.
+fn causal_chain(start: &str, evidence: &BTreeMap<String, ActionEvidence>) -> serde_json::Value {
+    let mut path: Vec<String> = vec![start.to_owned()];
+    let mut visited: BTreeSet<String> = BTreeSet::from([start.to_owned()]);
+    let mut current = start.to_owned();
+    let mut root_reason: Option<String> = None;
+    let mut first_change: Option<serde_json::Value> = None;
+    for _ in 0..CHAIN_DEPTH {
+        let Some(item) = evidence.get(&current) else {
+            root_reason = None;
+            break;
+        };
+        let Some(reason) = &item.reason else {
+            root_reason = None;
+            break;
+        };
+        let kind = reason["kind"].as_str().unwrap_or_default().to_owned();
+        match kind.as_str() {
+            // The root cause: the first changed input, with both digests.
+            "input_changed" => {
+                root_reason = Some(kind);
+                first_change = Some(serde_json::json!({
+                    "token": reason["token"],
+                    "old_digest": reason["old_digest"],
+                    "new_digest": reason["new_digest"],
+                }));
+                break;
+            }
+            // The cutoff boundary: this action's own inputs are
+            // unchanged — it re-ran because the producer's output moved.
+            // Follow the edge to the producer's own reason.
+            "dep_output_changed" => {
+                let dep = reason["dep"].as_str().unwrap_or_default().to_owned();
+                if dep.is_empty() || !visited.insert(dep.clone()) {
+                    // A damaged evidence fold (a boundary edge with no
+                    // producer, or a cycle): stop at what is known, never
+                    // fabricate the rest.
+                    root_reason = Some(kind);
+                    break;
+                }
+                path.push(dep.clone());
+                current = dep;
+            }
+            // A terminal reason that names no input (first build, forced,
+            // cache miss, argv/toolchain change): the honest root.
+            _ => {
+                root_reason = Some(kind);
+                break;
+            }
+        }
+    }
+    let explanation = match (&first_change, root_reason.as_deref()) {
+        (Some(change), _) => {
+            let producers: Vec<&str> = path.iter().map(String::as_str).collect();
+            format!(
+                "{} re-ran through the cutoff boundaries {}; the root cause is its input {} changed ({} -> {})",
+                path[0],
+                producers.join(" -> "),
+                change["token"].as_str().unwrap_or_default(),
+                change["old_digest"].as_str().unwrap_or_default(),
+                change["new_digest"].as_str().unwrap_or_default(),
+            )
+        }
+        (None, Some(kind)) => format!(
+            "{}'s latest recorded reason is {kind}; it names no changed input",
+            path[0]
+        ),
+        (None, None) => {
+            format!("{} has no recorded rebuild reason", path[0])
+        }
+    };
+    serde_json::json!({
+        "start": start,
+        "boundary_path": path,
+        "root_reason": root_reason,
+        "first_changed_input": first_change,
+        "explanation": explanation,
+    })
+}
+
+/// `hobereau why <target|file|action>` (HM-31 A2) and its HM-109
+/// extensions: the reason chain from the per-repo state and the journals.
+/// The forward form's JSON carries `{command, query, actions: [...],
+/// chain}` with one node per chain action — id, domain, key, recorded
+/// output digest, dependency ids, the cached verdict and the rebuild
+/// reason (`input_changed` names the changed input token and BOTH
+/// digests) — plus the transitive `chain` (A1): the causal walk from the
+/// queried action through the cutoff boundaries to the first changed
+/// input. The `--not` form inverts the question (HM-109 scope "why-not"):
+/// each matched action's latest verdict — `cached` with the serving tier,
+/// or `ran` with its recorded reason; an unmatched query answers
+/// `matched: false` honestly, never a fabricated reason. The CLI maps an
+/// unmatched forward query to `HBR-0907` (exit 1).
 ///
 /// # Errors
 ///
-/// [`CliError::WhyUnmatched`] when nothing matches the query;
+/// [`CliError::WhyUnmatched`] when the forward form matches nothing;
 /// [`CliError::Failure`] rides the state-store diagnostics.
-pub fn why(pipeline: &Pipeline, query: &str) -> CliResult<serde_json::Value> {
+pub fn why(pipeline: &Pipeline, query: &str, not: bool) -> CliResult<serde_json::Value> {
     let state = StateStore::open(&pipeline.root.join(".hobereau").join("state"))
         .map_err(|error| CliError::Failure(error.diagnostic()))?;
     let loaded = state.load();
     let evidence = read_evidence(&pipeline.cache_dir);
     let matched = matching_actions(query, &loaded.records, &evidence);
+    if not {
+        return Ok(why_not(query, &matched, &evidence));
+    }
     if matched.is_empty() {
         return Err(CliError::WhyUnmatched {
             query: query.to_owned(),
@@ -239,5 +348,47 @@ pub fn why(pipeline: &Pipeline, query: &str) -> CliResult<serde_json::Value> {
         "command": "why",
         "query": query,
         "actions": actions,
+        "chain": causal_chain(&matched[0], &evidence),
     }))
+}
+
+/// The `why --not` answer (HM-109 scope "why-not"): why did this NOT
+/// rebuild. Each matched action's LATEST verdict, from the same evidence
+/// fold the forward form reads — `cached` (the latest build served it
+/// from the named tier under the matched key) or `ran` (it executed; the
+/// recorded reason rides the answer). An unmatched query is the honest
+/// why-not answer: no recorded build ever ran anything matching it.
+fn why_not(
+    query: &str,
+    matched: &[String],
+    evidence: &BTreeMap<String, ActionEvidence>,
+) -> serde_json::Value {
+    let actions: Vec<serde_json::Value> = matched
+        .iter()
+        .map(|id| {
+            let item = evidence.get(id);
+            let cached = item.is_some_and(|item| item.cached);
+            serde_json::json!({
+                "action": id,
+                "verdict": if cached { "cached" } else { "ran" },
+                "tier": item.and_then(|item| item.tier.clone()),
+                "key": item.and_then(|item| item.key.clone()),
+                "reason": item.and_then(|item| item.reason.clone()),
+            })
+        })
+        .collect();
+    let explanation = if matched.is_empty() {
+        "no recorded build evidence matches the query: nothing ran because nothing matched"
+            .to_owned()
+    } else {
+        "the latest recorded verdict per matched action; a cached verdict means nothing the key covers changed".to_owned()
+    };
+    serde_json::json!({
+        "command": "why",
+        "not": true,
+        "query": query,
+        "matched": !matched.is_empty(),
+        "actions": actions,
+        "explanation": explanation,
+    })
 }
