@@ -11,7 +11,7 @@ use std::io::Write as IoWrite;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use hbr_exec::{RealDriver, RecordingDriver, ToolDriver};
 use hbr_link::BackendConfig;
 
@@ -69,12 +69,14 @@ impl ProgressArg {
     }
 }
 
-/// The `hobereau` command line (A.11).
+/// The `hobereau` command line (A.11). With no subcommand at all the
+/// no-args status screen answers instead of a bare usage error (HM-116).
 #[derive(Parser)]
 #[command(
     name = "hobereau",
     version,
-    about = "The Rust-native build orchestrator for Apple platforms"
+    about = "The Rust-native build orchestrator for Apple platforms",
+    arg_required_else_help = true
 )]
 pub struct Cli {
     /// The subcommand to run.
@@ -134,6 +136,12 @@ enum Command {
         /// censuses the repo's resources against the limits registry.
         #[arg(long, value_enum)]
         host: Option<Host>,
+        /// HM-116: apply the safe fixes after the report — the cache
+        /// directory repair and the stale daemon socket cleanup — and
+        /// report every check as `fix_applied` or `no_safe_fix`.
+        /// Hardware and toolchain checks are never touched.
+        #[arg(long)]
+        fix: bool,
     },
     /// Emit the deterministic plan dump (compile, link, bundle).
     Plan,
@@ -434,6 +442,81 @@ enum Command {
         #[command(subcommand)]
         command: DocCommand,
     },
+    /// The HM-116 completion surfaces: `complete <shell>` prints the
+    /// static script for one of the five shells (generated over this
+    /// exact command tree) and `complete-words -- <words>` answers the
+    /// dynamic value completion — targets, schemes and destinations from
+    /// the real project lowering. Both dispatch before the pipeline
+    /// stage; completion never errors.
+    Complete {
+        /// The shell whose script to print.
+        #[arg(value_enum)]
+        shell: clap_complete::shells::Shell,
+    },
+    /// The dynamic completion entry point the shells call back into: the
+    /// words so far (the last one is the partial being completed), the
+    /// candidates one per line on stdout.
+    CompleteWords {
+        /// The command words so far, captured verbatim after `--`.
+        #[arg(
+            trailing_var_arg = true,
+            allow_hyphen_values = true,
+            value_name = "WORDS"
+        )]
+        words: Vec<String>,
+    },
+    /// The layered-configuration surface (HM-116): `config get`,
+    /// `config set` (validate, then write the user layer atomically),
+    /// `config edit` (spawn `$EDITOR` over the user config) and
+    /// `config list`. Dispatches before the pipeline stage.
+    Config {
+        /// The config operation.
+        #[command(subcommand)]
+        command: ConfigCommand,
+    },
+    /// Print the `hobereau-env-v1` environment report (HM-116): versions,
+    /// resolved paths, daemon socket, effective config values and the
+    /// network policy. Zero subprocesses, zero network.
+    Env,
+    /// The explicit upgrade surface (HM-116): check the latest release
+    /// (the one networked command) and, under `--apply`, download the
+    /// host archive through the sanctioned seam and replace the running
+    /// binary atomically. Nothing downloads without `--apply`.
+    Upgrade {
+        /// Download the release archive for this host and replace the
+        /// running binary atomically (the check alone never downloads).
+        #[arg(long)]
+        apply: bool,
+    },
+}
+
+/// The HM-116 config operations over the layered configuration: the
+/// writes ride the user layer only (`~/.config/hobereau/config.toml`);
+/// the manifest and the `HBR_*` env keep their precedence.
+#[derive(Subcommand)]
+enum ConfigCommand {
+    /// Print the effective value of one writable key and the layer that
+    /// won (`config get build.jobs`).
+    Get {
+        /// The dotted config key.
+        #[arg(value_name = "KEY")]
+        key: String,
+    },
+    /// Validate the value against the key's schema by resolving the stack
+    /// with it, then write the user layer through the atomic seam.
+    Set {
+        /// The dotted config key.
+        #[arg(value_name = "KEY")]
+        key: String,
+        /// The value text (rendered by the key's schema).
+        #[arg(value_name = "VALUE")]
+        value: String,
+    },
+    /// Spawn `$EDITOR` (or `VISUAL`) over the user config file through
+    /// the sanctioned process seam; a missing editor refuses typed.
+    Edit,
+    /// Print every writable key with its effective value and origin.
+    List,
 }
 
 /// The HM-114 documentation operations: build runs the actions to the
@@ -633,6 +716,15 @@ pub enum CiCommand {
     },
 }
 
+/// The A.11 command tree exactly as clap builds it (HM-116): the
+/// completions and man pages generate over this definition, so they
+/// follow the surface automatically and can never drift from what the
+/// parser accepts.
+#[must_use]
+pub fn command_tree() -> clap::Command {
+    Cli::command()
+}
+
 /// Runs one argv slice against the A.11 surface and returns the exit code
 /// (`0` ok, `1` failure, `2` usage). `driver` overrides the §5.4 seam for
 /// tests; `env` overrides the process env the same way. Human output goes
@@ -676,9 +768,16 @@ pub fn run_argv_with_output(
         return hbr_daemon::serve_from_env(&serve_env)
             .map_err(|error| CliError::Failure(error.diagnostic()));
     }
+    // HM-116: `help [topic]` renders the long-form topic pages (and a
+    // subcommand name renders that subcommand's own help) before clap
+    // parses — the topics live outside the command tree on purpose, so
+    // they can document the surface without being commands.
+    if argv.get(1).is_some_and(|word| *word == "help") {
+        return Ok(help_dispatch(argv, out, err));
+    }
     let cli = match Cli::try_parse_from(argv) {
         Ok(cli) => cli,
-        Err(clap_error) => return Ok(render_clap_error(argv, &clap_error, out, err)),
+        Err(clap_error) => return Ok(render_clap_error(argv, &clap_error, &serve_env, out, err)),
     };
     // The --linker flag is usage-level (exit 2) before the config stage
     // resolves: the value must be one of auto | peregrine | ld64. The
@@ -705,6 +804,15 @@ pub fn run_argv_with_output(
         };
         let _ = writeln!(err, "{}", error.diagnostic().message());
         return Ok(error.exit_code());
+    }
+    // HM-116: explain reads only the diagnostic registry — no project, no
+    // pipeline. Dispatching it here means `hobereau explain HBR-0401`
+    // answers even when the manifest is exactly what is broken, and the
+    // iterate-the-registry pin runs 500+ lookups without a project load
+    // each.
+    if let Command::Explain { code } = &cli.command {
+        let value = explain::explain(code);
+        return Ok(finish_result(&cli, value, &serve_env, out, err));
     }
     // HM-54: the onboarding commands dispatch BEFORE the pipeline stage —
     // they serve directories that carry no manifest yet (init creates one;
@@ -733,7 +841,17 @@ pub fn run_argv_with_output(
         Command::Doctor {
             settings_coverage,
             host,
-        } => pipeline::doctor_with_host(&pipeline, *settings_coverage, *host == Some(Host::Linux)),
+            fix,
+        } => pipeline::doctor_with_host(
+            &pipeline,
+            *settings_coverage,
+            *host == Some(Host::Linux),
+            match (*fix, cli.flags.dry_run) {
+                (false, _) => pipeline::DoctorFix::Report,
+                (true, false) => pipeline::DoctorFix::Apply,
+                (true, true) => pipeline::DoctorFix::DryRun,
+            },
+        ),
         Command::Plan => pipeline::plan(&pipeline),
         Command::Build { .. } if cli.flags.dry_run => pipeline::plan(&pipeline),
         Command::Build {
@@ -800,7 +918,22 @@ pub fn run_argv_with_output(
         Command::Graph { format } => graph::graph(&pipeline, *format),
         Command::Diff { a, b } => diff::diff(&pipeline, a, b),
         Command::DiffBuilds { a, b } => build_diff::diff_builds(&pipeline, a, b),
+        // HM-116: explain dispatches before the pipeline stage (it reads
+        // only the registry) — this arm stays for the match's
+        // exhaustiveness only and is unreachable.
         Command::Explain { code } => explain::explain(code),
+        // HM-116: the polish surfaces dispatch before the pipeline stage
+        // too (the pre-pipeline dispatch above owns them); these arms
+        // keep the match exhaustive and are unreachable.
+        Command::Complete { .. }
+        | Command::CompleteWords { .. }
+        | Command::Config { .. }
+        | Command::Env
+        | Command::Upgrade { .. } => Err(CliError::Usage {
+            detail: "the completions, config, env and upgrade surfaces dispatch before the \
+                     pipeline stage"
+                .to_owned(),
+        }),
         Command::Resolve { update, offline } => project::resolve(&pipeline, update, *offline),
         Command::List { selection } => query::list(&pipeline, &selection.clone().into_selection()),
         Command::Test { selection, list } => {
@@ -906,6 +1039,11 @@ fn command_label(command: &Command) -> &'static str {
         Command::Xcodebuild { .. } => "xcodebuild",
         Command::Plugin { .. } => "plugin",
         Command::Doc { .. } => "doc",
+        Command::Complete { .. } => "complete",
+        Command::CompleteWords { .. } => "complete-words",
+        Command::Config { .. } => "config",
+        Command::Env => "env",
+        Command::Upgrade { .. } => "upgrade",
     }
 }
 
@@ -1064,12 +1202,77 @@ fn drain_outputs(
 fn render_clap_error(
     argv: &[&str],
     clap_error: &clap::error::Error,
+    env: &BTreeMap<String, String>,
     out: &mut dyn IoWrite,
     err: &mut dyn IoWrite,
 ) -> i32 {
     if clap_error.kind() == clap::error::ErrorKind::DisplayVersion && argv.contains(&"--json") {
         let _ = writeln!(out, "{}", version::version_report());
         return 0;
+    }
+    // HM-116: no subcommand at all answers the status screen (exit 0) —
+    // the first-run delight replaces the bare usage error. `--json` on
+    // the same line rides the one-final-JSON contract like every other
+    // command.
+    if matches!(
+        clap_error.kind(),
+        clap::error::ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+            | clap::error::ErrorKind::MissingSubcommand
+    ) {
+        let root = repo_arg_from(argv);
+        let report = crate::status::status_report(&root, env);
+        if argv.contains(&"--json") {
+            let _ = writeln!(out, "{}", crate::status::status_json(&report));
+        } else {
+            let _ = writeln!(err, "{}", crate::status::status_screen(&report));
+        }
+        return 0;
+    }
+    // HM-116 A2: a mistyped subcommand or flag suggests the closest valid
+    // one — the candidates come from the real command tree through the
+    // suggest module, the exit stays the usage code 2.
+    if clap_error.kind() == clap::error::ErrorKind::InvalidSubcommand {
+        let typed = clap_error
+            .get(clap::error::ContextKind::InvalidSubcommand)
+            .and_then(|value| match value {
+                clap::error::ContextValue::String(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let names = crate::suggest::subcommand_names();
+        let candidates: Vec<&str> = names.iter().map(String::as_str).collect();
+        if let Some(candidate) = crate::suggest::closest(typed, &candidates) {
+            let _ = writeln!(
+                err,
+                "error: unrecognized subcommand `{typed}`\n\n  did you mean `{candidate}`?\n\nFor \
+                 more information, try `--help`."
+            );
+            return 2;
+        }
+    }
+    if clap_error.kind() == clap::error::ErrorKind::UnknownArgument {
+        let typed = clap_error
+            .get(clap::error::ContextKind::InvalidArg)
+            .and_then(|value| match value {
+                clap::error::ContextValue::String(text) => Some(text.as_str()),
+                clap::error::ContextValue::Strings(items) => items.first().map(String::as_str),
+                _ => None,
+            })
+            .unwrap_or_default();
+        if typed.starts_with("--") {
+            let flags = crate::suggest::long_flags(Some(command_word_from(argv)));
+            let candidates: Vec<&str> = flags.iter().map(String::as_str).collect();
+            if let Some(candidate) =
+                crate::suggest::closest(typed.trim_start_matches('-'), &candidates)
+            {
+                let _ = writeln!(
+                    err,
+                    "error: unexpected argument `{typed}` found\n\n  did you mean \
+                     `--{candidate}`?\n\nFor more information, try `--help`."
+                );
+                return 2;
+            }
+        }
     }
     let rendered = clap_error.render().to_string();
     if clap_error.use_stderr() {
@@ -1078,6 +1281,76 @@ fn render_clap_error(
         let _ = writeln!(out, "{rendered}");
     }
     clap_error.exit_code()
+}
+
+/// The `--repo PATH` value in `argv` (the status screen reads it before
+/// clap parses; a missing flag means the current directory).
+fn repo_arg_from(argv: &[&str]) -> PathBuf {
+    for (index, word) in argv.iter().enumerate() {
+        if *word == "--repo"
+            && let Some(next) = argv.get(index + 1)
+        {
+            return PathBuf::from(next);
+        }
+        if let Some(value) = word.strip_prefix("--repo=") {
+            return PathBuf::from(value);
+        }
+    }
+    PathBuf::from(".")
+}
+
+/// The first non-flag word after the binary name — the subcommand whose
+/// flag set the did-you-mean hint walks.
+fn command_word_from<'a>(argv: &[&'a str]) -> &'a str {
+    argv.iter()
+        .skip(1)
+        .find(|word| !word.starts_with('-'))
+        .copied()
+        .unwrap_or("")
+}
+
+/// The `help [topic]` dispatch (HM-116): no topic renders the root help
+/// plus the topic index; a topic renders its page; a subcommand name
+/// renders that subcommand's own help from the real tree; an unknown
+/// topic refuses typed (`HBR-0923`) with the did-you-mean hint. The
+/// global flags (`--repo PATH` and friends) are skipped, so
+/// `hobereau help --repo X exit-codes` renders the topic.
+fn help_dispatch(argv: &[&str], out: &mut dyn IoWrite, err: &mut dyn IoWrite) -> i32 {
+    // The first non-flag word after `help`, skipping a global flag's
+    // value (`--repo PATH`): the topic the caller named.
+    let mut topic: Option<&str> = None;
+    let mut skip_value = false;
+    for word in argv.iter().skip(2) {
+        if skip_value {
+            skip_value = false;
+            continue;
+        }
+        if *word == "--repo" {
+            skip_value = true;
+            continue;
+        }
+        if word.starts_with('-') {
+            continue;
+        }
+        topic = Some(word);
+        break;
+    }
+    let Some(topic) = topic else {
+        let mut command = command_tree();
+        let _ = writeln!(out, "{}", command.render_help());
+        let _ = writeln!(out, "{}", crate::help_topics::index());
+        return 0;
+    };
+    match crate::help_topics::page(topic) {
+        Ok(text) => {
+            let _ = writeln!(out, "{text}");
+            0
+        }
+        Err(error) => {
+            let _ = writeln!(err, "{}", error.diagnostic().message());
+            error.exit_code()
+        }
+    }
 }
 
 /// HM-57 A4: runs `build --watch` — the build runs as a cancellable
@@ -1150,6 +1423,35 @@ fn pre_pipeline_dispatch(
     out: &mut dyn IoWrite,
     err: &mut dyn IoWrite,
 ) -> Option<i32> {
+    // HM-116: the polish surfaces dispatch before the pipeline stage —
+    // the completions, the config surface, the env report and the
+    // explicit upgrade answer without a project (and the completions
+    // must never fail a shell on a broken manifest).
+    if let Command::Complete { shell } = &cli.command {
+        return Some(complete_command_exit(cli, *shell, out, err));
+    }
+    if let Command::CompleteWords { words } = &cli.command {
+        let root = cli.repo.clone().unwrap_or_else(|| PathBuf::from("."));
+        return Some(complete_words_exit(
+            cli, &root, env, driver, words, out, err,
+        ));
+    }
+    if let Command::Config { command } = &cli.command {
+        let root = cli.repo.clone().unwrap_or_else(|| PathBuf::from("."));
+        return Some(config_command_exit(
+            cli, &root, env, driver, command, out, err,
+        ));
+    }
+    if let Command::Env = &cli.command {
+        let root = cli.repo.clone().unwrap_or_else(|| PathBuf::from("."));
+        return Some(env_command_exit(cli, &root, env, out, err));
+    }
+    if let Command::Upgrade { apply } = &cli.command {
+        let root = cli.repo.clone().unwrap_or_else(|| PathBuf::from("."));
+        return Some(upgrade_command_exit(
+            cli, &root, env, driver, *apply, out, err,
+        ));
+    }
     if let Command::Daemon { command } = &cli.command {
         return Some(daemon_command_exit(cli, command, env, out, err));
     }
@@ -1254,6 +1556,144 @@ fn pre_pipeline_dispatch(
         ));
     }
     None
+}
+
+/// The env map the pre-pipeline surfaces resolve under: the injected one
+/// when a test passed it, the process environment otherwise.
+fn dispatch_env(env: Option<&BTreeMap<String, String>>) -> BTreeMap<String, String> {
+    env.cloned().unwrap_or_else(|| std::env::vars().collect())
+}
+
+/// The driver the pre-pipeline surfaces run tool calls over: the
+/// injected test driver when present, the real process driver otherwise.
+fn dispatch_driver(driver: Option<&Arc<dyn ToolDriver>>) -> Arc<dyn ToolDriver> {
+    driver
+        .cloned()
+        .unwrap_or_else(|| Arc::new(RealDriver::new()))
+}
+
+/// The `complete` dispatch (HM-116): the script prints to stdout (the
+/// redirect IS the contract); `--json` carries the one-final-JSON report
+/// instead.
+fn complete_command_exit(
+    cli: &Cli,
+    shell: clap_complete::shells::Shell,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    let script = crate::completions::script(shell);
+    if cli.flags.json {
+        let value = serde_json::json!({
+            "command": "complete",
+            "shell": shell.to_string(),
+            "bytes": script.len(),
+        });
+        finish_value(cli, out, err, &value)
+    } else {
+        let _ = writeln!(out, "{script}");
+        0
+    }
+}
+
+/// The `complete-words` dispatch (HM-116): one candidate per line on
+/// stdout (the shell parses lines); `--json` carries the candidates as
+/// the one-final-JSON object. A project that cannot load yields an empty
+/// candidate list and exit 0 — completion never errors.
+fn complete_words_exit(
+    cli: &Cli,
+    root: &Path,
+    env: Option<&BTreeMap<String, String>>,
+    driver: Option<&Arc<dyn ToolDriver>>,
+    words: &[String],
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    let env = dispatch_env(env);
+    let driver = dispatch_driver(driver);
+    let candidates = crate::completions::dynamic_values(root, &env, &driver, words);
+    if cli.flags.json {
+        let value = serde_json::json!({
+            "command": "complete-words",
+            "candidates": candidates,
+        });
+        finish_value(cli, out, err, &value)
+    } else {
+        for candidate in candidates {
+            let _ = writeln!(out, "{candidate}");
+        }
+        0
+    }
+}
+
+/// The `config` dispatch (HM-116): get/set/edit/list over the layered
+/// configuration, the writes riding the user layer only.
+fn config_command_exit(
+    cli: &Cli,
+    root: &Path,
+    env: Option<&BTreeMap<String, String>>,
+    driver: Option<&Arc<dyn ToolDriver>>,
+    command: &ConfigCommand,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    let env = dispatch_env(env);
+    let driver = dispatch_driver(driver);
+    let result = match command {
+        ConfigCommand::Get { key } => crate::config_cmd::get_value(root, &env, key),
+        ConfigCommand::Set { key, value } => crate::config_cmd::set_value(root, &env, key, value),
+        ConfigCommand::Edit => crate::config_cmd::edit(root, &env, &driver),
+        ConfigCommand::List => crate::config_cmd::list_values(root, &env),
+    };
+    match result {
+        Ok(value) => finish_value(cli, out, err, &value),
+        Err(error) => {
+            let _ = writeln!(err, "{}", error.diagnostic().message());
+            error.exit_code()
+        }
+    }
+}
+
+/// The `env` dispatch (HM-116): the `hobereau-env-v1` report through the
+/// one-final-JSON contract (the human channel prints the same object —
+/// the report IS the document).
+fn env_command_exit(
+    cli: &Cli,
+    root: &Path,
+    env: Option<&BTreeMap<String, String>>,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    let env = dispatch_env(env);
+    match crate::env_cmd::env_report(root, &env) {
+        Ok(value) => finish_value(cli, out, err, &value),
+        Err(error) => {
+            let _ = writeln!(err, "{}", error.diagnostic().message());
+            error.exit_code()
+        }
+    }
+}
+
+/// The `upgrade` dispatch (HM-116): the explicit networked surface, the
+/// check (and the apply under the flag) through the sanctioned process
+/// seam.
+fn upgrade_command_exit(
+    cli: &Cli,
+    root: &Path,
+    env: Option<&BTreeMap<String, String>>,
+    driver: Option<&Arc<dyn ToolDriver>>,
+    apply: bool,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    let env = dispatch_env(env);
+    let driver = dispatch_driver(driver);
+    match crate::upgrade::upgrade(root, &env, &driver, apply) {
+        Ok(value) => finish_value(cli, out, err, &value),
+        Err(error) => {
+            let _ = writeln!(err, "{}", error.diagnostic().message());
+            error.exit_code()
+        }
+    }
 }
 
 /// The `bsp` server's dispatch (HM-106): the session loop runs on the
