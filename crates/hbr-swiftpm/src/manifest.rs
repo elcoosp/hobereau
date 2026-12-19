@@ -950,6 +950,10 @@ impl ArgParser {
     }
 }
 
+/// The maximum manifest size the declarative subset parses (HM-118 A2):
+/// a larger `Package.swift` takes the dump-package fallback path.
+const MAX_MANIFEST_BYTES: usize = 4 * 1024 * 1024;
+
 /// Parses a declarative `Package.swift` (the subset documented in the
 /// module header). Pure text in, manifest or unsupported-reason out.
 ///
@@ -959,6 +963,20 @@ impl ArgParser {
 /// when the manifest uses anything outside the subset; callers fall back
 /// to `dump-package` through the `ToolDriver` seam.
 pub fn parse_manifest(text: &str) -> Result<PackageManifest, UnsupportedReason> {
+    // HM-118 A2: the manifest is untrusted project input; a file over the
+    // parse limit is outside the declarative subset by size and takes the
+    // documented dump-package fallback path (the typed reason carries the
+    // limit, HM-21 A3 style).
+    if text.len() > MAX_MANIFEST_BYTES {
+        return Err(UnsupportedReason::new(
+            "the manifest size",
+            format!(
+                "the manifest is {} bytes over the {MAX_MANIFEST_BYTES}-byte parse limit",
+                text.len() - MAX_MANIFEST_BYTES
+            ),
+            Span::new(MANIFEST_FILE, 1, 1, 1, 1),
+        ));
+    }
     let (tools_version, tokens, index) = tokenize(text)?;
     let mut parser = ArgParser::new(tokens, &index);
 
