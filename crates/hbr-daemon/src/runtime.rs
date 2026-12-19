@@ -149,6 +149,39 @@ pub fn clean_exit_files(runtime: &RuntimeDir) -> Result<(bool, bool), DaemonErro
     Ok((removed_socket, removed_lock))
 }
 
+/// The stale runtime files under `base`: the socket and lock files
+/// present while no daemon holds the instance lock (HM-116's
+/// `doctor --fix` cleanup probe). The probe opens the EXISTING lock file
+/// only — a missing lock file never gets created — and tries the same
+/// non-blocking exclusive flock the daemon holds. A live daemon keeps
+/// the flock, so the answer is an empty list; an absent or unheld lock
+/// names the files a cleanup may remove.
+#[must_use]
+pub fn stale_files(base: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(base) else {
+        return Vec::new();
+    };
+    let runtime = RuntimeDir {
+        dir: base.to_path_buf(),
+        socket_path: base.join("daemon.sock"),
+        lock_path: base.join("lock"),
+    };
+    // A held lock means a live daemon: nothing under the dir is stale.
+    let probe = OpenOptions::new().write(true).open(&runtime.lock_path);
+    if let Ok(file) = probe
+        && flock(file.as_fd(), FlockOperation::NonBlockingLockExclusive).is_err()
+    {
+        return Vec::new();
+    }
+    // The probe released with the fd's drop; a lock file that did not
+    // exist answers "no daemon" the same way.
+    entries
+        .filter_map(std::result::Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path == &runtime.socket_path || path == &runtime.lock_path)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
