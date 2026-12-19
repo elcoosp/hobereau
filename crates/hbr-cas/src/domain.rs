@@ -9,7 +9,8 @@ use crate::error::CasError;
 /// closed list of HM-09's scope line): `scan | module | swiftc | clang |
 /// link | bundle | resource | sign | archive | dsym | script | plugin`.
 /// HM-114 appends `doc` (`DocC` documentation products) per the
-/// append-at-the-end contract change this type's docs sanction.
+/// append-at-the-end contract change this type's docs sanction. HM-115
+/// appends `lint` (lint and format products) the same way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Domain {
     /// Explicit-module scan-dependency graphs
@@ -40,14 +41,17 @@ pub enum Domain {
     /// Documentation products (symbol graphs, `docc convert` outputs;
     /// HM-114).
     Doc,
+    /// Lint and format products (per-file lint reports and fmt
+    /// outcomes, keyed by tool, config and file digests; HM-115).
+    Lint,
 }
 
 impl Domain {
-    /// Every domain, in HM-09 scope order (HM-114 appends `doc` at the
-    /// end). The set is closed; new domains are a contract change that
-    /// appends to the end.
+    /// Every domain, in HM-09 scope order (HM-114 appends `doc` and
+    /// HM-115 appends `lint` at the end). The set is closed; new domains
+    /// are a contract change that appends to the end.
     #[must_use]
-    pub const fn all() -> [Domain; 13] {
+    pub const fn all() -> [Domain; 14] {
         [
             Domain::Scan,
             Domain::Module,
@@ -62,6 +66,7 @@ impl Domain {
             Domain::Script,
             Domain::Plugin,
             Domain::Doc,
+            Domain::Lint,
         ]
     }
 
@@ -82,6 +87,7 @@ impl Domain {
             Domain::Script => "script",
             Domain::Plugin => "plugin",
             Domain::Doc => "doc",
+            Domain::Lint => "lint",
         }
     }
 }
@@ -95,7 +101,7 @@ impl fmt::Display for Domain {
 impl FromStr for Domain {
     type Err = CasError;
 
-    /// Parses one of the twelve canonical lowercase domain names.
+    /// Parses one of the canonical lowercase domain names.
     ///
     /// # Errors
     ///
@@ -109,7 +115,7 @@ impl FromStr for Domain {
         }
         Err(CasError::InvalidKey {
             detail: format!(
-                "unknown domain {s:?}; expected one of scan|module|swiftc|clang|link|bundle|resource|sign|archive|dsym|script|plugin|doc"
+                "unknown domain {s:?}; expected one of scan|module|swiftc|clang|link|bundle|resource|sign|archive|dsym|script|plugin|doc|lint"
             ),
         })
     }
@@ -140,9 +146,9 @@ mod tests {
             names,
             vec![
                 "scan", "module", "swiftc", "clang", "link", "bundle", "resource", "sign",
-                "archive", "dsym", "script", "plugin", "doc",
+                "archive", "dsym", "script", "plugin", "doc", "lint",
             ],
-            "A.6 / HM-09 scope lists these domains in this order (HM-114 appends doc)"
+            "A.6 / HM-09 scope lists these domains in this order (HM-114 appends doc, HM-115 appends lint)"
         );
     }
 
