@@ -1,0 +1,186 @@
+# HM-118 fuzz-program manifest: the machine-readable inventory binding every
+# untrusted-input parser to its cargo-fuzz target (A1), its ParseLimits test
+# (A2) and its minimized seed corpus (A4).
+#
+# - `targets`: one entry per cargo-fuzz target in `fuzz/fuzz_targets/`. The
+#   `entries` symbols must appear verbatim in the target file (`cargo xtask
+#   fuzz-check` enforces it), the `limits_test` file must exist and quote the
+#   HM-118 A2 pin verbatim, and `corpora` must hold at least one seed of at
+#   most 4096 bytes.
+# - `allowlist`: workspace crates the detector can flag as parser crates that
+#   deliberately carry no fuzz target, each with a one-line reason. A new
+#   parser crate that appears in neither table fails the repository check.
+schema = "hbr-fuzz-manifest-v1"
+
+[[target]]
+name = "pbxproj"
+crates = ["hbr-pbxproj"]
+entries = ["hbr_pbxproj::parse"]
+limits_test = "crates/hbr-pbxproj/tests/hm118_limits.rs"
+corpora = "corpora/pbxproj"
+
+[[target]]
+name = "xcconfig"
+crates = ["hbr-xcconfig"]
+entries = ["hbr_xcconfig::parse_str"]
+limits_test = "crates/hbr-xcconfig/tests/hm118_limits.rs"
+corpora = "corpora/xcconfig"
+
+[[target]]
+name = "plists"
+crates = ["hbr-pbxproj", "hbr-bundle", "hbr-resources"]
+entries = ["hbr_pbxproj::parse_value", "hbr_bundle::parse_info_plist_xml", "hbr_resources::parse_binary_plist"]
+limits_test = "crates/hbr-bundle/tests/hm118_limits.rs"
+corpora = "corpora/plists"
+
+[[target]]
+name = "package_swift"
+crates = ["hbr-swiftpm"]
+entries = ["hbr_swiftpm::parse_manifest"]
+limits_test = "crates/hbr-swiftpm/tests/hm118_limits.rs"
+corpora = "corpora/package_swift"
+
+[[target]]
+name = "depfile"
+crates = ["hbr-graph"]
+entries = ["hbr_graph::DepfileParser"]
+limits_test = "crates/hbr-graph/tests/hm118_limits.rs"
+corpora = "corpora/depfile"
+
+[[target]]
+name = "cas_pack"
+crates = ["hbr-cas"]
+entries = ["hbr_cas::PackStore"]
+limits_test = "crates/hbr-cas/tests/hm118_limits.rs"
+corpora = "corpora/cas_pack"
+
+[[target]]
+name = "daemon_frames"
+crates = ["hbr-daemon"]
+entries = ["hbr_daemon::proto::read_frame"]
+limits_test = "crates/hbr-daemon/tests/hm118_limits.rs"
+corpora = "corpora/daemon_frames"
+
+[[target]]
+name = "export_options"
+crates = ["hbr-dist"]
+entries = ["hbr_dist::export_options::parse_export_options"]
+limits_test = "crates/hbr-dist/tests/hm118_limits.rs"
+corpora = "corpora/export_options"
+
+[[target]]
+name = "xcstrings"
+crates = ["hbr-resources"]
+entries = ["hbr_resources::compile_catalog"]
+limits_test = "crates/hbr-resources/tests/hm118_limits.rs"
+corpora = "corpora/xcstrings"
+
+[[target]]
+name = "jsonrpc_framing"
+crates = ["hbr-mcp", "hbr-bsp"]
+entries = ["hbr_mcp::rpc::read_message", "hbr_bsp::rpc::read_message"]
+limits_test = "crates/hbr-bsp/tests/hm118_limits.rs"
+corpora = "corpora/jsonrpc_framing"
+
+[[target]]
+name = "registry_loader"
+crates = ["hbr-diag"]
+entries = ["hbr_diag::Registry::load"]
+limits_test = "crates/hbr-diag/tests/hm118_limits.rs"
+corpora = "corpora/registry_loader"
+
+[[target]]
+name = "code_signature"
+crates = ["hbr-sign"]
+entries = ["hbr_sign::blob::SuperBlob::parse"]
+limits_test = "crates/hbr-sign/tests/hm118_limits.rs"
+corpora = "corpora/code_signature"
+
+[[target]]
+name = "reapi_digest"
+crates = ["hbr-remote"]
+entries = ["hbr_remote::digest::DigestFunction::parse_name"]
+limits_test = "crates/hbr-remote/tests/hm118_limits.rs"
+corpora = "corpora/reapi_digest"
+
+[[target]]
+name = "yamlish"
+crates = ["hbr-import"]
+entries = ["hbr_import::yamlish::parse"]
+limits_test = "crates/hbr-import/tests/hm118_limits.rs"
+corpora = "corpora/yamlish"
+
+# Crates the detector flags (public parse/decode/load entry points over
+# in-memory bytes) that deliberately carry no fuzz target. Every reason is a
+# plan-vs-code decision recorded here, reviewed in the PR drift section.
+[[target]]
+name = "link_formats"
+crates = ["hbr-link"]
+entries = ["hbr_link::read_archive", "hbr_link::read_fat", "hbr_link::decode_dependency_info"]
+limits_test = "crates/hbr-link/tests/hm118_limits.rs"
+corpora = "corpora/link_formats"
+
+[[allowlist]]
+crate = "hbr-cli"
+reason = "orchestration crate: parses only through the importer crates' public APIs (hbr-import, hbr-pbxproj, hbr-swiftpm), which carry their own targets"
+
+[[allowlist]]
+crate = "hbr-compile"
+reason = "parses the Swift/clang toolchain's own output streams (remarks, diagnostics, scan-dependencies); the machine-produced side is pinned by the HM-40 argv-oracle conformance fixtures, not fuzzed"
+
+[[allowlist]]
+crate = "hbr-device"
+reason = "parses devicectl/xctrace stdout JSON on hardware-gated T3 lanes (HM-101); the real tool run is macOS-CI-only and the recorded fixtures carry tool version stamps per C.7"
+
+[[allowlist]]
+crate = "hbr-casproxy"
+reason = "its only byte-level entry is decode_hex over a bounded hex string already refused by the typed HBR-2006 diagnostic; the proxy frames are the daemon protocol (covered by daemon_frames)"
+
+[[allowlist]]
+crate = "hbr-events"
+reason = "the journal is the tool's own append-only state file read back (journal::read_all); writer and reader are the same crate and the schema is versioned and append-only"
+
+[[allowlist]]
+crate = "hbr-exec"
+reason = "parse_llbuild_manifest consumes llbuild's own build manifests; the machine-produced side is pinned by the HM-40 argv-oracle recorded captures"
+
+[[allowlist]]
+crate = "hbr-fs"
+reason = "the stat cache is the tool's own state file (.hobereau) read back; writer and reader are the same crate with a versioned schema"
+
+[[allowlist]]
+crate = "hbr-model"
+reason = "user-authored local settings (hobereau config) are trusted operator input, not build inputs from untrusted sources; parsing rides the toml/serde crates' own recursion guards"
+
+[[allowlist]]
+crate = "hbr-xcodegen"
+reason = "generation is an output path; its only parse entry (project.yml via hbr-import's yamlish) is covered by the yamlish target"
+
+[[allowlist]]
+crate = "hbr-test"
+reason = "test-support crate whose readers consume fixtures produced by the same crate"
+
+[[allowlist]]
+crate = "hbr-tui"
+reason = "terminal UI state machine; no byte-format parser"
+
+[[allowlist]]
+crate = "hbr-toolchain"
+reason = "toolchain probing output is parsed by the same probe that produced it on hardware-gated lanes"
+
+[[allowlist]]
+crate = "hbr-trust"
+reason = "trust policy is the local operator's signed config, not untrusted build input"
+
+[[allowlist]]
+crate = "hbr-sdk"
+reason = "re-export facade crate; no parser of its own"
+
+[[allowlist]]
+crate = "hbr-bench"
+reason = "bench harness over the tool's own outputs"
+
+[[allowlist]]
+crate = "hbr-plugin"
+reason = "plugin host talks the daemon/MCP framing (covered by daemon_frames and jsonrpc_framing)"
+
