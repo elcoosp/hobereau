@@ -1,0 +1,12 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "greeting" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hello" } },
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Hallo" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}
