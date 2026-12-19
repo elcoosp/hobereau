@@ -25,6 +25,7 @@ pub mod cli;
 pub mod config;
 pub mod daemon;
 pub mod diff;
+pub mod doc;
 pub mod error;
 pub mod explain;
 pub mod generate;
