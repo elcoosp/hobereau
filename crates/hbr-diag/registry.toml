@@ -3440,6 +3440,77 @@ crate = "hbr-plugin"
 message = "declared input {path} of plugin {plugin} is unreadable: {detail}"
 remediation = "the declared input must exist when the action keys; check the action's inputs against the worktree"
 
+# HM-115 (hbr-plugin): lint and format as cached actions — the SwiftLint /
+# swift-format / clang-format / clang-tidy action machinery over the
+# driver seam: the fail-closed refusals at key time (source, config, tool
+# binary), the run and reporter-schema refusals, the parsed-finding
+# diagnostic the reporter output maps into, the atomic fmt-write refusal,
+# the baseline-ratchet document refusal and the changed-files consult
+# refusal. Same crate block, appended after HM-112's rows. Append-only:
+# nothing renumbered or reused.
+[[diag]]
+code = "HBR-2211"
+name = "plugin_lint_source_unreadable"
+crate = "hbr-plugin"
+message = "lint input {path} is unreadable: {detail}"
+remediation = "check the linted file exists under the worktree; the action keys on real content digests, so every linted path must read"
+
+[[diag]]
+code = "HBR-2212"
+name = "plugin_lint_config_unreadable"
+crate = "hbr-plugin"
+message = "lint config {path} is unreadable: {detail}"
+remediation = "check the lint config file exists under the worktree and reads; the config digest is a key input of every lint action"
+
+[[diag]]
+code = "HBR-2213"
+name = "plugin_lint_tool_unresolved"
+crate = "hbr-plugin"
+message = "lint tool binary is unreadable: {detail}"
+remediation = "resolve the lint tool to an existing binary before planning the action (toolchain probe or path lookup); the tool digest gates every spawn"
+
+[[diag]]
+code = "HBR-2214"
+name = "plugin_lint_tool_run_failed"
+crate = "hbr-plugin"
+message = "lint tool {tool} failed with exit {exit}: {detail}"
+remediation = "read the captured stderr of the run; run the tool outside the build to see its full output"
+
+[[diag]]
+code = "HBR-2215"
+name = "plugin_lint_report_invalid"
+crate = "hbr-plugin"
+message = "lint report from {tool} does not parse: {detail}"
+remediation = "check the reporter output against the tool's documented schema; an unknown severity or a malformed record refuses closed"
+
+[[diag]]
+code = "HBR-2216"
+name = "plugin_lint_finding"
+crate = "hbr-plugin"
+message = "lint finding from {tool}: {detail}"
+remediation = "fix the source location the finding labels; the message is parsed from the tool's reporter output with its span"
+
+[[diag]]
+code = "HBR-2217"
+name = "plugin_lint_fmt_write_failed"
+crate = "hbr-plugin"
+message = "fmt write for {path} failed: {detail}"
+remediation = "check the worktree file is writable and the formatter produced output; the corrected bytes land with the atomic write"
+
+[[diag]]
+code = "HBR-2218"
+name = "plugin_lint_baseline_unreadable"
+crate = "hbr-plugin"
+message = "lint baseline is unreadable: {detail}"
+remediation = "check the baseline document is warnings-baseline-v1 ndjson; refresh it from a green run with the render helper"
+
+[[diag]]
+code = "HBR-2219"
+name = "plugin_lint_changed_files_refused"
+crate = "hbr-plugin"
+message = "the changed-files consult refused: {detail}"
+remediation = "check the base ref exists in the worktree's git history; the consult runs git diff --name-only through the driver seam"
+
 # Note (HM-104): the milestone allocates hbr-tui the "HBR-23xx" block for
 # the terminal-dashboard diagnostics (the journal-feed refusals, the
 # terminal-session failure, the daemon attach refusal, the replay-speed
