@@ -8,6 +8,8 @@ use crate::error::CasError;
 /// The `hbr:v1:<domain>:<blake3-hex>` domain separator set (A.6; the
 /// closed list of HM-09's scope line): `scan | module | swiftc | clang |
 /// link | bundle | resource | sign | archive | dsym | script | plugin`.
+/// HM-114 appends `doc` (`DocC` documentation products) per the
+/// append-at-the-end contract change this type's docs sanction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Domain {
     /// Explicit-module scan-dependency graphs
@@ -35,13 +37,17 @@ pub enum Domain {
     Script,
     /// Plugin products (build-tool and command plugins).
     Plugin,
+    /// Documentation products (symbol graphs, `docc convert` outputs;
+    /// HM-114).
+    Doc,
 }
 
 impl Domain {
-    /// Every domain, in HM-09 scope order. The set is closed; new domains
-    /// are a contract change that appends to the end.
+    /// Every domain, in HM-09 scope order (HM-114 appends `doc` at the
+    /// end). The set is closed; new domains are a contract change that
+    /// appends to the end.
     #[must_use]
-    pub const fn all() -> [Domain; 12] {
+    pub const fn all() -> [Domain; 13] {
         [
             Domain::Scan,
             Domain::Module,
@@ -55,6 +61,7 @@ impl Domain {
             Domain::Dsym,
             Domain::Script,
             Domain::Plugin,
+            Domain::Doc,
         ]
     }
 
@@ -74,6 +81,7 @@ impl Domain {
             Domain::Dsym => "dsym",
             Domain::Script => "script",
             Domain::Plugin => "plugin",
+            Domain::Doc => "doc",
         }
     }
 }
@@ -101,7 +109,7 @@ impl FromStr for Domain {
         }
         Err(CasError::InvalidKey {
             detail: format!(
-                "unknown domain {s:?}; expected one of scan|module|swiftc|clang|link|bundle|resource|sign|archive|dsym|script|plugin"
+                "unknown domain {s:?}; expected one of scan|module|swiftc|clang|link|bundle|resource|sign|archive|dsym|script|plugin|doc"
             ),
         })
     }
@@ -132,9 +140,9 @@ mod tests {
             names,
             vec![
                 "scan", "module", "swiftc", "clang", "link", "bundle", "resource", "sign",
-                "archive", "dsym", "script", "plugin",
+                "archive", "dsym", "script", "plugin", "doc",
             ],
-            "A.6 / HM-09 scope lists exactly these domains in this order"
+            "A.6 / HM-09 scope lists these domains in this order (HM-114 appends doc)"
         );
     }
 
