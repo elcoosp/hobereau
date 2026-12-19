@@ -1,5 +1,9 @@
 [workspace]
 resolver = "3"
+# The HM-118 fuzz program is its own cargo-fuzz workspace (nightly +
+# libFuzzer only); it is excluded so stable `cargo` commands never try to
+# build it.
+exclude = ["fuzz"]
 members = [
   "crates/hbr-diag",
   "crates/hbr-fs",
