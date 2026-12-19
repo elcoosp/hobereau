@@ -241,11 +241,35 @@ const PLIST_INPUT_NAME: &str = "<info-plist-file>";
 struct PlistParser<'a> {
     text: &'a str,
     pos: usize,
+    depth: u32,
 }
+
+/// The maximum nesting depth the reader descends (HM-118 A2): a deeper
+/// document refuses with the typed [`BundleError::PlistFileInvalid`]
+/// instead of risking the stack (the recursion in
+/// `value` -> `array`/`dict` is bounded by this cap).
+const MAX_XML_PLIST_DEPTH: u32 = 512;
 
 impl<'a> PlistParser<'a> {
     fn new(text: &'a str) -> Self {
-        PlistParser { text, pos: 0 }
+        PlistParser {
+            text,
+            pos: 0,
+            depth: 0,
+        }
+    }
+
+    /// Enters one container level; refuses when the nesting crosses the
+    /// parse limit (HM-118 A2).
+    fn enter(&mut self) -> BundleResult<()> {
+        self.depth += 1;
+        if self.depth > MAX_XML_PLIST_DEPTH {
+            return Err(Self::invalid(format!(
+                "the plist nests deeper than the {MAX_XML_PLIST_DEPTH}-level parse limit at byte {}",
+                self.pos
+            )));
+        }
+        Ok(())
     }
 
     fn invalid(detail: String) -> BundleError {
@@ -398,6 +422,13 @@ impl<'a> PlistParser<'a> {
     /// [`PlistEntry::IntegerArray`]; a mixed array is refused (typed,
     /// never a silent coercion).
     fn array(&mut self) -> BundleResult<PlistEntry> {
+        self.enter()?;
+        let out = self.array_inner();
+        self.depth -= 1;
+        out
+    }
+
+    fn array_inner(&mut self) -> BundleResult<PlistEntry> {
         self.expect("<array", "<array>")?;
         self.skip_whitespace();
         if self.text[self.pos..].starts_with("/>") {
@@ -463,6 +494,13 @@ impl<'a> PlistParser<'a> {
     /// [`PlistEntry::Dictionary`] (HM-67): the same `<key>`/value pairing
     /// the top-level dict uses, values restricted to the same subset.
     fn dict(&mut self) -> BundleResult<PlistEntry> {
+        self.enter()?;
+        let out = self.dict_inner();
+        self.depth -= 1;
+        out
+    }
+
+    fn dict_inner(&mut self) -> BundleResult<PlistEntry> {
         self.expect("<dict", "<dict>")?;
         self.skip_whitespace();
         if self.text[self.pos..].starts_with("/>") {
