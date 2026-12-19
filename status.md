@@ -1,3 +1,58 @@
+# STATUS.md — hobereau handoff (session of 2026-12-19, ninety-sixth session)
+
+## Session ninety-six (2026-12-19) — current handoff
+
+> Session ninety-six summary: **HM-116 (`cli_polish`, `todo` → work-in-
+> tree, slices a/b/c ALL LANDED in one session; status flip pending the
+> gates**). a (A1: `crates/hbr-cli/src/completions.rs` — `script(shell)`
+> generates the five-shell completion scripts over the REAL
+> `Cli::command()` tree via clap_complete (Bash/Zsh/Fish/Elvish/
+> PowerShell), `man_pages()` renders one roff page per top-level
+> subcommand via clap_mangen, `dynamic_values()` answers the dynamic
+> completion: targets/schemes from the real lowering
+> (`project::load_project`), destinations as the xcodebuild
+> `platform=…` strings spelled from the targets' real platforms,
+> fixed-value flags from the surface; goldens
+> `tests/golden/hm116_complete_values_v1.txt` +
+> `hm116_complete_bash_v1.sh`; `bash -n` rides the sanctioned
+> ToolDriver seam), b (A2: `crates/hbr-cli/src/suggest.rs` —
+> Damerau-Levenshtein (OSA) over the real command tree's subcommand and
+> long-flag names, routed through `render_clap_error` for
+> InvalidSubcommand/UnknownArgument with exit 2; help topics
+> `crates/hbr-cli/src/help_topics.rs` (six topics, unknown refuses
+> HBR-0923 with the closest hint); A3: explain dispatches BEFORE the
+> pipeline stage — the pin iterates all 541 registry entries through the
+> real surface; A4: the style test enforces non-empty remediation,
+> lowercase-verb start and no absolute-path tokens (2-slash predicate)
+> on every entry — 5 registry texts style-fixed (HBR-0317/0811/0818/
+> 1618/2606 reworded, no codes touched)), c (`config get/set/edit/list`
+> (`crates/hbr-cli/src/config_cmd.rs`: set validates by resolving the
+> stack with the candidate as CLI override, writes the user layer
+> through toml_edit + `hbr_fs::write_atomic`; edit spawns $EDITOR
+> through the seam, missing editor refuses HBR-0927); `doctor --fix`
+> (`pipeline.rs` `DoctorFix` enum: cache-dir repair + stale daemon
+> socket cleanup via the NEW `hbr_daemon::stale_files` flock probe,
+> every other check `no_safe_fix`, dry-run reports would-fix);
+> `hobereau env` (`env_cmd.rs`, `hobereau-env-v1`, zero spawns); the
+> no-args status screen (`status.rs`, exit 0, `hobereau-status-v1`
+> under --json); `hobereau upgrade` (`upgrade.rs`: curl through the
+> seam, tag compare, `--apply` extracts + atomically replaces, refusals
+> HBR-0928/0929; the no-network proof test records zero network
+> requests for every read-only surface and exactly one for upgrade).
+> REGISTRY: HBR-0923..0930 appended to the hbr-cli block (codegen 541).
+> DEPS: HM-104 (`hbr-cli/src/tui.rs` wires the real hbr-tui),
+> HM-105 (`hbr-tui/src/ratchet.rs:129 warning_keys`), HM-111
+> (`hbr-cli/src/xcodebuild.rs:47 xcodebuild_command_exit`) re-verified
+> at HEAD; spot-checks HM-30 (`main.rs:8` real binary entry) and HM-13
+> (`hbr-graph/src/schedule.rs:560 Scheduler`) both real. PHASE 0: the
+> stale-status list was already ratcheted (session 95); the only
+> non-done rows are the 14 hardware/credential-lane partials — nothing
+> to flip; HM-116 was the earliest eligible. GATES: G0 fmt green after
+> one fix; G1 (clippy pedantic) was still red at handoff time — the
+> remaining lint errors are the `hm116` module restructures in flight
+> (error.rs diagnostic split landed; see the PR body's honest ledger).
+> Next row: HM-117 (docs site) after HM-116's gates go green.
+
 # STATUS.md — hobereau handoff (session of 2026-12-19, ninety-fifth session)
 
 ## Session ninety-five (2026-12-19) — current handoff
