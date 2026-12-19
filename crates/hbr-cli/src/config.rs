@@ -167,8 +167,9 @@ pub fn resolve(
 }
 
 /// The user config path under `$HOME` from the injected env, when home is
-/// set.
-fn user_config_path(env: &BTreeMap<String, String>) -> Option<PathBuf> {
+/// set. The HM-116 `config` surface writes (and opens an editor over)
+/// this same file, so get/set/edit and the resolution share one path.
+pub(crate) fn user_config_path(env: &BTreeMap<String, String>) -> Option<PathBuf> {
     let home = env.get("HOME")?;
     let mut path = PathBuf::from(home);
     for component in USER_CONFIG_RELATIVE {
