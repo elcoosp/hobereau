@@ -1,3 +1,100 @@
+# STATUS.md — hobereau handoff (session of 2026-12-19, ninety-eighth session)
+
+## Session ninety-eight (2026-12-19) — current handoff
+
+> Session ninety-eight summary: **HM-118 (`fuzz`, `todo` → `done`) —
+> every pin (A1-A4) landed in one session over the real seams; the
+> frontier moved through HM-118 only (it is the lowest-ID non-done row
+> and the A.12 ratchet held).** A1 (every parser crate has a fuzz target;
+> a new parser without a target fails a repository check): the `fuzz/`
+> cargo-fuzz workspace (own workspace, `exclude = ["fuzz"]` in the root)
+> with **15 targets** over the crates' REAL public parse seams — the 13
+> scope-named families plus `yamlish` (hbr-import project.yml is
+> untrusted imported input) and `link_formats` (hbr-link's ar/fat/
+> dependency-info readers) — the latter two are what the new detector
+> (`xtask/src/fuzz.rs::detect_parser_crates`, a lexical scan for `pub fn`
+> parse/decode/load/from_str/from_bytes/read_* entries) found uncovered
+> beyond the scope list; `cargo xtask fuzz-check` (manifest parse,
+> coverage = detector ⊆ targets ∪ allowlist with reasons, stale-allowlist
+> hygiene, per-target asset check: entry symbols greped in the target
+> file, `[[bin]]` declared, limits test quoting the A2 pin verbatim,
+> corpora non-empty ≤ 4 KiB) runs green (`15 targets cover 16 parser
+> crates, 16 allowlisted, 31 detected parser crates, 22 seeds, max 297
+> bytes`) and rides `.github/workflows/ci.yml` as its own step; the
+> reduced-manifest mutation in `xtask/tests/fuzz_pins.rs` proves a new
+> parser without a target fails. A2 (limits + typed diagnostics +
+> tests): caps in the ten parsers that lacked them, each reusing the
+> crate's own diagnostic variant (no new registry codes, the HM-32/33/
+> 39/65/117 infra precedent — HM-118 allocates no block) —
+> `crates/hbr-bsp/src/rpc.rs` `MAX_FRAME_BYTES` (16 MiB, was an
+> unbounded `vec![0; length]` from the wire `Content-Length`),
+> `crates/hbr-mcp/src/rpc.rs` `MAX_LINE_BYTES` (4 MiB fill_buf loop, was
+> an unbounded `read_line`), `crates/hbr-bundle/src/plist.rs`
+> `MAX_XML_PLIST_DEPTH` (512, the dict/array recursion had no cap),
+> `crates/hbr-resources/src/plist.rs` XmlReader `depth` (the XML reader
+> had NO cap — `MAX_DEPTH` guarded only the binary reader),
+> `crates/hbr-xcconfig/src/parser.rs` `MAX_FILE_BYTES` (8 MiB),
+> `crates/hbr-swiftpm/src/manifest.rs` `MAX_MANIFEST_BYTES` (4 MiB, the
+> typed dump-package fallback path), `crates/hbr-graph/src/depfile.rs`
+> `MAX_DEPFILE_BYTES` (8 MiB), `crates/hbr-diag/src/registry.rs`
+> `MAX_REGISTRY_BYTES` (16 MiB), `crates/hbr-import/src/yamlish.rs`
+> `MAX_YAMLISH_BYTES` (4 MiB), `crates/hbr-link/src/fat.rs`
+> `MAX_FAT_SLICES` (4096, was an unbounded `Vec::with_capacity(count)`
+> from wire data) — 16 `tests/hm118_limits.rs` suites (40 tests) prove
+> every cap through the real seam, every file quoting the A2 pin
+> verbatim, enforced forever by the check's `limits-test` gate. A3 (the
+> nightly job uploads crashing inputs as artifacts and opens an issue):
+> `.github/workflows/fuzz.yml` — PR smoke (fuzz-check + every target
+> built under nightly libFuzzer + 60 s per touched target, the touched
+> set mapped from git-diff through `fuzz/manifest.toml`) and nightly
+> (300 s per target, `actions/upload-artifact` of `fuzz/artifacts/` +
+> `gh issue create` with the failing target list), pinned byte-exact by
+> the golden `xtask/tests/goldens/fuzz_workflow_v1.yml` (A3's "workflow
+> golden"). A4 (seed corpora checked in and minimized): 22 seeds under
+> `fuzz/corpora/` (max 297 bytes; the binary seeds built from the real
+> wire layouts — daemon LE-length frames, CAS 37-byte pack records with
+> CRC, 0xFADE0CC0 superblobs with a real CodeDirectory, BSP
+> Content-Length frames, ar/fat/dependency-info) — every seed replays
+> through its target's REAL parser seam on stable
+> (`xtask::fuzz::replay_target`, the same call sites the libFuzzer
+> harness compiles), green in the pins suite and in `xtask/examples/
+> fuzz.rs` (exit 0). DEPS: all nine HM-118 depends_on re-verified at
+> HEAD — HM-35 (`crates/hbr-pbxproj/src/parser.rs:38` `pub fn parse`),
+> HM-34 (`crates/hbr-xcconfig/src/parser.rs:35` `parse_str`), HM-21
+> (`crates/hbr-swiftpm/src/manifest.rs:961` `parse_manifest`), HM-14
+> (`crates/hbr-graph/src/graph.rs:15` `ActionGraph`), HM-56
+> (`crates/hbr-daemon/src/lib.rs:77` `serve_from_env`), HM-78
+> (`crates/hbr-sign/src/code_directory.rs:115` `adhoc`), HM-97
+> (`crates/hbr-remote/src/facade.rs:170` `RemoteCache`), HM-108
+> (`crates/hbr-mcp/src/serve.rs:34` `serve_stdio`), HM-106
+> (`crates/hbr-bsp/src/replay.rs:56` `replay_session`; partial only in
+> the A5 T3 sourcekit-lsp hardware pin per C.7). SPOT-CHECKS: HM-13
+> (`crates/hbr-graph/src/schedule.rs:560` real `Scheduler`) and HM-29
+> (`crates/hbr-bundle/src/assemble.rs:355` `bundle_digest`,
+> :575 `assemble_cached`) both real. PHASE 0: nothing to flip — session
+> 97 already ratcheted the stale statuses; the only non-done rows are
+> the 14 hardware/credential-lane partials and HM-118..129. MICRO-DEBT:
+> the corpus manifest's provenance pin re-pinned to the sample's
+> last-touching commit (`corpus/manifest.toml:39`, b2104409 — HEAD's
+> docs-site commit touched `examples/hello-macos`; the
+> `xtask/tests/corpus.rs` pin test caught it, same class as session
+> 97's fix). GATES (each run over the final tree, staged with clean
+> builds under the sandbox's 9.9 GB disk budget): G0 fmt 0; G1 clippy
+> pedantic `-D warnings -W clippy::pedantic` 0; G2 `cargo test
+> --workspace --all-features` **302 suites green**; G3 `cargo test
+> --workspace --benches` 43 suites green; G4 `cargo deny check licenses
+> bans` "bans ok, licenses ok"; G5 the r0 filter 267 suites green; G6
+> `RUSTDOCFLAGS=-D warnings cargo doc` 0; G7 `cargo +1.90 check
+> --workspace --all-targets` 0; the allow/expect grep over crates/
+> xtask = 0; `cargo xtask docs-check` 129/129; `cargo xtask fuzz-check`
+> green; the gates parity suite (`xtask/tests/gates.rs`) green; the
+> fuzz pins suite 7/7. NOT-RUN (C.7 honesty): the libFuzzer runs
+> themselves — the nightly/PR-smoke CI lanes; the sandbox has no clang
+> and the nightly toolchain was installed then uninstalled under the
+> disk budget, so `cargo fuzz build` was never executed here; the
+> targets' call sites are exercised through the stable replay instead.
+> Next row: HM-119 (v0.9) after its depends_on audit.
+
 # STATUS.md — hobereau handoff (session of 2026-12-19, ninety-seventh session)
 
 ## Session ninety-seven (2026-12-19) — current handoff
