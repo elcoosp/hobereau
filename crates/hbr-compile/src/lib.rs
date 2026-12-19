@@ -111,6 +111,7 @@ mod compile_cache;
 mod depfile;
 mod dev_loop;
 mod diagnostics;
+mod docc;
 mod error;
 mod filemap;
 mod flags;
@@ -147,6 +148,11 @@ pub use dev_loop::{
     dev_loop_pairs,
 };
 pub use diagnostics::parse_tool_diagnostics;
+pub use docc::{
+    CatalogDetection, DoccConvertAction, DoccOptions, DoccPlan, HostingReport, SymbolGraphAction,
+    SymbolGraphTool, SynthesizedCatalog, apply_hosting_transform, detect_catalogs, docc_plan,
+    docc_tree_digest, validate_hosting_base_path,
+};
 pub use error::{CompileError, CompileResult};
 pub use filemap::{module_map_file, output_file_map, output_file_map_in};
 pub use flags::{
