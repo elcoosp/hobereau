@@ -1119,6 +1119,52 @@ crate = "hbr-compile"
 message = "the back-deployment consult is invalid: {detail}"
 remediation = "the deployment target must be a dotted numeric version (the Xcode spelling, e.g. \"14.0\"); the Swift back-deployment library table refuses unparsable targets instead of guessing which libraries the OS ships (HM-67)"
 
+# Note (HM-114): the DocC documentation actions append to the 06xx block
+# (the front matter's "HBR-06xx+31xx" allocation; the second block carries
+# the HM-44 macro diagnostics, so docc rides the crate's primary block).
+# Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-0633"
+name = "docc_unavailable"
+crate = "hbr-compile"
+message = "the docc toolchain is unavailable: {detail}"
+remediation = "doc build and doc preview run the real `docc` binary through the process seam and refuse typed on a host that does not ship it; install Xcode or a standalone docc toolchain, or inspect the planned argv without executing it through the plan surface (HM-114)"
+
+[[diag]]
+code = "HBR-0634"
+name = "docc_catalog_invalid"
+crate = "hbr-compile"
+message = "the .docc catalog is invalid: {detail}"
+remediation = "a documentation catalog is a directory named *.docc carrying an Info.plist with CFBundleIdentifier and CFBundleName; restore the missing Info.plist or point the target at the catalog that has one (HM-114)"
+
+[[diag]]
+code = "HBR-0635"
+name = "docc_catalog_ambiguous"
+crate = "hbr-compile"
+message = "the target declares more than one .docc catalog: {detail}"
+remediation = "one target documents exactly one catalog; remove the extra .docc directory from the target's source roots or split the target (HM-114)"
+
+[[diag]]
+code = "HBR-0636"
+name = "hosting_base_path_invalid"
+crate = "hbr-compile"
+message = "the static hosting base path is invalid: {detail}"
+remediation = "a hosting base path is a rooted URL prefix: it starts with a single slash, carries no .. segment, no protocol-relative double slash and no trailing slash (e.g. /docs); fix the --base-path value (HM-114)"
+
+[[diag]]
+code = "HBR-0637"
+name = "docc_output_missing"
+crate = "hbr-compile"
+message = "the docc output is missing or unreadable: {detail}"
+remediation = "every documentation action reads its declared output back into the content store after the tool exits zero; a missing symbol graph or convert output fails closed instead of caching an empty payload — rerun the build and inspect the tool's stderr for the underlying failure (HM-114)"
+
+[[diag]]
+code = "HBR-0638"
+name = "symbol_graph_sources_empty"
+crate = "hbr-compile"
+message = "the target has no sources to extract a symbol graph from: {detail}"
+remediation = "symbol-graph-only documentation needs at least one compilable source; add sources to the target or drop the docs request for it (HM-114)"
+
 [[diag]]
 code = "HBR-0701"
 name = "request_invalid"
