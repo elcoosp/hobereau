@@ -27,6 +27,14 @@ bin-dir = "hobereau{ binary-ext }"
 
 [dependencies]
 hbr-daemon = { path = "../hbr-daemon" }
+# The HM-116 completions and man pages (A1): the scripts and roff pages
+# generate over the real `Cli::command()` tree, so they follow the A.11
+# surface automatically.
+clap_complete = { workspace = true }
+clap_mangen = { workspace = true }
+# The HM-116 `config set` writes the user config layer through the
+# lossless editor (the file's text and ordering survive the edit).
+toml_edit = { workspace = true }
 # The Build Server Protocol session and the compdb export (HM-106): the
 # `bsp` command serves the real JSON-RPC session over stdio and `compdb`
 # writes the validated compilation database through the atomic seam.
