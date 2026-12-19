@@ -31,8 +31,26 @@ use crate::error::XcconfigError;
 /// Parses `content` under `path` (the display path recorded in spans —
 /// repo-relative callers keep repo-relative spans). Pure: no filesystem
 /// access; include resolution lives in [`crate::loader`].
+/// The maximum input size the parser accepts (HM-118 A2): a larger file
+/// refuses up front with one typed syntax diagnostic carrying the limit,
+/// before any scan.
+const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
+
 #[must_use]
 pub fn parse_str(content: &str, path: &str) -> ParsedFile {
+    if content.len() > MAX_FILE_BYTES {
+        return ParsedFile {
+            path: path.to_owned(),
+            entries: Vec::new(),
+            diagnostics: vec![XcconfigError::Syntax {
+                message: format!(
+                    "the file is {} bytes over the {MAX_FILE_BYTES}-byte parse limit",
+                    content.len() - MAX_FILE_BYTES
+                ),
+                span: Span::new(path, 1, 1, 1, 1),
+            }],
+        };
+    }
     let lines = split_lines(content);
     let mut stream = Stream {
         path,
