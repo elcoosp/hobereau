@@ -734,14 +734,14 @@ impl SwiftModuleAction {
 
 /// The shared §6-scrubbed env: the constructed `PATH` rides the whitelist
 /// scrubber, `TMPDIR` is redirected under the build scratch (§6, §7).
-fn scrubbed_env(env_path: &str, ctx: &ExecCtx) -> BTreeMap<String, String> {
+pub(crate) fn scrubbed_env(env_path: &str, ctx: &ExecCtx) -> BTreeMap<String, String> {
     let raw = BTreeMap::from([("PATH".to_owned(), env_path.to_owned())]);
     EnvPolicy::from_env(&raw, &ctx.scratch_dir).scrub()
 }
 
 /// Invokes one tool through the §5.4 seam. Driver rejections (e.g. the
 /// the `FakeDriver`'s `HBR-0301` argv diff) surface unchanged.
-fn invoke(
+pub(crate) fn invoke(
     argv: &[String],
     env_path: &str,
     root: &Path,
@@ -761,7 +761,11 @@ fn invoke(
 /// Turns a non-zero tool exit into `HBR-0606`, with the tool's stderr
 /// parsed into typed diagnostics (HM-24: "Diagnostics parsed into
 /// `Diagnostic` with spans") attached as related diagnostics.
-fn expect_ok(response: ToolResponse, tool: &str, root: &Path) -> Result<ToolResponse, Diagnostic> {
+pub(crate) fn expect_ok(
+    response: ToolResponse,
+    tool: &str,
+    root: &Path,
+) -> Result<ToolResponse, Diagnostic> {
     if response.exit == 0 {
         return Ok(response);
     }
@@ -781,7 +785,7 @@ fn expect_ok(response: ToolResponse, tool: &str, root: &Path) -> Result<ToolResp
 }
 
 /// Reads a run product into the CAS payload, `HBR-0607` when missing.
-fn read_output(root: &Path, out_path: &Path) -> Result<Vec<u8>, Diagnostic> {
+pub(crate) fn read_output(root: &Path, out_path: &Path) -> Result<Vec<u8>, Diagnostic> {
     std::fs::read(root.join(out_path)).map_err(|e| {
         CompileError::OutputInvalid {
             path: out_path.display().to_string(),
@@ -822,7 +826,7 @@ pub(crate) fn digest_input(root: &Path, token: &PathToken) -> CompileResult<Dige
 /// raw argv is tokenized by the [`KeyRewriter`] (absolute paths become
 /// `@repo` tokens, prefix-map flags are rewritten), inputs ride as typed
 /// `(PathToken, Digest)` pairs; preimage violations map to `HBR-0608`.
-fn build_key(
+pub(crate) fn build_key(
     config: &CompileConfig,
     domain: Domain,
     argv: &[String],
