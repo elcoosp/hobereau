@@ -73,6 +73,8 @@ pub use lower::{
     import_project_ast_report, import_project_report, import_project_str,
 };
 pub use parser::parse;
+// HM-118: the `plists` fuzz target (and the corpus replay) exercise the
+// OpenStep plist value reader through the public surface.
 pub use plist::{PlistValue, parse_document, parse_value};
 pub use scheme_doc::{
     SchemeReport, implicit_schemes, import_scheme, import_scheme_file, import_schemes_in,
