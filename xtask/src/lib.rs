@@ -36,6 +36,10 @@
 //!   manifests per ADR-0018, the argv normalizer, the planned-side
 //!   synthesis through the real seams, the conformance report and the
 //!   shrink-only ratchet).
+//! - [`fuzz`]: the HM-118 fuzz-program manager — the `fuzz/manifest.toml`
+//!   inventory, the parser-crate detector, the `cargo xtask fuzz-check`
+//!   repository check (A1 coverage, A2 limits tests, A4 minimized corpora)
+//!   and the stable corpus replay through the real parser seams.
 //! - [`error`]: the typed error enum mapped into registry diagnostics
 //!   (`HBR-1001`..`HBR-1005`, allocated to `xtask` in the append-only
 //!   registry).
@@ -50,6 +54,7 @@ pub mod corpus;
 pub mod docs_check;
 pub mod docs_site;
 pub mod error;
+pub mod fuzz;
 pub mod gates;
 pub mod oracle;
 pub mod release;
