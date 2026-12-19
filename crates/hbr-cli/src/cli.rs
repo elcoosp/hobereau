@@ -422,6 +422,52 @@ enum Command {
         #[command(subcommand)]
         command: PluginCommand,
     },
+    /// The documentation front end (HM-114): `doc build` plans and runs
+    /// the symbol-graph extraction and `docc convert` actions through the
+    /// process seam (the typed `HBR-0633` probe refusal on a host without
+    /// docc) and applies the deterministic static-hosting transform under
+    /// `--base-path`; `doc preview` hands the real `docc preview` argv to
+    /// the driver in the foreground (docc's own local server — the FENCE:
+    /// no hosting service).
+    Doc {
+        /// The documentation operation.
+        #[command(subcommand)]
+        command: DocCommand,
+    },
+}
+
+/// The HM-114 documentation operations: build runs the actions to the
+/// output tree (plus the hosting transform), preview runs docc's own
+/// preview server over the built catalog.
+#[derive(Subcommand)]
+enum DocCommand {
+    /// Plan and run the documentation actions for one target to
+    /// `build/docs/<target>`, optionally rewriting the output tree for
+    /// static hosting under `--base-path`.
+    Build {
+        /// The target to document (the doc actions are per-target).
+        #[arg(long)]
+        target: String,
+        /// The static hosting base path (a rooted URL prefix, e.g.
+        /// `/docs`); the transform is validated (`HBR-0636`) before any
+        /// tree is touched.
+        #[arg(long)]
+        base_path: Option<String>,
+        /// Synthesize a minimal catalog when the target has none
+        /// (symbol-graph-only docs, HM-114 A3).
+        #[arg(long)]
+        symbol_graph_only: bool,
+    },
+    /// Run the extraction half, then docc's own preview server over the
+    /// built catalog in the foreground.
+    Preview {
+        /// The target to document.
+        #[arg(long)]
+        target: String,
+        /// Synthesize a minimal catalog when the target has none.
+        #[arg(long)]
+        symbol_graph_only: bool,
+    },
 }
 
 /// The HM-112 plugin operations: the add verb writes the digest-pinned
@@ -792,8 +838,9 @@ pub fn run_argv_with_output(
         | Command::Compdb { .. }
         | Command::Generate { .. }
         | Command::Xcodebuild { .. }
-        | Command::Plugin { .. } => Err(pre_pipeline_only(
-            "the cas, xcode-env, profile, sdk, tui, bsp, compdb, generate, xcodebuild and plugin commands dispatch before the pipeline stage",
+        | Command::Plugin { .. }
+        | Command::Doc { .. } => Err(pre_pipeline_only(
+            "the cas, xcode-env, profile, sdk, tui, bsp, compdb, generate, xcodebuild, plugin and doc commands dispatch before the pipeline stage",
         )),
     };
     // The post-command drains: the progress buffer (suppressed under
@@ -858,6 +905,7 @@ fn command_label(command: &Command) -> &'static str {
         Command::Generate { .. } => "generate",
         Command::Xcodebuild { .. } => "xcodebuild",
         Command::Plugin { .. } => "plugin",
+        Command::Doc { .. } => "doc",
     }
 }
 
@@ -1196,6 +1244,15 @@ fn pre_pipeline_dispatch(
             .unwrap_or_else(|| std::path::PathBuf::from("."));
         return Some(plugin_command_exit(cli, &root, command, out, err));
     }
+    if let Command::Doc { command } = &cli.command {
+        let root = cli
+            .repo
+            .clone()
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        return Some(doc_command_exit(
+            cli, &root, command, serve_env, driver, out, err,
+        ));
+    }
     None
 }
 
@@ -1272,6 +1329,87 @@ fn generate_command_exit(
                     report["targets"].as_array().map_or(0, Vec::len),
                     report["schemes"].as_array().map_or(0, Vec::len),
                 );
+            }
+            0
+        }
+        Err(error) => {
+            let _ = writeln!(err, "{}", error.diagnostic().message());
+            error.exit_code()
+        }
+    }
+}
+
+/// The `doc` command's pre-pipeline dispatch (HM-114): the doc actions
+/// run through the real driver against the loaded project — the pipeline
+/// never runs (the same stage as `generate`).
+fn doc_command_exit(
+    cli: &Cli,
+    root: &Path,
+    command: &DocCommand,
+    env: &BTreeMap<String, String>,
+    driver: Option<&Arc<dyn ToolDriver>>,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    let result = match command {
+        DocCommand::Build {
+            target,
+            base_path,
+            symbol_graph_only,
+        } => crate::doc::doc_build_command(
+            root,
+            env,
+            target,
+            *symbol_graph_only,
+            base_path.as_deref(),
+            driver,
+        ),
+        DocCommand::Preview {
+            target,
+            symbol_graph_only,
+        } => crate::doc::doc_preview_command(root, env, target, *symbol_graph_only, driver),
+    };
+    match result {
+        Ok(report) => {
+            if cli.flags.json {
+                let _ = writeln!(out, "{report}");
+            } else {
+                match report["version"].as_str() {
+                    Some("docc-build-report-v1") => {
+                        let _ = writeln!(
+                            out,
+                            "documented {} into {} ({} action(s), tree digest {})",
+                            report["target"].as_str().unwrap_or("?"),
+                            report["output_dir"].as_str().unwrap_or("?"),
+                            report["actions"].as_array().map_or(0, Vec::len),
+                            report["tree_digest"].as_str().unwrap_or("?"),
+                        );
+                        if report["hosting"].is_object() {
+                            let _ = writeln!(
+                                out,
+                                "hosted {} reference(s) rewritten across {} file(s) under {}",
+                                report["hosting"]["rewritten"],
+                                report["hosting"]["files"],
+                                report["hosting"]["base_path"].as_str().unwrap_or("?"),
+                            );
+                        }
+                    }
+                    Some("docc-preview-report-v1") => {
+                        let _ = writeln!(
+                            out,
+                            "previewing {} over {} (docc exit {})",
+                            report["target"].as_str().unwrap_or("?"),
+                            report["argv"]
+                                .get(2)
+                                .and_then(|value| value.as_str())
+                                .unwrap_or("?"),
+                            report["exit"],
+                        );
+                    }
+                    _ => {
+                        let _ = writeln!(out, "{report}");
+                    }
+                }
             }
             0
         }
