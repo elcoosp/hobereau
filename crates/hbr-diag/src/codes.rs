@@ -1338,6 +1338,48 @@ pub const CLI_BUILD_JOURNAL_UNRECORDED: u16 = 922;
 /// The message template of `HBR-0922` from the registry.
 pub const CLI_BUILD_JOURNAL_UNRECORDED_MESSAGE: &str = "no journal records build {build}";
 
+/// `HBR-0923` message template.
+pub const CLI_HELP_TOPIC_UNKNOWN: u16 = 923;
+/// The message template of `HBR-0923` from the registry.
+pub const CLI_HELP_TOPIC_UNKNOWN_MESSAGE: &str =
+    "help topic {topic} is not one of the registered topics";
+
+/// `HBR-0924` message template.
+pub const CLI_CONFIG_KEY_UNKNOWN: u16 = 924;
+/// The message template of `HBR-0924` from the registry.
+pub const CLI_CONFIG_KEY_UNKNOWN_MESSAGE: &str = "config key {key} is not a writable config key";
+
+/// `HBR-0925` message template.
+pub const CLI_CONFIG_VALUE_INVALID: u16 = 925;
+/// The message template of `HBR-0925` from the registry.
+pub const CLI_CONFIG_VALUE_INVALID_MESSAGE: &str = "config value for {key} is invalid: {detail}";
+
+/// `HBR-0926` message template.
+pub const CLI_CONFIG_WRITE_FAILED: u16 = 926;
+/// The message template of `HBR-0926` from the registry.
+pub const CLI_CONFIG_WRITE_FAILED_MESSAGE: &str = "the user config cannot be written: {detail}";
+
+/// `HBR-0927` message template.
+pub const CLI_CONFIG_EDITOR_UNAVAILABLE: u16 = 927;
+/// The message template of `HBR-0927` from the registry.
+pub const CLI_CONFIG_EDITOR_UNAVAILABLE_MESSAGE: &str =
+    "no editor is available for config edit: {detail}";
+
+/// `HBR-0928` message template.
+pub const CLI_UPGRADE_CHECK_FAILED: u16 = 928;
+/// The message template of `HBR-0928` from the registry.
+pub const CLI_UPGRADE_CHECK_FAILED_MESSAGE: &str = "the upgrade check failed: {detail}";
+
+/// `HBR-0929` message template.
+pub const CLI_UPGRADE_APPLY_REFUSED: u16 = 929;
+/// The message template of `HBR-0929` from the registry.
+pub const CLI_UPGRADE_APPLY_REFUSED_MESSAGE: &str = "the upgrade apply refused: {detail}";
+
+/// `HBR-0930` message template.
+pub const CLI_DOCTOR_FIX_FAILED: u16 = 930;
+/// The message template of `HBR-0930` from the registry.
+pub const CLI_DOCTOR_FIX_FAILED_MESSAGE: &str = "the doctor safe fix for {check} failed: {detail}";
+
 /// `HBR-1001` message template.
 pub const XTASK_FRONT_MATTER_INVALID: u16 = 1001;
 /// The message template of `HBR-1001` from the registry.
