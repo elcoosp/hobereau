@@ -1,0 +1,20 @@
+[
+  {
+    "character" : 23,
+    "file" : "Sources/App/App.swift",
+    "line" : 3,
+    "reason" : "Force casts are discouraged",
+    "rule_id" : "force_cast",
+    "severity" : "Warning",
+    "type" : "Force Cast"
+  },
+  {
+    "character" : 7,
+    "file" : "Sources/App/Second.swift",
+    "line" : 10,
+    "reason" : "Force unwrapping should be avoided",
+    "rule_id" : "force_unwrapping",
+    "severity" : "Error",
+    "type" : "Force Unwrapping"
+  }
+]
