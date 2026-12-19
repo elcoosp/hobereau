@@ -209,6 +209,10 @@ impl ResponseError {
 /// The base-protocol header's content-length key.
 const CONTENT_LENGTH: &str = "Content-Length:";
 
+/// The maximum body size one framed message may declare (HM-118 A2): a
+/// larger `Content-Length` refuses before the body buffer is allocated.
+const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
+
 /// Reads one framed JSON-RPC message (the LSP base protocol:
 /// `Content-Length` header, CRLFs, then the body).
 ///
@@ -244,6 +248,17 @@ pub fn read_message<R: BufRead>(reader: &mut R) -> std::io::Result<Option<Messag
             "the frame carries no Content-Length header",
         )
     })?;
+    // HM-118 A2: the frame length is attacker-controlled wire data; the
+    // body buffer is allocated only under the parse limit (a larger frame
+    // refuses typed, before any allocation).
+    if length > MAX_FRAME_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!(
+                "the frame Content-Length {length} exceeds the {MAX_FRAME_BYTES}-byte parse limit"
+            ),
+        ));
+    }
     let mut body = vec![0_u8; length];
     reader.read_exact(&mut body)?;
     let message: Message = serde_json::from_slice(&body)
