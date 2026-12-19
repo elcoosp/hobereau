@@ -57,6 +57,7 @@ pub use env::DaemonEnv;
 pub use error::{DaemonError, watch_overflow_diagnostic};
 pub use fingerprint::{BuildFingerprint, EnvWhitelist, FastPathVerdict, FingerprintInput};
 pub use proto::{BuildRequest, ClientFrame, PROTO_VERSION, ServerFrame};
+pub use runtime::stale_files;
 pub use server::{DaemonConfig, serve};
 pub use watch::{
     Clock, DEFAULT_DEBOUNCE, DEFAULT_FLOOD_THRESHOLD, EventSource, FakeClock, FakeEventSource,
