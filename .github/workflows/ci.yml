@@ -41,6 +41,8 @@ jobs:
         run: cargo test --workspace --all-features r0
       - name: Milestone docs and performance-claims check (HM-03 A4, HM-65 A1)
         run: cargo xtask docs-check
+      - name: Fuzz program check (HM-118 A1)
+        run: cargo xtask fuzz-check
       - name: G6 doc
         run: cargo doc --workspace --no-deps
         env:
