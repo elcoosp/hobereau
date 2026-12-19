@@ -82,6 +82,10 @@ impl std::fmt::Display for YamlishRefusal {
     }
 }
 
+/// The maximum document size the YAML-ish subset parses (HM-118 A2): a
+/// larger project file refuses with the typed [`YamlishRefusal`].
+const MAX_YAMLISH_BYTES: usize = 4 * 1024 * 1024;
+
 /// Parses one document of the subset into its root node.
 ///
 /// # Errors
@@ -90,6 +94,18 @@ impl std::fmt::Display for YamlishRefusal {
 /// outside the subset, and for indentation the subset cannot
 /// interpret deterministically.
 pub fn parse(text: &str) -> Result<Yamlish, YamlishRefusal> {
+    // HM-118 A2: the project file is untrusted imported input; a document
+    // over the parse limit refuses typed before any scan.
+    if text.len() > MAX_YAMLISH_BYTES {
+        return Err(YamlishRefusal {
+            construct: "the oversized document",
+            line: 1,
+            detail: format!(
+                "the document is {} bytes over the {MAX_YAMLISH_BYTES}-byte parse limit",
+                text.len() - MAX_YAMLISH_BYTES
+            ),
+        });
+    }
     let mut lines = Vec::new();
     for (index, raw) in text.lines().enumerate() {
         let line = strip_comment(raw);
