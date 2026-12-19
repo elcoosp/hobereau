@@ -131,6 +131,10 @@ impl ResponseError {
     }
 }
 
+/// The maximum message-line size one MCP frame may occupy (HM-118 A2): a
+/// longer line refuses before the line buffer grows past the limit.
+const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
+
 /// Reads one message from the reader: the next non-empty line parsed as
 /// JSON. `Ok(None)` is the clean end of stream (the peer hung up); a
 /// line that does not parse resolves to the parse error the caller
@@ -139,17 +143,66 @@ impl ResponseError {
 ///
 /// # Errors
 ///
-/// [`std::io::Error`] when the read itself fails.
+/// [`std::io::Error`] when the read fails, when a line crosses the
+/// 4 MiB parse limit (HM-118 A2) or when the stream is not UTF-8.
 pub fn read_message<R: BufRead>(
     reader: &mut R,
 ) -> std::io::Result<Option<Result<Message, String>>> {
     loop {
-        let mut line = String::new();
-        match reader.read_line(&mut line) {
-            Ok(0) => return Ok(None),
-            Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
+        // HM-118 A2: the message line is untrusted wire data; it is read
+        // through the byte cap one buffered chunk at a time (a longer line
+        // refuses typed before the buffer can grow past the limit).
+        let mut bytes = Vec::new();
+        loop {
+            // The buffered chunk is copied out before `consume` re-borrows
+            // the reader.
+            let (chunk_len, newline_at) = {
+                let available = match reader.fill_buf() {
+                    Ok(available) => available,
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error),
+                };
+                if available.is_empty() {
+                    // EOF: whatever accumulated is the final (newline-less)
+                    // line.
+                    break;
+                }
+                let newline_at = available.iter().position(|byte| *byte == b'\n');
+                match newline_at {
+                    Some(at) => bytes.extend_from_slice(&available[..=at]),
+                    None => bytes.extend_from_slice(available),
+                }
+                (available.len(), newline_at)
+            };
+            // The cap applies whether the line ended or not: a line over
+            // the limit refuses before the buffer can grow past it.
+            if bytes.len() > MAX_LINE_BYTES {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("the message line exceeds the {MAX_LINE_BYTES}-byte parse limit"),
+                ));
+            }
+            match newline_at {
+                Some(at) => {
+                    reader.consume(at + 1);
+                    break;
+                }
+                None => {
+                    reader.consume(chunk_len);
+                }
+            }
+        }
+        if bytes.is_empty() {
+            return Ok(None);
+        }
+        let line = String::from_utf8(bytes).map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "stream did not contain valid UTF-8",
+            )
+        })?;
+        {
+            let _ = &line;
         }
         let trimmed = line.trim_end_matches(['\n', '\r']);
         if trimmed.trim().is_empty() {
