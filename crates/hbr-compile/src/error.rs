@@ -96,6 +96,22 @@ pub(crate) mod codes {
     pub const COMPILE_CACHE_OUTPUT_IO: u16 = 631;
     /// `HBR-0632`: the Swift back-deployment consult is invalid (HM-67).
     pub const BACKDEPLOY_TARGET_INVALID: u16 = 632;
+    /// `HBR-0633`: the docc toolchain is unavailable (HM-114; the binary
+    /// probe found no `docc` on the host).
+    pub const COMPILE_DOCC_UNAVAILABLE: u16 = 633;
+    /// `HBR-0634`: a `.docc` catalog carries no `Info.plist` (HM-114).
+    pub const COMPILE_DOCC_CATALOG_INVALID: u16 = 634;
+    /// `HBR-0635`: the target declares more than one `.docc` catalog
+    /// (HM-114).
+    pub const COMPILE_DOCC_CATALOG_AMBIGUOUS: u16 = 635;
+    /// `HBR-0636`: the static hosting base path is invalid (HM-114 A2).
+    pub const COMPILE_HOSTING_BASE_PATH_INVALID: u16 = 636;
+    /// `HBR-0637`: the docc output is missing or unreadable after the tool
+    /// exited zero (HM-114).
+    pub const COMPILE_DOCC_OUTPUT_MISSING: u16 = 637;
+    /// `HBR-0638`: the target has no sources to extract a symbol graph
+    /// from (HM-114 A3).
+    pub const COMPILE_SYMBOL_GRAPH_SOURCES_EMPTY: u16 = 638;
     /// `HBR-3101`: a macro target's package is not listed in the `[macros]`
     /// `trusted` manifest setting (HM-44 A3; A.13/D11 deny-by-default —
     /// the plan refuses before any action exists).
@@ -362,6 +378,48 @@ pub enum CompileError {
         /// What the planner rejected.
         detail: String,
     },
+    /// `HBR-0633`: the docc toolchain is unavailable — the binary probe
+    /// found no `docc` on the host (HM-114; never a faked convert).
+    #[error("the docc toolchain is unavailable: {detail}")]
+    DoccUnavailable {
+        /// How the probe failed.
+        detail: String,
+    },
+    /// `HBR-0634`: a `.docc` catalog is invalid — the directory carries no
+    /// `Info.plist` (HM-114; the real docc refuses it too).
+    #[error("the .docc catalog is invalid: {detail}")]
+    DoccCatalogInvalid {
+        /// What the catalog is missing.
+        detail: String,
+    },
+    /// `HBR-0635`: the target declares more than one `.docc` catalog
+    /// (HM-114; one target documents exactly one catalog).
+    #[error("the target declares more than one .docc catalog: {detail}")]
+    DoccCatalogAmbiguous {
+        /// The conflicting catalog paths.
+        detail: String,
+    },
+    /// `HBR-0636`: the static hosting base path is invalid — not a rooted
+    /// URL prefix (HM-114 A2; the transform refuses before touching a tree).
+    #[error("the static hosting base path is invalid: {detail}")]
+    HostingBasePathInvalid {
+        /// What the validator rejected.
+        detail: String,
+    },
+    /// `HBR-0637`: the docc output is missing or unreadable after the tool
+    /// exited zero (HM-114; fail closed, never an empty cached payload).
+    #[error("the docc output is missing or unreadable: {detail}")]
+    DoccOutputMissing {
+        /// The declared output that could not be read back.
+        detail: String,
+    },
+    /// `HBR-0638`: the target has no compilable sources to extract a
+    /// symbol graph from (HM-114 A3; symbol-graph-only docs need a noun).
+    #[error("the target has no sources to extract a symbol graph from: {detail}")]
+    SymbolGraphSourcesEmpty {
+        /// What the planner found instead of sources.
+        detail: String,
+    },
 }
 
 impl CompileError {
@@ -383,7 +441,11 @@ impl CompileError {
     /// incremental mode, `HBR-0629` the compile-cache refusal, `HBR-0630` a
     /// malformed compile-cache remark (HM-61), `HBR-0631` a compile-cache
     /// output store read/write failure (HM-61 A2), `HBR-3101` a
-    /// macro package outside the `[macros]` `trusted` list.
+    /// macro package outside the `[macros]` `trusted` list, `HBR-0633` the
+    /// docc toolchain refusal, `HBR-0634` an invalid `.docc` catalog,
+    /// `HBR-0635` an ambiguous catalog, `HBR-0636` an invalid hosting base
+    /// path, `HBR-0637` a missing docc output, `HBR-0638` a source-less
+    /// symbol-graph request (HM-114).
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation, detail) = match self {
@@ -407,6 +469,12 @@ impl CompileError {
             | CompileError::CompileCacheOutputIo { .. } => hm61_diagnostic(self),
             CompileError::BackdeployTargetInvalid { .. } => hm67_diagnostic(self),
             CompileError::MultiPlatformPlanInvalid { .. } => hm71_diagnostic(self),
+            CompileError::DoccUnavailable { .. }
+            | CompileError::DoccCatalogInvalid { .. }
+            | CompileError::DoccCatalogAmbiguous { .. }
+            | CompileError::HostingBasePathInvalid { .. }
+            | CompileError::DoccOutputMissing { .. }
+            | CompileError::SymbolGraphSourcesEmpty { .. } => hm114_diagnostic(self),
             CompileError::KeyInvalid { .. }
             | CompileError::SourceUnsupported { .. }
             | CompileError::SettingUnresolved { .. }
@@ -743,6 +811,68 @@ fn hm71_diagnostic(error: &CompileError) -> (u16, String, String, String) {
             detail.clone(),
         ),
         other => unreachable!("hm71_diagnostic is called only on the HM-71 variants: {other:?}"),
+    }
+}
+
+/// The diagnostic tuple of the HM-114 `DocC` documentation variants
+/// (`HBR-0633`..`HBR-0638`).
+fn hm114_diagnostic(error: &CompileError) -> (u16, String, String, String) {
+    match error {
+        CompileError::DoccUnavailable { detail } => (
+            codes::COMPILE_DOCC_UNAVAILABLE,
+            format!("the docc toolchain is unavailable: {detail}"),
+            "doc build and doc preview run the real `docc` binary through the process seam \
+             and refuse typed on a host that does not ship it; install Xcode or a standalone \
+             docc toolchain, or inspect the planned argv without executing it through the \
+             plan surface (HM-114)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        CompileError::DoccCatalogInvalid { detail } => (
+            codes::COMPILE_DOCC_CATALOG_INVALID,
+            format!("the .docc catalog is invalid: {detail}"),
+            "a documentation catalog is a directory named *.docc carrying an Info.plist with \
+             CFBundleIdentifier and CFBundleName; restore the missing Info.plist or point \
+             the target at the catalog that has one (HM-114)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        CompileError::DoccCatalogAmbiguous { detail } => (
+            codes::COMPILE_DOCC_CATALOG_AMBIGUOUS,
+            format!("the target declares more than one .docc catalog: {detail}"),
+            "one target documents exactly one catalog; remove the extra .docc directory \
+             from the target's source roots or split the target (HM-114)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        CompileError::HostingBasePathInvalid { detail } => (
+            codes::COMPILE_HOSTING_BASE_PATH_INVALID,
+            format!("the static hosting base path is invalid: {detail}"),
+            "a hosting base path is a rooted URL prefix: it starts with a single slash, \
+             carries no .. segment, no protocol-relative double slash and no trailing \
+             slash (e.g. /docs); fix the --base-path value (HM-114)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        CompileError::DoccOutputMissing { detail } => (
+            codes::COMPILE_DOCC_OUTPUT_MISSING,
+            format!("the docc output is missing or unreadable: {detail}"),
+            "every documentation action reads its declared output back into the content \
+             store after the tool exits zero; a missing symbol graph or convert output \
+             fails closed instead of caching an empty payload — rerun the build and \
+             inspect the tool's stderr for the underlying failure (HM-114)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        CompileError::SymbolGraphSourcesEmpty { detail } => (
+            codes::COMPILE_SYMBOL_GRAPH_SOURCES_EMPTY,
+            format!("the target has no sources to extract a symbol graph from: {detail}"),
+            "symbol-graph-only documentation needs at least one compilable source; add \
+             sources to the target or drop the docs request for it (HM-114)"
+                .to_owned(),
+            detail.clone(),
+        ),
+        other => unreachable!("hm114_diagnostic is called only on the HM-114 variants: {other:?}"),
     }
 }
 
