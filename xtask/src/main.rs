@@ -14,6 +14,7 @@ use xtask::bench;
 use xtask::corpus;
 use xtask::docs_check;
 use xtask::docs_site;
+use xtask::fuzz;
 use xtask::gates;
 use xtask::oracle;
 use xtask::release::{self, BuildSpec};
@@ -27,7 +28,7 @@ pub fn repo_root() -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from("."))
 }
 
-const USAGE: &str = "usage: cargo xtask <gates|docs-check|docs-site \
+const USAGE: &str = "usage: cargo xtask <gates|docs-check|fuzz-check|docs-site \
 <generate|check|links|snippets>|codegen|release \
 <build|checksums|sbom|rebuild-check>|corpus <run|validate|ledger>|oracle \
 <diff|refresh>|argv-oracle <diff|refresh>|bench <claims|scenarios|gate \
@@ -139,6 +140,19 @@ fn main() -> ExitCode {
                 report.architecture_v2_present,
                 report.archive_v1_present,
                 report.claims_checked,
+            );
+            ExitCode::SUCCESS
+        }),
+        Some("fuzz-check") => fuzz::check(&root).map(|report| {
+            println!(
+                "fuzz-check ok: {} targets cover {} parser crates, {} allowlisted, \
+                 {} detected parser crates, {} seeds (max {} bytes)",
+                report.targets_checked,
+                report.covered_crates,
+                report.allowlisted_crates,
+                report.detected_parser_crates,
+                report.seeds,
+                report.max_seed_bytes,
             );
             ExitCode::SUCCESS
         }),
