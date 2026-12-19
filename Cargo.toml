@@ -222,4 +222,25 @@ sha1 = { version = "0.10", default-features = false, features = ["std"] }
 # without a TTY. License MIT OR Apache-2.0 (deny.toml approved set); MSRV
 # 1.74 — well below the workspace 1.90 claim (ADR-0015).
 ratatui = { version = "0.29", default-features = false, features = ["crossterm"] }
+# clap_complete is named by HM-116 itself ("Completions for five shells
+# with dynamic target/scheme/destination completion"): the completion
+# scripts generate over the real `Cli::command()` tree, so they follow the
+# A.11 surface automatically; the dynamic value completion rides hbr-cli's
+# own `complete-words` verb over the real lowering. License MIT OR
+# Apache-2.0 (deny.toml approved set); MSRV follows clap 4 (well below the
+# workspace 1.90 claim, ADR-0015); the hbr-cli binary is the only consumer.
+clap_complete = "4"
+# clap_mangen is named by HM-116 itself ("man pages"): the roff pages
+# generate over the same real `Cli::command()` tree (one root page plus
+# one page per subcommand), so help and the manual can never drift apart.
+# License MIT OR Apache-2.0 (deny.toml approved set); the hbr-cli binary
+# is the only consumer.
+clap_mangen = "0.2"
+# toml_edit is the lossless TOML editor under the already-approved toml
+# crate (same maintainers, in the lock as toml 0.9's own parser): HM-116's
+# `config set` edits the user config layer preserving its text and
+# ordering, and the result must re-parse before the atomic write. License
+# MIT OR Apache-2.0 (deny.toml approved set); the hbr-cli binary is the
+# only consumer.
+toml_edit = "0.25"
 
