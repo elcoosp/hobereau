@@ -1,0 +1,9 @@
+docc:symbol-graph:swift:App
+  argv: swiftc -module-name App -emit-symbol-graph -emit-symbol-graph-dir build/docs/App Sources/App/App.swift
+  key: hbr:v1:doc:797d20212250e379e00e4610c38ac53f2173ce344eb061988eb24d9013bb9134
+docc:symbol-graph:clang:App:Shim
+  argv: clang -extract-api --extract-api-output-path build/docs/App/Shim.symbols.json Sources/App/Shim.m
+  key: hbr:v1:doc:16dd372fdb78898947172867bdcdc4f7b8b4b2da775e859401b8a140bc5a4eb8
+docc:convert:App
+  argv: docc convert Sources/App/Docs.docc --output-path build/docs/App/output --diagnostics-file build/docs/App/diagnostics.json --additional-symbol-graph-dir build/docs/App
+  key: hbr:v1:doc:fa654db4769b63813a7a4d41fd9034db48304e16d560e8a48f90bb8af35e3615
