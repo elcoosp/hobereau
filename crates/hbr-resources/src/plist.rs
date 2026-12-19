@@ -42,6 +42,7 @@ pub fn parse_xml_plist(source: &str, path: &Path) -> ResourceResult<PlistValue> 
     let mut reader = XmlReader {
         bytes: source.as_bytes(),
         pos: 0,
+        depth: 0,
     };
     let value = reader
         .parse_document()
@@ -588,6 +589,7 @@ where
 struct XmlReader<'a> {
     bytes: &'a [u8],
     pos: usize,
+    depth: usize,
 }
 
 impl<'a> XmlReader<'a> {
@@ -685,8 +687,24 @@ impl<'a> XmlReader<'a> {
         self_closed
     }
 
-    /// One plist value at the current position.
+    /// One plist value at the current position, under the recursion cap
+    /// (HM-118 A2): a deeper document refuses typed instead of risking
+    /// the stack.
     fn parse_value(&mut self) -> Result<PlistValue, String> {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            let err = self.err(format!(
+                "the plist nests deeper than the {MAX_DEPTH}-level parse limit"
+            ));
+            self.depth -= 1;
+            return err;
+        }
+        let out = self.parse_value_inner();
+        self.depth -= 1;
+        out
+    }
+
+    fn parse_value_inner(&mut self) -> Result<PlistValue, String> {
         self.skip_noise();
         if !self.bytes[self.pos..].starts_with(b"<") {
             return self.err("expected an element");
