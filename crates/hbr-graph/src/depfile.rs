@@ -102,6 +102,11 @@ pub struct DepfileParser {
     config: DiscoveryConfig,
 }
 
+/// The maximum depfile size the parser accepts (HM-118 A2): a larger
+/// file refuses with the typed [`GraphError::DepfileInvalid`] before any
+/// scan.
+const MAX_DEPFILE_BYTES: usize = 8 * 1024 * 1024;
+
 impl DepfileParser {
     /// A parser over `config`.
     #[must_use]
@@ -126,6 +131,16 @@ impl DepfileParser {
     /// root, or escaping a root with `..`). Parsing is total: malformed
     /// input is a diagnostic, never a panic (HM-14 A4).
     pub fn parse(&self, text: &str) -> GraphResult<Depfile> {
+        // HM-118 A2: the depfile is untrusted build output; a file over
+        // the parse limit refuses typed before any scan.
+        if text.len() > MAX_DEPFILE_BYTES {
+            return Err(GraphError::DepfileInvalid {
+                detail: format!(
+                    "the depfile is {} bytes over the {MAX_DEPFILE_BYTES}-byte parse limit",
+                    text.len() - MAX_DEPFILE_BYTES
+                ),
+            });
+        }
         let mut targets = BTreeSet::new();
         let mut inputs = BTreeSet::new();
         let mut saw_rule = false;
