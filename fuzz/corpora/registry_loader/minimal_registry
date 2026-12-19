@@ -1,0 +1,9 @@
+schema = 3
+
+[[diag]]
+code = "HBR-0101"
+name = "cas_io"
+message = "the CAS store rejected an operation: {detail}"
+crate = "hbr-cas"
+severity = "error"
+remediation = "check the cache directory permissions and re-run the command"
