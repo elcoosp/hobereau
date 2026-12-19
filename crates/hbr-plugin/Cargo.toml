@@ -1,6 +1,6 @@
 [package]
 name = "hbr-plugin"
-description = "Out-of-process plugin host for hobereau: versioned JSON-RPC over stdio, digest-pinned declarations in hobereau.toml, capability grants, graph actions with declared-input keys and CAS-cached outputs, sandboxed by the trust model (HM-112)"
+description = "Out-of-process plugin host for hobereau: versioned JSON-RPC over stdio, digest-pinned declarations in hobereau.toml, capability grants, graph actions with declared-input keys and CAS-cached outputs, sandboxed by the trust model (HM-112); plus lint and format as cached actions over the SwiftLint / swift-format / clang-format / clang-tidy argv surfaces (HM-115)"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -29,6 +29,12 @@ hbr-cas = { path = "../hbr-cas" }
 # The trust model (HM-52): plugins are deny-by-default, digest-trusted,
 # and run behind the same deterministic `SandboxPolicy` profile scripts do.
 hbr-trust = { path = "../hbr-trust" }
+# HM-115's Scope line ("baseline ratchet reuse"): the lint findings feed
+# the REAL `hbr_tui::ratchet` warnings-baseline machinery — parse_baseline,
+# check_ratchet, warning_keys and render_baseline are the seam, never a
+# mirror. The edge is additive (the ROADMAP summary line `hbr-plugin <- diag,
+# trust, graph` predates HM-115) and is reported in the PR Drift section.
+hbr-tui = { path = "../hbr-tui" }
 # The `[plugins.*]` declarations ride the workspace TOML dialect.
 toml = { workspace = true }
 serde = { workspace = true }
@@ -38,6 +44,9 @@ thiserror = { workspace = true }
 [[example]]
 name = "plugin_echo"
 
+[[example]]
+name = "lint_plan"
+
 [dev-dependencies]
 # The journal + state layout the A2 scheduler build wires (the hm31
 # helper's shape over the real `hbr-events` Journal).
@@ -45,5 +54,8 @@ hbr-events = { path = "../hbr-events" }
 # The `LayeredConfig` tolerance pin: a manifest declaring `[plugins.*]`
 # resolves without unknown-key warnings.
 hbr-model = { path = "../hbr-model" }
+# The script-driven `FakeDriver` (§10): the HM-115 pins run the lint
+# tools through the real driver seam with zero real tool invocations.
+hbr-fixtures = { path = "../hbr-fixtures" }
 # The scheduler runs on the multi-thread runtime.
 tokio = { workspace = true }
