@@ -1,0 +1,2 @@
+Sources/App/App.swift:3:14: warning: [NeverUseForceCast] Force casts are discouraged
+Sources/App/Second.swift:10:7: error: [NeverForceUnwrap] Force unwrapping should be avoided
