@@ -431,7 +431,7 @@ code = "HBR-0317"
 name = "linux_sdk_pair_unsupported"
 crate = "hbr-toolchain"
 message = "the (Swift, SDK) pair is not in ADR-0031's supported matrix: {detail}"
-remediation = "ADR-0031 records the supported (Swift, SDK) matrix; upgrade the Linux toolchain or supply the SDK version the pair row names, then rerun hobereau doctor"
+remediation = "consult ADR-0031's supported (Swift, SDK) matrix: upgrade the Linux toolchain or supply the SDK version the pair row names, then rerun hobereau doctor"
 
 [[diag]]
 code = "HBR-0318"
@@ -1481,7 +1481,7 @@ code = "HBR-0811"
 name = "plist_file_invalid"
 crate = "hbr-bundle"
 message = "the Info.plist input is invalid: {detail}"
-remediation = "INFOPLIST_FILE must be a repo-relative plist carrying the phase-1 subset (a top-level dict of string, integer, boolean and string-array values); nested dicts, data, dates and reals are refused until their owning milestone teaches the reader; check the file exists at the workspace root"
+remediation = "point INFOPLIST_FILE at a repo-relative plist carrying the phase-1 subset (a top-level dict of string, integer, boolean and string-array values); nested dicts, data, dates and reals are refused until their owning milestone teaches the reader; check the file exists at the workspace root"
 
 [[diag]]
 code = "HBR-0812"
@@ -1530,7 +1530,7 @@ code = "HBR-0818"
 name = "device_family_invalid"
 crate = "hbr-bundle"
 message = "TARGETED_DEVICE_FAMILY is invalid: {detail}"
-remediation = "TARGETED_DEVICE_FAMILY must be a comma-separated list of integers (the Xcode spelling, e.g. \"1,2\"; 1 iPhone, 2 iPad, 3 Apple TV, 4 Apple Watch, 6 Apple Vision Pro); fix the setting or drop it to use the platform default"
+remediation = "set TARGETED_DEVICE_FAMILY to a comma-separated list of integers (the Xcode spelling, e.g. \"1,2\"; 1 iPhone, 2 iPad, 3 Apple TV, 4 Apple Watch, 6 Apple Vision Pro); fix the setting or drop it to use the platform default"
 
 [[diag]]
 code = "HBR-0819"
@@ -1777,6 +1777,65 @@ name = "build_journal_unrecorded"
 crate = "hbr-cli"
 message = "no journal records build {build}"
 remediation = "run `hobereau build` first; diff-builds compares the journals of two recorded builds under the configured cache directory"
+
+# hbr-cli block: the HM-116 CLI-polish refusals (help topics, the config
+# get/set/edit surface, the explicit upgrade command and the doctor safe
+# fixes). Append-only: nothing renumbered or reused.
+[[diag]]
+code = "HBR-0923"
+name = "help_topic_unknown"
+crate = "hbr-cli"
+message = "help topic {topic} is not one of the registered topics"
+remediation = "run `hobereau help topics` for the topic list; `hobereau help <subcommand>` renders the subcommand's own help"
+
+[[diag]]
+code = "HBR-0924"
+name = "config_key_unknown"
+crate = "hbr-cli"
+message = "config key {key} is not a writable config key"
+remediation = "run `hobereau config list` for the writable keys; `config set` writes the user layer only, the manifest and the HBR_* env keep their precedence"
+
+[[diag]]
+code = "HBR-0925"
+name = "config_value_invalid"
+crate = "hbr-cli"
+message = "config value for {key} is invalid: {detail}"
+remediation = "check the value against the key's schema in the layered configuration; `config get <key>` shows the effective value and the layer that won before the write"
+
+[[diag]]
+code = "HBR-0926"
+name = "config_write_failed"
+crate = "hbr-cli"
+message = "the user config cannot be written: {detail}"
+remediation = "check the file's permissions at the reported path; the write rides the atomic seam, so a failed write never truncates the existing user config"
+
+[[diag]]
+code = "HBR-0927"
+name = "config_editor_unavailable"
+crate = "hbr-cli"
+message = "no editor is available for config edit: {detail}"
+remediation = "export EDITOR (or VISUAL) to the editor binary's name or path; `config edit` spawns that editor over the user config file and saves through the atomic seam"
+
+[[diag]]
+code = "HBR-0928"
+name = "upgrade_check_failed"
+crate = "hbr-cli"
+message = "the upgrade check failed: {detail}"
+remediation = "check the network and retry; the upgrade check is the only networked surface and never runs implicitly, so an offline host answers typed instead of phoning home"
+
+[[diag]]
+code = "HBR-0929"
+name = "upgrade_apply_refused"
+crate = "hbr-cli"
+message = "the upgrade apply refused: {detail}"
+remediation = "check the downloaded archive's layout and the reported reason; apply replaces the running binary only after the archive extracts a `hobereau` file and the replacement moves atomically"
+
+[[diag]]
+code = "HBR-0930"
+name = "doctor_fix_failed"
+crate = "hbr-cli"
+message = "the doctor safe fix for {check} failed: {detail}"
+remediation = "fix the reported cause by hand and rerun `hobereau doctor --fix`; the fix pass reports every check it repaired and never touches a check without a known safe fix"
 
 [[diag]]
 code = "HBR-1001"
@@ -2724,7 +2783,7 @@ code = "HBR-1618"
 name = "usbmuxd_link_failed"
 crate = "hbr-device"
 message = "the usbmuxd link failed: {detail}"
-remediation = "the native install path rides the host's /var/run/usbmuxd daemon socket (macOS or a Linux host with usbmuxd and a paired device); check the daemon runs and the device is paired, or run the recorded protocol replay for the protocol behavior"
+remediation = "check the usbmuxd daemon runs on its host socket (macOS or a Linux host with usbmuxd and a paired device) and the device is paired, or run the recorded protocol replay for the protocol behavior"
 
 [[diag]]
 code = "HBR-1619"
@@ -3738,7 +3797,7 @@ code = "HBR-2606"
 name = "sdk_pair_unsupported"
 crate = "hbr-sdk"
 message = "the (Swift, SDK) pair is not in ADR-0031's supported matrix: {detail}"
-remediation = "ADR-0031 records the supported (Swift, SDK) matrix; upgrade the toolchain or supply the SDK version the pair row names, or record a matrix pass with evidence before extending support"
+remediation = "consult ADR-0031's supported (Swift, SDK) matrix: upgrade the toolchain or supply the SDK version the pair row names, or record a matrix pass with evidence before extending support"
 
 [[diag]]
 code = "HBR-2607"
