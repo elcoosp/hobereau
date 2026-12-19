@@ -328,6 +328,18 @@ pub fn lipo_create(slices: &[FatSlice]) -> LinkResult<Vec<u8>> {
 ///
 /// # Errors
 ///
+/// The maximum slice count one fat container may declare (HM-118 A2): a
+/// larger count refuses with the typed
+/// [`LinkError::FatContainerInvalid`] before any allocation.
+const MAX_FAT_SLICES: u32 = 4096;
+
+/// Parses the slice table of one fat container (HM-28). Bounds every
+/// field: the slice count, every entry and every slice's bounds, naming
+/// the byte position of every broken shape (`HBR-0717`), and refuses
+/// unknown cputypes (`HBR-0718`). Entries ride in file order.
+///
+/// # Errors
+///
 /// [`LinkError::FatContainerInvalid`] (`HBR-0717`) or
 /// [`LinkError::CpuTypeUnsupported`] (`HBR-0718`).
 pub fn read_fat(bytes: &[u8]) -> LinkResult<Vec<FatEntry>> {
@@ -353,6 +365,16 @@ pub fn read_fat(bytes: &[u8]) -> LinkResult<Vec<FatEntry>> {
     if count == 0 {
         return Err(LinkError::FatContainerInvalid {
             detail: "the container carries no slices (byte 4)".to_owned(),
+        });
+    }
+    // HM-118 A2: the slice count is attacker-controlled wire data; it is
+    // capped before any table walk or allocation (a larger count refuses
+    // typed, never an oversized allocation).
+    if count > MAX_FAT_SLICES {
+        return Err(LinkError::FatContainerInvalid {
+            detail: format!(
+                "the container declares {count} slices over the {MAX_FAT_SLICES}-slice parse limit (byte 4)"
+            ),
         });
     }
     let entry_size: usize = if needs64 { 32 } else { 20 };
