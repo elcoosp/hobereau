@@ -1,0 +1,7 @@
+# hm116 dynamic completion over examples/hello-macos (schema v1)
+targets:
+HelloApp
+schemes:
+HelloApp
+destinations:
+platform=macOS
