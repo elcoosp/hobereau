@@ -1,3 +1,107 @@
+# STATUS.md — hobereau handoff (session of 2026-12-19, ninety-fourth session)
+
+## Session ninety-four (2026-12-19) — current handoff
+
+> Session ninety-four summary: **HM-114 (`docc`, `todo` → `done`) —
+> slices a/b/c ALL LANDED in one session, every pin T1/T2 (tiers
+> [T1, T2]; no hardware-gated half).** a (A1: the planned symbol-graph
+> extraction and convert in `crates/hbr-compile/src/docc.rs` —
+> `docc_plan`/`SymbolGraphAction`/`DoccConvertAction` over the
+> documented argvs (`swiftc -module-name <m> -emit-symbol-graph
+> -emit-symbol-graph-dir`, `clang -extract-api
+> --extract-api-output-path` per C-family TU, `docc convert <catalog>
+> --output-path … --diagnostics-file … --additional-symbol-graph-dir`),
+> keyed in the new `hbr_cas::Domain::Doc` over input digests through the
+> real `KeyRewriter`/`KeyBuilder` seam (the convert riding the
+> extraction keys, the TU-rides-PCH pattern), the runs through the
+> `docc`-tagged `ToolRequest` over the single process seam with the
+> declared outputs read back into the CAS payload (`HBR-0637`
+> fail-closed); the argv/keys golden
+> `crates/hbr-compile/tests/golden/hm114_docc_plan_v1.txt`), b (A2: the
+> static hosting transform `apply_hosting_transform` — the conservative
+> quoted-literal + `url(` rewrite rules, idempotent via the
+> base-prefix skip, binary assets byte-identical —
+> `validate_hosting_base_path` (`HBR-0636`) and the canonical
+> `docc_tree_digest` BLAKE3 sorted walk, equal across roots), c (A3:
+> `detect_catalogs` — the recursive once-per-dir walk with
+> `HBR-0634`/`HBR-0635` typed refusals — and `synthesize_catalog`, the
+> deterministic Info.plist-only catalog the convert materializes before
+> the invocation, the symbol graphs riding `--additional-symbol-graph-dir`,
+> `HBR-0638` source-less). SUPPORTING SEAMS (additive, justified in the
+> PR body): `hbr-cas` gains `Domain::Doc` (the append-at-the-end
+> contract change the type's docs sanction), `hbr-compile/actions.rs`
+> helpers widened `pub(crate)`, the CLI verbs `hobereau doc
+> build|preview` (`crates/hbr-cli/src/doc.rs` — the PATH-content
+> toolchain fingerprint, the real `HBR-0633` probe refusal on this
+> Linux host, the e2e run over the real `RealDriver` with stub tools on
+> the PATH, the `--base-path` hosting transform, the
+> `docc-build-report-v1`/`docc-preview-report-v1` documents), example
+> `examples/docc_plan.rs` (exit 0), docs/docc.md; registry
+> HBR-0633..0638 appended to the 06xx block with the HM-114 note
+> (codegen 524 constants). DEPENDENCY GATES: HM-114's depends_on
+> re-verified in code — HM-42 (`crates/hbr-compile/src/mixed.rs:665
+> mixed_target_plan` + `crates/hbr-compile/src/scan.rs`); spot-checks
+> HM-71 (`crates/hbr-compile/src/target.rs:491
+> multi_platform_compile_plans`) and HM-34
+> (`crates/hbr-xcconfig/src/loader.rs:50 load_file`) both real at HEAD.
+> PHASE 0 note: the prompt's stale-status list (HM-07..10, HM-19..38,
+> HM-39/40 T2 halves) was ALREADY ratcheted by earlier sessions —
+> nothing to flip; the partial rows before HM-114 (39, 40, 42, 55, 61,
+> 62, 80, 82, 85, 86, 101, 102, 106, 110) all carry their remaining
+> nouns on the hardware/credential lanes with CI wired —
+> blocked-external, so HM-114 was the earliest eligible. Gates: see
+> below. Not-run: the real `docc`/`swiftc` binaries — tiers [T1, T2]
+> only by the milestone front matter; no macOS hardware lane is
+> claimed, the real tools ride through the exact argv surfaces the
+> goldens pin. Next row recon (not started in code): HM-115 (lint
+> actions, `hbr-plugin`, deps HM-112+HM-105 verified done) — the
+> SwiftLint/swift-format reporter schemas and the
+> `hbr_tui::ratchet::warning_keys` reuse seam were surveyed before the
+> budget closed.
+
+## Rows and slices (evidence in the tree)
+
+- HM-114 slice a — `crates/hbr-compile/src/docc.rs`
+  (`docc_plan`, `DoccPlan`/`DoccPlanEntry`, `SymbolGraphAction`,
+  `DoccConvertAction`, `SymbolGraphTool`), the `Domain::Doc` append in
+  `crates/hbr-cas/src/domain.rs`, the registry HBR-0633..0638 +
+  codegen 524, the golden `tests/golden/hm114_docc_plan_v1.txt`.
+- HM-114 slice b — `apply_hosting_transform`/`HostingReport`/
+  `validate_hosting_base_path`/`docc_tree_digest` in the same module.
+- HM-114 slice c — `detect_catalogs`/`CatalogDetection`/
+  `synthesize_catalog`/`SynthesizedCatalog`, the CLI
+  `crates/hbr-cli/src/doc.rs` (`doc_build_command`/`doc_preview_command`)
+  + the `Command::Doc` wiring in `crates/hbr-cli/src/cli.rs`, the
+  example `crates/hbr-compile/examples/docc_plan.rs`, `docs/docc.md`.
+
+## Status flips
+
+- `milestones/HM-114.md`: `todo` → `done` (all three pins landed at
+  T1/T2 with every session gate green; tiers [T1, T2] — no
+  hardware-gated half).
+
+## Gate evidence (this session's run)
+
+```
+GATES THIS SESSION (honest ledger): `cargo xtask gates` (G0-G7,
+exactly CI) over the final tree — EXIT 0, "all gates green" — after a
+full `cargo clean` rebuild with the disk-pressure guards
+(`CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_DEBUG=0`; the sandbox disk
+filled twice mid-session, the sessions 90-93 ENOSPC pattern, and the
+recycled sandbox needed a fresh rustup 1.99.1 + a fresh cargo-deny
+0.22.3 install — the first gate run died in G4 on the missing binary,
+the honest record of that run is `gates-final.log`'s predecessor in the
+session transcript; the second run over the warm tree is the recorded
+evidence). The allow/expect grep over the workspace = 0 matches outside
+[lints.clippy]. Build env: rustc 1.99.1 (the rust-toolchain.toml pin)
++ cargo-deny 0.22.3 (G4).
+```
+
+## Explicitly left undone (next milestones)
+
+- HM-115 (the next `todo` row; `hbr-plugin` lint actions, deps
+  HM-112+HM-105 verified done) — recon open, implementation not
+  started.
 # STATUS.md — hobereau handoff (session of 2026-12-18, ninety-third session)
 
 ## Session ninety-three (2026-12-18) — current handoff
