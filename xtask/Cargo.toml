@@ -52,6 +52,30 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 toml = { workspace = true }
 
+# HM-118 fuzz program: the corpus replay (`xtask::fuzz::replay_seed`) and
+# the seed-replay example exercise every target's REAL public parse seam on
+# stable — the same call sites the libFuzzer harnesses run under nightly
+# CI. All fifteen are workspace members the fuzz targets already depend on;
+# repo automation sits outside the product dependency graph (the A.5 edges
+# govern product crates).
+hbr-xcconfig = { path = "../crates/hbr-xcconfig" }
+hbr-bundle = { path = "../crates/hbr-bundle" }
+hbr-resources = { path = "../crates/hbr-resources" }
+hbr-cas = { path = "../crates/hbr-cas" }
+hbr-daemon = { path = "../crates/hbr-daemon" }
+hbr-dist = { path = "../crates/hbr-dist" }
+hbr-mcp = { path = "../crates/hbr-mcp" }
+hbr-bsp = { path = "../crates/hbr-bsp" }
+hbr-sign = { path = "../crates/hbr-sign" }
+hbr-remote = { path = "../crates/hbr-remote" }
+hbr-graph = { path = "../crates/hbr-graph" }
+hbr-import = { path = "../crates/hbr-import" }
+hbr-link = { path = "../crates/hbr-link" }
+# HM-118: the cas_pack replay stages the seed as a pack segment under a
+# fresh temporary cache dir (`tempfile`, already used by hbr-cli and
+# hbr-graph).
+tempfile = "3"
+
 [dev-dependencies]
 blake3 = { workspace = true }
 # HM-32: the release tests share the golden-file harness (compare-or-update
