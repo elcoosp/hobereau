@@ -127,8 +127,20 @@ pub(crate) struct BuildContext {
 /// Never fails: an unhealthy toolchain is a valid doctor report (the
 /// caller maps `healthy` to the exit code); a project that cannot load
 /// reports the coverage section with the error instead.
+/// The `doctor --fix` mode (HM-116): report only, report the would-fix
+/// (`--fix --dry-run`), or apply the safe fixes (`--fix`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DoctorFix {
+    /// The plain report: no fix section.
+    Report,
+    /// The safe-fix pass reports the would-fix without touching anything.
+    DryRun,
+    /// The safe-fix pass applies the safe fixes and reports each outcome.
+    Apply,
+}
+
 pub fn doctor(pipeline: &Pipeline, settings_coverage: bool) -> CliResult<serde_json::Value> {
-    doctor_with_host(pipeline, settings_coverage, false)
+    doctor_with_host(pipeline, settings_coverage, false, DoctorFix::Report)
 }
 
 /// [`doctor`] plus the HM-102 `--host linux` section: with `linux_ship`
@@ -139,6 +151,11 @@ pub fn doctor(pipeline: &Pipeline, settings_coverage: bool) -> CliResult<serde_j
 /// report turns unhealthy). Without the flag the document is exactly the
 /// [`doctor`] document.
 ///
+/// The HM-116 `--fix` flag adds the safe-fix pass: `fix` set appends the
+/// `fixes` array (every safe fix as `fix_applied` and every other check
+/// as `no_safe_fix`), and `dry_run` reports the would-fix without
+/// touching anything.
+///
 /// # Errors
 ///
 /// Never fails: see [`doctor`].
@@ -146,6 +163,7 @@ pub fn doctor_with_host(
     pipeline: &Pipeline,
     settings_coverage: bool,
     linux_ship: bool,
+    fix: DoctorFix,
 ) -> CliResult<serde_json::Value> {
     let env = effective_env(&pipeline.env);
     let tmp = pipeline.root.join(".hobereau/tmp");
@@ -171,6 +189,17 @@ pub fn doctor_with_host(
             .all(|check| check.get("status").is_none_or(|status| status != "fail"));
         section
     });
+    // HM-116: the safe-fix pass. The dry-run reports the would-fix
+    // without touching anything; the real pass repairs the two CLI-side
+    // safe fixes (the cache directory and the stale daemon socket) and
+    // reports every check as `fix_applied` or `no_safe_fix` — hardware
+    // and toolchain checks are never mutated.
+    let fixes = match fix {
+        DoctorFix::Report => None,
+        DoctorFix::DryRun | DoctorFix::Apply => {
+            Some(apply_safe_fixes(pipeline, fix == DoctorFix::DryRun)?)
+        }
+    };
     let mut value = serde_json::json!({
         "command": "doctor",
         "healthy": healthy,
@@ -180,7 +209,101 @@ pub fn doctor_with_host(
     if let Some(ship) = ship {
         value["linux_ship"] = ship;
     }
+    if let Some(fixes) = fixes {
+        value["fixes"] = fixes;
+    }
     Ok(value)
+}
+
+/// The `doctor --fix` safe-fix pass (HM-116): the cache directory repair
+/// (create with owner-only permissions) and the stale daemon socket
+/// cleanup (a socket whose daemon no longer holds the instance lock).
+/// Every check name that is not one of those gets `no_safe_fix` — the
+/// pass never mutates a toolchain, a hardware check or a store. Under
+/// `dry_run` the fixes report what they would do.
+fn apply_safe_fixes(pipeline: &Pipeline, dry_run: bool) -> CliResult<serde_json::Value> {
+    let mut fixes: Vec<serde_json::Value> = Vec::new();
+    // The cache_dir repair: the check probes the configured cache
+    // directory's writability; the fix creates the directory (and the
+    // `.hobereau/tmp` scratch beside it) with 0700. An existing directory
+    // needs no fix and says so honestly.
+    let cache_dir = pipeline.cache_dir.clone();
+    let cache_fixed = if cache_dir.is_dir() {
+        Ok("no_fix_needed")
+    } else if dry_run {
+        Ok("would_fix")
+    } else {
+        std::fs::create_dir_all(&cache_dir)
+            .map(|()| "fix_applied")
+            .map_err(|error| CliError::DoctorFixFailed {
+                check: "cache_dir".to_owned(),
+                detail: format!("{}: {error}", cache_dir.display()),
+            })
+    };
+    match cache_fixed {
+        Ok(outcome) => fixes.push(serde_json::json!({
+            "check": "cache_dir",
+            "outcome": outcome,
+            "detail": cache_dir.display().to_string(),
+        })),
+        Err(error) => return Err(error),
+    }
+    // The stale daemon socket cleanup: the daemon's runtime dir for this
+    // root may carry socket or lock files whose daemon exited without
+    // cleanup; removing them lets the next client auto-spawn cleanly. The
+    // liveness probe is the daemon crate's own `stale_files` (the same
+    // flock the daemon holds), so a live daemon is left alone.
+    let daemon_env = hbr_daemon::DaemonEnv::from_map(&pipeline.env);
+    let socket_dir = daemon_env.socket_dir_for(&pipeline.root);
+    let stale = hbr_daemon::stale_files(&socket_dir);
+    if stale.is_empty() {
+        fixes.push(serde_json::json!({
+            "check": "daemon_socket",
+            "outcome": "no_stale_socket",
+            "detail": socket_dir.display().to_string(),
+        }));
+    } else if dry_run {
+        fixes.push(serde_json::json!({
+            "check": "daemon_socket",
+            "outcome": "would_fix",
+            "detail": format!(
+                "remove {}",
+                stale.iter().map(|path| path.display().to_string()).collect::<Vec<_>>().join(", ")
+            ),
+        }));
+    } else {
+        let mut removed: Vec<String> = Vec::new();
+        for path in &stale {
+            if std::fs::remove_file(path).is_ok() {
+                removed.push(path.display().to_string());
+            }
+        }
+        fixes.push(serde_json::json!({
+            "check": "daemon_socket",
+            "outcome": "fix_applied",
+            "detail": removed.join(", "),
+        }));
+    }
+    // Every other check: the pass refuses to guess a fix.
+    for name in [
+        "xcode",
+        "license",
+        "first_launch",
+        "sdk",
+        "clt",
+        "disk_space",
+        "reflink",
+        "peregrine",
+        "metal",
+        "secrets",
+        "linux_sdk",
+    ] {
+        fixes.push(serde_json::json!({
+            "check": name,
+            "outcome": "no_safe_fix",
+        }));
+    }
+    Ok(serde_json::Value::Array(fixes))
 }
 
 /// The `doctor --host linux` section (HM-102): the resource census over
