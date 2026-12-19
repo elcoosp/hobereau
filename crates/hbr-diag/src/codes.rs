@@ -844,6 +844,40 @@ pub const COMPILE_BACKDEPLOY_TARGET_INVALID: u16 = 632;
 pub const COMPILE_BACKDEPLOY_TARGET_INVALID_MESSAGE: &str =
     "the back-deployment consult is invalid: {detail}";
 
+/// `HBR-0633` message template.
+pub const COMPILE_DOCC_UNAVAILABLE: u16 = 633;
+/// The message template of `HBR-0633` from the registry.
+pub const COMPILE_DOCC_UNAVAILABLE_MESSAGE: &str = "the docc toolchain is unavailable: {detail}";
+
+/// `HBR-0634` message template.
+pub const COMPILE_DOCC_CATALOG_INVALID: u16 = 634;
+/// The message template of `HBR-0634` from the registry.
+pub const COMPILE_DOCC_CATALOG_INVALID_MESSAGE: &str = "the .docc catalog is invalid: {detail}";
+
+/// `HBR-0635` message template.
+pub const COMPILE_DOCC_CATALOG_AMBIGUOUS: u16 = 635;
+/// The message template of `HBR-0635` from the registry.
+pub const COMPILE_DOCC_CATALOG_AMBIGUOUS_MESSAGE: &str =
+    "the target declares more than one .docc catalog: {detail}";
+
+/// `HBR-0636` message template.
+pub const COMPILE_HOSTING_BASE_PATH_INVALID: u16 = 636;
+/// The message template of `HBR-0636` from the registry.
+pub const COMPILE_HOSTING_BASE_PATH_INVALID_MESSAGE: &str =
+    "the static hosting base path is invalid: {detail}";
+
+/// `HBR-0637` message template.
+pub const COMPILE_DOCC_OUTPUT_MISSING: u16 = 637;
+/// The message template of `HBR-0637` from the registry.
+pub const COMPILE_DOCC_OUTPUT_MISSING_MESSAGE: &str =
+    "the docc output is missing or unreadable: {detail}";
+
+/// `HBR-0638` message template.
+pub const COMPILE_SYMBOL_GRAPH_SOURCES_EMPTY: u16 = 638;
+/// The message template of `HBR-0638` from the registry.
+pub const COMPILE_SYMBOL_GRAPH_SOURCES_EMPTY_MESSAGE: &str =
+    "the target has no sources to extract a symbol graph from: {detail}";
+
 /// `HBR-0701` message template.
 pub const LINK_REQUEST_INVALID: u16 = 701;
 /// The message template of `HBR-0701` from the registry.
