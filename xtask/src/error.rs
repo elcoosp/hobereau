@@ -159,6 +159,25 @@ pub enum XtaskError {
         /// The failing page/snippet detail (path, link target or tail).
         detail: String,
     },
+    /// A fuzz-program check failed (HM-118: the `cargo xtask fuzz-check`
+    /// steps — a manifest that does not parse, a detected parser crate
+    /// without a fuzz target, missing target assets, a declared limits
+    /// test that does not quote the A2 pin, or a seed corpus that is
+    /// missing, empty or not minimized; `replay` covers an unknown target
+    /// or an unreadable seed). Maps to the same registered code as
+    /// [`XtaskError::GateFailed`] — a failed check — following the
+    /// HM-32/HM-33/HM-39/HM-65/HM-117 infra precedent: HM-118's front
+    /// matter allocates no diagnostic block (`none`) and codes are never
+    /// reused, so no new code is appended; the allocation question rides
+    /// the PR drift section.
+    #[error("fuzz check failed: {check}: {detail}")]
+    Fuzz {
+        /// The failing check (`manifest`, `coverage`, `target-assets`,
+        /// `limits-test`, `corpora`, `replay`).
+        check: String,
+        /// What failed, with the offending target or crate named.
+        detail: String,
+    },
 }
 
 /// The [`XtaskError::BenchStep`] diagnostic parts (HM-65), factored out
@@ -292,6 +311,15 @@ impl XtaskError {
                      re-run cargo xtask docs-site check",
                     vec![("step", step.clone()), ("detail", detail.clone())],
                 ),
+                XtaskError::Fuzz { check, detail } => (
+                    codes::GATE_FAILED,
+                    format!("fuzz check failed: {check}: {detail}"),
+                    "fix the reported fuzz-program issue — add the missing fuzz \
+                     target (with its limits test quoting the HM-118 A2 pin and a \
+                     minimized seed corpus), remove the stale manifest entry, or \
+                     repair the declared asset, and re-run cargo xtask fuzz-check",
+                    vec![("check", check.clone()), ("detail", detail.clone())],
+                ),
             };
         let mut diagnostic =
             Diagnostic::new(Code::new(code), message, remediation).with_context("origin", "xtask");
@@ -318,7 +346,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(XtaskError, &str); 8] = [
+        let cases: [(XtaskError, &str); 9] = [
             (
                 XtaskError::FrontMatter {
                     milestone: "HM-04".to_owned(),
@@ -376,6 +404,13 @@ mod tests {
                     step: "capture".to_owned(),
                     exit: 101,
                     detail: "the capture output is not the settings JSON".to_owned(),
+                },
+                "HBR-1004",
+            ),
+            (
+                XtaskError::Fuzz {
+                    check: "coverage".to_owned(),
+                    detail: "parser crates without a fuzz target: hbr-demo".to_owned(),
                 },
                 "HBR-1004",
             ),
