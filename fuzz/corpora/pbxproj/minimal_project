@@ -1,0 +1,6 @@
+// !$*UTF8*$!
+{
+    objects = {
+        1A000001 /* target */ = { isa = PBXNativeTarget; name = App; };
+    };
+}
