@@ -1,0 +1,135 @@
+[package]
+name = "hobereau-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+# The cas_pack target stages the input as a pack segment under a fresh
+# temporary cache dir.
+tempfile = "3"
+# The parsers under fuzz, by path (the real seams the targets exercise).
+hbr-pbxproj = { path = "../crates/hbr-pbxproj" }
+hbr-xcconfig = { path = "../crates/hbr-xcconfig" }
+hbr-swiftpm = { path = "../crates/hbr-swiftpm" }
+hbr-bundle = { path = "../crates/hbr-bundle" }
+hbr-resources = { path = "../crates/hbr-resources" }
+hbr-cas = { path = "../crates/hbr-cas" }
+hbr-daemon = { path = "../crates/hbr-daemon" }
+hbr-dist = { path = "../crates/hbr-dist" }
+hbr-mcp = { path = "../crates/hbr-mcp" }
+hbr-bsp = { path = "../crates/hbr-bsp" }
+hbr-diag = { path = "../crates/hbr-diag" }
+hbr-sign = { path = "../crates/hbr-sign" }
+hbr-remote = { path = "../crates/hbr-remote" }
+hbr-graph = { path = "../crates/hbr-graph" }
+hbr-import = { path = "../crates/hbr-import" }
+
+[[bin]]
+name = "pbxproj"
+path = "fuzz_targets/pbxproj.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xcconfig"
+path = "fuzz_targets/xcconfig.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "plists"
+path = "fuzz_targets/plists.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "package_swift"
+path = "fuzz_targets/package_swift.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "depfile"
+path = "fuzz_targets/depfile.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cas_pack"
+path = "fuzz_targets/cas_pack.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "daemon_frames"
+path = "fuzz_targets/daemon_frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "export_options"
+path = "fuzz_targets/export_options.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xcstrings"
+path = "fuzz_targets/xcstrings.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jsonrpc_framing"
+path = "fuzz_targets/jsonrpc_framing.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "registry_loader"
+path = "fuzz_targets/registry_loader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "code_signature"
+path = "fuzz_targets/code_signature.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "reapi_digest"
+path = "fuzz_targets/reapi_digest.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "link_formats"
+path = "fuzz_targets/link_formats.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "yamlish"
+path = "fuzz_targets/yamlish.rs"
+test = false
+doc = false
+bench = false
