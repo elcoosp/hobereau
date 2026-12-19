@@ -1,11 +1,11 @@
 //! The `hbr-plugin` error type and its mapping into [`Diagnostic`]s
 //! (`HBR-2201`…`HBR-2210`, the append-only registry's `hbr-plugin` block,
-//! HM-112).
+//! HM-112; plus the HM-115 lint rows `HBR-2211`…`HBR-2219`).
 
 use hbr_diag::{Code, Diagnostic};
 
 /// The 1-based diagnostic codes for this crate, per the append-only registry.
-mod codes {
+pub(crate) mod codes {
     /// `HBR-2201`: a `[plugins.*]` declaration is invalid.
     pub const PLUGIN_MANIFEST_INVALID: u16 = 2201;
     /// `HBR-2202`: the binary's digest differs from the pinned digest (A1).
@@ -26,6 +26,24 @@ mod codes {
     pub const PLUGIN_CONFORMANCE_FAILED: u16 = 2209;
     /// `HBR-2210`: a declared action input is unreadable at key time.
     pub const PLUGIN_INPUT_UNREADABLE: u16 = 2210;
+    /// `HBR-2211`: a linted source file is unreadable at key time.
+    pub const PLUGIN_LINT_SOURCE_UNREADABLE: u16 = 2211;
+    /// `HBR-2212`: a lint config file is unreadable at key time.
+    pub const PLUGIN_LINT_CONFIG_UNREADABLE: u16 = 2212;
+    /// `HBR-2213`: the lint tool binary does not resolve to real bytes.
+    pub const PLUGIN_LINT_TOOL_UNRESOLVED: u16 = 2213;
+    /// `HBR-2214`: a lint tool run failed through the driver seam.
+    pub const PLUGIN_LINT_TOOL_RUN_FAILED: u16 = 2214;
+    /// `HBR-2215`: a lint reporter document does not parse (fail-closed).
+    pub const PLUGIN_LINT_REPORT_INVALID: u16 = 2215;
+    /// `HBR-2216`: one parsed lint finding, as a warning/error diagnostic.
+    pub const PLUGIN_LINT_FINDING: u16 = 2216;
+    /// `HBR-2217`: a fmt --write could not land its corrected bytes.
+    pub const PLUGIN_LINT_FMT_WRITE_FAILED: u16 = 2217;
+    /// `HBR-2218`: a lint baseline document is not schema-valid ratchet input.
+    pub const PLUGIN_LINT_BASELINE_UNREADABLE: u16 = 2218;
+    /// `HBR-2219`: the changed-files-since-base consult refused.
+    pub const PLUGIN_LINT_CHANGED_FILES_REFUSED: u16 = 2219;
 }
 
 /// Errors raised by `hbr-plugin` while parsing declarations, verifying
@@ -138,6 +156,90 @@ pub enum PluginError {
         /// The underlying error text.
         detail: String,
     },
+    /// A linted source file does not exist (or is unreadable) when the
+    /// lint action's key is built (HM-115): the key carries the file's
+    /// real digest.
+    #[error("lint input {path} is unreadable: {detail}")]
+    LintSourceUnreadable {
+        /// The unread linted path, repo-relative.
+        path: String,
+        /// The underlying error text.
+        detail: String,
+    },
+    /// The lint config file does not exist (or is unreadable) when the
+    /// key is built (HM-115 A1): the config digest is a key input.
+    #[error("lint config {path} is unreadable: {detail}")]
+    LintConfigUnreadable {
+        /// The unread config path.
+        path: String,
+        /// The underlying error text.
+        detail: String,
+    },
+    /// The lint tool binary does not resolve to readable bytes: the tool
+    /// digest gates every spawn the way the plugin pin does (HM-115).
+    #[error("lint tool binary is unreadable: {detail}")]
+    LintToolUnresolved {
+        /// The underlying error text.
+        detail: String,
+    },
+    /// A lint tool run failed through the [`hbr_exec::ToolDriver`] seam:
+    /// a spawn-level refusal or a failure with no reporter document on
+    /// the output stream.
+    #[error("lint tool {tool} failed with exit {exit}: {detail}")]
+    LintToolRunFailed {
+        /// The tool's canonical name.
+        tool: String,
+        /// The observed exit status (`-1` when none was observed).
+        exit: i32,
+        /// The captured stderr tail or the driver's refusal text.
+        detail: String,
+    },
+    /// A lint reporter document does not match the tool's documented
+    /// schema: malformed JSON, a non-array report, an unknown severity
+    /// word, an unparsable diagnostic line (HM-115 A2, fail-closed).
+    #[error("lint report from {tool} does not parse: {detail}")]
+    LintReportInvalid {
+        /// The tool's canonical name.
+        tool: String,
+        /// The refusal reason.
+        detail: String,
+    },
+    /// One parsed lint finding (HM-115 A2): the wrapper diagnostic the
+    /// reporter output maps into — the message carries the finding's own
+    /// text, the span and the rule id ride the labels and context, and
+    /// the caller re-seats the severity (warning or error) on the built
+    /// diagnostic.
+    #[error("lint finding from {tool}: {detail}")]
+    LintFinding {
+        /// The tool's canonical name.
+        tool: String,
+        /// The finding's own message (the reporter's reason text).
+        detail: String,
+    },
+    /// The fmt --write could not land its corrected bytes: the formatter
+    /// produced no output, the run failed, or the atomic write refused.
+    #[error("fmt write for {path} failed: {detail}")]
+    LintFmtWriteFailed {
+        /// The file the corrected bytes belong to, repo-relative.
+        path: String,
+        /// The refusal reason.
+        detail: String,
+    },
+    /// A lint baseline document is not schema-valid ratchet input
+    /// (`warnings-baseline-v1` NDJSON, HM-115 Scope "baseline ratchet
+    /// reuse").
+    #[error("lint baseline is unreadable: {detail}")]
+    LintBaselineUnreadable {
+        /// The refusal reason.
+        detail: String,
+    },
+    /// The changed-files-since-base consult refused: the git surface
+    /// failed or answered a path that is not a repo-relative token.
+    #[error("the changed-files consult refused: {detail}")]
+    LintChangedFilesRefused {
+        /// The refusal reason.
+        detail: String,
+    },
 }
 
 impl PluginError {
@@ -148,7 +250,12 @@ impl PluginError {
     /// `HBR-2203` protocol version, `HBR-2204` capability ungranted,
     /// `HBR-2205` remote url refused, `HBR-2206` output schema,
     /// `HBR-2207` run failed, `HBR-2208` digest required,
-    /// `HBR-2209` conformance failed, `HBR-2210` input unreadable.
+    /// `HBR-2209` conformance failed, `HBR-2210` input unreadable, and
+    /// the HM-115 lint block `HBR-2211` source unreadable, `HBR-2212`
+    /// config unreadable, `HBR-2213` tool unresolved, `HBR-2214` tool
+    /// run failed, `HBR-2215` report invalid, `HBR-2216` finding,
+    /// `HBR-2217` fmt write failed, `HBR-2218` baseline unreadable,
+    /// `HBR-2219` changed-files consult refused.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         let (code, message, remediation) = match self {
@@ -244,6 +351,61 @@ impl PluginError {
                 format!("declared input {path} of plugin {plugin} is unreadable: {detail}"),
                 "the declared input must exist when the action keys; check the action's \
                  inputs against the worktree",
+            ),
+            PluginError::LintSourceUnreadable { path, detail } => (
+                codes::PLUGIN_LINT_SOURCE_UNREADABLE,
+                format!("lint input {path} is unreadable: {detail}"),
+                "check the linted file exists under the worktree; the action keys on \
+                 real content digests, so every linted path must read",
+            ),
+            PluginError::LintConfigUnreadable { path, detail } => (
+                codes::PLUGIN_LINT_CONFIG_UNREADABLE,
+                format!("lint config {path} is unreadable: {detail}"),
+                "check the lint config file exists under the worktree and reads; the \
+                 config digest is a key input of every lint action",
+            ),
+            PluginError::LintToolUnresolved { detail } => (
+                codes::PLUGIN_LINT_TOOL_UNRESOLVED,
+                format!("lint tool binary is unreadable: {detail}"),
+                "resolve the lint tool to an existing binary before planning the \
+                 action (toolchain probe or path lookup); the tool digest gates every \
+                 spawn",
+            ),
+            PluginError::LintToolRunFailed { tool, exit, detail } => (
+                codes::PLUGIN_LINT_TOOL_RUN_FAILED,
+                format!("lint tool {tool} failed with exit {exit}: {detail}"),
+                "read the captured stderr of the run; run the tool outside the build \
+                 to see its full output",
+            ),
+            PluginError::LintReportInvalid { tool, detail } => (
+                codes::PLUGIN_LINT_REPORT_INVALID,
+                format!("lint report from {tool} does not parse: {detail}"),
+                "check the reporter output against the tool's documented schema; an \
+                 unknown severity or a malformed record refuses closed",
+            ),
+            PluginError::LintFinding { tool, detail } => (
+                codes::PLUGIN_LINT_FINDING,
+                format!("lint finding from {tool}: {detail}"),
+                "fix the source location the finding labels; the message is parsed \
+                 from the tool's reporter output with its span",
+            ),
+            PluginError::LintFmtWriteFailed { path, detail } => (
+                codes::PLUGIN_LINT_FMT_WRITE_FAILED,
+                format!("fmt write for {path} failed: {detail}"),
+                "check the worktree file is writable and the formatter produced \
+                 output; the corrected bytes land with the atomic write",
+            ),
+            PluginError::LintBaselineUnreadable { detail } => (
+                codes::PLUGIN_LINT_BASELINE_UNREADABLE,
+                format!("lint baseline is unreadable: {detail}"),
+                "check the baseline document is warnings-baseline-v1 ndjson; refresh \
+                 it from a green run with the render helper",
+            ),
+            PluginError::LintChangedFilesRefused { detail } => (
+                codes::PLUGIN_LINT_CHANGED_FILES_REFUSED,
+                format!("the changed-files consult refused: {detail}"),
+                "check the base ref exists in the worktree's git history; the \
+                 consult runs git diff --name-only through the driver seam",
             ),
         };
         Diagnostic::new(Code::new(code), message, remediation)
