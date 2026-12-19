@@ -47,6 +47,11 @@ pub struct RegistryEntry {
     remediation: String,
 }
 
+/// The maximum registry document size the loader accepts (HM-118 A2): a
+/// larger document refuses with the typed [`DiagError::Registry`] before
+/// the TOML pass.
+const MAX_REGISTRY_BYTES: usize = 16 * 1024 * 1024;
+
 impl Registry {
     /// Loads and validates a registry from its TOML text.
     ///
@@ -60,6 +65,15 @@ impl Registry {
     /// Returns [`DiagError::Registry`] (`HBR-0001`) with a detail context
     /// describing the first violated rule.
     pub fn load(text: &str) -> Result<Registry, DiagError> {
+        // HM-118 A2: the registry document is parsed from a repo file that
+        // may be anything a checkout carries; a document over the parse
+        // limit refuses typed before the TOML pass.
+        if text.len() > MAX_REGISTRY_BYTES {
+            return Err(DiagError::Registry(format!(
+                "the registry is {} bytes over the {MAX_REGISTRY_BYTES}-byte parse limit",
+                text.len() - MAX_REGISTRY_BYTES
+            )));
+        }
         let file: RegistryFile = toml::from_str(text)
             .map_err(|e| DiagError::Registry(format!("TOML parse failed: {e}")))?;
         if file.schema != SUPPORTED_SCHEMA {
