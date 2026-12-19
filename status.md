@@ -1,3 +1,122 @@
+# STATUS.md — hobereau handoff (session of 2026-12-19, ninety-fifth session)
+
+## Session ninety-five (2026-12-19) — current handoff
+
+> Session ninety-five summary: **HM-115 (`lint_actions`, `todo` →
+> `done`) — slices a/b/c ALL LANDED in one session, every pin T1/T2
+> (tiers [T1, T2]; no hardware-gated half).** a (A1: `Domain::Lint`
+> appended to `crates/hbr-cas/src/domain.rs` per the append-at-the-end
+> contract the type's docs sanction — `all()` now 14 — and
+> `crates/hbr-plugin/src/lint.rs` with `LintTool` (swiftlint /
+> swift-format / clang-format / clang-tidy, each building its real argv
+> surface: `swiftlint lint --config <cfg> --reporter json <files>`,
+> `swift-format lint --configuration <cfg>`, `clang-format
+> --style=file:<cfg> --dry-run --Werror`, `clang-tidy --config-file
+> <cfg>`), `LintSpec` and `LintAction` — the real `hbr_graph::Action`
+> node, one per file, keyed `hbr_cas::Domain::Lint` over the tool
+> digest (toolchain-fingerprint slot), the config digest and the file
+> digest; the invocation-counter scheduler run (cold: one spawn per
+> file, warm: zero spawns, edited file: exactly one re-run) proves the
+> per-file granularity; the tool binary re-hashes before every spawn
+> (`HBR-2213`, the plugin pin's posture)), b (A2:
+> `crates/hbr-plugin/src/lint_report.rs` — `parse_swiftlint_report`
+> over the recorded golden `tests/golden/hm115_swiftlint_report_v1.json`
+> (severities exactly Warning/Error, anything else refuses `HBR-2215`
+> fail-closed) and `parse_lines_report` over the clang-style stderr
+> diagnostic lines (`path:line:column: severity: [category] message`)
+> recorded in `tests/golden/hm115_swift_format_diag_v1.txt`; every
+> finding rides the registered `HBR-2216` wrapper with a span label and
+> the rule id in context; registry HBR-2211..2219 appended to the
+> hbr-plugin block with the HM-115 note (codegen 533 constants)), c
+> (A3: `fmt_write` — the formatter's corrected stdout lands through
+> `hbr_fs::write_atomic` and the re-lint returns clean, a non-formatter
+> refuses before any spawn; `changed_files_since` over the REAL `git
+> diff --name-only --diff-filter=ACMR <base> --` surface through the
+> §5.4 driver seam; `check_lint_baseline`/`render_lint_baseline` ride
+> the REAL `hbr_tui::ratchet` seam — parse_baseline/check_ratchet/
+> warning_keys/render_baseline, the functions, not a mirror; the
+> additive `hbr-plugin -> hbr-tui` dep edge is reported in the PR body's
+> Drift section). SUPPORTING SEAMS: `crates/hbr-plugin/src/error.rs`
+> gains the nine typed lint refusals with `diagnostic()` mappings;
+> `Cargo.toml` gains `hbr-tui` (production, justified) and
+> `hbr-fixtures` (dev); example `examples/lint_plan.rs` (exit 0);
+> docs/lint.md. DEPENDENCY GATES: HM-115's depends_on re-verified in
+> code — HM-112 (`crates/hbr-plugin/src/host.rs` `verify_digest` /
+> `spawn_policy`, both through the `hbr_exec::ToolDriver` seam) and
+> HM-105 (`crates/hbr-tui/src/ratchet.rs:129` `warning_keys` + the
+> crate-root re-exports); spot-checks HM-34
+> (`crates/hbr-xcconfig/src/loader.rs:50` `load_file`) and HM-52
+> (`crates/hbr-trust/src/decision.rs:52` `decide_phase` +
+> `crates/hbr-trust/src/profile.rs` `SandboxPolicy::from_declared`)
+> both real at HEAD. PHASE 0 note: the prompt's stale-status list was
+> ALREADY ratcheted — verified the only non-done rows before HM-115 are
+> the 14 hardware/credential-lane partials (39, 40, 42, 55, 61, 62, 80,
+> 82, 85, 86, 101, 102, 106, 110), so nothing to flip and HM-115 was
+> the earliest eligible. Gates: see below. Not-run: the real
+> swiftlint/swift-format/clang-format/clang-tidy binaries — tiers
+> [T1, T2] only by the milestone front matter; the goldens are
+> schema-faithful to the tools' published reporter sources (verified
+> 2026-12-19 against SwiftLint `JSONReporter.swift` and swift-format
+> `LintFormatOptions.swift`/`StderrDiagnosticPrinter.swift`/
+> `Diagnostic.swift` on main) and the real tools ride the exact argv
+> surfaces the scripts pin. Drift: upstream swift-format exposes no
+> JSON reporter — A2 pins its real stderr diagnostic-line surface (the
+> PR body + docs/lint.md carry the note). Next row recon (not started
+> in code): HM-116 (CLI polish, `hbr-cli`, deps HM-104+HM-105+HM-111
+> verified done by status; explain already exists from HM-31 — the
+> remaining nouns are completions, did-you-mean, doctor --fix, config
+> get/set/edit, hobereau env and the iterate-the-registry tests).
+
+## Rows and slices (evidence in the tree)
+
+- HM-115 slice a — `crates/hbr-cas/src/domain.rs` (`Domain::Lint`,
+  `all()` 14, `FromStr` "lint"), `crates/hbr-plugin/src/lint.rs`
+  (`LintTool`, `LintSpec`, `LintAction`, `run_lint`, `lint_once`,
+  `tool_digest`), the scheduler invocation-counter pin in
+  `crates/hbr-plugin/tests/hm115_pins.rs`.
+- HM-115 slice b — `crates/hbr-plugin/src/lint_report.rs`
+  (`parse_swiftlint_report`, `parse_lines_report`,
+  `lint_report_value`), the goldens
+  `crates/hbr-plugin/tests/golden/hm115_swiftlint_report_v1.json` +
+  `hm115_swift_format_diag_v1.txt`, registry HBR-2211..2219 +
+  codegen 533.
+- HM-115 slice c — `fmt_write`/`FmtOutcome`, `changed_files_since`,
+  `check_lint_baseline`/`render_lint_baseline` in the same module, the
+  example `crates/hbr-plugin/examples/lint_plan.rs`, `docs/lint.md`.
+
+## Status flips
+
+- `milestones/HM-115.md`: `todo` → `done` (all three pins landed at
+  T1/T2 with every session gate green; tiers [T1, T2] — no
+  hardware-gated half).
+
+## Gate evidence (this session's run)
+
+```
+GATES THIS SESSION (honest ledger): `cargo xtask gates` (G0-G7,
+exactly CI) over the final tree — EXIT 0, "all gates green" — with the
+disk-pressure guards (`CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_DEBUG=0`;
+the recycled sandbox needed a fresh rustup 1.99.1 + a fresh cargo-deny
+0.22.3 install — G0 caught one fmt diff after the pin-comment
+conversion and G6 caught one unbackticked `argv[0]` intra-doc link,
+both fixed in place and the full suite re-run to green). The
+allow/expect grep over the workspace = 0 matches outside
+[lints.clippy]. Build env: rustc 1.99.1 (the rust-toolchain.toml pin)
++ cargo-deny 0.22.3 (G4).
+```
+
+## Explicitly left undone (next milestones)
+
+- HM-116 (the next `todo` row; CLI polish, `hbr-cli`; recon only — the
+  `explain` verb already exists from HM-31, so the remaining nouns are
+  completions/did-you-mean/doctor --fix/config get-set-edit/env plus
+  the iterate-the-registry tests). Implementation not started: the
+  session's step budget closed before slice a could carry its tests,
+  so the drafted `completions.rs` module (Shell/script/dynamic over the
+  real clap surface) was REVERTED out of the tree rather than shipped
+  unproven — the draft lives outside the repo for the next session to
+  land with its pins.
+
 # STATUS.md — hobereau handoff (session of 2026-12-19, ninety-fourth session)
 
 ## Session ninety-four (2026-12-19) — current handoff
