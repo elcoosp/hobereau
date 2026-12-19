@@ -69,6 +69,27 @@ pub(crate) mod codes {
     /// `HBR-0922`: diff-builds named a build id no journal records
     /// (HM-109 A3).
     pub const BUILD_JOURNAL_UNRECORDED: u16 = 922;
+    /// `HBR-0923`: `help` named a topic the topic registry does not
+    /// carry (HM-116).
+    pub const HELP_TOPIC_UNKNOWN: u16 = 923;
+    /// `HBR-0924`: the config surface named a key outside the writable
+    /// keys (HM-116).
+    pub const CONFIG_KEY_UNKNOWN: u16 = 924;
+    /// `HBR-0925`: the config value a `set` carries fails the key's
+    /// schema at resolve time (HM-116).
+    pub const CONFIG_VALUE_INVALID: u16 = 925;
+    /// `HBR-0926`: the user config write failed through the atomic seam
+    /// (HM-116).
+    pub const CONFIG_WRITE_FAILED: u16 = 926;
+    /// `HBR-0927`: `config edit` found no editor to spawn (HM-116).
+    pub const CONFIG_EDITOR_UNAVAILABLE: u16 = 927;
+    /// `HBR-0928`: the explicit upgrade's release check failed (HM-116).
+    pub const UPGRADE_CHECK_FAILED: u16 = 928;
+    /// `HBR-0929`: the upgrade apply refused to replace the binary
+    /// (HM-116).
+    pub const UPGRADE_APPLY_REFUSED: u16 = 929;
+    /// `HBR-0930`: a doctor safe fix could not be applied (HM-116).
+    pub const DOCTOR_FIX_FAILED: u16 = 930;
 }
 
 /// Errors raised by the `hobereau` CLI while wiring the workspace crates.
@@ -249,6 +270,64 @@ pub enum CliError {
     BuildUnrecorded {
         /// The build id that has no journal.
         build: String,
+    },
+    /// `hobereau help` was asked for a topic the topic registry does not
+    /// carry (HM-116, `HBR-0923`).
+    #[error("help topic {topic} is not one of the registered topics")]
+    HelpTopicUnknown {
+        /// The topic the registry does not carry.
+        topic: String,
+    },
+    /// `config get`/`config set` named a key outside the writable config
+    /// keys (HM-116, `HBR-0924`).
+    #[error("config key {key} is not a writable config key")]
+    ConfigKeyUnknown {
+        /// The key that is not writable (or unknown).
+        key: String,
+    },
+    /// `config set` was handed a value the key's schema rejects (HM-116,
+    /// `HBR-0925`): the layered configuration refuses it at resolve time.
+    #[error("config value for {key} is invalid: {detail}")]
+    ConfigValueInvalid {
+        /// The key whose value was refused.
+        key: String,
+        /// What the resolution rejected.
+        detail: String,
+    },
+    /// `config set`/`config edit` could not persist the user config
+    /// (HM-116, `HBR-0926`).
+    #[error("the user config cannot be written: {detail}")]
+    ConfigWriteFailed {
+        /// What the atomic write rejected.
+        detail: String,
+    },
+    /// `config edit` found no editor to spawn (HM-116, `HBR-0927`).
+    #[error("no editor is available for config edit: {detail}")]
+    ConfigEditorUnavailable {
+        /// What the editor lookup found.
+        detail: String,
+    },
+    /// `hobereau upgrade` could not complete its release check (HM-116,
+    /// `HBR-0928`).
+    #[error("the upgrade check failed: {detail}")]
+    UpgradeCheckFailed {
+        /// What the check could not do.
+        detail: String,
+    },
+    /// `hobereau upgrade --apply` refused to replace the binary (HM-116,
+    /// `HBR-0929`).
+    #[error("the upgrade apply refused: {detail}")]
+    UpgradeApplyRefused {
+        /// What the apply refused.
+        detail: String,
+    },
+    /// `doctor --fix` could not apply a safe fix (HM-116, `HBR-0930`).
+    #[error("the doctor safe fix for {check} failed: {detail}")]
+    DoctorFixFailed {
+        /// The check whose fix failed.
+        check: String,
+        /// What the fix could not do.
+        detail: String,
     },
     /// A workspace crate reported a [`Diagnostic`] (its own registered
     /// code rides through): the command failed, exit code 1.
@@ -442,6 +521,14 @@ impl CliError {
                  builds under the configured cache directory",
                 build.clone(),
             ),
+            CliError::HelpTopicUnknown { .. }
+            | CliError::ConfigKeyUnknown { .. }
+            | CliError::ConfigValueInvalid { .. }
+            | CliError::ConfigWriteFailed { .. }
+            | CliError::ConfigEditorUnavailable { .. }
+            | CliError::UpgradeCheckFailed { .. }
+            | CliError::UpgradeApplyRefused { .. }
+            | CliError::DoctorFixFailed { .. } => hm116_diagnostic(self),
         }
     }
 
@@ -452,6 +539,75 @@ impl CliError {
             CliError::Usage { .. } => 2,
             _ => 1,
         }
+    }
+}
+
+/// The HM-116 refusals' mapping (HBR-0923..0930): split out of
+/// [`CliError::diagnostic`] so the big match stays under the line budget.
+fn hm116_diagnostic(error: &CliError) -> Diagnostic {
+    match error {
+        CliError::HelpTopicUnknown { topic } => plain(
+            codes::HELP_TOPIC_UNKNOWN,
+            format!("help topic {topic} is not one of the registered topics"),
+            "run `hobereau help topics` for the topic list; `hobereau help <subcommand>` \
+    renders the subcommand's own help",
+            topic.clone(),
+        ),
+        CliError::ConfigKeyUnknown { key } => plain(
+            codes::CONFIG_KEY_UNKNOWN,
+            format!("config key {key} is not a writable config key"),
+            "run `hobereau config list` for the writable keys; `config set` writes the \
+    user layer only, the manifest and the HBR_* env keep their precedence",
+            key.clone(),
+        ),
+        CliError::ConfigValueInvalid { key, detail } => plain(
+            codes::CONFIG_VALUE_INVALID,
+            format!("config value for {key} is invalid: {detail}"),
+            "check the value against the key's schema in the layered configuration; \
+    `config get <key>` shows the effective value and the layer that won before \
+    the write",
+            detail.clone(),
+        ),
+        CliError::ConfigWriteFailed { detail } => plain(
+            codes::CONFIG_WRITE_FAILED,
+            format!("the user config cannot be written: {detail}"),
+            "check the file's permissions at the reported path; the write rides the \
+    atomic seam, so a failed write never truncates the existing user config",
+            detail.clone(),
+        ),
+        CliError::ConfigEditorUnavailable { detail } => plain(
+            codes::CONFIG_EDITOR_UNAVAILABLE,
+            format!("no editor is available for config edit: {detail}"),
+            "export EDITOR (or VISUAL) to the editor binary's name or path; `config edit` \
+    spawns that editor over the user config file and saves through the atomic \
+    seam",
+            detail.clone(),
+        ),
+        CliError::UpgradeCheckFailed { detail } => plain(
+            codes::UPGRADE_CHECK_FAILED,
+            format!("the upgrade check failed: {detail}"),
+            "check the network and retry; the upgrade check is the only networked surface \
+    and never runs implicitly, so an offline host answers typed instead of \
+    phoning home",
+            detail.clone(),
+        ),
+        CliError::UpgradeApplyRefused { detail } => plain(
+            codes::UPGRADE_APPLY_REFUSED,
+            format!("the upgrade apply refused: {detail}"),
+            "check the downloaded archive's layout and the reported reason; apply \
+    replaces the running binary only after the archive extracts a `hobereau` \
+    file and the replacement moves atomically",
+            detail.clone(),
+        ),
+        CliError::DoctorFixFailed { check, detail } => plain(
+            codes::DOCTOR_FIX_FAILED,
+            format!("the doctor safe fix for {check} failed: {detail}"),
+            "fix the reported cause by hand and rerun `hobereau doctor --fix`; the fix \
+    pass reports every check it repaired and never touches a check without a \
+    known safe fix",
+            detail.clone(),
+        ),
+        _ => error.diagnostic(),
     }
 }
 
