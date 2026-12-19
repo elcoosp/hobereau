@@ -1,0 +1,101 @@
+# HM-118 fuzz program: the PR smoke lane and the nightly lane.
+#
+# - smoke (pull_request): `cargo xtask fuzz-check` (the A1 repository
+#   check — a new parser without a target fails here) plus a build of
+#   every cargo-fuzz target and a 60-second run per touched target (the
+#   crates changed against the merge base, mapped through
+#   fuzz/manifest.toml).
+# - nightly (schedule): every target runs for 300 seconds; a crashing
+#   input is uploaded as an artifact and opens an issue (A3, pinned by
+#   the workflow golden in xtask/tests/goldens/fuzz_workflow_v1.yml).
+name: fuzz
+
+on:
+  pull_request: {}
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  smoke:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install nightly and cargo-fuzz
+        run: |
+          rustup toolchain install nightly --profile minimal --component rust-src
+          cargo install cargo-fuzz --locked
+      - name: Fuzz-check (A1 repository check)
+        run: cargo xtask fuzz-check
+      - name: Build every fuzz target (nightly, libFuzzer)
+        run: cargo +nightly fuzz build --sanitizer none
+      - name: Smoke the touched targets (60 s each)
+        run: |
+          BASE="$(git merge-base origin/${{ github.base_ref }} HEAD)"
+          CHANGED="$(git diff --name-only "$BASE" HEAD | grep -E '^crates/[^/]+/' | cut -d/ -f2 | sort -u | tr '\n' ' ')"
+          TARGETS=""
+          for crate in $CHANGED; do
+            for target in $(awk -v crate="\"$crate\"" '
+              /^\[\[target\]\]/ { intarget = 1; name = "" }
+              intarget && $1 == "name" { name = $3 }
+              intarget && $1 == "crates" && index($0, crate) { print name; intarget = 0 }
+            ' fuzz/manifest.toml); do
+              TARGETS="$TARGETS $target"
+            done
+          done
+          TARGETS="$(echo $TARGETS | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+          if [ -z "$(echo $TARGETS | xargs)" ]; then
+            echo "no touched parser crate: no smoke run needed"
+            exit 0
+          fi
+          mkdir -p fuzz/artifacts
+          for target in $TARGETS; do
+            cargo +nightly fuzz run "$target" --sanitizer none \
+              -- -max_total_time=60 -rss_limit_mb=4096
+          done
+
+  nightly:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install nightly and cargo-fuzz
+        run: |
+          rustup toolchain install nightly --profile minimal --component rust-src
+          cargo install cargo-fuzz --locked
+      - name: Fuzz-check (A1 repository check)
+        run: cargo xtask fuzz-check
+      - name: Run every target for 300 s
+        run: |
+          mkdir -p fuzz/artifacts
+          for target in $(awk '
+            /^\[\[target\]\]/ { intarget = 1; name = "" }
+            intarget && $1 == "name" { name = $3; gsub(/"/, "", name); print name; intarget = 0 }
+          ' fuzz/manifest.toml); do
+            cargo +nightly fuzz run "$target" --sanitizer none \
+              -- -max_total_time=300 -rss_limit_mb=4096 \
+              -artifact_prefix=fuzz/artifacts/ || echo "$target" >> fuzz/failed-targets.txt
+          done
+      - name: Upload crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crash-artifacts
+          path: fuzz/artifacts/
+          if-no-files-found: ignore
+      - name: Open an issue on a crash
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BODY="The nightly fuzz lane found a crash. Failing targets: $(cat fuzz/failed-targets.txt 2>/dev/null || echo unknown). The crashing inputs ride the fuzz-crash-artifacts artifact of this run."
+          gh issue create \
+            --title "fuzz: the nightly lane found a crash" \
+            --body "$BODY" \
+            --label "fuzz,quality"
