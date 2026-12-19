@@ -31,6 +31,16 @@ hbr-swiftpm = { path = "../crates/hbr-swiftpm" }
 # product dependency graph (the A.5 edges govern product crates).
 hbr-compile = { path = "../crates/hbr-compile" }
 hbr-pbxproj = { path = "../crates/hbr-pbxproj" }
+# HM-117 docs site: the reference pages are generated from the real
+# crates — `hbr-cli`'s `command_tree()` (the parsed CLI surface),
+# `hbr-events`' journal schema (`Event::known_kinds`, `JOURNAL_SCHEMA`).
+# Both are path deps of the workspace the automation documents; repo
+# automation sits outside the product dependency graph (the A.5 edges
+# govern product crates). `clap` walks the command tree `command_tree()`
+# returns (workspace-approved, ARCHITECTURE.md §3).
+hbr-cli = { path = "../crates/hbr-cli" }
+hbr-events = { path = "../crates/hbr-events" }
+clap = { workspace = true }
 thiserror = { workspace = true }
 # HM-32 release pipeline: `sha2` writes the SHA256SUMS manifest the
 # installer verifies (SHA-256 is the checksum-file convention; approved,

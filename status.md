@@ -1,3 +1,66 @@
+# STATUS.md — hobereau handoff (session of 2026-12-19, ninety-seventh session)
+
+## Session ninety-seven (2026-12-19) — current handoff
+
+> Session ninety-seven summary: **HM-116 (`cli_polish`) gates finished →
+> `done`, AND HM-117 (`docs_site`, `todo` → `done`) — slices a/b/c/d ALL
+> LANDED in one session, every pin T1/T2 (tiers [T1, T2]; no
+> hardware-gated half).** HM-116 close-out (session 96 left G1 red on the
+> in-flight `hm116` module restructures): 9 lint repairs —
+> `crates/hbr-cli/src/config_cmd.rs` (`#[must_use]` removed from the two
+> `Result`-returning getters, `# Errors` sections completed),
+> `help_topics.rs` (`writeln!` over the trailing-newline `write!`),
+> `pipeline.rs` (`doctor` gains its doc + `# Errors`; the safe-fix pass's
+> `match`-then-return collapses to `?`), `suggest.rs` (the DP first row
+> init loses the `j`-index loop), `upgrade.rs` (the Equal-`continue`
+> arm collapses, one doc backtick) — G0-G7 green over the session-96 pin
+> suite (`tests/hm116_pins.rs`), status flipped. HM-117 a (A1: the
+> reference pages are GENERATED FROM CODE — `xtask/src/docs_site.rs`
+> renders `cli.md` from the real `hbr_cli::cli::command_tree()`
+> (72 KB, every subcommand + flag), `config.md` from the real
+> `hbr_model::config_json_schema()` (dotted leaf keys), `diagnostics.md`
+> from the real registry parsed by `hbr_diag::registry::Registry::load`
+> (all 541 codes), `events.md` from the real
+> `hbr_events::Event::known_kinds()` + `JOURNAL_SCHEMA`; `cargo xtask
+> docs-site generate` writes them, `cargo xtask docs-site check`
+> byte-compares the committed pages and fails CI on staleness; the
+> `.github/workflows/ci.yml` `docs-site` job runs check+links+snippets),
+> b (A2: the sh-tagged-fence runner — every ```sh block executes against
+> a fresh copy of `examples/hello-macos` (real Sources; the
+> import-report fixtures carry no sources and refuse honestly) with the
+> real binary through the `hbr_exec` seam (`sh -c`, `# expect-exit: N`
+> convention), 7 curated Linux-runnable snippets, toolchain-gated
+> commands documented as `text` fences), c (A3: the link check —
+> internal links resolve to pages + GitHub-slug heading anchors, externals
+> must be pinned in `docs/site/external-links.toml`; 19 pages / 88 links
+> green, the checker caught and I fixed one real broken anchor),
+> d (A4: `docs/site/src/versions.md` is generated from the milestone
+> front matter through the now-public `docs_check::parse_front_matter`
+> (no mirror parser) — a minor lists exactly when every row of its train
+> is done, so the selector lists v0.1/v0.4/v0.6 and honestly omits the
+> trains carrying the hardware-gated partials). SUPPORTING SEAMS:
+> `hbr-events` gains `Event::known_kinds()` (derived from the real
+> `kind()` arms — a new variant cannot escape the docs);
+> `hbr-cli`/`hbr-events`/`clap` join xtask's deps (repo automation,
+> outside the A.5 product graph); mdBook tree `docs/site/` (`book.toml`
+> `create-missing=false`, SUMMARY, concepts hermeticity/keys/cache/R0,
+> how-tos migrate/CI/remote-cache/linux-ship/signing, compat, ADR index,
+> FAQ); example `examples/docs_site.rs` (exit 0); `docs/docs-site.md`;
+> tests `xtask/tests/docs_site.rs` (7 tests, every pin quoted verbatim).
+> DEPS: HM-116 (this session's first row), HM-20
+> (`crates/hbr-model/src/config.rs:677` `config_json_schema`) re-verified
+> at HEAD; spot-checks HM-104 (`tui.rs:13` real `hbr_tui` wiring) and
+> HM-13 (`schedule.rs:560` `Scheduler`) both real. MICRO-DEBT: the corpus
+> manifest's provenance pin re-pinned to the sample's last-touching
+> commit (`corpus/manifest.toml:39`, f47d0516 — session 96's doc-build
+> commit touched `examples/hello-macos` without re-pinning; the
+> `xtask/tests/corpus.rs` pin test caught it). PHASE 0: nothing to flip —
+> the 14 partials are all hardware/credential-lane (HM-39/40 T3 halves,
+> 42/55/61/62/80/82/85/86/101/102/106/110); the frontier was HM-116's
+> pending gates, then HM-117. GATES: green over the final tree (see the
+> PR body's gate ledger). Next row: HM-118 (fuzzing program, v0.9) after
+> its depends_on audit.
+
 # STATUS.md — hobereau handoff (session of 2026-12-19, ninety-sixth session)
 
 ## Session ninety-six (2026-12-19) — current handoff

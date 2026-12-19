@@ -144,6 +144,21 @@ pub enum XtaskError {
         /// The folded `hbr-bench` diagnostic detail.
         detail: String,
     },
+    /// A docs-site step failed (HM-117: the `cargo xtask docs-site`
+    /// steps — a stale generated page, a broken or unpinned link, a
+    /// failing shell snippet). Maps to the same registered code as
+    /// [`XtaskError::GateFailed`] — a failed command — following the
+    /// HM-32/HM-33/HM-39/HM-65 infra precedent: HM-117's front matter
+    /// allocates no diagnostic block (`none`) and codes are never
+    /// reused, so no new code is appended; the allocation question rides
+    /// the PR drift section.
+    #[error("docs-site step failed: {step}: {detail}")]
+    DocsSiteStep {
+        /// The step label (`generate`, `check`, `links`, `snippets`).
+        step: String,
+        /// The failing page/snippet detail (path, link target or tail).
+        detail: String,
+    },
 }
 
 /// The [`XtaskError::BenchStep`] diagnostic parts (HM-65), factored out
@@ -173,9 +188,10 @@ impl XtaskError {
     ///
     /// Codes (append-only registry): `HBR-1001` front matter,
     /// `HBR-1002` dependency reference, `HBR-1003` index mismatch,
-    /// `HBR-1004` gate failed (also the release-step, corpus-step and
-    /// oracle-step failures — HM-32, HM-33 and HM-39 allocate no
-    /// diagnostic block of their own),
+    /// `HBR-1004` gate failed (also the release-step, corpus-step,
+    /// oracle-step, bench-step and docs-site-step failures — HM-32,
+    /// HM-33, HM-39, HM-65 and HM-117 allocate no diagnostic block of
+    /// their own),
     /// `HBR-1005` repository file.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
@@ -267,6 +283,15 @@ impl XtaskError {
                 XtaskError::BenchStep { step, exit, detail } => {
                     bench_step_parts(step, *exit, detail)
                 }
+                XtaskError::DocsSiteStep { step, detail } => (
+                    codes::GATE_FAILED,
+                    format!("docs-site step failed: {step}: {detail}"),
+                    "fix the reported docs-site issue — regenerate stale pages with \
+                     `cargo xtask docs-site generate`, pin the external link in \
+                     docs/site/external-links.toml or repair the failing snippet, and \
+                     re-run cargo xtask docs-site check",
+                    vec![("step", step.clone()), ("detail", detail.clone())],
+                ),
             };
         let mut diagnostic =
             Diagnostic::new(Code::new(code), message, remediation).with_context("origin", "xtask");

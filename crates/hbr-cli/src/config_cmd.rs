@@ -27,7 +27,11 @@ pub(crate) const WRITABLE_KEYS: [&str; 5] = [
 ///
 /// [`CliError::ConfigKeyUnknown`] for a key outside the writable keys;
 /// [`CliError::ManifestInvalid`] when a text layer does not parse.
-#[must_use]
+///
+/// # Errors
+///
+/// [`CliError::ConfigKeyUnknown`] for a key outside the writable keys;
+/// [`CliError::ManifestInvalid`] when a text layer does not parse.
 pub fn get_value(
     root: &Path,
     env: &BTreeMap<String, String>,
@@ -57,7 +61,10 @@ pub fn get_value(
 /// # Errors
 ///
 /// [`CliError::ManifestInvalid`] when a text layer does not parse.
-#[must_use]
+///
+/// # Errors
+///
+/// [`CliError::ManifestInvalid`] when a text layer does not parse.
 pub fn list_values(root: &Path, env: &BTreeMap<String, String>) -> CliResult<serde_json::Value> {
     let resolved = config::resolve(root, env, &BTreeMap::new())?;
     let entries: Vec<serde_json::Value> = WRITABLE_KEYS

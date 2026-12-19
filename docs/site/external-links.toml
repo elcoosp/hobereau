@@ -1,0 +1,75 @@
+# The pinned external links (HM-117 A3): every http(s) link in the site
+# tree must appear in this list, exactly as it is written in the page
+# (a `#fragment` on a pinned URL is allowed). A link not listed here
+# fails `cargo xtask docs-site links` — adding an external reference is
+# a reviewed change, not a drive-by.
+# https://github.com/elcoosp/hobereau
+# https://github.com/elcoosp/peregrine
+# https://raw.githubusercontent.com/elcoosp/hobereau/main/install.sh
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0001-tool-driver-lives-in-hbr-exec.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0002-action-key-tlv-preimage.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0003-two-level-keys-and-early-cutoff.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0004-digest-newtype-and-racy-safe-stat-cache.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0005-audited-leaf-dependencies-for-io.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0006-data-driven-diagnostic-registry.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0007-hbr-events-single-observability-seam.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0008-platform-model-is-first-class.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0009-resident-daemon-and-persisted-state.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0010-remote-execution-via-reapi.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0011-deny-by-default-trust-model.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0012-differential-oracles-and-equivalence-gates.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0013-peregrine-firewall-v2.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0014-agent-first-interfaces.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0015-msrv-claimed-vs-tested.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0016-s9-settings-expansion-semantics.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0017-s13-pbxproj-objectversions-and-synchronized-folders.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0018-s9-argv-oracle-capture-source.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0019-s14-macro-plugin-determinism.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0020-s10-swiftdeps-incremental.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0021-sandbox-technology-for-scripts.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0022-s10-pgrd-protocol-contract.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0023-llvm-cas-compile-caching.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0024-casproxy-remote-protocol.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0025-s12-metal-toolchain-availability.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0026-s16-apple-codesign-reuse.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0027-s4-appstore-connect-upload-path.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0028-s6-physical-devices-from-linux.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0029-s5-hot-reload-debug-dylib.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0030-s8-reapi-digest-functions.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0031-linux-sdk-go-no-go.md
+# https://github.com/elcoosp/hobereau/blob/main/docs/adr/0032-native-car-writer-no-go.md
+https://github.com/elcoosp/hobereau
+https://github.com/elcoosp/peregrine
+https://raw.githubusercontent.com/elcoosp/hobereau/main/install.sh
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0001-tool-driver-lives-in-hbr-exec.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0002-action-key-tlv-preimage.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0003-two-level-keys-and-early-cutoff.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0004-digest-newtype-and-racy-safe-stat-cache.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0005-audited-leaf-dependencies-for-io.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0006-data-driven-diagnostic-registry.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0007-hbr-events-single-observability-seam.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0008-platform-model-is-first-class.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0009-resident-daemon-and-persisted-state.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0010-remote-execution-via-reapi.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0011-deny-by-default-trust-model.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0012-differential-oracles-and-equivalence-gates.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0013-peregrine-firewall-v2.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0014-agent-first-interfaces.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0015-msrv-claimed-vs-tested.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0016-s9-settings-expansion-semantics.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0017-s13-pbxproj-objectversions-and-synchronized-folders.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0018-s9-argv-oracle-capture-source.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0019-s14-macro-plugin-determinism.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0020-s10-swiftdeps-incremental.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0021-sandbox-technology-for-scripts.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0022-s10-pgrd-protocol-contract.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0023-llvm-cas-compile-caching.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0024-casproxy-remote-protocol.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0025-s12-metal-toolchain-availability.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0026-s16-apple-codesign-reuse.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0027-s4-appstore-connect-upload-path.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0028-s6-physical-devices-from-linux.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0029-s5-hot-reload-debug-dylib.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0030-s8-reapi-digest-functions.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0031-linux-sdk-go-no-go.md
+https://github.com/elcoosp/hobereau/blob/main/docs/adr/0032-native-car-writer-no-go.md

@@ -280,6 +280,87 @@ impl Event {
         }
     }
 
+    /// Every kind tag this schema version knows, in variant order
+    /// (HM-117: the events reference page is generated from this list, so
+    /// a new variant's kind cannot escape the docs). Each tag is derived
+    /// from a constructed event through [`Event::kind`] — the same match
+    /// arm the serializer uses — so the list cannot drift from the wire
+    /// form. `Extension` is the unknown-kind bucket by definition and is
+    /// never listed.
+    #[must_use]
+    pub fn known_kinds() -> Vec<String> {
+        let events = [
+            Event::BuildStart,
+            Event::BuildEnd { ok: true },
+            Event::ActionStart {
+                action_id: String::new(),
+                domain: String::new(),
+                key: String::new(),
+                deps: Vec::new(),
+            },
+            Event::ActionEnd {
+                action_id: String::new(),
+                domain: String::new(),
+                key: String::new(),
+                dur_ms: 0,
+            },
+            Event::CacheHit {
+                action_id: String::new(),
+                key: String::new(),
+                tier: CacheTier::Local,
+                cost_ms: None,
+            },
+            Event::CacheMiss {
+                action_id: String::new(),
+                key: String::new(),
+                tier: CacheTier::Local,
+            },
+            Event::Fallback {
+                action_id: String::new(),
+                backend: String::new(),
+                reason: String::new(),
+            },
+            Event::Diagnostic {
+                action_id: String::new(),
+                code: String::new(),
+                message: String::new(),
+            },
+            Event::ActionReason {
+                action_id: String::new(),
+                reason: String::new(),
+                detail: String::new(),
+                token: None,
+                old_digest: None,
+                new_digest: None,
+                dep_action: None,
+            },
+            Event::ActionExpanded {
+                action_id: String::new(),
+                expanded: Vec::new(),
+            },
+            Event::KeyPreimage {
+                action_id: String::new(),
+                key: String::new(),
+                preimage: Value::Null,
+            },
+            Event::ToolExec {
+                action_id: String::new(),
+                argv_digest: String::new(),
+                exit: 0,
+                dur_ms: 0,
+                maxrss_kb: None,
+            },
+            Event::Phase {
+                phase: String::new(),
+            },
+            Event::ResourceSample {
+                cpu_pct: 0.0,
+                mem_kb: 0,
+            },
+        ];
+        events.iter().map(Event::kind).map(str::to_owned).collect()
+    }
+
     /// Renders the event as the tagged JSON object (`kind` plus fields).
     /// The map is a `serde_json::Map`, which serializes keys in sorted
     /// order — the wire form is golden-stable.

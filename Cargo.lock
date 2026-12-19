@@ -3705,9 +3705,12 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "clap",
  "hbr-bench",
+ "hbr-cli",
  "hbr-compile",
  "hbr-diag",
+ "hbr-events",
  "hbr-exec",
  "hbr-fixtures",
  "hbr-model",

@@ -58,9 +58,8 @@ fn compare_versions(running: &str, latest: &str) -> std::cmp::Ordering {
     for index in 0..running.len().max(latest.len()) {
         let left = running.get(index).cloned().unwrap_or((0, String::new()));
         let right = latest.get(index).cloned().unwrap_or((0, String::new()));
-        match left.cmp(&right) {
-            std::cmp::Ordering::Equal => continue,
-            other => return other,
+        if left != right {
+            return left.cmp(&right);
         }
     }
     std::cmp::Ordering::Equal
@@ -267,7 +266,7 @@ mod tests {
         );
     }
 
-    /// The tag parser reads the release API body's tag_name member.
+    /// The tag parser reads the release API body's `tag_name` member.
     #[test]
     fn tag_parses_from_the_release_body() {
         let response = ToolResponse::plain(

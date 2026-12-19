@@ -1,7 +1,8 @@
 //! The `xtask` binary: `cargo xtask gates`, `cargo xtask docs-check`,
-//! `cargo xtask codegen`, `cargo xtask release` (HM-32), `cargo xtask
-//! corpus` (HM-33), `cargo xtask oracle` (HM-39), `cargo xtask
-//! argv-oracle` (HM-40) and `cargo xtask bench` (HM-65).
+//! `cargo xtask docs-site` (HM-117), `cargo xtask codegen`, `cargo xtask
+//! release` (HM-32), `cargo xtask corpus` (HM-33), `cargo xtask oracle`
+//! (HM-39), `cargo xtask argv-oracle` (HM-40) and `cargo xtask bench`
+//! (HM-65).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -12,6 +13,7 @@ use xtask::argv_oracle;
 use xtask::bench;
 use xtask::corpus;
 use xtask::docs_check;
+use xtask::docs_site;
 use xtask::gates;
 use xtask::oracle;
 use xtask::release::{self, BuildSpec};
@@ -25,7 +27,8 @@ pub fn repo_root() -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from("."))
 }
 
-const USAGE: &str = "usage: cargo xtask <gates|docs-check|codegen|release \
+const USAGE: &str = "usage: cargo xtask <gates|docs-check|docs-site \
+<generate|check|links|snippets>|codegen|release \
 <build|checksums|sbom|rebuild-check>|corpus <run|validate|ledger>|oracle \
 <diff|refresh>|argv-oracle <diff|refresh>|bench <claims|scenarios|gate \
 [--update-baseline]>>";
@@ -57,6 +60,70 @@ fn run_codegen(root: &Path) -> Result<usize, xtask::error::XtaskError> {
     Ok(count)
 }
 
+/// The `cargo xtask docs-site` surface (HM-117): `generate` writes the
+/// generated page set into the committed tree, `check` fails on a stale
+/// page (A1), `links` runs the link check (A3) and `snippets` executes
+/// every tagged shell snippet against the fixture project with the real
+/// `hobereau` binary (A2).
+fn run_docs_site(root: &Path, args: &[String]) -> Result<ExitCode, xtask::error::XtaskError> {
+    match args.first().map(String::as_str) {
+        Some("generate") => docs_site::generate(root).map(|report| {
+            println!(
+                "docs-site generate ok: {} generated pages, {} released minor(s) listed",
+                report.reference_pages, report.released_minors,
+            );
+            ExitCode::SUCCESS
+        }),
+        Some("check") => docs_site::check(root).map(|report| {
+            println!(
+                "docs-site check ok: {} generated pages are fresh, \
+                 {} released minor(s) listed",
+                report.reference_pages, report.released_minors,
+            );
+            ExitCode::SUCCESS
+        }),
+        Some("links") => docs_site::link_check(root).map(|report| {
+            println!(
+                "docs-site links ok: {} pages walked, {} links resolved",
+                report.pages_walked, report.links_checked,
+            );
+            ExitCode::SUCCESS
+        }),
+        Some("snippets") => {
+            let binary = snippet_binary(root)?;
+            docs_site::run_snippets(root, &binary).map(|report| {
+                println!(
+                    "docs-site snippets ok: {} executed, {} skipped (macos-tagged)",
+                    report.executed, report.skipped_macos,
+                );
+                ExitCode::SUCCESS
+            })
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            Ok(ExitCode::from(2))
+        }
+    }
+}
+
+/// The `hobereau` binary the snippet runner spawns: `HOBEREAU_BIN` when
+/// set, otherwise the workspace dev build (`target/debug/hobereau`).
+fn snippet_binary(root: &Path) -> Result<PathBuf, xtask::error::XtaskError> {
+    if let Ok(from_env) = std::env::var("HOBEREAU_BIN") {
+        return Ok(PathBuf::from(from_env));
+    }
+    let dev = root.join("target/debug/hobereau");
+    if dev.is_file() {
+        return Ok(dev);
+    }
+    Err(xtask::error::XtaskError::DocsSiteStep {
+        step: "snippets".to_owned(),
+        detail: "no hobereau binary: set HOBEREAU_BIN or run `cargo build -p hbr-cli --bin \
+                 hobereau` first"
+            .to_owned(),
+    })
+}
+
 fn main() -> ExitCode {
     let root = repo_root();
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -80,6 +147,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }),
         Some("release") => run_release(&root, &args[1..]),
+        Some("docs-site") => run_docs_site(&root, &args[1..]),
         Some("corpus") => run_corpus(&root, &args[1..]),
         Some("oracle") => run_oracle(&root, &args[1..]),
         Some("argv-oracle") => run_argv_oracle(&root, &args[1..]),

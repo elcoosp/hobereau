@@ -204,7 +204,16 @@ fn numeric_id(id: &str) -> u32 {
 }
 
 /// Parses the YAML front matter between the first two `---` fence lines.
-fn parse_front_matter(text: &str, stem: &str) -> XtaskResult<MilestoneDoc> {
+/// Public for the docs-site engine (HM-117 A4: the version selector is
+/// generated from the milestone front matter and must use the same
+/// parser, not a mirror).
+///
+/// # Errors
+///
+/// [`XtaskError::FrontMatter`] when the file does not start with a
+/// `---` fence, a line is not `key: value`, the fence is never closed
+/// or a required key is missing.
+pub fn parse_front_matter(text: &str, stem: &str) -> XtaskResult<MilestoneDoc> {
     let invalid = |detail: &str| XtaskError::FrontMatter {
         milestone: stem.to_owned(),
         detail: detail.to_owned(),

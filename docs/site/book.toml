@@ -1,0 +1,18 @@
+# The mdBook configuration for the hobereau documentation site (HM-117).
+# The site tree is generated + curated Markdown; `mdbook build` renders it
+# in the docs CI job. `create-missing = false` fails the build on a
+# SUMMARY entry whose page does not exist — the same no-drift posture as
+# the generated reference pages.
+
+[book]
+title = "hobereau"
+description = "The hermetic, reproducible build orchestrator for Apple-platform projects"
+authors = ["hobereau contributors"]
+src = "src"
+
+[build]
+create-missing = false
+
+[output.html]
+git-repository-url = "https://github.com/elcoosp/hobereau"
+edit-url-template = "https://github.com/elcoosp/hobereau/edit/main/{path}"

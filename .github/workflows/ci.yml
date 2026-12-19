@@ -112,3 +112,34 @@ jobs:
           key: msrv-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
       - name: G7 msrv check
         run: cargo +1.90 check --workspace --all-targets
+
+  docs-site:
+    # HM-117: the docs cannot drift. The generated reference pages are
+    # byte-compared with the committed tree (A1), every link resolves
+    # (A3) and every tagged shell snippet executes against the fixture
+    # project with the real binary (A2). G10 (generated-docs and link
+    # check) becomes a session gate at the next gates-list bump; the
+    # parity test pins G0-G7 exactly, so this job is the CI half until
+    # then.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/index
+          key: docs-site-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Build the CLI and the automation
+        run: cargo build -p hbr-cli --bin hobereau -p xtask
+      - name: Generated pages are fresh (A1)
+        run: cargo xtask docs-site check
+      - name: Links resolve (A3)
+        run: cargo xtask docs-site links
+      - name: Tagged snippets execute against the fixture (A2)
+        run: cargo xtask docs-site snippets
+        env:
+          HOBEREAU_BIN: ${{ github.workspace }}/target/debug/hobereau

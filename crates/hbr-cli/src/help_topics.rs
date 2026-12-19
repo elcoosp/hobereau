@@ -35,7 +35,7 @@ pub fn index() -> String {
             "network" => "the no-network-by-default policy and the explicit upgrade command",
             _ => "",
         };
-        let _ = write!(page, "  {topic:<12} {subject}\n");
+        let _ = writeln!(page, "  {topic:<12} {subject}");
     }
     page.push_str(
         "\n`hobereau help <subcommand>` renders the subcommand's own help; \

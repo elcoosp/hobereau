@@ -39,11 +39,16 @@
 //! - [`error`]: the typed error enum mapped into registry diagnostics
 //!   (`HBR-1001`..`HBR-1005`, allocated to `xtask` in the append-only
 //!   registry).
+//! - [`docs_site`]: the HM-117 documentation-site engine — reference
+//!   pages generated from code (`command_tree`, the config schema, the
+//!   registry, the journal events), the staleness check, the link check,
+//!   the fixture-project snippet runner and the version selector.
 
 pub mod argv_oracle;
 pub mod bench;
 pub mod corpus;
 pub mod docs_check;
+pub mod docs_site;
 pub mod error;
 pub mod gates;
 pub mod oracle;

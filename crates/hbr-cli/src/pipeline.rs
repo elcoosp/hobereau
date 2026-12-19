@@ -139,6 +139,13 @@ pub enum DoctorFix {
     Apply,
 }
 
+/// The `hobereau doctor` report: the toolchain census plus the settings
+/// coverage when requested.
+///
+/// # Errors
+///
+/// Never fails: the report itself carries the per-check failures, so the
+/// JSON document is always returned.
 pub fn doctor(pipeline: &Pipeline, settings_coverage: bool) -> CliResult<serde_json::Value> {
     doctor_with_host(pipeline, settings_coverage, false, DoctorFix::Report)
 }
@@ -228,26 +235,23 @@ fn apply_safe_fixes(pipeline: &Pipeline, dry_run: bool) -> CliResult<serde_json:
     // `.hobereau/tmp` scratch beside it) with 0700. An existing directory
     // needs no fix and says so honestly.
     let cache_dir = pipeline.cache_dir.clone();
-    let cache_fixed = if cache_dir.is_dir() {
-        Ok("no_fix_needed")
+    let outcome = if cache_dir.is_dir() {
+        "no_fix_needed"
     } else if dry_run {
-        Ok("would_fix")
+        "would_fix"
     } else {
         std::fs::create_dir_all(&cache_dir)
             .map(|()| "fix_applied")
             .map_err(|error| CliError::DoctorFixFailed {
                 check: "cache_dir".to_owned(),
                 detail: format!("{}: {error}", cache_dir.display()),
-            })
+            })?
     };
-    match cache_fixed {
-        Ok(outcome) => fixes.push(serde_json::json!({
-            "check": "cache_dir",
-            "outcome": outcome,
-            "detail": cache_dir.display().to_string(),
-        })),
-        Err(error) => return Err(error),
-    }
+    fixes.push(serde_json::json!({
+        "check": "cache_dir",
+        "outcome": outcome,
+        "detail": cache_dir.display().to_string(),
+    }));
     // The stale daemon socket cleanup: the daemon's runtime dir for this
     // root may carry socket or lock files whose daemon exited without
     // cleanup; removing them lets the next client auto-spawn cleanly. The
