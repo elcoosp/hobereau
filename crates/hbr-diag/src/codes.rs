@@ -2533,6 +2533,59 @@ pub const PLUGIN_PLUGIN_INPUT_UNREADABLE: u16 = 2210;
 pub const PLUGIN_PLUGIN_INPUT_UNREADABLE_MESSAGE: &str =
     "declared input {path} of plugin {plugin} is unreadable: {detail}";
 
+/// `HBR-2211` message template.
+pub const PLUGIN_PLUGIN_LINT_SOURCE_UNREADABLE: u16 = 2211;
+/// The message template of `HBR-2211` from the registry.
+pub const PLUGIN_PLUGIN_LINT_SOURCE_UNREADABLE_MESSAGE: &str =
+    "lint input {path} is unreadable: {detail}";
+
+/// `HBR-2212` message template.
+pub const PLUGIN_PLUGIN_LINT_CONFIG_UNREADABLE: u16 = 2212;
+/// The message template of `HBR-2212` from the registry.
+pub const PLUGIN_PLUGIN_LINT_CONFIG_UNREADABLE_MESSAGE: &str =
+    "lint config {path} is unreadable: {detail}";
+
+/// `HBR-2213` message template.
+pub const PLUGIN_PLUGIN_LINT_TOOL_UNRESOLVED: u16 = 2213;
+/// The message template of `HBR-2213` from the registry.
+pub const PLUGIN_PLUGIN_LINT_TOOL_UNRESOLVED_MESSAGE: &str =
+    "lint tool binary is unreadable: {detail}";
+
+/// `HBR-2214` message template.
+pub const PLUGIN_PLUGIN_LINT_TOOL_RUN_FAILED: u16 = 2214;
+/// The message template of `HBR-2214` from the registry.
+pub const PLUGIN_PLUGIN_LINT_TOOL_RUN_FAILED_MESSAGE: &str =
+    "lint tool {tool} failed with exit {exit}: {detail}";
+
+/// `HBR-2215` message template.
+pub const PLUGIN_PLUGIN_LINT_REPORT_INVALID: u16 = 2215;
+/// The message template of `HBR-2215` from the registry.
+pub const PLUGIN_PLUGIN_LINT_REPORT_INVALID_MESSAGE: &str =
+    "lint report from {tool} does not parse: {detail}";
+
+/// `HBR-2216` message template.
+pub const PLUGIN_PLUGIN_LINT_FINDING: u16 = 2216;
+/// The message template of `HBR-2216` from the registry.
+pub const PLUGIN_PLUGIN_LINT_FINDING_MESSAGE: &str = "lint finding from {tool}: {detail}";
+
+/// `HBR-2217` message template.
+pub const PLUGIN_PLUGIN_LINT_FMT_WRITE_FAILED: u16 = 2217;
+/// The message template of `HBR-2217` from the registry.
+pub const PLUGIN_PLUGIN_LINT_FMT_WRITE_FAILED_MESSAGE: &str =
+    "fmt write for {path} failed: {detail}";
+
+/// `HBR-2218` message template.
+pub const PLUGIN_PLUGIN_LINT_BASELINE_UNREADABLE: u16 = 2218;
+/// The message template of `HBR-2218` from the registry.
+pub const PLUGIN_PLUGIN_LINT_BASELINE_UNREADABLE_MESSAGE: &str =
+    "lint baseline is unreadable: {detail}";
+
+/// `HBR-2219` message template.
+pub const PLUGIN_PLUGIN_LINT_CHANGED_FILES_REFUSED: u16 = 2219;
+/// The message template of `HBR-2219` from the registry.
+pub const PLUGIN_PLUGIN_LINT_CHANGED_FILES_REFUSED_MESSAGE: &str =
+    "the changed-files consult refused: {detail}";
+
 /// `HBR-2301` message template.
 pub const TUI_TUI_JOURNAL_UNREADABLE: u16 = 2301;
 /// The message template of `HBR-2301` from the registry.
