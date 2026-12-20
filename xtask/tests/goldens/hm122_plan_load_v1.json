@@ -1,0 +1,39 @@
+{
+  "actions": 5,
+  "load": {
+    "available": 40,
+    "loaded": 5
+  },
+  "targets": [
+    {
+      "name": "app",
+      "product": "Application",
+      "resources": 0,
+      "sources": 1
+    },
+    {
+      "name": "lib_00",
+      "product": "StaticLib",
+      "resources": 0,
+      "sources": 1
+    },
+    {
+      "name": "lib_01",
+      "product": "StaticLib",
+      "resources": 0,
+      "sources": 1
+    },
+    {
+      "name": "lib_02",
+      "product": "StaticLib",
+      "resources": 0,
+      "sources": 1
+    },
+    {
+      "name": "lib_03",
+      "product": "StaticLib",
+      "resources": 0,
+      "sources": 1
+    }
+  ]
+}
