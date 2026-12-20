@@ -43,10 +43,11 @@ Arguments:
 
 ## `hobereau plan`
 
-Emit the deterministic plan dump (compile, link, bundle)
+Emit the deterministic plan dump (compile, link, bundle). The HM-122 A1 `--target` filter re-roots the plan at the target's transitive closure — only the closure loads, and the instrumented count rides the report's `load` field
 
 Arguments:
 
+- `--target <TARGET>` — Plan only the named target's transitive dependency closure
 - `--repo <PATH>` — The worktree root (A.11 global flags)
 - `--json <JSON>` — One final JSON object per command on stdout (A.11)
 - `--dry-run <DRY_RUN>` — Emit the plan instead of building (`build --dry-run`)
@@ -1066,7 +1067,7 @@ Probe the toolchain and report per-check diagnostics
 
 ### `hobereau help plan`
 
-Emit the deterministic plan dump (compile, link, bundle)
+Emit the deterministic plan dump (compile, link, bundle). The HM-122 A1 `--target` filter re-roots the plan at the target's transitive closure — only the closure loads, and the instrumented count rides the report's `load` field
 
 ### `hobereau help build`
 
