@@ -1,7 +1,8 @@
 //! The HM-119 fault injection for the daemon nouns (milestones/HM-119.md
 //! scope: "clock jump, watcher overflow, daemon kill"): the seeded
 //! schedules that fire the faults through the real seams — the
-//! [`watch::Watcher`] debounce windows under [`watch::FakeClock`] clock
+//! [`crate::watch::Watcher`] debounce windows under
+//! [`crate::watch::FakeClock`] clock
 //! jumps (the Clock seam HM-57 introduced), overflow signals through the
 //! watcher's ingest path (the never-stale contract), and a daemon
 //! session killed mid-flight through the real unix socket (the client
