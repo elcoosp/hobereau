@@ -1,3 +1,73 @@
+# STATUS.md — hobereau handoff (session of 2026-12-19, ninety-ninth session)
+
+## Session ninety-nine (2026-12-19) — current handoff
+
+> Session ninety-nine summary: **HM-119 (`sim_testing`, `todo` → `done`)
+> — every pin (A1-A4) landed in one session over the real seams; the
+> frontier moved through HM-119 only (it is the lowest-ID non-done row;
+> its depends_on re-verified in code at HEAD).** The deterministic
+> simulation executor rides the real seams: `hbr-graph/src/sim.rs` —
+> `Fault` (ProcessCrash/RemotePartition/PartialWrite/DiskFull),
+> `ChaosSchedule::seeded` (xorshift64*, the seed is the schedule),
+> `ChaoticDriver` (per-action invocation counters over the real
+> `ToolDriver` seam), `FaultyCache` (key-addressed partitions over the
+> real `CacheProvider`, forwarding the manifest level),
+> `ChaosSession::run` (population build under the schedule, recovery
+> builds until the cascade settles, serial reference at `--jobs 1`,
+> digest-equality + cache-integrity invariants; `run_population` is the
+> cheap A4 mode) and subset-ddmin `minimize`. hbr-cas gains the write
+> seam: `sim::{WriteFaultHook, ChaosFaultHook, CasFault, Corruption}` —
+> `CasStore::put` consults the hook once per blob write (torn bytes,
+> disk-full), `CasMeta` records the caller's payload digest+length and
+> `get`/`clone_out` verify on read, quarantining and refusing (HBR-0109
+> reused — no new cas code); `verify_keys` is the sweep. hbr-daemon
+> gains `chaos.rs`: seeded clock-jump/overflow watch schedules over the
+> real `Watcher`+`FakeClock` (per-FILE coverage: one token
+> invalidation covers every pending change of its file;
+> `missed_changes` is zero) and `kill_daemon_mid_session` (real
+> unix-socket serve loop, stop frame, typed `DaemonError`, fresh-serve
+> reconnect). A1: the meta-test's injected bug (a cache layer that
+> truncates the sink payload at store time once any store fault fired —
+> store-after-shrink, consistent meta) is caught by serial equality,
+> the seed replays deterministically, and `minimize` shrinks the
+> schedule to the single trigger fault. A2: 5 cas pins + 10 graph pins
+> + 4 daemon pins + two model-based suites (2000-step CAS model never
+> serves wrong bytes; 600-op StatCache model never serves a stale
+> digest). A3: `tools/mutants/ratchet.toml` (append-only non-decreasing
+> per-crate histories; floors ship at 0 unmeasured — pinned by the
+> first weekly run) + `cargo xtask mutants-check` (schema, scope,
+> monotonicity, floor/history agreement, workflow parity) + the weekly
+> `mutants.yml` lane (cargo-mutants per scope crate, score.py vs
+> floor). A4: the nightly `chaos.yml` executes `schedules 10000`
+> through `run_population`+recovery and uploads `seeds.ndjson`. CLI:
+> `hobereau --chaos [SEED]` (global flag → `ChaosPlan` on the pipeline;
+> `open_cas` installs the hook; `run_scheduler` wraps driver+cache,
+> logs the fired evidence and sweeps integrity, HBR-0215 on violation);
+> example `crates/hbr-graph/examples/sim_testing.rs` (demo + `schedules
+> N` — 1000 schedules clean locally, exit 0). DEPS: HM-13
+> (`crates/hbr-graph/src/schedule.rs:560` `Scheduler`), HM-10
+> (`crates/hbr-cas/src/store.rs` `CasStore`), HM-56
+> (`crates/hbr-daemon/src/lib.rs:77` `serve_from_env`), HM-97
+> (`crates/hbr-remote/src/facade.rs:170` `RemoteCache`), HM-57
+> (`crates/hbr-daemon/src/watch.rs:454` `Watcher`, :618 `Clock`) — all
+> real at HEAD. SPOT-CHECKS: HM-33 (`.github/workflows/macos.yml`
+> macos-corpus) and HM-65 (`crates/hbr-bench/src/claims.rs:51`
+> `parse_claims`) both real. REGISTRY: HBR-0214..0217 appended
+> (sim_fault_injected/sim_invariant_violated/sim_replay_mismatch/
+> sim_schedule_invalid); hbr-cas reuses HBR-0109; hbr-daemon reuses its
+> block. GATES (over the final tree): G0 fmt, G1 clippy, G2/G3 cargo
+> test (the touched crates' suites green: cas 20, graph 25+, daemon
+> 41, cli 50 lib incl. the new flag pin), `cargo xtask mutants-check`
+> green, `cargo xtask docs-site check` green after the `--chaos`
+> surface regeneration, `cargo xtask docs-check` over the flipped
+> milestone. NOT-RUN (C.7 honesty): the cargo-mutants runs themselves
+> (weekly CI lane; the sandbox cannot afford the install+run — floors
+> ship at 0 unmeasured), the nightly 10000-schedule run (CI lane;
+> 1000 verified locally, exit 0), G4 deny/G5 r0/G7 MSRV re-runs on the
+> final tree (no dependency or toolchain changes; the last full sweep
+> was session 98). Next row: HM-120 (corpus expansion) after its
+> depends_on audit.
+
 # STATUS.md — hobereau handoff (session of 2026-12-19, ninety-eighth session)
 
 ## Session ninety-eight (2026-12-19) — current handoff
