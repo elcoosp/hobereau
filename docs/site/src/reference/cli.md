@@ -17,6 +17,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 - `--version` — Print version
 
@@ -37,6 +38,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help (see more with '--help')
 
 ## `hobereau plan`
@@ -53,6 +55,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau build`
@@ -83,6 +86,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau clean`
@@ -99,6 +103,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau cache`
@@ -115,6 +120,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau cache stats`
@@ -131,6 +137,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau cache gc`
@@ -147,6 +154,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau cache verify`
@@ -163,6 +171,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau cache prefetch`
@@ -180,6 +189,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau cache doctor`
@@ -196,6 +206,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau cache help`
@@ -216,6 +227,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau ci init`
@@ -232,6 +244,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help (see more with '--help')
 
 ### `hobereau ci help`
@@ -252,6 +265,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau why`
@@ -269,6 +283,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau graph`
@@ -286,6 +301,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help (see more with '--help')
 
 ## `hobereau diff`
@@ -302,6 +318,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau diff-builds`
@@ -318,6 +335,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau explain`
@@ -334,6 +352,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau resolve`
@@ -352,6 +371,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau init`
@@ -369,6 +389,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau import-report`
@@ -385,6 +406,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau list`
@@ -410,6 +432,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau show-settings`
@@ -436,6 +459,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau test`
@@ -462,6 +486,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau daemon`
@@ -478,6 +503,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau daemon status`
@@ -494,6 +520,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau daemon stop`
@@ -510,6 +537,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau daemon logs`
@@ -527,6 +555,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau daemon help`
@@ -547,6 +576,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau cas proxy`
@@ -563,6 +593,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau cas gc`
@@ -579,6 +610,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau cas help`
@@ -601,6 +633,7 @@ Arguments:
 - `--ci <CI>` — CI mode (HM-103): no interactive output, workflow-command annotations, a Markdown step summary when `GITHUB_STEP_SUMMARY` is set; deterministic bytes, never ANSI-painted
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau xcode-env`
@@ -617,6 +650,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau sdk`
@@ -633,6 +667,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau sdk import`
@@ -649,6 +684,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau sdk help`
@@ -673,6 +709,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help (see more with '--help')
 
 ## `hobereau bsp`
@@ -689,6 +726,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau compdb`
@@ -706,6 +744,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau generate`
@@ -723,6 +762,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau xcodebuild`
@@ -739,6 +779,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau plugin`
@@ -755,6 +796,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau plugin add`
@@ -772,6 +814,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau plugin list`
@@ -788,6 +831,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau plugin help`
@@ -808,6 +852,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau doc build`
@@ -827,6 +872,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau doc preview`
@@ -845,6 +891,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau doc help`
@@ -865,6 +912,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau complete-words`
@@ -881,6 +929,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau config`
@@ -897,6 +946,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau config get`
@@ -913,6 +963,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau config set`
@@ -929,6 +980,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau config edit`
@@ -945,6 +997,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau config list`
@@ -961,6 +1014,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ### `hobereau config help`
@@ -981,6 +1035,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau upgrade`
@@ -998,6 +1053,7 @@ Arguments:
 - `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
 - `--help` — Print help
 
 ## `hobereau help`
