@@ -1811,6 +1811,27 @@ HBR-xxxx` renders one entry.
 - message: the plan fingerprint store is unusable: {detail}
 - remediation: re-plan whole; the store is discarded and rebuilt from the fresh fingerprints
 
+### HBR-0932
+
+- crate: `hbr-cli`
+- name: `support_bundle_refused`
+- message: the support bundle was refused: {detail}
+- remediation: the bundle's contents carried redacted material (a registered secret, the absolute home path or the username); remove the source of the leak and re-plan the bundle
+
+### HBR-0933
+
+- crate: `hbr-cli`
+- name: `crash_report_internal`
+- message: internal error: {detail} (the crash report is at {path})
+- remediation: inspect the crash report file and attach the reviewed support bundle when reporting; nothing was sent anywhere
+
+### HBR-0934
+
+- crate: `hbr-cli`
+- name: `unstable_disabled`
+- message: the unstable feature {feature} is not enabled, which {surface} needs
+- remediation: run hobereau unstable list for the registered features and their description; enable the gate with --unstable <feature> (repeatable) or the [unstable] features table in hobereau.toml
+
 ### HBR-1001
 
 - crate: `xtask`
@@ -2517,6 +2538,13 @@ HBR-xxxx` renders one entry.
 - name: `ship_identity_mismatch`
 - message: the Linux pre-signature digest {linux} differs from the macOS reference {macos}
 - remediation: both hosts must build the same source with the same Swift version and SDK (the ADR-0031 matrix); a differing digest means the toolchains, the linkers or the inputs differ — compare the two build reports, align the versions, and ship the macOS reference build until they agree
+
+### HBR-1531
+
+- crate: `hbr-dist`
+- name: `zip_entry_unsafe`
+- message: the zip carries an unsafe entry: {detail}
+- remediation: the container carries a traversal, absolute or symlink-escape entry and is refused before any extraction; check the archive's source — an honest container never carries these shapes
 
 ### HBR-1601
 
