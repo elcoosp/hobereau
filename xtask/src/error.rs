@@ -215,6 +215,23 @@ pub enum XtaskError {
         /// What failed, with the drifted crate and items named.
         detail: String,
     },
+    /// A GA checklist check failed (HM-126: the `cargo xtask ga-check`
+    /// checks — a gate missing from or misspelled in `docs/ga.toml`, an
+    /// unmet gate (no verification record), an unfilled compat matrix,
+    /// an unrunnable live check, a stale `docs/known-gaps.md` render, or
+    /// a registry entry without its HBR code or workaround). Maps to the
+    /// same registered code as [`XtaskError::GateFailed`] — a failed
+    /// check — following the HM-32/HM-33/HM-65/HM-117/HM-118/HM-123/
+    /// HM-125 infra precedent (no new code is appended; codes are never
+    /// reused or renumbered).
+    #[error("ga check failed: {check}: {detail}")]
+    Ga {
+        /// The failing check (`gates`, `compat`, `claims`, `schemas`,
+        /// `audit`, `links`, `known-gaps`, `upgrade`).
+        check: String,
+        /// What failed, with the offending gate, entry or artifact named.
+        detail: String,
+    },
 }
 
 /// The [`XtaskError::BenchStep`] diagnostic parts (HM-65), factored out
@@ -377,6 +394,16 @@ impl XtaskError {
                      needs them, and re-run cargo xtask api-gate",
                     vec![("check", check.clone()), ("detail", detail.clone())],
                 ),
+                XtaskError::Ga { check, detail } => (
+                    codes::GATE_FAILED,
+                    format!("ga check failed: {check}: {detail}"),
+                    "fix the reported ga-check issue — list the missing gate in \
+                     docs/ga.toml with its verification record, fill the compat \
+                     matrix, regenerate the known-gaps list with \
+                     `cargo xtask ga-gaps`, or repair the failing live check the \
+                     report names, then re-run cargo xtask ga-check",
+                    vec![("check", check.clone()), ("detail", detail.clone())],
+                ),
             };
         let mut diagnostic =
             Diagnostic::new(Code::new(code), message, remediation).with_context("origin", "xtask");
@@ -403,7 +430,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(XtaskError, &str); 11] = [
+        let cases: [(XtaskError, &str); 12] = [
             (
                 XtaskError::FrontMatter {
                     milestone: "HM-04".to_owned(),
@@ -482,6 +509,13 @@ mod tests {
                 XtaskError::Api {
                     check: "api-gate".to_owned(),
                     detail: "public-API snapshot stale for hbr-cli".to_owned(),
+                },
+                "HBR-1004",
+            ),
+            (
+                XtaskError::Ga {
+                    check: "gates".to_owned(),
+                    detail: "the GA checklist does not list gate G7".to_owned(),
                 },
                 "HBR-1004",
             ),
