@@ -215,6 +215,26 @@ pub const GRAPH_RESOURCE_OVERWEIGHT: u16 = 213;
 pub const GRAPH_RESOURCE_OVERWEIGHT_MESSAGE: &str =
     "action weight exceeds the resource pool: {detail}";
 
+/// `HBR-0214` message template.
+pub const GRAPH_SIM_FAULT_INJECTED: u16 = 214;
+/// The message template of `HBR-0214` from the registry.
+pub const GRAPH_SIM_FAULT_INJECTED_MESSAGE: &str = "chaos fault injected: {detail}";
+
+/// `HBR-0215` message template.
+pub const GRAPH_SIM_INVARIANT_VIOLATED: u16 = 215;
+/// The message template of `HBR-0215` from the registry.
+pub const GRAPH_SIM_INVARIANT_VIOLATED_MESSAGE: &str = "chaos invariant violated: {detail}";
+
+/// `HBR-0216` message template.
+pub const GRAPH_SIM_REPLAY_MISMATCH: u16 = 216;
+/// The message template of `HBR-0216` from the registry.
+pub const GRAPH_SIM_REPLAY_MISMATCH_MESSAGE: &str = "chaos seed does not replay: {detail}";
+
+/// `HBR-0217` message template.
+pub const GRAPH_SIM_SCHEDULE_INVALID: u16 = 217;
+/// The message template of `HBR-0217` from the registry.
+pub const GRAPH_SIM_SCHEDULE_INVALID_MESSAGE: &str = "chaos schedule is invalid: {detail}";
+
 /// `HBR-0301` message template.
 pub const FIXTURES_NO_SCRIPTED_RESPONSE: u16 = 301;
 /// The message template of `HBR-0301` from the registry.
@@ -2843,6 +2863,44 @@ pub const BENCH_RUNNER_UNAVAILABLE: u16 = 2707;
 /// The message template of `HBR-2707` from the registry.
 pub const BENCH_RUNNER_UNAVAILABLE_MESSAGE: &str =
     "measurement runner unavailable: {tool}: {detail}";
+
+/// `HBR-2708` message template.
+pub const BENCH_SLO_INVALID: u16 = 2708;
+/// The message template of `HBR-2708` from the registry.
+pub const BENCH_SLO_INVALID_MESSAGE: &str = "SLO budget file invalid at {path}: {detail}";
+
+/// `HBR-2709` message template.
+pub const BENCH_SLO_BUDGET_EXCEEDED: u16 = 2709;
+/// The message template of `HBR-2709` from the registry.
+pub const BENCH_SLO_BUDGET_EXCEEDED_MESSAGE: &str = "SLO budget exceeded: {id} {observed} vs budget {budget} (+{delta_pct:.1}% > {tolerance_pct:.1}% tolerance)";
+
+/// `HBR-2710` message template.
+pub const BENCH_SLO_UNMEASURED: u16 = 2710;
+/// The message template of `HBR-2710` from the registry.
+pub const BENCH_SLO_UNMEASURED_MESSAGE: &str = "no SLO budget covers claim {claim}: {detail}";
+
+/// `HBR-2711` message template.
+pub const BENCH_SLO_RUNNER_MISMATCH: u16 = 2711;
+/// The message template of `HBR-2711` from the registry.
+pub const BENCH_SLO_RUNNER_MISMATCH_MESSAGE: &str =
+    "SLO budget {id} has no ledger row on the pinned runner {runner}: {detail}";
+
+/// `HBR-2712` message template.
+pub const BENCH_SLO_SAMPLES_INSUFFICIENT: u16 = 2712;
+/// The message template of `HBR-2712` from the registry.
+pub const BENCH_SLO_SAMPLES_INSUFFICIENT_MESSAGE: &str =
+    "SLO budget {id} needs at least {minimum} samples: {claim} recorded {observed}";
+
+/// `HBR-2713` message template.
+pub const BENCH_BISECT_SERIES_INVALID: u16 = 2713;
+/// The message template of `HBR-2713` from the registry.
+pub const BENCH_BISECT_SERIES_INVALID_MESSAGE: &str = "bisect series invalid: {claim}: {detail}";
+
+/// `HBR-2714` message template.
+pub const BENCH_SPEEDUP_UNPINNED: u16 = 2714;
+/// The message template of `HBR-2714` from the registry.
+pub const BENCH_SPEEDUP_UNPINNED_MESSAGE: &str =
+    "published speedup is not backed by a pinned-hardware ledger row: {claim}: {detail}";
 
 /// `HBR-2801` message template.
 pub const TRUST_SCRIPT_DENIED: u16 = 2801;
