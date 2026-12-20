@@ -35,7 +35,7 @@ use hbr_toolchain::{Fingerprints, ToolchainLayout, fingerprint, probe};
 
 use crate::error::{CliError, CliResult};
 use crate::journal::JournalDriver;
-use crate::project::{LoadedProject, effective_env, load_project};
+use crate::project::{LoadedProject, effective_env, load_project, load_project_scoped};
 use crate::style;
 
 /// One configured command run: the repo root, the §5.4 driver, the raw
@@ -475,7 +475,30 @@ fn settings_coverage_report(
 /// action graph cannot be built; [`CliError::Failure`] rides foreign
 /// diagnostics (compile plan, link keys, bundle plans).
 pub fn plan(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
-    let context = prepare(pipeline)?;
+    plan_with_selection(pipeline, &crate::query::Selection::default())
+}
+
+/// `hobereau plan` with the v0.2 selection (HM-122 A1): a `--target`
+/// filter re-roots the plan at the target's transitive closure — the load
+/// materializes only the closure (the instrumented count rides the
+/// report's `load` field), and the compile/link/bundle shapes cover only
+/// the loaded targets. Without a target the plan stays whole.
+///
+/// # Errors
+///
+/// [`CliError::Orchestration`] (`HBR-0902`) when the project, probe or
+/// action graph cannot be built; [`CliError::Failure`] rides foreign
+/// diagnostics (compile plan, link keys, bundle plans).
+pub fn plan_with_selection(
+    pipeline: &Pipeline,
+    selection: &crate::query::Selection,
+) -> CliResult<serde_json::Value> {
+    let mut context = prepare_with_scope(pipeline, selection.target.as_deref())?;
+    selection
+        .configuration()
+        .clone_into(&mut context.settings.configuration);
+    context.settings.sdk = Some(selection.sdk().to_owned());
+    context.settings.arch.clone_from(&selection.arch);
     let (graph, objects, _) = compile_graph(
         pipeline,
         &context,
@@ -491,12 +514,27 @@ pub fn plan(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
             "jobs": pipeline.jobs,
             "backend": pipeline.backend.as_str(),
         },
+        "load": load_report_json(&context.loaded),
         "targets": target_summaries(&context.loaded.targets),
         "actions": graph.actions().len(),
         "link": link,
         "bundle": bundle,
         "plan": dump,
     }))
+}
+
+/// The HM-122 A1 instrumented load report as JSON: `available` (what the
+/// manifest declares) and `loaded` (what the closure materialized). An
+/// unscoped load reports no stats (`null`) — it never claims a closure it
+/// did not compute.
+fn load_report_json(loaded: &LoadedProject) -> serde_json::Value {
+    match loaded.load_stats {
+        Some(stats) => serde_json::json!({
+            "available": stats.available,
+            "loaded": stats.loaded,
+        }),
+        None => serde_json::Value::Null,
+    }
 }
 
 /// `hobereau build` (HM-30 A1/A2): compiles, links and assembles the
@@ -543,24 +581,45 @@ fn build_context_for(
     pipeline: &Pipeline,
     selection: &crate::query::Selection,
 ) -> CliResult<(BuildContext, Option<crate::workspace::WorkspaceSummary>)> {
-    let mut context = match &selection.workspace {
-        Some(_) => workspace_context(pipeline)?,
-        None => prepare(pipeline)?,
+    // The `--target` filter (HM-55 slice b) with the HM-122 A1 closure
+    // semantics: the named target and its transitive dependencies build.
+    // The single-project load scopes itself before materialization; the
+    // workspace view retains the closure over the declared target edges
+    // plus the resolved cross-project product edges. An unknown name is
+    // the typed failure naming it (`HBR-3207`).
+    let mut context = match (&selection.workspace, &selection.target) {
+        (None, Some(name)) => {
+            let mut context = prepare_with_scope(pipeline, Some(name))?;
+            selection
+                .configuration()
+                .clone_into(&mut context.settings.configuration);
+            context.settings.sdk = Some(selection.sdk().to_owned());
+            context.settings.arch.clone_from(&selection.arch);
+            return Ok((context, None));
+        }
+        (Some(_), _) => workspace_context(pipeline)?,
+        (None, None) => prepare(pipeline)?,
     };
-    // The `--target` filter (HM-55 slice b): exactly the named target
-    // builds; an unknown name is the typed failure naming it.
     if let Some(name) = &selection.target {
-        if !context
+        let mut edges = hbr_model::declared_edges(&context.loaded.targets);
+        for (dependent, deps) in &context.edges {
+            edges
+                .entry(dependent.clone())
+                .or_default()
+                .extend(deps.iter().cloned());
+        }
+        let closure = hbr_model::select_closure(name, &edges)
+            .map_err(|error| CliError::Failure(error.diagnostic()))?;
+        context
             .loaded
             .targets
-            .iter()
-            .any(|target| &target.name == name)
-        {
-            return Err(CliError::Orchestration {
-                detail: format!("target {name:?} is not a target of this project"),
-            });
+            .retain(|target| closure.selected.contains(&target.name));
+        context
+            .edges
+            .retain(|dependent, _| closure.selected.contains(dependent));
+        for deps in context.edges.values_mut() {
+            deps.retain(|dep| closure.selected.contains(dep));
         }
-        context.loaded.targets.retain(|target| &target.name == name);
     }
     selection
         .configuration()
@@ -713,6 +772,57 @@ pub fn build_selected_with_layer(
         profile_overrides.insert(key.clone(), value.clone());
     }
     let (context, workspace_summary) = build_context_for(&pipeline, selection)?;
+    // The HM-122 A4 incremental re-plan: the build owns the per-target
+    // fingerprint store (run-varying state, like `.hobereau/state` — the
+    // plan dump stays pure per HM-12 A4). The diff re-plans exactly the
+    // edited targets plus their transitive dependents; the counts ride
+    // the build report. A missing store re-plans whole (`stored: false`).
+    let previous = crate::replan::PlanFingerprints::load(&pipeline.cache_dir)
+        .ok()
+        .flatten();
+    let fresh = crate::replan::fingerprints_of(&context.loaded.targets);
+    let incremental = if let Some(previous) = &previous {
+        let changed: Vec<String> = context
+            .loaded
+            .targets
+            .iter()
+            .filter(|target| {
+                previous
+                    .entries
+                    .get(&target.name)
+                    .is_none_or(|stored| stored != &fresh.entries[&target.name])
+            })
+            .map(|target| target.name.clone())
+            .collect();
+        let mut edges = hbr_model::declared_edges(&context.loaded.targets);
+        for (dependent, deps) in &context.edges {
+            edges
+                .entry(dependent.clone())
+                .or_default()
+                .extend(deps.iter().cloned());
+        }
+        let reverse = hbr_model::dependents_edges(&edges);
+        let touched = hbr_model::touched_set(&changed, &reverse);
+        let skipped = context.loaded.targets.len().saturating_sub(touched.len());
+        // The touched set is the re-plan decision, never a graph filter:
+        // every loaded target keeps its actions (the unchanged ones
+        // cache-hit — the HM-30 A2 no-change semantics), and only the
+        // changed targets' keys differ, so only they and their dependents
+        // recompile.
+        serde_json::json!({
+            "stored": true,
+            "changed": changed.len(),
+            "touched": touched.len(),
+            "skipped": skipped,
+        })
+    } else {
+        serde_json::json!({
+            "stored": false,
+            "changed": context.loaded.targets.len(),
+            "touched": context.loaded.targets.len(),
+            "skipped": 0,
+        })
+    };
     journal.emit(Event::Phase {
         phase: "compile".to_owned(),
     });
@@ -798,13 +908,24 @@ pub fn build_selected_with_layer(
         phase: "sign".to_owned(),
     });
     let signed = sign_targets(&pipeline, &context, &journal, bundled)?;
+    // The fingerprints store covers the loaded closure (computed before
+    // the re-plan retain): the next build's diff sees the untouched
+    // targets as unchanged. A failed store is observational (the next
+    // build re-plans whole), never a wrong build.
+    if let Err(error) = fresh.store(&pipeline.cache_dir) {
+        journal.emit(Event::Diagnostic {
+            action_id: String::new(),
+            code: error.diagnostic().code().to_string(),
+            message: error.diagnostic().message().to_owned(),
+        });
+    }
     let mut value = build_result_json(
-        &build_id,
-        journal.path(),
+        (&build_id, journal.path()),
         &report,
         &signed,
         selection,
         layer.profile,
+        &incremental,
         workspace_summary,
     );
     // HM-60 A3: `build --timing` reads the journal and renders the
@@ -835,14 +956,17 @@ pub fn build_selected_with_layer(
 /// summary. Extracted from `build_selected` to keep the build path under
 /// the clippy line budget.
 fn build_result_json(
-    build_id: &BuildId,
-    journal_path: &Path,
+    // The (build id, journal path) pair rides together to keep the
+    // builder under the clippy argument budget.
+    ids: (&BuildId, &Path),
     report: &hbr_graph::RunReport,
     signed: &[TargetOutputs],
     selection: &crate::query::Selection,
     profile: hbr_compile::Profile,
+    incremental: &serde_json::Value,
     workspace_summary: Option<crate::workspace::WorkspaceSummary>,
 ) -> serde_json::Value {
+    let (build_id, journal_path) = ids;
     serde_json::json!({
         "command": "build",
         "build_id": build_id.as_str(),
@@ -850,6 +974,7 @@ fn build_result_json(
         "ran": report.ran,
         "cached": report.cached,
         "cancelled": report.cancelled,
+        "incremental": incremental,
         "targets": target_output_summaries(signed),
         "selection": selection_json(selection),
         "profile": profile.as_str(),
@@ -1259,8 +1384,25 @@ fn manifest_content_digests(pipeline: &Pipeline) -> CliResult<Vec<Digest>> {
 /// Loads the project, probes the toolchain, fingerprints it and opens the
 /// CAS. Shared by the plan-side commands (`plan`, `graph`) and the build.
 pub(crate) fn prepare(pipeline: &Pipeline) -> CliResult<BuildContext> {
+    prepare_with_scope(pipeline, None)
+}
+
+/// [`prepare`] with the HM-122 A1 scope: when `request` names a target,
+/// the single-project load selects the target's transitive closure before
+/// materialization (the instrumented count rides
+/// [`LoadedProject::load_stats`]).
+///
+/// # Errors
+///
+/// [`CliError::ManifestInvalid`] for an invalid manifest;
+/// [`CliError::Orchestration`] (`HBR-0902`) for probe, load or CAS
+/// failures.
+pub(crate) fn prepare_with_scope(
+    pipeline: &Pipeline,
+    request: Option<&str>,
+) -> CliResult<BuildContext> {
     let env = effective_env(&pipeline.env);
-    let loaded = load_project(&pipeline.root, &env, &pipeline.driver)?;
+    let loaded = load_project_scoped(&pipeline.root, &env, &pipeline.driver, request)?;
     let (layout, fingerprints, cas) = probed(pipeline, &env)?;
     let settings = default_settings_context(&loaded);
     Ok(BuildContext {
