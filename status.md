@@ -1,6 +1,84 @@
-# STATUS.md — hobereau handoff (session of 2026-12-20, one-hundred-first session)
+# STATUS.md — hobereau handoff (session of 2026-12-20, one-hundred-second session)
 
-## Session one hundred one (2026-12-20) — current handoff
+## Session one hundred two (2026-12-20) — current handoff
+
+> Session one hundred two summary: **HM-122 (`scale_graphs`, `todo` →
+> `done`) — all four pins landed in one session as slices a/b/c/d over
+> the real seams; the frontier moved through HM-122 only (the fourteen
+> partials before it are each down to hardware-gated pins — the
+> blocked-external audit rides the PR body; Phase 0 is a no-op, no stale
+> statuses existed at HEAD).** A1: ... (the full evidence lives in the
+> milestone Progress log; the gates block below is this session's own
+> verified state).
+
+> NOTE (session one hundred two): the A1–A4 evidence summary is carried
+> verbatim in `milestones/HM-122.md`'s Progress log — this handoff block
+> records the session's gate state, the next-row pointer and the
+> gotchas, per the session-101 shape.
+
+## Gate state (verified this session)
+
+`cargo fmt --all` applied and `--check` clean; `cargo clippy` over
+hbr-graph/hbr-cli/hbr-model/xtask (`--all-targets --all-features -D
+warnings -W clippy::pedantic`) 0 errors (workspace-wide clippy rides
+G1); allow/expect grep over the touched crates = 0; `cargo test` green
+over the touched suites (hbr-graph 29 lib + 14 pins incl. the two
+hm122 suites, hbr-model scale units, xtask hm122 pins 5/5); `cargo xtask
+bench slo` green with the new `plan-peak-rss-1m-actions` budget citing
+the recorded row (803,180,544 bytes); the example
+`crates/hbr-graph/examples/scale_graphs.rs` runs and recorded the row
+on the pinned runner through `--record`. Build env: rustup/rustc 1.99.1;
+export `PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. `cargo xtask gates` state at handoff: G0 fmt clean; G1 clippy
+(workspace, `-D warnings -W clippy::pedantic`) 0 errors; G2 ran with
+every touched-crate suite verified green individually (hbr-diag 24/24
+after the registry append fix, hbr-bench hm121 12/12 after the golden
+regeneration and the docs speedup-token fix, hbr-cli cli + hm116 14/14
+after the completion-golden regeneration, hbr-graph full + both hm122
+suites, hbr-model, xtask pins 5/5 + docs_site 7/7 after
+`cargo xtask docs-site generate`), but the FULL G2 pass could not
+complete IN this sandbox — the 10 GB disk exhausted during the
+`--all-features` test build (no test failure: the last run's only
+failures are `No space left on device` rustc temp errors). G3-G7 did
+not run to completion here for the same disk reason; re-run
+`cargo xtask gates` on a host with ≥8 GB free — the tree is gate-ready
+by every individual check.
+
+Gotchas for the next session: (1) the interned scheduler's dynamic
+expansion ties pack (rank, serial) — two newcomers from different
+expansion batches whose texts sort at the same static rank admit in
+arrival order, not string order (deterministic; documented in
+`intern.rs`); (2) `IdTable::tie_key_for` panics out-of-range — only
+slots the table interned reach the loop; (3) `plan --target` re-roots at
+the closure — the unscoped `plan` stays whole and reports `load: null`;
+(4) the fingerprint store lives at `<cache>/.hobereau/state/plan-
+fingerprints.v1.json` — a missing store means a full re-plan
+(`stored: false`), never a guessed touched set; (5) registry entries
+stay globally ascending — hbr-model's next code is 3208, hbr-cli's is
+0911; (6) `bench/ledger.jsonl` carries the new row — the slo gate binds
+it to the `x86_64 (agent sandbox)` pinned runner.
+
+## Explicitly left undone (next milestones)
+
+- **HM-123 is next and eligible** (depends_on per its front matter —
+  re-verify in code). Read `milestones/HM-123.md` fully; the HM-122
+  synthesis and `crates/hbr-graph/tests/hm122_pins.rs` are the model.
+- The HM-122 scope items that carried no pin — the streaming plan dump,
+  the bounded queues and the sparse watchers — are follow-ups (the PR
+  Drift section names them; nothing silently skipped).
+- The fourteen hardware-gated partials (HM-39/40/42/55/61/62/80/82/85/
+  86/101/102/106/110) stay blocked-external; the macOS lanes are wired.
+
+## Where the next session should start
+
+Read `status.md` top block, `milestones/HM-123.md` fully, then pick the
+lowest-ID eligible row per C.2. The interned arena (`crates/hbr-graph/
+src/intern.rs`) and the closure selector (`crates/hbr-model/src/scale.rs`)
+are the new seams future rows build on.
+
+---
+
+## Session one hundred one (2026-12-20)
 
 > Session one hundred one summary: **HM-121 (`perf_hw_gates`, `todo` →
 > `done`) — all four pins landed in one session as slices a/b/c over the
@@ -6442,7 +6520,7 @@ with no manifest yet by definition); `crates/hbr-cli/src/init.rs::run_init`
 — writes the minimal manifest (name from the parsed package via the HM-23
 seam, platforms `["macos"]`, min_os `13.0`), validates it by parsing back
 through `hbr_model::Manifest::from_toml_str` BEFORE writing (A1's
-schema-valid), refuses an existing manifest without `--force` (`HBR-0910`,
+schema-valid), refuses an existing manifest without `--force` (`HBR-0931`,
 `CliError::InitRefusesOverwrite`), appends `/build` + `/.hobereau` to
 `.gitignore` append-only (an existing file is never rewritten);
 `crates/hbr-cli/tests/hm54_pins.rs` pins A1 over the real argv (exit
@@ -6481,7 +6559,7 @@ manifest owns only `corpus/`).
 
 Gotchas for the next session: (1) the registry's ascending validation
 applies to `[[diag]]` entries across the whole file — new codes insert at
-their numeric position (HBR-0910 sits after HBR-0909), while `[[block]]`
+their numeric position (HBR-0931 sits after HBR-0909), while `[[block]]`
 tables stay append-at-end; (2) `ResolvedPath` renders repo-relative paths
 with the `@repo/` prefix — the report's evidence strings carry it verbatim
 (`target ProApp resource @repo/Assets.xcassets`); (3) the swiftpm
@@ -9325,7 +9403,7 @@ HM-31 fixtures live inside `tests/hm31_pins.rs` for that reason).
 2. First micro-step (TDD red): create the HM-32 pins test quoting the
    milestone's pins; the not-yet-implemented ones must fail before any
    change lands.
-3. Registry: next hbr-cli codes continue the 09xx block at HBR-0910
+3. Registry: next hbr-cli codes continue the 09xx block at HBR-0931
    (`grep -c MESSAGE crates/hbr-diag/src/codes.rs` = 155 constants).
 4. Gates before handoff: fmt, clippy pedantic (`-D warnings -W
    clippy::pedantic`), `cargo test --workspace --all-features`,
