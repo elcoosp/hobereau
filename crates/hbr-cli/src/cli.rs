@@ -149,8 +149,15 @@ enum Command {
         #[arg(long)]
         fix: bool,
     },
-    /// Emit the deterministic plan dump (compile, link, bundle).
-    Plan,
+    /// Emit the deterministic plan dump (compile, link, bundle). The
+    /// HM-122 A1 `--target` filter re-roots the plan at the target's
+    /// transitive closure — only the closure loads, and the instrumented
+    /// count rides the report's `load` field.
+    Plan {
+        /// Plan only the named target's transitive dependency closure.
+        #[arg(long, value_name = "TARGET")]
+        target: Option<String>,
+    },
     /// Compile, link and assemble the project (HM-55 slice b: the v0.2
     /// selection flags re-root the build, `--target` filters it and the
     /// tuple feeds the settings context; `--print-commands` and
@@ -858,8 +865,18 @@ pub fn run_argv_with_output(
                 (true, true) => pipeline::DoctorFix::DryRun,
             },
         ),
-        Command::Plan => pipeline::plan(&pipeline),
-        Command::Build { .. } if cli.flags.dry_run => pipeline::plan(&pipeline),
+        Command::Plan { target } => pipeline::plan_with_selection(
+            &pipeline,
+            &crate::query::Selection {
+                target: target.clone(),
+                ..crate::query::Selection::default()
+            },
+        ),
+        // The `build --dry-run` plan: the build's own selection re-roots
+        // it (HM-122 A1: a scoped build plans its closure).
+        Command::Build { selection, .. } if cli.flags.dry_run => {
+            pipeline::plan_with_selection(&pipeline, &selection.clone().into_selection())
+        }
         Command::Build {
             selection,
             print_commands: _,
@@ -1016,7 +1033,7 @@ fn pre_pipeline_only(detail: &str) -> CliError {
 fn command_label(command: &Command) -> &'static str {
     match command {
         Command::Doctor { .. } => "doctor",
-        Command::Plan => "plan",
+        Command::Plan { target: _ } => "plan",
         Command::Build { .. } => "build",
         Command::Clean => "clean",
         Command::Cache { .. } => "cache",
