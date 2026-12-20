@@ -67,3 +67,15 @@ metric = "bytes"
 budget = 17500000.0
 tolerance_pct = 10.0
 min_samples = 1
+
+# Recorded 803,180,544 bytes (session-102, VmHWM of the interned
+# planning pass over one million actions; row
+# plan-peak-rss-1m-actions-bytes, single deterministic run). Ceiling
+# ~1.12 GB before tolerance.
+[[budget]]
+id = "plan-peak-rss-1m-actions"
+claim = "plan-peak-rss-1m-actions-bytes"
+metric = "bytes"
+budget = 1124452762.0
+tolerance_pct = 25.0
+min_samples = 1
