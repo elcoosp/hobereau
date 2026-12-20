@@ -61,6 +61,7 @@ pub mod docs_check;
 pub mod docs_site;
 pub mod error;
 pub mod fuzz;
+pub mod ga;
 pub mod gates;
 pub mod gen_monorepo;
 pub mod mutants;
