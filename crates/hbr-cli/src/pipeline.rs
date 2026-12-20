@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hbr_bundle::{BundleKeyInput, BundlePlan, assemble_cached};
+use hbr_cas::sim::ChaosFaultHook;
 use hbr_cas::{ActionCache, ActionKey, CasStore, Digest, Get, KeyPreimage, OutputManifest};
 use hbr_compile::{CompileConfig, ModuleProduct, target_compile_plan};
 use hbr_diag::{Code, Diagnostic};
@@ -66,6 +67,11 @@ pub struct Pipeline {
     /// stderr after the command; `None` silences progress (direct library
     /// calls in tests).
     pub progress: Option<Arc<std::sync::Mutex<Vec<u8>>>>,
+    /// The HM-119 chaos plan (`--chaos [SEED]`, milestones/HM-119.md
+    /// scope: "`hobereau --chaos` for development"): the seed the fault
+    /// schedule derives from and the store hook the build's CAS writes
+    /// consult. `None` (production default) builds fault-free.
+    pub chaos: Option<ChaosPlan>,
 }
 
 /// One compiled object of one target: its repo-relative path and the CAS
@@ -1175,13 +1181,28 @@ pub fn cache_verify(pipeline: &Pipeline) -> CliResult<serde_json::Value> {
     }))
 }
 
-/// Opens the CAS under the pipeline's cache root.
+/// Opens the CAS under the pipeline's cache root. Under `--chaos` the
+/// store's write path consults the plan's fault hook (HM-119): the
+/// scheduled partial writes and disk-fulls land through the real write
+/// seam, and the same hook reports what fired after the run.
 fn open_cas(pipeline: &Pipeline) -> CliResult<Arc<CasStore>> {
-    CasStore::open(&pipeline.cache_dir)
-        .map(Arc::new)
-        .map_err(|error| CliError::CacheFailed {
-            detail: error.to_string(),
-        })
+    let opened = CasStore::open(&pipeline.cache_dir);
+    let store = match (&pipeline.chaos, opened) {
+        (Some(plan), Ok(store)) => {
+            let seam: Arc<dyn hbr_cas::sim::WriteFaultHook> = {
+                let seam: Arc<hbr_cas::sim::ChaosFaultHook> = Arc::clone(&plan.hook);
+                seam
+            };
+            store.with_fault_hook(seam)
+        }
+        (_, Ok(store)) => store,
+        (_, Err(error)) => {
+            return Err(CliError::CacheFailed {
+                detail: error.to_string(),
+            });
+        }
+    };
+    Ok(Arc::new(store))
 }
 
 /// The gc roots: the per-repo state's declared keys and output digests
@@ -1296,6 +1317,7 @@ fn pipeline_at(pipeline: &Pipeline, root: &Path) -> Pipeline {
         verify_cas: pipeline.verify_cas,
         swift_incremental: pipeline.swift_incremental,
         progress: pipeline.progress.clone(),
+        chaos: pipeline.chaos.clone(),
     }
 }
 
@@ -1485,6 +1507,19 @@ fn bundle_shapes(pipeline: &Pipeline, context: &BuildContext) -> CliResult<Vec<s
     Ok(shapes)
 }
 
+/// The HM-119 chaos plan the `--chaos` flag installs on a build: the
+/// seed the fault schedule derives from and the hook the CAS write path
+/// consults. The schedule itself is derived at scheduler time from the
+/// build's action ids, so the same seed over the same graph reproduces
+/// the same faults (A.6: the seed is the schedule).
+#[derive(Clone)]
+pub struct ChaosPlan {
+    /// The logged seed (`--chaos [SEED]`, default 0).
+    pub seed: u64,
+    /// The store write hook the build's CAS consults.
+    pub hook: Arc<ChaosFaultHook>,
+}
+
 /// One progress line (HM-30 scope: progress lines): a marker
 /// (`ok`/`FAIL`, NO_COLOR-aware) and the stage text, buffered for the CLI
 /// to drain to stderr — `--json` is unaffected, progress never touches
@@ -1551,9 +1586,69 @@ fn run_scheduler(
     // a corrupt state file is discarded with a diagnostic, never trusted.
     let state = StateStore::open(&pipeline.root.join(".hobereau").join("state"))
         .map_err(|error| CliError::Failure(error.diagnostic()))?;
+    // HM-119 chaos mode: the seeded fault schedule rides the real seams
+    // (crashes on the driver, partitions on the provider, torn writes and
+    // disk-fulls through the store hook `open_cas` installed), the run
+    // reports what fired, and the cache integrity sweep runs over every
+    // key the faulted build stored. A violated invariant fails the build
+    // with HBR-0215 — under chaos that is the tool finding a bug, exactly
+    // what it exists for.
+    let mut chaos_faulty: Option<Arc<hbr_graph::sim::FaultyCache>> = None;
+    let (cache_provider, driver): (Arc<dyn hbr_graph::CacheProvider>, Arc<dyn ToolDriver>) =
+        match &pipeline.chaos {
+            Some(plan) => {
+                let targets: Vec<ActionId> =
+                    run.graph.actions().iter().map(|a| a.id()).collect();
+                let schedule =
+                    hbr_graph::sim::ChaosSchedule::seeded(plan.seed, 6, &targets);
+                for fault in &schedule {
+                    match fault {
+                        hbr_graph::sim::Fault::PartialWrite { at_write, keep } => {
+                            plan.hook
+                                .arm(*at_write, hbr_cas::sim::CasFault::PartialWrite { keep: *keep });
+                        }
+                        hbr_graph::sim::Fault::DiskFull { at_write } => {
+                            plan.hook.arm(*at_write, hbr_cas::sim::CasFault::DiskFull);
+                        }
+                        hbr_graph::sim::Fault::ProcessCrash { .. }
+                        | hbr_graph::sim::Fault::RemotePartition { .. } => {}
+                    }
+                }
+                let keys: BTreeMap<String, ActionKey> = run
+                    .graph
+                    .actions()
+                    .iter()
+                    .map(|a| (a.id().as_str().to_owned(), a.key()))
+                    .collect();
+                let faulty = Arc::new(hbr_graph::sim::FaultyCache::new(
+                    Arc::new(cache),
+                    &schedule,
+                    &keys,
+                ));
+                let chaotic = Arc::new(hbr_graph::sim::ChaoticDriver::new(
+                    Arc::clone(&run.driver),
+                    &schedule,
+                ));
+                progress(
+                    pipeline,
+                    "chaos",
+                    &format!(
+                        "seed {} over {} faults on {} actions",
+                        plan.seed,
+                        schedule.len(),
+                        targets.len()
+                    ),
+                );
+                chaos_faulty = Some(Arc::clone(&faulty));
+                let provider: Arc<dyn hbr_graph::CacheProvider> = faulty;
+                let driver: Arc<dyn ToolDriver> = chaotic;
+                (provider, driver)
+            }
+            None => (Arc::new(cache), Arc::clone(&run.driver)),
+        };
     let scheduler = Scheduler::new(
         Arc::new(run.graph),
-        Arc::new(cache),
+        cache_provider,
         run.journal,
         jobs,
         run.build_id,
@@ -1561,10 +1656,59 @@ fn run_scheduler(
     )
     .with_state(state)
     .with_cancel(run.cancel)
-    .with_driver(run.driver);
-    runtime
+    .with_driver(driver);
+    let report = runtime
         .block_on(scheduler.run())
-        .map_err(|error| CliError::Failure(error.diagnostic()))
+        .map_err(|error| CliError::Failure(error.diagnostic()))?;
+    if let Some(faulty) = chaos_faulty {
+        let crashes = faulty_stored_crashes(&report);
+        let partitions = faulty.fired();
+        let store_faults = pipeline
+            .chaos
+            .as_ref()
+            .map(|plan| plan.hook.fired())
+            .unwrap_or_default();
+        progress(
+            pipeline,
+            "chaos",
+            &format!(
+                "fired crashes={} partitions={} store_faults={}",
+                crashes, partitions.len(), store_faults.len()
+            ),
+        );
+        let stored = faulty.stored_keys();
+        if !stored.is_empty() {
+            let sweep = context
+                .cas
+                .verify_keys(stored.iter().collect::<Vec<_>>())
+                .map_err(|error| CliError::Failure(error.diagnostic()))?;
+            if sweep.quarantined.is_empty() {
+                progress(pipeline, "chaos", "cache integrity clean");
+            } else {
+                return Err(CliError::Failure(
+                    hbr_graph::sim::SimError::InvariantViolated {
+                        detail: format!(
+                            "the faulted build left corrupt cache entries: {:?}",
+                            sweep.quarantined
+                        ),
+                    }
+                    .diagnostic(),
+                ));
+            }
+        }
+    }
+    Ok(report)
+}
+
+/// The injected crashes the report carries (the ChaoticDriver's failures
+/// surface as the registered HBR-0214 diagnostics the scheduler
+/// journalled); the count is the crash evidence the chaos line reports.
+fn faulty_stored_crashes(report: &RunReport) -> usize {
+    report
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.code().to_string() == "HBR-0214")
+        .count()
 }
 
 /// The scratch root for one build: `<cache>/tmp`.
