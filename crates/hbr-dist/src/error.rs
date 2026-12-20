@@ -36,6 +36,8 @@ pub(crate) mod codes {
     pub const ZIP_SOURCE_INVALID: u16 = 1514;
     /// `HBR-1515`: the zip container does not read.
     pub const ZIP_CONTAINER_UNREADABLE: u16 = 1515;
+    /// `HBR-1531`: the zip carries an unsafe entry (HM-123 A2).
+    pub const ZIP_ENTRY_UNSAFE: u16 = 1531;
     /// `HBR-1516`: the pkg's payload tree or spec is invalid.
     pub const PKG_SOURCE_INVALID: u16 = 1516;
     /// `HBR-1517`: the pkg container does not read.
@@ -174,6 +176,16 @@ pub enum DistError {
     /// failure).
     #[error("the zip container does not read: {detail}")]
     ZipContainerUnreadable {
+        /// The refusal detail text.
+        detail: String,
+    },
+    /// The zip carries an entry that would escape its extraction root —
+    /// a parent-directory (`..`) or absolute entry name, or a symlink
+    /// record whose target is absolute or climbs out (HM-123 A2: the
+    /// record boundary every extractor builds on refuses before any
+    /// extraction, `HBR-1531`).
+    #[error("the zip carries an unsafe entry: {detail}")]
+    ZipEntryUnsafe {
         /// The refusal detail text.
         detail: String,
     },
@@ -461,6 +473,13 @@ impl DistError {
                 "the reader parses the stored-method containers hobereau writes (fixed \
                  timestamps, the tree's real modes); rebuild the archive with write_zip \
                  or point the reader at the container it produced",
+            ),
+            DistError::ZipEntryUnsafe { detail } => (
+                codes::ZIP_ENTRY_UNSAFE,
+                format!("the zip carries an unsafe entry: {detail}"),
+                "the container carries a traversal, absolute or symlink-escape entry and \
+                 is refused before any extraction; check the archive's source — an \
+                 honest container never carries these shapes",
             ),
             DistError::PkgSourceInvalid { detail } => (
                 codes::PKG_SOURCE_INVALID,
