@@ -68,8 +68,8 @@ pub const A1_REFUSAL_REASON: &str =
 /// The only entry kind HM-33 ran (unknown kinds fail validation — P2:
 /// unknown input is a typed refusal, never silently skipped). HM-120
 /// expands the corpus across real projects, so the kind names the runner
-/// shape the nightly attempts: a SwiftPM app fixture (`swiftpm-app`), a
-/// SwiftPM package/library graph (`swiftpm-package`) or an Xcode-project
+/// shape the nightly attempts: a `SwiftPM` app fixture (`swiftpm-app`), a
+/// `SwiftPM` package/library graph (`swiftpm-package`) or an Xcode-project
 /// application (`xcodeproj-app`). Every kind runs the same clone-at-SHA +
 /// `hobereau verify` flow; a project the pipeline cannot yet build
 /// degrades to an honest regressed row (the scoreboard's raw material),
@@ -349,17 +349,14 @@ pub fn validate_entries(entries: &[CorpusEntry], root: &Path) -> XtaskResult<()>
             )));
         }
         let has_package = fixture.join("Package.swift").is_file();
-        let has_xcodeproj = fixture
-            .read_dir()
-            .map(|children| {
-                children.filter_map(Result::ok).any(|child| {
-                    child
-                        .path()
-                        .extension()
-                        .is_some_and(|extension| extension == "xcodeproj")
-                })
+        let has_xcodeproj = fixture.read_dir().is_ok_and(|children| {
+            children.filter_map(Result::ok).any(|child| {
+                child
+                    .path()
+                    .extension()
+                    .is_some_and(|extension| extension == "xcodeproj")
             })
-            .unwrap_or(false);
+        });
         let complete = match entry.kind.as_str() {
             "swiftpm-app" => has_package && fixture.join("hobereau.toml").is_file(),
             "swiftpm-package" => has_package,
@@ -808,9 +805,7 @@ fn write_diff_report(
     repo_arg: &str,
     verify: &serde_json::Value,
     differing: &[String],
-    binary: &Path,
-    root: &Path,
-    ledger_path: &Path,
+    env: &DiffReportEnv<'_>,
     runner: Runner<'_>,
 ) -> XtaskResult<(PathBuf, String)> {
     let mirror_root = PathBuf::from(verify["mirror"].as_str().unwrap_or_default());
@@ -852,7 +847,7 @@ fn write_diff_report(
         let mut kind = kind.to_owned();
         if copy_artifact(&mirror_artifact, &staged).is_ok() {
             let argv = vec![
-                binary.display().to_string(),
+                env.binary.display().to_string(),
                 String::from("diff"),
                 relative.clone(),
                 staged_relative,
@@ -860,7 +855,7 @@ fn write_diff_report(
                 repo_arg.to_owned(),
                 String::from("--json"),
             ];
-            match run_step("diff", &argv, root, runner) {
+            match run_step("diff", &argv, env.root, runner) {
                 Ok(response) => {
                     let stdout = String::from_utf8_lossy(&response.stdout);
                     if let Ok(value) = serde_json::from_str::<serde_json::Value>(stdout.trim()) {
@@ -896,13 +891,26 @@ fn write_diff_report(
         "artifacts": artifacts,
         "verify": verify,
     });
-    let path = ledger_path
+    let path = env
+        .ledger_path
         .parent()
         .unwrap_or_else(|| Path::new("."))
         .join(format!("corpus-diff-{}.json", entry.id));
     let text = serde_json::to_string_pretty(&report).unwrap_or_else(|_| String::from("{}"));
     std::fs::write(&path, format!("{text}\n")).map_err(|source| io_repo(&path, source))?;
     Ok((path, text))
+}
+
+/// The environment slice of the diff-report writer (the paths and the
+/// runner seam shared by every entry's diff spawn; factored out of the
+/// argument list to keep the writer's arity down).
+struct DiffReportEnv<'a> {
+    /// The `hobereau` binary the diff spawn invokes.
+    binary: &'a Path,
+    /// The repository root (the spawn's cwd).
+    root: &'a Path,
+    /// The ledger path the diff report sits beside.
+    ledger_path: &'a Path,
 }
 
 /// The corpus run (HM-33 scope "xtask corpus run"): validate the pinned
@@ -1045,15 +1053,18 @@ pub fn run(
         reproducible = reproducible && evidence.reproducible;
         let mut diff_report = String::new();
         if !evidence.reproducible {
+            let env = DiffReportEnv {
+                binary: &binary,
+                root,
+                ledger_path: &ledger_path,
+            };
             let (path, _text) = write_diff_report(
                 entry,
                 &entry_root,
                 &repo_arg,
                 &evidence.verify,
                 &evidence.differing,
-                &binary,
-                root,
-                &ledger_path,
+                &env,
                 runner,
             )?;
             diff_report = path.display().to_string();
