@@ -18,6 +18,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 - `--version` — Print version
 
@@ -30,6 +31,9 @@ Arguments:
 - `--settings-coverage <SETTINGS_COVERAGE>` — HM-45: add the flags catalog's per-target settings-coverage report (mapped vs not-supported settings) to the doctor JSON
 - `--host <HOST>` — HM-102: add the ship-path report for a host class — `linux` censuses the repo's resources against the limits registry
 - `--fix <FIX>` — HM-116: apply the safe fixes after the report — the cache directory repair and the stale daemon socket cleanup — and report every check as `fix_applied` or `no_safe_fix`. Hardware and toolchain checks are never touched
+- `--bundle <BUNDLE>` — HM-124: write the support bundle instead of the probe report — the manifest-first redacted zip (versions, probes, config, last journals, tokenized plan, system info) the user reviews before sending anything. Dispatches before the pipeline stage: the bundle must work on a broken project. Nothing is ever sent automatically
+- `--bundle-out <DIR>` — HM-124: the directory the bundle (the manifest and the zip) lands in. Defaults to `support-bundle` in the current directory
+- `--exclude <PATH>` — HM-124 A3: exclude a manifest entry non-interactively (repeat: `--exclude plan.json --exclude probes.json`). The excluded names ride the manifest's `excluded` list
 - `--repo <PATH>` — The worktree root (A.11 global flags)
 - `--json <JSON>` — One final JSON object per command on stdout (A.11)
 - `--dry-run <DRY_RUN>` — Emit the plan instead of building (`build --dry-run`)
@@ -39,7 +43,68 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help (see more with '--help')
+
+## `hobereau issue`
+
+Print the prefilled, non-sensitive issue URL (HM-124): the kind, the title, the version and the OS ride the query — never a path, a username or a secret. The support bundle attaches the detail; nothing is ever sent automatically
+
+Arguments:
+
+- `--kind <KIND>` — The issue kind (`bug`, `feature` — free text the template names)
+- `--title <TITLE>` — The issue title (one line)
+- `--repo <PATH>` — The worktree root (A.11 global flags)
+- `--json <JSON>` — One final JSON object per command on stdout (A.11)
+- `--dry-run <DRY_RUN>` — Emit the plan instead of building (`build --dry-run`)
+- `--verbose <VERBOSE>` — Print every tool invocation's deterministic record (the `RecordingDriver` log) to stderr after the command runs
+- `--ci <CI>` — CI mode (HM-103): no interactive output, workflow-command annotations, a Markdown step summary when `GITHUB_STEP_SUMMARY` is set; deterministic bytes, never ANSI-painted
+- `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
+- `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
+- `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
+- `--help` — Print help
+
+## `hobereau unstable`
+
+The unstable tier (HM-125 A3): list the registered experimental features and their gate state. The features themselves are reachable only behind the gates the list documents
+
+Arguments:
+
+- `--repo <PATH>` — The worktree root (A.11 global flags)
+- `--json <JSON>` — One final JSON object per command on stdout (A.11)
+- `--dry-run <DRY_RUN>` — Emit the plan instead of building (`build --dry-run`)
+- `--verbose <VERBOSE>` — Print every tool invocation's deterministic record (the `RecordingDriver` log) to stderr after the command runs
+- `--ci <CI>` — CI mode (HM-103): no interactive output, workflow-command annotations, a Markdown step summary when `GITHUB_STEP_SUMMARY` is set; deterministic bytes, never ANSI-painted
+- `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
+- `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
+- `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
+- `--help` — Print help
+
+### `hobereau unstable list`
+
+List the registered experimental features, their descriptions and their enabled state (the `--unstable` flags ∪ the `[unstable]` table)
+
+Arguments:
+
+- `--repo <PATH>` — The worktree root (A.11 global flags)
+- `--json <JSON>` — One final JSON object per command on stdout (A.11)
+- `--dry-run <DRY_RUN>` — Emit the plan instead of building (`build --dry-run`)
+- `--verbose <VERBOSE>` — Print every tool invocation's deterministic record (the `RecordingDriver` log) to stderr after the command runs
+- `--ci <CI>` — CI mode (HM-103): no interactive output, workflow-command annotations, a Markdown step summary when `GITHUB_STEP_SUMMARY` is set; deterministic bytes, never ANSI-painted
+- `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
+- `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
+- `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
+- `--help` — Print help
+
+### `hobereau unstable help`
+
+Print this message or the help of the given subcommand(s)
 
 ## `hobereau plan`
 
@@ -57,6 +122,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau build`
@@ -88,6 +154,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau clean`
@@ -105,6 +172,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau cache`
@@ -122,6 +190,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau cache stats`
@@ -139,6 +208,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau cache gc`
@@ -156,6 +226,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau cache verify`
@@ -173,15 +244,17 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau cache prefetch`
 
-Download the action-entry blobs for a plan's keys in parallel and report coverage (HM-103 A4)
+Download the action-entry blobs for a plan's keys in parallel and report coverage (HM-103 A4). HM-125: `--remote URL` fetches the missing keys through the real remote CAS tier (the REAPI HTTP client), reachable only behind the `remote-cache` unstable gate
 
 Arguments:
 
 - `--plan <PATH>` — The plan document (`hobereau plan --json` wrote it)
+- `--remote <URL>` — The remote CAS base URL (`http://127.0.0.1:8080`). Refuses typed (`HBR-0934`) unless the `remote-cache` feature is enabled via `--unstable` or the `[unstable]` table
 - `--repo <PATH>` — The worktree root (A.11 global flags)
 - `--json <JSON>` — One final JSON object per command on stdout (A.11)
 - `--dry-run <DRY_RUN>` — Emit the plan instead of building (`build --dry-run`)
@@ -191,6 +264,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau cache doctor`
@@ -208,6 +282,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau cache help`
@@ -229,6 +304,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau ci init`
@@ -246,6 +322,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help (see more with '--help')
 
 ### `hobereau ci help`
@@ -267,6 +344,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau why`
@@ -285,6 +363,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau graph`
@@ -303,6 +382,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help (see more with '--help')
 
 ## `hobereau diff`
@@ -320,6 +400,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau diff-builds`
@@ -337,6 +418,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau explain`
@@ -354,6 +436,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau resolve`
@@ -373,6 +456,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau init`
@@ -391,6 +475,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau import-report`
@@ -408,6 +493,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau list`
@@ -434,6 +520,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau show-settings`
@@ -461,6 +548,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau test`
@@ -488,6 +576,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau daemon`
@@ -505,6 +594,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau daemon status`
@@ -522,6 +612,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau daemon stop`
@@ -539,6 +630,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau daemon logs`
@@ -557,6 +649,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau daemon help`
@@ -578,6 +671,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau cas proxy`
@@ -595,6 +689,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau cas gc`
@@ -612,6 +707,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau cas help`
@@ -635,6 +731,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau xcode-env`
@@ -652,6 +749,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau sdk`
@@ -669,6 +767,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau sdk import`
@@ -686,6 +785,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau sdk help`
@@ -711,6 +811,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help (see more with '--help')
 
 ## `hobereau bsp`
@@ -728,6 +829,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau compdb`
@@ -746,6 +848,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau generate`
@@ -764,6 +867,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau xcodebuild`
@@ -781,6 +885,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau plugin`
@@ -798,6 +903,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau plugin add`
@@ -816,6 +922,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau plugin list`
@@ -833,6 +940,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau plugin help`
@@ -854,6 +962,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau doc build`
@@ -874,6 +983,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau doc preview`
@@ -893,6 +1003,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau doc help`
@@ -914,6 +1025,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau complete-words`
@@ -931,6 +1043,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau config`
@@ -948,6 +1061,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau config get`
@@ -965,6 +1079,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau config set`
@@ -982,6 +1097,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau config edit`
@@ -999,6 +1115,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau config list`
@@ -1016,6 +1133,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ### `hobereau config help`
@@ -1037,6 +1155,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau upgrade`
@@ -1055,6 +1174,7 @@ Arguments:
 - `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
 - `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
 - `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
 ## `hobereau help`
@@ -1064,6 +1184,14 @@ Print this message or the help of the given subcommand(s)
 ### `hobereau help doctor`
 
 Probe the toolchain and report per-check diagnostics
+
+### `hobereau help issue`
+
+Print the prefilled, non-sensitive issue URL (HM-124): the kind, the title, the version and the OS ride the query — never a path, a username or a secret. The support bundle attaches the detail; nothing is ever sent automatically
+
+### `hobereau help unstable`
+
+The unstable tier (HM-125 A3): list the registered experimental features and their gate state. The features themselves are reachable only behind the gates the list documents
 
 ### `hobereau help plan`
 
