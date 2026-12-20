@@ -32,6 +32,16 @@ tokio = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
+# The HM-122 A3 allocation-count measurement: the pin demands a bench
+# showing >=2x fewer allocations, and the workspace's `unsafe_code =
+# forbid` rules out a first-party counting global allocator. dhat's
+# heap-stats allocator provides the block counts (test/bench target
+# only; never a product dependency — justified in the PR body).
+dhat = "0.3"
+# The HM-122 A2 scale example records the peak-RSS ledger row through the
+# real hbr-bench ledger (dev-dependency: the example is the bench runner
+# the budget cites; never a product edge).
+hbr-bench = { path = "../hbr-bench" }
 # tempfile is already in Cargo.lock (hbr-daemon uses it); the HM-58
 # model-cache unit test builds a real project tree through the StatCache.
 tempfile = "3"
