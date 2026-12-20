@@ -59,7 +59,7 @@ impl Model {
     }
 }
 
-/// The HM-119 A2 scope (model-based StatCache test): over a seeded
+/// The HM-119 A2 scope (the model-based `StatCache` test): over a seeded
 /// sequence of 600 operations the cache never serves a stale digest —
 /// every consult equals the file's content digest — the rehash counter
 /// moves only across operations that rewrote a file, and a save/load
