@@ -1406,6 +1406,23 @@ pub const CLI_PLAN_FINGERPRINT_STORE_INVALID: u16 = 931;
 pub const CLI_PLAN_FINGERPRINT_STORE_INVALID_MESSAGE: &str =
     "the plan fingerprint store is unusable: {detail}";
 
+/// `HBR-0932` message template.
+pub const CLI_SUPPORT_BUNDLE_REFUSED: u16 = 932;
+/// The message template of `HBR-0932` from the registry.
+pub const CLI_SUPPORT_BUNDLE_REFUSED_MESSAGE: &str = "the support bundle was refused: {detail}";
+
+/// `HBR-0933` message template.
+pub const CLI_CRASH_REPORT_INTERNAL: u16 = 933;
+/// The message template of `HBR-0933` from the registry.
+pub const CLI_CRASH_REPORT_INTERNAL_MESSAGE: &str =
+    "internal error: {detail} (the crash report is at {path})";
+
+/// `HBR-0934` message template.
+pub const CLI_UNSTABLE_DISABLED: u16 = 934;
+/// The message template of `HBR-0934` from the registry.
+pub const CLI_UNSTABLE_DISABLED_MESSAGE: &str =
+    "the unstable feature {feature} is not enabled, which {surface} needs";
+
 /// `HBR-1001` message template.
 pub const XTASK_FRONT_MATTER_INVALID: u16 = 1001;
 /// The message template of `HBR-1001` from the registry.
