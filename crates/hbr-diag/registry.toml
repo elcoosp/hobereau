@@ -1865,6 +1865,16 @@ crate = "hbr-cli"
 message = "the doctor safe fix for {check} failed: {detail}"
 remediation = "fix the reported cause by hand and rerun `hobereau doctor --fix`; the fix pass reports every check it repaired and never touches a check without a known safe fix"
 
+# HM-122 A4: the incremental re-plan's fingerprint-store refusal — the
+# hbr-cli block continues above its last used code. Append-only: nothing
+# renumbered or reused.
+[[diag]]
+code = "HBR-0931"
+name = "plan_fingerprint_store_invalid"
+crate = "hbr-cli"
+message = "the plan fingerprint store is unusable: {detail}"
+remediation = "re-plan whole; the store is discarded and rebuilt from the fresh fingerprints"
+
 [[diag]]
 code = "HBR-1001"
 name = "front_matter_invalid"
@@ -4167,6 +4177,17 @@ crate = "hbr-model"
 message = "credential source is unreadable: {origin}: {detail}"
 remediation = "create the credential source and make it readable by the owner only; file sources must exist with mode 0600"
 
+# HM-122 A1: the scale closure selector's typed refusal (the 04xx block
+# is exhausted through 0419, so the scale diagnostics continue the model's
+# second block per the HM-35/HM-44/HM-66/HM-79 precedent). Append-only:
+# nothing renumbered or reused.
+[[diag]]
+code = "HBR-3207"
+name = "scale_target_unknown"
+crate = "hbr-model"
+message = "requested target is unknown: {detail}"
+remediation = "request a target the manifest declares; list the declared targets with `hobereau list`"
+
 # Data-driven crate-to-range ownership (HM-06 A3): validation reads the
 # crate-to-block table from this registry, never from hard-coded Rust.
 # Blocks are append-only allocations: extending one is a registry edit,
@@ -4529,3 +4550,4 @@ last = "HBR-2599"
 crate = "hbr-plugin"
 first = "HBR-2201"
 last = "HBR-2299"
+
