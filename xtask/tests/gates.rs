@@ -24,7 +24,7 @@ fn a2_gate_list_matches_ci_workflow_commands() {
     let ci = fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("CI workflow exists");
     let msrv = workspace_msrv(&root).expect("workspace rust-version");
     let list = gates(&msrv);
-    assert_eq!(list.len(), 8, "G0..G7 are the CI gates");
+    assert_eq!(list.len(), 9, "G0..G8 are the CI gates");
     for gate in &list {
         assert!(
             ci.contains(&gate.command_line()),
@@ -60,7 +60,7 @@ fn a2_first_failure_stops_the_run_and_is_an_error() {
     );
 }
 
-/// The runner executes every gate in G0..G7 order when all are green.
+/// The runner executes every gate in G0..G8 order when all are green.
 #[test]
 fn all_green_runs_every_gate_in_order() {
     let mut ran: Vec<&'static str> = Vec::new();
@@ -69,7 +69,10 @@ fn all_green_runs_every_gate_in_order() {
         0
     };
     run_gates(&repo_root(), &mut runner).expect("all gates pass");
-    assert_eq!(ran, vec!["G0", "G1", "G2", "G3", "G4", "G5", "G6", "G7"]);
+    assert_eq!(
+        ran,
+        vec!["G0", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"]
+    );
 }
 
 /// The MSRV gate is pinned to the workspace `rust-version` claim.
@@ -77,11 +80,21 @@ fn all_green_runs_every_gate_in_order() {
 fn msrv_gate_uses_the_workspace_rust_version() {
     let msrv = workspace_msrv(&repo_root()).expect("rust-version");
     let list = gates(&msrv);
-    let g7 = list.last().expect("G7 exists");
-    assert_eq!(g7.id, "G7");
+    let g7 = list.iter().find(|g| g.id == "G7").expect("G7 exists");
     assert!(
         g7.command_line().contains(&format!("+{msrv}")),
         "G7 checks with the claimed MSRV toolchain: {}",
         g7.command_line()
     );
+}
+
+/// The G8 api gate is the last gate: the HM-125 A1 snapshot + semver check
+/// runs after every build-and-test gate, on the exact CI command.
+#[test]
+fn g8_api_gate_is_the_last_gate() {
+    let msrv = workspace_msrv(&repo_root()).expect("rust-version");
+    let ordered = gates(&msrv);
+    let final_gate = ordered.last().expect("gate list is not empty");
+    assert_eq!(final_gate.id, "G8");
+    assert_eq!(final_gate.command_line(), "cargo xtask api-gate");
 }
