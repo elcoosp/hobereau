@@ -1893,6 +1893,13 @@ message = "internal error: {detail} (the crash report is at {path})"
 remediation = "inspect the crash report file and attach the reviewed support bundle when reporting; nothing was sent anywhere"
 
 [[diag]]
+code = "HBR-0934"
+name = "unstable_disabled"
+crate = "hbr-cli"
+message = "the unstable feature {feature} is not enabled, which {surface} needs"
+remediation = "run hobereau unstable list for the registered features and their description; enable the gate with --unstable <feature> (repeatable) or the [unstable] features table in hobereau.toml"
+
+[[diag]]
 code = "HBR-1001"
 name = "front_matter_invalid"
 crate = "xtask"
