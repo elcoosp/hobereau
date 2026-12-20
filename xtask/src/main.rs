@@ -12,6 +12,7 @@ use hbr_exec::{RealDriver, ToolDriver};
 use xtask::argv_oracle;
 use xtask::bench;
 use xtask::corpus;
+use xtask::mutants;
 use xtask::docs_check;
 use xtask::docs_site;
 use xtask::fuzz;
@@ -31,7 +32,7 @@ pub fn repo_root() -> PathBuf {
 const USAGE: &str = "usage: cargo xtask <gates|docs-check|fuzz-check|docs-site \
 <generate|check|links|snippets>|codegen|release \
 <build|checksums|sbom|rebuild-check>|corpus <run|validate|ledger>|oracle \
-<diff|refresh>|argv-oracle <diff|refresh>|bench <claims|scenarios|gate \
+<diff|refresh>|argv-oracle <diff|refresh>|mutants-check|bench <claims|scenarios|gate \
 [--update-baseline]>>";
 
 /// Regenerates the checked-in `crates/hbr-diag/src/codes.rs` from the
@@ -140,6 +141,15 @@ fn main() -> ExitCode {
                 report.architecture_v2_present,
                 report.archive_v1_present,
                 report.claims_checked,
+            );
+            ExitCode::SUCCESS
+        }),
+        Some("mutants-check") => mutants::check(&root).map(|report| {
+            println!(
+                "mutants-check ok: {} floors, {} history entries, lanes {:?}",
+                report.floors.len(),
+                report.history_entries,
+                report.workflows
             );
             ExitCode::SUCCESS
         }),
