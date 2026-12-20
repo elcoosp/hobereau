@@ -106,6 +106,12 @@ pub struct LedgerRow {
     pub script: String,
     /// The provenance string (`session-51`, `ci:bench-gate`).
     pub source: String,
+    /// The commit the row was recorded at (HM-121 A2: a ledger series
+    /// is rows of one claim carrying commit ids, in file order).
+    /// Optional and additive (C.5): rows recorded before HM-121 carry
+    /// no commit and stay byte-identical on disk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
 }
 
 /// Validates a row against the ledger contract (schema, finite value,
@@ -230,6 +236,7 @@ mod tests {
             stamps: None,
             script: "tools/bench/scenarios/clean.sh".to_owned(),
             source: "test".to_owned(),
+            commit: None,
         }
     }
 
