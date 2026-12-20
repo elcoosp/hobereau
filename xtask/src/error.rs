@@ -196,6 +196,25 @@ pub enum XtaskError {
         /// artifact named.
         detail: String,
     },
+    /// An api-snapshot check failed (HM-125: the `cargo xtask api-gate`
+    /// checks — a missing public-API snapshot, a stale snapshot (the
+    /// current public API drifted from the checked-in
+    /// `docs/api-snapshots/` listing), a refused `api-snapshot`
+    /// regeneration, or a failing `cargo semver-checks` run). Maps to the
+    /// same registered code as [`XtaskError::GateFailed`] — a failed
+    /// check — following the HM-32/HM-33/HM-65/HM-117/HM-118/HM-123 infra
+    /// precedent: HM-125's front matter allocates the `HBR-09xx` block to
+    /// `hbr-cli`, the xtask `10xx` range is exhausted (`HBR-1006..`
+    /// continues with `hbr-exec`) and codes are never reused or
+    /// renumbered, so no new code is appended; the allocation question
+    /// rides the PR drift section.
+    #[error("api check failed: {check}: {detail}")]
+    Api {
+        /// The failing check (`api-gate`, `api-snapshot`).
+        check: String,
+        /// What failed, with the drifted crate and items named.
+        detail: String,
+    },
 }
 
 /// The [`XtaskError::BenchStep`] diagnostic parts (HM-65), factored out
@@ -226,9 +245,9 @@ impl XtaskError {
     /// Codes (append-only registry): `HBR-1001` front matter,
     /// `HBR-1002` dependency reference, `HBR-1003` index mismatch,
     /// `HBR-1004` gate failed (also the release-step, corpus-step,
-    /// oracle-step, bench-step and docs-site-step failures — HM-32,
-    /// HM-33, HM-39, HM-65 and HM-117 allocate no diagnostic block of
-    /// their own),
+    /// oracle-step, bench-step, docs-site-step, fuzz, security and api
+    /// failures — HM-32, HM-33, HM-39, HM-65, HM-117, HM-118, HM-123 and
+    /// HM-125 allocate no xtask diagnostic code of their own),
     /// `HBR-1005` repository file.
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
@@ -348,6 +367,16 @@ impl XtaskError {
                      re-run cargo xtask security-check",
                     vec![("check", check.clone()), ("detail", detail.clone())],
                 ),
+                XtaskError::Api { check, detail } => (
+                    codes::GATE_FAILED,
+                    format!("api check failed: {check}: {detail}"),
+                    "fix the reported api-gate issue — regenerate a stale snapshot \
+                     with `cargo xtask api-snapshot` after reviewing the drift (a \
+                     public-API change on a published crate is a release note), \
+                     install cargo-public-api/cargo-semver-checks where the gate \
+                     needs them, and re-run cargo xtask api-gate",
+                    vec![("check", check.clone()), ("detail", detail.clone())],
+                ),
             };
         let mut diagnostic =
             Diagnostic::new(Code::new(code), message, remediation).with_context("origin", "xtask");
@@ -374,7 +403,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(XtaskError, &str); 10] = [
+        let cases: [(XtaskError, &str); 11] = [
             (
                 XtaskError::FrontMatter {
                     milestone: "HM-04".to_owned(),
@@ -446,6 +475,13 @@ mod tests {
                 XtaskError::Security {
                     check: "matrix".to_owned(),
                     detail: "the entry point demo maps to no test or fuzz target".to_owned(),
+                },
+                "HBR-1004",
+            ),
+            (
+                XtaskError::Api {
+                    check: "api-gate".to_owned(),
+                    detail: "public-API snapshot stale for hbr-cli".to_owned(),
                 },
                 "HBR-1004",
             ),
