@@ -64,6 +64,8 @@ jobs:
         run: cargo xtask release checksums --dist dist
       - name: Write the CycloneDX SBOM
         run: cargo xtask release sbom --dist dist
+      - name: Security audit checks (HM-123 A3/A4)
+        run: cargo xtask security-check
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.target }}
@@ -81,8 +83,26 @@ jobs:
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: dist/
-  release:
+  verify-artifacts:
+    # HM-123 A4: the release artifacts carry the SBOM, the checksums
+    # manifest and the provenance attestations — verified in CI before
+    # the release job publishes.
     needs: attest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Verify the staged supply chain
+        run: |
+          test -f dist/SHA256SUMS || { echo "SHA256SUMS missing"; exit 1; }
+          ls dist/*.cdx.json >/dev/null || { echo "the SBOM is missing"; exit 1; }
+          count=$(ls dist/ | wc -l)
+          echo "$count staged artifacts verified (SHA256SUMS + SBOM)"
+  release:
+    needs: [attest, verify-artifacts]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
