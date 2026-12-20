@@ -3617,6 +3617,55 @@ HBR-xxxx` renders one entry.
 - message: measurement runner unavailable: {tool}: {detail}
 - remediation: run the gate on Linux CI where the deterministic measurement runner is installed, or install the tool locally; this host never fabricates a stand-in measurement
 
+### HBR-2708
+
+- crate: `hbr-bench`
+- name: `slo_invalid`
+- message: SLO budget file invalid at {path}: {detail}
+- remediation: fix bench/slo.toml against the bench-slo-v1 schema: one unique id per budget, a positive finite budget, a tolerance in 0..=100, a known metric and a named pinned runner; the gate never guesses a malformed budget
+
+### HBR-2709
+
+- crate: `hbr-bench`
+- name: `slo_budget_exceeded`
+- message: SLO budget exceeded: {id} {observed} vs budget {budget} (+{delta_pct:.1}% > {tolerance_pct:.1}% tolerance)
+- remediation: profile the regression against the recorded row before merging; if the host or toolchain changed, re-record the row on the pinned runner and raise the budget deliberately in bench/slo.toml with the re-run as evidence
+
+### HBR-2710
+
+- crate: `hbr-bench`
+- name: `slo_unmeasured`
+- message: no SLO budget covers claim {claim}: {detail}
+- remediation: add the budget to bench/slo.toml with its recorded ledger row, or drop the claim; a bisect without a budget has no ceiling to bisect against
+
+### HBR-2711
+
+- crate: `hbr-bench`
+- name: `slo_runner_mismatch`
+- message: SLO budget {id} has no ledger row on the pinned runner {runner}: {detail}
+- remediation: record the claim on the pinned runner named in bench/slo.toml; a row from another machine never satisfies the budget
+
+### HBR-2712
+
+- crate: `hbr-bench`
+- name: `slo_samples_insufficient`
+- message: SLO budget {id} needs at least {minimum} samples: {claim} recorded {observed}
+- remediation: re-run the recording script until the noise policy's sample count is met; a thin sample set cannot separate signal from noise, so the gate refuses instead of passing
+
+### HBR-2713
+
+- crate: `hbr-bench`
+- name: `bisect_series_invalid`
+- message: bisect series invalid: {claim}: {detail}
+- remediation: record at least two commits with unique ids in file order and a monotone crossing (a non-monotone series has no well-defined bisect); the linear verifier's disagreement is the evidence
+
+### HBR-2714
+
+- crate: `hbr-bench`
+- name: `speedup_unpinned`
+- message: published speedup is not backed by a pinned-hardware ledger row: {claim}: {detail}
+- remediation: record the speedup on the pinned runner named in bench/slo.toml and cite its ledger row (a `(ledger: <claim>)` citation for prose, the ledger cell for CLAIMS), or delete the published number
+
 ### HBR-2801
 
 - crate: `hbr-trust`
