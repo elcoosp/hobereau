@@ -16,6 +16,7 @@ use xtask::docs_check;
 use xtask::docs_site;
 use xtask::fuzz;
 use xtask::gates;
+use xtask::gen_monorepo;
 use xtask::mutants;
 use xtask::oracle;
 use xtask::release::{self, BuildSpec};
@@ -179,6 +180,16 @@ fn main() -> ExitCode {
         Some("oracle") => run_oracle(&root, &args[1..]),
         Some("argv-oracle") => run_argv_oracle(&root, &args[1..]),
         Some("bench") => run_bench(&root, &args[1..]),
+        Some("gen-monorepo") => {
+            if let Some(flags) = gen_monorepo::parse_flags(&args[1..]) {
+                gen_monorepo::run(&flags).map(|()| ExitCode::SUCCESS)
+            } else {
+                eprintln!(
+                    "usage: cargo xtask gen-monorepo --out DIR --targets N --closure N [--files N]"
+                );
+                Ok(ExitCode::from(2))
+            }
+        }
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
