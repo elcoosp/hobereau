@@ -1332,6 +1332,7 @@ dependencies = [
  "hbr-diag",
  "hbr-events",
  "hbr-exec",
+ "hbr-fixtures",
  "hbr-fs",
  "proptest",
  "rustix 1.1.6",
