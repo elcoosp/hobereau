@@ -13,8 +13,8 @@
 //! `n/a` honestly.
 //!
 //! HM-120 A3: "A failure without an assigned gap or HBR code breaks the
-//! report check." — a regressed project with no [`corpus/gaps.toml`]
-//! entry fails the check (the verdict's [`ReportVerdict::ok`] is `false`,
+//! report check." — a regressed project with no `corpus/gaps.toml`
+//! entry fails the check (the verdict's `ReportVerdict::ok` is `false`,
 //! the command exits non-zero).
 //!
 //! HM-120 A4: "Known gaps reference milestone IDs and shrink
