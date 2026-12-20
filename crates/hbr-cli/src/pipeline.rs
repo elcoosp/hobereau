@@ -1702,7 +1702,7 @@ fn run_scheduler(
     Ok(report)
 }
 /// The injected crashes the report carries (the `ChaoticDriver`'s failures
-/// The injected crashes the report carries (the ChaoticDriver's failures
+/// The injected crashes the report carries (the `ChaoticDriver`'s failures
 /// surface as the registered `HBR-0214` diagnostics the scheduler
 /// journalled); the count is the crash evidence the chaos line reports.
 fn faulty_stored_crashes(report: &RunReport) -> usize {
