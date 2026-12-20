@@ -1039,12 +1039,15 @@ version = "0.1.0"
 dependencies = [
  "hbr-cas",
  "hbr-diag",
+ "hbr-exec",
+ "hbr-fixtures",
  "hbr-fs",
  "hbr-pbxproj",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror",
+ "toml",
 ]
 
 [[package]]
