@@ -103,6 +103,12 @@ pub struct Cli {
     /// Re-execute cache-hit actions and compare digests (§5.2).
     #[arg(long, global = true)]
     verify_cas: Option<bool>,
+    /// Run the build under the HM-119 chaos fault schedule (optional
+    /// seed; development aid — the faults land through the real driver,
+    /// cache and store seams and the cache integrity is swept after the
+    /// run).
+    #[arg(long, global = true, value_name = "SEED", num_args = 0..=1, default_missing_value = "0")]
+    chaos: Option<u64>,
 }
 
 /// The global output-mode flags (A.11 surface): JSON, dry-run, verbose,
@@ -2191,6 +2197,13 @@ pub(crate) fn pipeline_from(
         overrides.insert("cache.verify".to_owned(), "true".to_owned());
     }
     let resolved = config::resolve(&root, &env, &overrides)?;
+    // HM-119: `--chaos [SEED]` installs the fault schedule's store hook
+    // on the pipeline; the schedule itself derives at scheduler time
+    // from the build's action ids (the seed is the schedule).
+    let chaos = cli.chaos.map(|seed| pipeline::ChaosPlan {
+        seed,
+        hook: Arc::new(hbr_cas::sim::ChaosFaultHook::new()),
+    });
     let base: Arc<dyn ToolDriver> = driver.unwrap_or_else(|| Arc::new(RealDriver::new()));
     // `--verbose` records for the NDJSON drain; `build --print-commands`
     // (HM-55 slice b) records for the argv-line drain — either wraps the
@@ -2219,6 +2232,7 @@ pub(crate) fn pipeline_from(
             verify_cas: resolved.verify_cas,
             swift_incremental: resolved.swift_incremental,
             progress: Some(Arc::new(std::sync::Mutex::new(Vec::new()))),
+            chaos,
         },
         recording,
     ))
@@ -2367,6 +2381,39 @@ mod tests {
             String::from_utf8_lossy(&err).contains("HBR-26"),
             "the refusal names its HBR-26xx code: {}",
             String::from_utf8_lossy(&err)
+        );
+    }
+
+    /// HM-119 scope ("`hobereau --chaos` for development"): the flag
+    /// installs the chaos plan on the pipeline — the explicit seed is
+    /// kept verbatim, the bare flag defaults to seed 0, and without the
+    /// flag no plan exists.
+    #[test]
+    fn hm119_chaos_flag_installs_the_plan() {
+        let cli = Cli::parse_from(["hobereau", "build", "--chaos", "42"]);
+        let (pipeline, _) =
+            pipeline_from(&cli, Some(Arc::new(FakeDriver::new(Vec::new()))), None)
+                .expect("the pipeline resolves");
+        let plan = pipeline.chaos.expect("--chaos installs the plan");
+        assert_eq!(plan.seed, 42, "the explicit seed is kept verbatim");
+
+        let cli = Cli::parse_from(["hobereau", "build", "--chaos"]);
+        let (pipeline, _) =
+            pipeline_from(&cli, Some(Arc::new(FakeDriver::new(Vec::new()))), None)
+                .expect("the pipeline resolves");
+        assert_eq!(
+            pipeline.chaos.expect("the bare flag installs the plan").seed,
+            0,
+            "the bare flag defaults to seed 0"
+        );
+
+        let cli = Cli::parse_from(["hobereau", "build"]);
+        let (pipeline, _) =
+            pipeline_from(&cli, Some(Arc::new(FakeDriver::new(Vec::new()))), None)
+                .expect("the pipeline resolves");
+        assert!(
+            pipeline.chaos.is_none(),
+            "without the flag the build is fault-free"
         );
     }
 }
