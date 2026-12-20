@@ -44,6 +44,7 @@ mod product;
 mod product_type;
 mod project;
 mod provenance;
+pub mod scale;
 mod scheme;
 pub mod secret;
 mod settings;
@@ -77,6 +78,9 @@ pub use product_type::{
 };
 pub use project::Project;
 pub use provenance::{ImportProvenance, Importer, Span};
+pub use scale::{
+    ClosureSelection, LoadReport, declared_edges, dependents_edges, select_closure, touched_set,
+};
 pub use scheme::{
     ArchiveAction, BuildAction, BuildFor, BuildableRef, CommandLineArgument, DestinationSpec,
     EnvironmentVariable, LaunchAction, SanitizerKind, Sanitizers, Scheme, SchemeAction,
