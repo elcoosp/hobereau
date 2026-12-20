@@ -1,0 +1,250 @@
+# HM-123 threat-model inventory: the machine-readable STRIDE matrix
+# binding every untrusted-input entry point to the test or fuzz target
+# that exercises it (`cargo xtask security-check` enforces the mapping;
+# the narrative lives in `docs/THREAT_MODEL.md`).
+#
+# - `surface`: one of the five scope surfaces (repo contents, remote
+#   cache entries, downloaded binaries, network APIs, env).
+# - `stride`: subset of the STRIDE categories the entry point is exposed
+#   to: S (spoofing), T (tampering), R (repudiation), I (information
+#   disclosure), D (denial of service), E (elevation of privilege).
+# - `entry_point`: the real symbol that consumes the untrusted bytes.
+# - `coverage`: at least one mapping — `fuzz` names a target in
+#   `fuzz/manifest.toml`, `test` names a test file in the repository.
+#   The check existence-resolves every mapping and refuses an entry
+#   point that maps to nothing.
+schema = "hbr-threat-model-v1"
+
+# --- surface: repo contents (the parsed project) ---
+
+[[entry]]
+name = "project-pbxproj"
+surface = "repo_contents"
+stride = ["T", "D", "E"]
+entry_point = "hbr_pbxproj::parse"
+coverage = [
+  { fuzz = "pbxproj" },
+  { test = "crates/hbr-pbxproj/tests/hm118_limits.rs" },
+]
+
+[[entry]]
+name = "project-xcconfig"
+surface = "repo_contents"
+stride = ["T", "D"]
+entry_point = "hbr_xcconfig::parse_str"
+coverage = [
+  { fuzz = "xcconfig" },
+  { test = "crates/hbr-xcconfig/tests/hm118_limits.rs" },
+]
+
+[[entry]]
+name = "project-plists"
+surface = "repo_contents"
+stride = ["T", "D"]
+entry_point = "hbr_bundle::parse_info_plist_xml"
+coverage = [
+  { fuzz = "plists" },
+  { test = "crates/hbr-bundle/tests/hm118_limits.rs" },
+]
+
+[[entry]]
+name = "package-swift-manifest"
+surface = "repo_contents"
+stride = ["T", "E"]
+entry_point = "hbr_swiftpm::parse_manifest"
+coverage = [
+  { fuzz = "package_swift" },
+  { test = "crates/hbr-swiftpm/tests/hm118_limits.rs" },
+]
+
+[[entry]]
+name = "discovered-depfile"
+surface = "repo_contents"
+stride = ["T", "D"]
+entry_point = "hbr_graph::DepfileParser"
+coverage = [
+  { fuzz = "depfile" },
+  { test = "crates/hbr-graph/tests/hm118_limits.rs" },
+]
+
+[[entry]]
+name = "pods-and-carthage-yaml"
+surface = "repo_contents"
+stride = ["T"]
+entry_point = "hbr_import::yamlish::parse"
+coverage = [
+  { fuzz = "yamlish" },
+  { test = "crates/hbr-import/tests/hm118_limits.rs" },
+]
+
+[[entry]]
+name = "export-options-plist"
+surface = "repo_contents"
+stride = ["T"]
+entry_point = "hbr_dist::export_options::parse_export_options"
+coverage = [
+  { fuzz = "export_options" },
+  { test = "crates/hbr-dist/tests/hm118_limits.rs" },
+]
+
+[[entry]]
+name = "xcstrings-catalog"
+surface = "repo_contents"
+stride = ["T", "D"]
+entry_point = "hbr_resources::compile_catalog"
+coverage = [
+  { fuzz = "xcstrings" },
+  { test = "crates/hbr-resources/tests/hm118_limits.rs" },
+]
+
+[[entry]]
+name = "diagnostic-registry"
+surface = "repo_contents"
+stride = ["T"]
+entry_point = "hbr_diag::registry"
+coverage = [
+  { fuzz = "registry_loader" },
+  { test = "crates/hbr-diag/tests/hm118_limits.rs" },
+]
+
+[[entry]]
+name = "code-signature-blobs"
+surface = "repo_contents"
+stride = ["T", "S", "E"]
+entry_point = "hbr_sign::blob::SuperBlob::parse"
+coverage = [
+  { fuzz = "code_signature" },
+  { test = "crates/hbr-sign/tests/hm118_limits.rs" },
+]
+
+[[entry]]
+name = "linked-binary-formats"
+surface = "repo_contents"
+stride = ["T", "D"]
+entry_point = "hbr_link::read_archive"
+coverage = [
+  { fuzz = "link_formats" },
+  { test = "crates/hbr-link/tests/hm118_limits.rs" },
+]
+
+[[entry]]
+name = "bsp-and-mcp-frames"
+surface = "repo_contents"
+stride = ["T", "D", "I"]
+entry_point = "hbr_bsp::session"
+coverage = [
+  { fuzz = "daemon_frames" },
+  { fuzz = "jsonrpc_framing" },
+  { test = "crates/hbr-bsp/tests/hm118_limits.rs" },
+  { test = "crates/hbr-mcp/tests/hm118_limits.rs" },
+]
+
+# --- surface: remote cache entries (CAS / REAPI) ---
+
+[[entry]]
+name = "cas-pack-container"
+surface = "remote_cache"
+stride = ["T", "D"]
+entry_point = "hbr_cas::PackStore::open"
+coverage = [
+  { fuzz = "cas_pack" },
+  { test = "crates/hbr-cas/tests/hm118_limits.rs" },
+]
+
+[[entry]]
+name = "reapi-digest-fields"
+surface = "remote_cache"
+stride = ["T", "S"]
+entry_point = "hbr_remote::digest::DigestFunction::parse_name"
+coverage = [
+  { fuzz = "reapi_digest" },
+  { test = "crates/hbr-remote/tests/hm118_limits.rs" },
+]
+
+[[entry]]
+name = "cache-result-poisoning"
+surface = "remote_cache"
+stride = ["T", "S"]
+entry_point = "hbr_remote::trust::TrustedWriters"
+coverage = [
+  { test = "crates/hbr-remote/tests/hm98_slice_b.rs" },
+]
+
+[[entry]]
+name = "cache-write-gate"
+surface = "remote_cache"
+stride = ["S", "E"]
+entry_point = "hbr_remote::policy::WriteGate"
+coverage = [
+  { test = "crates/hbr-remote/tests/hm98_slice_a.rs" },
+]
+
+# --- surface: downloaded binaries ---
+
+[[entry]]
+name = "upgrade-release-archive"
+surface = "downloaded_binaries"
+stride = ["T", "E"]
+entry_point = "hbr_cli::upgrade::apply_upgrade"
+coverage = [
+  { test = "crates/hbr-cli/tests/hm123_pins.rs" },
+]
+
+[[entry]]
+name = "sdk-xip-import"
+surface = "downloaded_binaries"
+stride = ["T", "E"]
+entry_point = "hbr_sdk::import_archive"
+coverage = [
+  { test = "crates/hbr-sdk/tests/hm123_pins.rs" },
+  { test = "crates/hbr-sdk/tests/import.rs" },
+]
+
+# --- surface: network APIs ---
+
+[[entry]]
+name = "notary-submission-api"
+surface = "network_apis"
+stride = ["T", "S", "I"]
+entry_point = "hbr_dist::notary::NotaryClient"
+coverage = [
+  { test = "crates/hbr-dist/tests/hm85_pins.rs" },
+]
+
+[[entry]]
+name = "oidc-token-transport"
+surface = "network_apis"
+stride = ["S", "I"]
+entry_point = "hbr_remote::auth::TokenTransport"
+coverage = [
+  { test = "crates/hbr-remote/tests/hm98_slice_c.rs" },
+]
+
+[[entry]]
+name = "remote-reapi-wire"
+surface = "network_apis"
+stride = ["T", "S"]
+entry_point = "hbr_remote::grpc::GrpcCasBackend"
+coverage = [
+  { test = "crates/hbr-remote/tests/hm97_slice_b.rs" },
+]
+
+# --- surface: env ---
+
+[[entry]]
+name = "tool-env-whitelist"
+surface = "environment"
+stride = ["T", "I", "E"]
+entry_point = "hbr_exec::EnvPolicy"
+coverage = [
+  { test = "crates/hbr-exec/tests/pins.rs" },
+]
+
+[[entry]]
+name = "credential-secrets"
+surface = "environment"
+stride = ["I", "S"]
+entry_point = "hbr_remote::auth::CredentialProvider"
+coverage = [
+  { test = "crates/hbr-remote/tests/hm98_slice_d.rs" },
+]
