@@ -47,6 +47,11 @@
 //!   pages generated from code (`command_tree`, the config schema, the
 //!   registry, the journal events), the staleness check, the link check,
 //!   the fixture-project snippet runner and the version selector.
+//! - [`security`]: the HM-123 security-audit engine — the STRIDE
+//!   threat-model matrix (`security/threat-model.toml`, every
+//!   untrusted-input entry point existence-resolved to a test or fuzz
+//!   target), the supply-chain coverage check (`supply-chain/vet.toml`)
+//!   and the release-artifact supply check.
 
 pub mod argv_oracle;
 pub mod bench;
@@ -61,3 +66,4 @@ pub mod mutants;
 pub mod oracle;
 pub mod release;
 pub mod scoreboard;
+pub mod security;
