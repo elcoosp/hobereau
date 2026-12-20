@@ -48,6 +48,7 @@ pub mod ship;
 pub mod status;
 pub mod style;
 pub mod suggest;
+pub mod support;
 pub mod test_cmd;
 pub mod timing;
 pub mod tui;
