@@ -50,6 +50,7 @@ fn record_row(root: &std::path::Path, claim: &str, samples: &[f64]) {
         stamps: Some(stamps),
         script: "tools/bench/scenarios/clean.sh".to_owned(),
         source: "example".to_owned(),
+        commit: None,
     };
     ledger::append_row(&root.join(ledger::DEFAULT_LEDGER), &row).expect("row records");
 }
