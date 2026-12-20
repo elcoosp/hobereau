@@ -3143,12 +3143,16 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__plan)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --target --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
+                --target)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --repo)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
