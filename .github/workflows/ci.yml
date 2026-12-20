@@ -83,6 +83,12 @@ jobs:
       - name: Gate hot paths against the baseline
         if: hashFiles('bench/baselines/instructions.json') != ''
         run: cargo xtask bench gate
+      - name: SLO budgets and the speedup audit (HM-121 A1/A3)
+        # The recorded rows live in the ledger, so the budgets evaluate
+        # on every PR: a recorded value beyond its tolerance (or a
+        # published speedup without a pinned-hardware row) fails.
+        if: hashFiles('bench/slo.toml') != ''
+        run: cargo xtask bench slo
 
   deny:
     # G4: licenses and bans (HM-03). cargo-deny is the gate tool.
