@@ -35,7 +35,7 @@ const USAGE: &str = "usage: cargo xtask <gates|docs-check|fuzz-check|docs-site \
 <build|checksums|sbom|rebuild-check>|corpus \
 <run|validate|ledger|report|gaps>|oracle \
 <diff|refresh>|argv-oracle <diff|refresh>|mutants-check|bench <claims|scenarios|gate \
-[--update-baseline]>>";
+[--update-baseline]|slo [--strict]|bisect <claim>>";
 
 /// Regenerates the checked-in `crates/hbr-diag/src/codes.rs` from the
 /// registry (HM-06 A1): adding a code requires editing only the registry.
@@ -775,42 +775,70 @@ fn run_argv_oracle(root: &Path, args: &[String]) -> Result<ExitCode, xtask::erro
 }
 
 /// The parsed `cargo xtask bench` flag set (HM-65): the gate's
-/// `--update-baseline` mode.
-fn parse_bench_flags(args: &[String]) -> Option<(Option<String>, bool)> {
-    let mut command: Option<String> = None;
-    let mut update = false;
+/// `--update-baseline` mode, plus the HM-121 flags (`slo --strict` and
+/// the bisect's claim argument).
+struct BenchFlags {
+    /// The subcommand (`claims`, `scenarios`, `gate`, `slo`, `bisect`).
+    command: Option<String>,
+    /// The gate's `--update-baseline` mode.
+    update: bool,
+    /// The slo gate's `--strict` mode (the non-blocking verdicts fail).
+    strict: bool,
+    /// The bisect's claim argument.
+    claim: Option<String>,
+}
+
+/// Parses the `cargo xtask bench` flag set: one subcommand word, then
+/// its flags (`--update-baseline`, `--strict`) or its positional claim
+/// (`bisect <claim>`).
+fn parse_bench_flags(args: &[String]) -> Option<BenchFlags> {
+    let mut flags = BenchFlags {
+        command: None,
+        update: false,
+        strict: false,
+        claim: None,
+    };
     for arg in args {
         match arg.as_str() {
-            "--update-baseline" => update = true,
+            "--update-baseline" => flags.update = true,
+            "--strict" => flags.strict = true,
             other => {
-                if command.is_some() {
+                if flags.command.is_none() {
+                    flags.command = Some(other.to_owned());
+                } else if flags.command.as_deref() == Some("bisect") && flags.claim.is_none() {
+                    flags.claim = Some(other.to_owned());
+                } else {
                     return None;
                 }
-                command = Some(other.to_owned());
             }
         }
     }
-    Some((command, update))
+    Some(flags)
 }
 
-/// Runs one `cargo xtask bench <claims|scenarios|gate>` command (HM-65).
-/// `claims` validates the CLAIMS file against the ledger (A1, the same
-/// engine `docs-check` calls); `scenarios` validates the matrix (A4);
-/// `gate` runs the deterministic Linux instruction-count gate (A2):
-/// a regressed verdict prints the per-path diagnostics and exits 1, an
-/// honest refusal (no valgrind, no baseline) exits 2 with the verdict
-/// printed as the evidence.
+/// Runs one `cargo xtask bench <claims|scenarios|gate|slo|bisect>`
+/// command (HM-65, HM-121). `claims` validates the CLAIMS file against
+/// the ledger (A1, the same engine `docs-check` calls); `scenarios`
+/// validates the matrix (A4); `gate` runs the deterministic Linux
+/// instruction-count gate (A2): a regressed verdict prints the per-path
+/// diagnostics and exits 1, an honest refusal (no valgrind, no baseline)
+/// exits 2 with the verdict printed as the evidence. `slo` evaluates
+/// the delivered SLO budgets against the ledger (HM-121 A1) and audits
+/// the published speedups (A3): an exceeded budget or a speedup
+/// violation exits 1. `bisect <claim>` replays the recorded series and
+/// names the first commit crossing the budget's ceiling (A2).
 ///
 /// # Errors
 ///
 /// [`xtask::error::XtaskError::BenchStep`] when a validation step fails
 /// or the gate runner refuses.
 fn run_bench(root: &Path, args: &[String]) -> Result<ExitCode, xtask::error::XtaskError> {
-    let Some((command, update)) = parse_bench_flags(args) else {
+    let Some(flags) = parse_bench_flags(args) else {
         eprintln!("{USAGE}");
         return Ok(ExitCode::from(2));
     };
-    match command.as_deref() {
+    let update = flags.update;
+    match flags.command.as_deref() {
         Some("claims") => {
             let report = bench::bench_claims(root)?;
             println!(
@@ -879,6 +907,78 @@ fn run_bench(root: &Path, args: &[String]) -> Result<ExitCode, xtask::error::Xta
                 exit: 1,
                 detail: error.to_string(),
             }),
+        },
+        Some("slo") => match bench::bench_slo(root) {
+            Ok(report) => {
+                print!("{}", report.render());
+                for verdict in report.rows.iter().filter(|row| {
+                    row.blocks_ci()
+                        || (flags.strict && row.verdict != hbr_bench::slo::SloVerdict::Pass)
+                }) {
+                    match verdict.error() {
+                        Err(error) => {
+                            eprintln!("{}", render_human(&error.diagnostic()));
+                        }
+                        Ok(()) => {
+                            eprintln!(
+                                "slo {}: {:?} blocks the strict lane",
+                                verdict.id, verdict.verdict
+                            );
+                        }
+                    }
+                }
+                if report.blocks_ci()
+                    || (flags.strict
+                        && report
+                            .rows
+                            .iter()
+                            .any(|row| row.verdict != hbr_bench::slo::SloVerdict::Pass))
+                {
+                    Ok(ExitCode::FAILURE)
+                } else {
+                    println!("bench slo ok: every budget inside its tolerance");
+                    Ok(ExitCode::SUCCESS)
+                }
+            }
+            Err(
+                error @ (hbr_bench::BenchError::SloInvalid { .. }
+                | hbr_bench::BenchError::LedgerInvalid { .. }),
+            ) => {
+                // The A.11 honest refusal — no usable budget file or
+                // ledger — exits 2 with the diagnostic as the evidence.
+                eprintln!("{}", render_human(&error.diagnostic()));
+                Ok(ExitCode::from(2))
+            }
+            Err(error) => Err(xtask::error::XtaskError::BenchStep {
+                step: "slo".to_owned(),
+                exit: 1,
+                detail: error.to_string(),
+            }),
+        },
+        Some("bisect") => match flags.claim.as_deref() {
+            None => {
+                eprintln!("{USAGE}");
+                Ok(ExitCode::from(2))
+            }
+            Some(claim) => match bench::bench_bisect(root, claim) {
+                Ok(outcome) => {
+                    print!("{}", outcome.render());
+                    Ok(ExitCode::SUCCESS)
+                }
+                Err(
+                    error @ (hbr_bench::BenchError::SloUnmeasured { .. }
+                    | hbr_bench::BenchError::BisectSeriesInvalid { .. }
+                    | hbr_bench::BenchError::LedgerInvalid { .. }),
+                ) => {
+                    eprintln!("{}", render_human(&error.diagnostic()));
+                    Ok(ExitCode::from(2))
+                }
+                Err(error) => Err(xtask::error::XtaskError::BenchStep {
+                    step: "bisect".to_owned(),
+                    exit: 1,
+                    detail: error.to_string(),
+                }),
+            },
         },
         _ => {
             eprintln!("{USAGE}");
