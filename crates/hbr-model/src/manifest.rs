@@ -187,7 +187,7 @@ pub struct SwiftCompileSection {
 /// legal, any content fails closed with `HBR-0417`. Presence is
 /// observable via the [`Manifest`] fields so later milestones can detect
 /// authored-but-unimplemented intent. (`[unstable]` used to sit here
-/// too; HM-125 gave it its typed [`UnstableTable`].)
+/// too; HM-125 gave it its typed `UnstableTable` table type.)
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ReservedTable {
     _private: (),
