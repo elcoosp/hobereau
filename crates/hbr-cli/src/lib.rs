@@ -42,6 +42,7 @@ pub mod preimage;
 pub mod profile;
 pub mod project;
 pub mod query;
+pub mod replan;
 pub mod sdk;
 pub mod ship;
 pub mod status;
