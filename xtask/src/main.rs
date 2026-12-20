@@ -1,14 +1,15 @@
 //! The `xtask` binary: `cargo xtask gates`, `cargo xtask docs-check`,
-//! `cargo xtask docs-site` (HM-117), `cargo xtask codegen`, `cargo xtask
-//! release` (HM-32), `cargo xtask corpus` (HM-33), `cargo xtask oracle`
-//! (HM-39), `cargo xtask argv-oracle` (HM-40) and `cargo xtask bench`
-//! (HM-65).
+//! `cargo xtask api-snapshot`/`api-gate` (HM-125 A1), `cargo xtask
+//! docs-site` (HM-117), `cargo xtask codegen`, `cargo xtask release`
+//! (HM-32), `cargo xtask corpus` (HM-33), `cargo xtask oracle` (HM-39),
+//! `cargo xtask argv-oracle` (HM-40) and `cargo xtask bench` (HM-65).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use hbr_diag::render_human;
 use hbr_exec::{RealDriver, ToolDriver};
+use xtask::api;
 use xtask::argv_oracle;
 use xtask::bench;
 use xtask::corpus;
@@ -32,7 +33,7 @@ pub fn repo_root() -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from("."))
 }
 
-const USAGE: &str = "usage: cargo xtask <gates|docs-check|fuzz-check|security-check|docs-site \
+const USAGE: &str = "usage: cargo xtask <gates|docs-check|fuzz-check|security-check|api-snapshot|api-gate|docs-site \
 <generate|check|links|snippets>|codegen|release \
 <build|checksums|sbom|rebuild-check>|corpus \
 <run|validate|ledger|report|gaps>|oracle \
@@ -136,6 +137,19 @@ fn main() -> ExitCode {
     let outcome: Result<ExitCode, xtask::error::XtaskError> = match args.first().map(String::as_str)
     {
         Some("gates") => gates::run_gates_default(&root).map(|()| ExitCode::SUCCESS),
+        Some("api-snapshot") => {
+            api::update_snapshots(&root, &mut api::real_runner()).map(|written| {
+                println!(
+                    "api-snapshot ok: {written} snapshot(s) written to {}",
+                    api::SNAPSHOTS_DIR
+                );
+                ExitCode::SUCCESS
+            })
+        }
+        Some("api-gate") => api::api_gate(&root, &mut api::real_runner()).map(|report| {
+            println!("{}", report.summary());
+            ExitCode::SUCCESS
+        }),
         Some("docs-check") => docs_check::check(&root).map(|report| {
             println!(
                 "docs-check ok: {} milestones, {} index rows, architecture v2: {}, \
