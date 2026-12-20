@@ -48,6 +48,10 @@ pub struct LoadedProject {
     /// The canonical targets (sorted by name, per `lower_package`) with
     /// repo-relative `sources` and `resources`.
     pub targets: Vec<Target>,
+    /// The HM-122 A1 instrumented load report (`Some` only for a scoped
+    /// load — `load_project_scoped` with a requested target): everything
+    /// the manifest declares was seen, exactly the closure was loaded.
+    pub load_stats: Option<hbr_model::LoadReport>,
 }
 
 /// The env contract (A.11): `HBR_DEVELOPER_DIR` maps to the probe's
@@ -80,6 +84,28 @@ pub fn load_project(
     raw_env: &BTreeMap<String, String>,
     driver: &Arc<dyn ToolDriver>,
 ) -> CliResult<LoadedProject> {
+    load_project_scoped(root, raw_env, driver, None)
+}
+
+/// [`load_project`] with the HM-122 A1 scope: when `request` names a
+/// target, the manifest's declared edges select the target's transitive
+/// closure (`hbr_model::scale::select_closure`) and only the closure's
+/// targets are materialized (the per-target source-tree walk) — the
+/// instrumented count rides [`LoadedProject::load_stats`]. The lowering
+/// itself stays whole (it is one in-memory transform of the parsed
+/// manifest); what the closure skips is the expensive per-target I/O.
+///
+/// # Errors
+///
+/// [`CliError::Orchestration`] (`HBR-0902`) for a missing `Package.swift`,
+/// an unreadable source tree, a lowering failure or an unknown requested
+/// target ([`ModelError::ScaleTargetUnknown`], `HBR-3207`).
+pub fn load_project_scoped(
+    root: &Path,
+    raw_env: &BTreeMap<String, String>,
+    driver: &Arc<dyn ToolDriver>,
+    request: Option<&str>,
+) -> CliResult<LoadedProject> {
     let manifest = load_manifest(root)?;
     let package = load_package_manifest(root, raw_env, driver)?;
     let resolved = load_resolved(root)?;
@@ -96,8 +122,28 @@ pub fn load_project(
         paths.insert(decl.name.clone(), path);
     }
 
+    // The HM-122 A1 closure selection: from the lowered targets' declared
+    // edges, before any materialization. Without a request the load stays
+    // whole (`load_stats` stays `None` — the unscoped load never claims a
+    // closure it did not compute).
+    let selection = match request {
+        Some(name) => {
+            let edges = hbr_model::declared_edges(&lowered);
+            Some(
+                hbr_model::select_closure(name, &edges)
+                    .map_err(|error| orchestration(&error.diagnostic()))?,
+            )
+        }
+        None => None,
+    };
+
     let mut targets = Vec::with_capacity(lowered.len());
     for mut target in lowered {
+        if let Some(selection) = &selection
+            && !selection.selected.contains(&target.name)
+        {
+            continue;
+        }
         let Some(target_dir) = paths.get(&target.name) else {
             return Err(CliError::Orchestration {
                 detail: format!("target {} has no source path", target.name),
@@ -133,7 +179,14 @@ pub fn load_project(
         }
         targets.push(target);
     }
-    Ok(LoadedProject { manifest, targets })
+    Ok(LoadedProject {
+        load_stats: selection.map(|selection| hbr_model::LoadReport {
+            available: selection.available,
+            loaded: selection.selected.len(),
+        }),
+        manifest,
+        targets,
+    })
 }
 
 /// Loads `hobereau.toml`, or falls back to the documented defaults.
