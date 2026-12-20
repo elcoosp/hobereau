@@ -18,3 +18,4 @@ ship.toml
 # session artifacts, never repo content (the ship.toml contract).
 /.github/pr-body.md
 /ship.toml
+core
