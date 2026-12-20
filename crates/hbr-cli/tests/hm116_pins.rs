@@ -946,6 +946,12 @@ fn upgrade_checks_the_latest_release_through_the_seam() {
             ".hobereau/tmp/upgrade/hobereau-archive.tar.gz",
             b"tar gz bytes".to_vec(),
         ),
+        // The HM-123 member audit runs before any extraction (the listing
+        // is the honest release layout: the `hobereau` member name).
+        ScriptStep::new(
+            &["tar", "-tvzf"],
+            ToolResponse::plain(0, b"hobereau\n".to_vec(), Vec::new()),
+        ),
         ScriptStep::new(
             &["tar", "-xzf"],
             ToolResponse::plain(0, Vec::new(), Vec::new()),
