@@ -141,6 +141,10 @@ pub fn load_workspace(
     let merged = LoadedProject {
         manifest,
         targets: targets.into_iter().map(|(_, target)| target).collect(),
+        // The workspace merge is an unscoped whole-workspace load (HM-122
+        // scope: the multi-package lazy path rides the same selector when
+        // a milestone owns it — reported as the slice boundary).
+        load_stats: None,
     };
     Ok(LoadedWorkspace {
         loaded: merged,
