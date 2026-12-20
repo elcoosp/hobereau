@@ -36,6 +36,9 @@ fn pipeline_for(root: &Path, developer_dir: &Path, driver: &Arc<FakeDriver>) -> 
         swift_incremental: hbr_compile::SwiftIncremental::Off,
         progress: None,
         chaos: None,
+        // The scale-graph pins never enable unstable features (the tier
+        // is fail-closed, HBR-0934).
+        unstable_features: Vec::new(),
     }
 }
 
