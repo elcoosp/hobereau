@@ -43,6 +43,8 @@ jobs:
         run: cargo xtask docs-check
       - name: Fuzz program check (HM-118 A1)
         run: cargo xtask fuzz-check
+      - name: Security audit check (HM-123 A1)
+        run: cargo xtask security-check
       - name: G6 doc
         run: cargo doc --workspace --no-deps
         env:
@@ -103,6 +105,11 @@ jobs:
           tool: cargo-deny
       - name: G4 deny
         run: cargo deny check licenses bans
+      - name: Supply chain vet (HM-123 A3)
+        run: |
+          cargo install cargo-vet --locked
+          cargo vet
+          cargo xtask security-check
 
   msrv:
     # G7: the workspace rust-version claim must compile (ADR-0015).
