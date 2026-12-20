@@ -38,6 +38,7 @@ mod schedule;
 mod state;
 
 pub mod model_cache;
+pub mod sim;
 
 pub use action::{
     Action, ActionId, ActionInput, ActionKind, ActionOutput, ActionWeight, ExecCtx, OutputSlot,
@@ -56,4 +57,5 @@ pub use model_cache::{CacheVerdict, LoweredModelCache, ProjectDigests};
 pub use plan::{plan_dot, plan_json};
 pub use resources::ResourcePool;
 pub use schedule::{FailurePolicy, ResolveReport, RunReport, Scheduler};
+pub use sim::{ChaosSchedule, ChaosSession, ChaosWork, Fault, SimError, Violation, minimize};
 pub use state::{ActionRecord, Reason, StateLoad, StateStore};
