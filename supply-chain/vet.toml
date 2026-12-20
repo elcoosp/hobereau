@@ -1,0 +1,1716 @@
+# The cargo-vet store (HM-123 A3): "cargo-vet audits cover all
+# dependencies or exceptions are listed with reasons; CI enforces."
+#
+# The bootstrap layout: every third-party dependency in Cargo.lock is
+# listed here as an `[[exempt]]` entry with a reason comment until the
+# external review lands its first-party audits (the audit backlog lives
+# in SECURITY.md). The offline enforcement is `cargo xtask
+# security-check` (the `vet` check: every lock dependency audited or
+# exempt-listed with a reason, and CI runs it); the networked
+# enforcement is the CI supply-chain job, which runs `cargo vet` over
+# these files.
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "addr2line"
+version = "0.27.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "adler2"
+version = "2.0.1"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "aes"
+version = "0.8.4"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "aho-corasick"
+version = "1.1.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "allocator-api2"
+version = "0.2.22"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "anes"
+version = "0.1.6"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "anstream"
+version = "1.0.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "anstyle"
+version = "1.0.15"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "anstyle-parse"
+version = "1.0.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "anstyle-query"
+version = "1.1.6"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "anstyle-wincon"
+version = "3.0.12"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "anyhow"
+version = "1.0.105"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "ar_archive_writer"
+version = "0.5.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "arrayvec"
+version = "0.7.9"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "async-trait"
+version = "0.1.92"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "atomic-waker"
+version = "1.1.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "autocfg"
+version = "1.5.1"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "axum"
+version = "0.8.9"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "axum-core"
+version = "0.5.6"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "backtrace"
+version = "0.3.77"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "base16ct"
+version = "0.2.0"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "base64"
+version = "0.22.1"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "base64ct"
+version = "1.8.3"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "bit-set"
+version = "0.11.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "bit-vec"
+version = "0.10.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "bitflags"
+version = "1.3.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "bitflags"
+version = "2.13.2"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "blake3"
+version = "1.8.9"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "block-buffer"
+version = "0.10.4"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "block-padding"
+version = "0.3.3"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "borsh"
+version = "1.8.1"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "borsh-derive"
+version = "1.8.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "bstr"
+version = "1.14.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "bumpalo"
+version = "3.20.4"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "byteorder"
+version = "1.5.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "bytes"
+version = "1.12.2"
+
+# reason: the TUI/CLI presentation layer: bootstrap-exempt, no untrusted-input parse surface (the parsers have their own fuzz targets)
+[[exempt]]
+name = "cassowary"
+version = "0.3.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "cast"
+version = "0.3.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "castaway"
+version = "0.2.4"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "cbc"
+version = "0.1.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "cc"
+version = "1.13.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "cfg-if"
+version = "1.0.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "cfg_aliases"
+version = "0.2.2"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "chacha20"
+version = "0.10.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "ciborium"
+version = "0.2.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "ciborium-io"
+version = "0.2.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "ciborium-ll"
+version = "0.2.2"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "cipher"
+version = "0.4.4"
+
+# reason: the TUI/CLI presentation layer: bootstrap-exempt, no untrusted-input parse surface (the parsers have their own fuzz targets)
+[[exempt]]
+name = "clap"
+version = "4.6.10"
+
+# reason: the TUI/CLI presentation layer: bootstrap-exempt, no untrusted-input parse surface (the parsers have their own fuzz targets)
+[[exempt]]
+name = "clap_builder"
+version = "4.6.10"
+
+# reason: the TUI/CLI presentation layer: bootstrap-exempt, no untrusted-input parse surface (the parsers have their own fuzz targets)
+[[exempt]]
+name = "clap_complete"
+version = "4.6.12"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "clap_derive"
+version = "4.6.9"
+
+# reason: the TUI/CLI presentation layer: bootstrap-exempt, no untrusted-input parse surface (the parsers have their own fuzz targets)
+[[exempt]]
+name = "clap_lex"
+version = "1.1.2"
+
+# reason: the TUI/CLI presentation layer: bootstrap-exempt, no untrusted-input parse surface (the parsers have their own fuzz targets)
+[[exempt]]
+name = "clap_mangen"
+version = "0.2.33"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "cms"
+version = "0.2.3"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "colorchoice"
+version = "1.0.6"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "compact_str"
+version = "0.8.2"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "const-oid"
+version = "0.9.6"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "constant_time_eq"
+version = "0.6.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "core_detect"
+version = "1.0.0"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "cpufeatures"
+version = "0.2.17"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "cpufeatures"
+version = "0.3.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "crc"
+version = "3.4.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "crc-catalog"
+version = "2.5.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "crc32fast"
+version = "1.5.6"
+
+# reason: the dev/bench/fuzz tooling (never ships in a release artifact): bootstrap-exempt
+[[exempt]]
+name = "criterion"
+version = "0.7.0"
+
+# reason: the dev/bench/fuzz tooling (never ships in a release artifact): bootstrap-exempt
+[[exempt]]
+name = "criterion-plot"
+version = "0.6.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "crossbeam-channel"
+version = "0.5.17"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "crossbeam-deque"
+version = "0.8.8"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "crossbeam-epoch"
+version = "0.9.21"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "crossbeam-utils"
+version = "0.8.23"
+
+# reason: the TUI/CLI presentation layer: bootstrap-exempt, no untrusted-input parse surface (the parsers have their own fuzz targets)
+[[exempt]]
+name = "crossterm"
+version = "0.28.1"
+
+# reason: the TUI/CLI presentation layer: bootstrap-exempt, no untrusted-input parse surface (the parsers have their own fuzz targets)
+[[exempt]]
+name = "crossterm_winapi"
+version = "0.9.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "crunchy"
+version = "0.2.4"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "crypto-bigint"
+version = "0.5.5"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "crypto-common"
+version = "0.1.7"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "darling"
+version = "0.24.1"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "darling_core"
+version = "0.24.1"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "darling_macro"
+version = "0.24.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "der"
+version = "0.7.10"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "der_derive"
+version = "0.7.3"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "deranged"
+version = "0.5.9"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "dhat"
+version = "0.3.3"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "digest"
+version = "0.10.7"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "ecdsa"
+version = "0.16.9"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "either"
+version = "1.19.0"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "elliptic-curve"
+version = "0.13.8"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "equivalent"
+version = "1.0.3"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "errno"
+version = "0.3.15"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "fastrand"
+version = "2.5.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "ff"
+version = "0.13.1"
+
+# reason: the workspace/git/filesystem support crates: bootstrap-exempt, advisory-gated via cargo-deny
+[[exempt]]
+name = "filetime"
+version = "0.2.30"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "find-msvc-tools"
+version = "0.1.17"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "flagset"
+version = "0.4.7"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "flate2"
+version = "1.1.11"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "fnv"
+version = "1.0.7"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "foldhash"
+version = "0.1.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "fsevent-sys"
+version = "4.1.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "futures-channel"
+version = "0.3.34"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "futures-core"
+version = "0.3.34"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "futures-sink"
+version = "0.3.34"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "futures-task"
+version = "0.3.34"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "futures-util"
+version = "0.3.34"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "generic-array"
+version = "0.14.7"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "getrandom"
+version = "0.2.17"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "getrandom"
+version = "0.4.3"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "gimli"
+version = "0.34.1"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "globset"
+version = "0.4.22"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "group"
+version = "0.13.0"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "h2"
+version = "0.4.21"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "half"
+version = "2.7.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "hashbrown"
+version = "0.15.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "hashbrown"
+version = "0.17.2"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "heck"
+version = "0.5.0"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "hmac"
+version = "0.12.1"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "http"
+version = "1.6.0"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "http-body"
+version = "1.1.0"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "http-body-util"
+version = "0.1.5"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "httparse"
+version = "1.10.1"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "httpdate"
+version = "1.0.4"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "hyper"
+version = "1.13.1"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "hyper-timeout"
+version = "0.5.2"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "hyper-util"
+version = "0.1.22"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "ident_case"
+version = "1.0.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "ignore"
+version = "0.4.35"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "indexmap"
+version = "2.14.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "indoc"
+version = "2.0.9"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "inotify"
+version = "0.9.6"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "inotify-sys"
+version = "0.1.8"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "inout"
+version = "0.1.4"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "instability"
+version = "0.3.14"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "is_terminal_polyfill"
+version = "1.70.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "itertools"
+version = "0.13.0"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "itoa"
+version = "1.0.19"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "jobserver"
+version = "0.1.35"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "js-sys"
+version = "0.3.107"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "kqueue"
+version = "1.2.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "kqueue-sys"
+version = "1.1.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "lazy_static"
+version = "1.5.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "libc"
+version = "0.2.191"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "libm"
+version = "0.2.16"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "linux-raw-sys"
+version = "0.12.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "linux-raw-sys"
+version = "0.4.15"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "lock_api"
+version = "0.4.14"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "log"
+version = "0.4.35"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "lru"
+version = "0.12.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "lzma-rs"
+version = "0.3.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "matchit"
+version = "0.8.4"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "md-5"
+version = "0.10.6"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "memchr"
+version = "2.8.3"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "mime"
+version = "0.3.18"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "miniz_oxide"
+version = "0.9.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "mintex"
+version = "0.1.4"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "mio"
+version = "0.8.11"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "mio"
+version = "1.2.6"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "notify"
+version = "6.1.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "num-bigint-dig"
+version = "0.8.6"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "num-conv"
+version = "0.2.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "num-integer"
+version = "0.1.47"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "num-iter"
+version = "0.1.46"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "num-traits"
+version = "0.2.19"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "object"
+version = "0.37.3"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "object"
+version = "0.39.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "object"
+version = "0.40.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "once_cell"
+version = "1.21.4"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "once_cell_polyfill"
+version = "1.70.2"
+
+# reason: the dev/bench/fuzz tooling (never ships in a release artifact): bootstrap-exempt
+[[exempt]]
+name = "oorandom"
+version = "11.1.5"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "p256"
+version = "0.13.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "parking_lot"
+version = "0.12.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "parking_lot_core"
+version = "0.9.12"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "paste"
+version = "1.0.15"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "pbkdf2"
+version = "0.12.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "pem-rfc7468"
+version = "0.7.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "percent-encoding"
+version = "2.3.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "pin-project"
+version = "1.2.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "pin-project-internal"
+version = "1.2.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "pin-project-lite"
+version = "0.2.19"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "pkcs1"
+version = "0.7.5"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "pkcs12"
+version = "0.1.0"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "pkcs5"
+version = "0.7.1"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "pkcs8"
+version = "0.10.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "pkg-config"
+version = "0.3.34"
+
+# reason: the dev/bench/fuzz tooling (never ships in a release artifact): bootstrap-exempt
+[[exempt]]
+name = "plotters"
+version = "0.3.7"
+
+# reason: the dev/bench/fuzz tooling (never ships in a release artifact): bootstrap-exempt
+[[exempt]]
+name = "plotters-backend"
+version = "0.3.7"
+
+# reason: the dev/bench/fuzz tooling (never ships in a release artifact): bootstrap-exempt
+[[exempt]]
+name = "plotters-svg"
+version = "0.3.7"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "powerfmt"
+version = "0.2.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "ppv-lite86"
+version = "0.2.21"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "primeorder"
+version = "0.13.6"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "proc-macro-crate"
+version = "3.5.0"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "proc-macro2"
+version = "1.0.107"
+
+# reason: the dev/bench/fuzz tooling (never ships in a release artifact): bootstrap-exempt
+[[exempt]]
+name = "proptest"
+version = "1.12.0"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "prost"
+version = "0.14.6"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "prost-derive"
+version = "0.14.6"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "prost-types"
+version = "0.14.6"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "quick-error"
+version = "1.2.3"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "quick-xml"
+version = "0.38.4"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "quote"
+version = "1.0.47"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "r-efi"
+version = "6.0.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "rand"
+version = "0.10.4"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "rand"
+version = "0.8.8"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "rand_chacha"
+version = "0.3.1"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "rand_core"
+version = "0.10.1"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "rand_core"
+version = "0.6.4"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "rand_xorshift"
+version = "0.5.0"
+
+# reason: the TUI/CLI presentation layer: bootstrap-exempt, no untrusted-input parse surface (the parsers have their own fuzz targets)
+[[exempt]]
+name = "ratatui"
+version = "0.29.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "rayon"
+version = "1.12.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "rayon-core"
+version = "1.13.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "redox_syscall"
+version = "0.5.18"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "reflink-copy"
+version = "0.1.34"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "regex"
+version = "1.13.2"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "regex-automata"
+version = "0.4.19"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "regex-syntax"
+version = "0.8.12"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "rfc6979"
+version = "0.4.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "roff"
+version = "1.1.1"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "rsa"
+version = "0.9.10"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "rustc-demangle"
+version = "0.1.28"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "rustc-hash"
+version = "1.1.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "rustix"
+version = "0.38.44"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "rustix"
+version = "1.1.6"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "rustversion"
+version = "1.0.23"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "rusty-fork"
+version = "0.3.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "ruzstd"
+version = "0.8.3"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "ryu"
+version = "1.0.23"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "salsa20"
+version = "0.10.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "same-file"
+version = "1.0.6"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "scopeguard"
+version = "1.2.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "scrypt"
+version = "0.11.0"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "sec1"
+version = "0.7.3"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "serde"
+version = "1.0.229"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "serde_core"
+version = "1.0.229"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "serde_derive"
+version = "1.0.229"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "serde_json"
+version = "1.0.154"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "serde_spanned"
+version = "1.1.3"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "sha1"
+version = "0.10.7"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "sha2"
+version = "0.10.9"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "sharded-slab"
+version = "0.1.7"
+
+# reason: the toolchain-probe/bindgen support crates: bootstrap-exempt, exercised only against pinned toolchain versions
+[[exempt]]
+name = "shlex"
+version = "2.0.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "signal-hook"
+version = "0.3.18"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "signal-hook-mio"
+version = "0.2.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "signal-hook-registry"
+version = "1.4.9"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "signature"
+version = "2.2.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "simd-adler32"
+version = "0.3.10"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "slab"
+version = "0.4.12"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "smallvec"
+version = "1.16.6"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "socket2"
+version = "0.6.7"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "spin"
+version = "0.9.9"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "spki"
+version = "0.7.3"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "static_assertions"
+version = "1.1.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "strsim"
+version = "0.11.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "strum"
+version = "0.26.3"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "strum_macros"
+version = "0.26.4"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "subtle"
+version = "2.6.1"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "syn"
+version = "2.0.119"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "syn"
+version = "3.0.10"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "sync_wrapper"
+version = "1.0.3"
+
+# reason: the workspace/git/filesystem support crates: bootstrap-exempt, advisory-gated via cargo-deny
+[[exempt]]
+name = "tempfile"
+version = "3.27.0"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "thiserror"
+version = "2.0.21"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "thiserror-impl"
+version = "2.0.21"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "thousands"
+version = "0.2.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "thread_local"
+version = "1.1.10"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "time"
+version = "0.3.55"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "time-core"
+version = "0.1.9"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "tinytemplate"
+version = "1.2.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "tls_codec"
+version = "0.4.2"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "tls_codec_derive"
+version = "0.4.2"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "tokio"
+version = "1.54.1"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "tokio-macros"
+version = "2.7.2"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "tokio-stream"
+version = "0.1.19"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "tokio-util"
+version = "0.7.20"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "toml"
+version = "0.9.12+spec-1.1.0"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "toml_datetime"
+version = "0.7.5+spec-1.1.0"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "toml_datetime"
+version = "1.1.3+spec-1.1.0"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "toml_edit"
+version = "0.25.21+spec-1.1.0"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "toml_parser"
+version = "1.1.7+spec-1.1.0"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "toml_writer"
+version = "1.2.0+spec-1.1.0"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "tonic"
+version = "0.14.10"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "tonic-prost"
+version = "0.14.10"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "tower"
+version = "0.5.3"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "tower-layer"
+version = "0.3.3"
+
+# reason: the async/network stack (tokio, tonic, rustls): pinned and advisory-gated; bootstrap-exempt pending the external review
+[[exempt]]
+name = "tower-service"
+version = "0.3.3"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "tracing"
+version = "0.1.44"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "tracing-attributes"
+version = "0.1.32"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "tracing-core"
+version = "0.1.36"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "tracing-subscriber"
+version = "0.3.23"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "try-lock"
+version = "0.2.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "twox-hash"
+version = "2.1.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "typenum"
+version = "1.20.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "unarray"
+version = "0.1.4"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "unicode-ident"
+version = "1.0.27"
+
+# reason: the TUI/CLI presentation layer: bootstrap-exempt, no untrusted-input parse surface (the parsers have their own fuzz targets)
+[[exempt]]
+name = "unicode-segmentation"
+version = "1.14.0"
+
+# reason: the TUI/CLI presentation layer: bootstrap-exempt, no untrusted-input parse surface (the parsers have their own fuzz targets)
+[[exempt]]
+name = "unicode-truncate"
+version = "1.1.0"
+
+# reason: the TUI/CLI presentation layer: bootstrap-exempt, no untrusted-input parse surface (the parsers have their own fuzz targets)
+[[exempt]]
+name = "unicode-width"
+version = "0.1.14"
+
+# reason: the TUI/CLI presentation layer: bootstrap-exempt, no untrusted-input parse surface (the parsers have their own fuzz targets)
+[[exempt]]
+name = "unicode-width"
+version = "0.2.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "utf8parse"
+version = "0.2.2"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "version_check"
+version = "0.9.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "wait-timeout"
+version = "0.2.1"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "walkdir"
+version = "2.5.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "want"
+version = "0.3.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "wasi"
+version = "0.11.1+wasi-snapshot-preview1"
+
+# reason: the toolchain-probe/bindgen support crates: bootstrap-exempt, exercised only against pinned toolchain versions
+[[exempt]]
+name = "wasm-bindgen"
+version = "0.2.130"
+
+# reason: the toolchain-probe/bindgen support crates: bootstrap-exempt, exercised only against pinned toolchain versions
+[[exempt]]
+name = "wasm-bindgen-macro"
+version = "0.2.130"
+
+# reason: the toolchain-probe/bindgen support crates: bootstrap-exempt, exercised only against pinned toolchain versions
+[[exempt]]
+name = "wasm-bindgen-macro-support"
+version = "0.2.130"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "wasm-bindgen-shared"
+version = "0.2.130"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "web-sys"
+version = "0.3.107"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "winapi"
+version = "0.3.9"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "winapi-i686-pc-windows-gnu"
+version = "0.4.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "winapi-util"
+version = "0.1.11"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "winapi-x86_64-pc-windows-gnu"
+version = "0.4.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "windows-link"
+version = "0.2.1"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "windows-sys"
+version = "0.48.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "windows-sys"
+version = "0.59.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "windows-sys"
+version = "0.61.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "windows-targets"
+version = "0.48.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "windows-targets"
+version = "0.52.6"
+
+# reason: the toolchain-probe/bindgen support crates: bootstrap-exempt, exercised only against pinned toolchain versions
+[[exempt]]
+name = "windows_aarch64_gnullvm"
+version = "0.48.5"
+
+# reason: the toolchain-probe/bindgen support crates: bootstrap-exempt, exercised only against pinned toolchain versions
+[[exempt]]
+name = "windows_aarch64_gnullvm"
+version = "0.52.6"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "windows_aarch64_msvc"
+version = "0.48.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "windows_aarch64_msvc"
+version = "0.52.6"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "windows_i686_gnu"
+version = "0.48.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "windows_i686_gnu"
+version = "0.52.6"
+
+# reason: the toolchain-probe/bindgen support crates: bootstrap-exempt, exercised only against pinned toolchain versions
+[[exempt]]
+name = "windows_i686_gnullvm"
+version = "0.52.6"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "windows_i686_msvc"
+version = "0.48.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "windows_i686_msvc"
+version = "0.52.6"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "windows_x86_64_gnu"
+version = "0.48.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "windows_x86_64_gnu"
+version = "0.52.6"
+
+# reason: the toolchain-probe/bindgen support crates: bootstrap-exempt, exercised only against pinned toolchain versions
+[[exempt]]
+name = "windows_x86_64_gnullvm"
+version = "0.48.5"
+
+# reason: the toolchain-probe/bindgen support crates: bootstrap-exempt, exercised only against pinned toolchain versions
+[[exempt]]
+name = "windows_x86_64_gnullvm"
+version = "0.52.6"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "windows_x86_64_msvc"
+version = "0.48.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "windows_x86_64_msvc"
+version = "0.52.6"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "winnow"
+version = "0.7.15"
+
+# reason: the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)
+[[exempt]]
+name = "winnow"
+version = "1.0.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "x509-cert"
+version = "0.2.5"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "zerocopy"
+version = "0.8.66"
+
+# reason: the derive/build tooling (syn, quote, proc-macro2 family): bootstrap-exempt, the widest-audited crates in the ecosystem
+[[exempt]]
+name = "zerocopy-derive"
+version = "0.8.66"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "zeroize"
+version = "1.9.2"
+
+# reason: the crypto stack (RustCrypto family and the hash/sign primitives): pinned, advisory-gated via cargo-deny, bootstrap-exempt pending the external review
+[[exempt]]
+name = "zeroize_derive"
+version = "1.5.0"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "zlib-rs"
+version = "0.6.9"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "zmij"
+version = "1.0.23"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "zstd"
+version = "0.13.6"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "zstd-safe"
+version = "7.4.2"
+
+# reason: bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process
+[[exempt]]
+name = "zstd-sys"
+version = "2.2.0+zstd.1.6.0"
