@@ -59,6 +59,12 @@ pub(crate) mod codes {
     pub const CREDENTIAL_MODE_REFUSED: u16 = 3205;
     /// `HBR-3206`: a credential source is missing or unreadable (HM-79).
     pub const CREDENTIAL_UNREADABLE: u16 = 3206;
+    /// `HBR-3207`: a requested target names no declared target of the
+    /// project (HM-122 A1; the scale closure selector's typed refusal —
+    /// the 04xx block is exhausted through 0419, so the scale
+    /// diagnostics continue the second block per the
+    /// HM-35/HM-44/HM-66/HM-79 precedent).
+    pub const SCALE_TARGET_UNKNOWN: u16 = 3207;
 }
 
 /// Errors raised by `hbr-model` lowering and expansion. Every variant maps
@@ -143,6 +149,14 @@ pub enum ModelError {
         /// The credential source description.
         origin: String,
         /// The underlying error text.
+        detail: String,
+    },
+    /// A requested target names no declared target of the project (HM-122
+    /// A1: the closure selector refuses unknown requests — never an empty
+    /// closure).
+    #[error("requested target is unknown: {detail}")]
+    ScaleTargetUnknown {
+        /// The requested target name.
         detail: String,
     },
     /// A platform outside the platform set (HM-66 widened the set from
@@ -322,13 +336,19 @@ impl ModelError {
             ModelError::CredentialModeRefused { origin, mode } => (
                 codes::CREDENTIAL_MODE_REFUSED,
                 format!("credential file mode is permissive: {origin} carries mode {mode}"),
-                "restrict the credential file to the owner only (chmod 0600 on the named                  file) and re-run; group, other and executable bits refuse the read"
+                "restrict the credential file to the owner only (chmod 0600 on the named file) and re-run; group, other and executable bits refuse the read"
                     .to_owned(),
             ),
             ModelError::CredentialUnreadable { origin, detail } => (
                 codes::CREDENTIAL_UNREADABLE,
                 format!("credential source is unreadable: {origin}: {detail}"),
-                "create the credential source and make it readable by the owner only; file                  sources must exist with mode 0600"
+                "create the credential source and make it readable by the owner only; file sources must exist with mode 0600"
+                    .to_owned(),
+            ),
+            ModelError::ScaleTargetUnknown { detail } => (
+                codes::SCALE_TARGET_UNKNOWN,
+                format!("requested target is unknown: {detail}"),
+                "request a target the manifest declares; list the declared targets with `hobereau list`"
                     .to_owned(),
             ),
             // Only the settings/config variants reach the helper.
