@@ -142,11 +142,12 @@ fn parse_tag(response: &ToolResponse) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The apply half: download the host archive to a scratch dir, extract
-/// it through `tar`, locate the `hobereau` member and replace the
-/// running executable atomically (copy to a sibling temp file, rename
-/// over). The replace never touches the running file until the extracted
-/// binary exists.
+/// The apply half: download the host archive to a scratch dir, audit its
+/// member listing (HM-123 A2: the traversal, absolute-path and symlink
+/// escape refusals fire before any extraction), extract it through `tar`,
+/// locate the `hobereau` member and replace the running executable
+/// atomically (copy to a sibling temp file, rename over). The replace
+/// never touches the running file until the extracted binary exists.
 fn apply_upgrade(
     root: &Path,
     env: &BTreeMap<String, String>,
@@ -181,6 +182,28 @@ fn apply_upgrade(
             detail: format!("the archive did not materialize at {}", archive.display()),
         });
     }
+    // The member audit (HM-123 A2): the listing is read through the same
+    // sanctioned seam BEFORE any extraction runs — a hostile member never
+    // reaches the filesystem.
+    let mut listing_request = ToolRequest::new(
+        &["tar", "-tvzf", archive_text.as_str()],
+        root,
+        "upgrade-audit",
+    );
+    listing_request.env = env.clone();
+    let listing =
+        driver
+            .run(&listing_request)
+            .map_err(|diagnostic| CliError::UpgradeApplyRefused {
+                detail: diagnostic.message().to_owned(),
+            })?;
+    if listing.exit != 0 {
+        return Err(CliError::UpgradeApplyRefused {
+            detail: format!("the member listing exited {}", listing.exit),
+        });
+    }
+    let body = String::from_utf8_lossy(&listing.stdout);
+    audit_tar_members(&body)?;
     let extract_dir = scratch.join("extracted");
     let _ = std::fs::remove_dir_all(&extract_dir);
     std::fs::create_dir_all(&extract_dir).map_err(|error| CliError::UpgradeApplyRefused {
@@ -222,6 +245,85 @@ fn apply_upgrade(
     })?;
     replace_binary(&extracted, &running_exe)?;
     Ok(running_exe)
+}
+
+/// The HM-123 A2 member audit over a `tar -tvzf` listing: every member
+/// name must stay inside the extraction root, and every symlink member's
+/// target must stay inside it too. An absolute member path or a
+/// parent-directory member is the traversal shape; a link whose target
+/// is absolute or climbs out is the symlink-escape shape. Both refuse
+/// typed (`UpgradeApplyRefused`) before the extract step is ever built.
+///
+/// # Errors
+///
+/// [`CliError::UpgradeApplyRefused`] naming the offending member.
+pub fn audit_tar_members(listing: &str) -> CliResult<()> {
+    for line in listing.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        // The `tar -tv` spelling of a link: `lrwxrwxrwx root/root a -> b`.
+        if let Some((member, target)) = line.split_once(" -> ") {
+            let member = member.rsplit(' ').next().unwrap_or(member);
+            if let Some(reason) = unsafe_target_reason(target) {
+                return Err(CliError::UpgradeApplyRefused {
+                    detail: format!(
+                        "the archive carries a symlink escape: {member} -> {target} ({reason})"
+                    ),
+                });
+            }
+            if let Some(reason) = unsafe_member_reason(member) {
+                return Err(CliError::UpgradeApplyRefused {
+                    detail: format!("the archive carries a hostile member: {member} ({reason})"),
+                });
+            }
+            continue;
+        }
+        // The plain `-tv` member line: `lrwxrwxrwx root/root 4096 2026
+        // name` — the name is everything after the size/date columns.
+        // The link detection above already handled link lines, so any
+        // remainder is a member name (possibly prefixed by metadata).
+        let member = strip_tar_metadata(line);
+        if let Some(reason) = unsafe_member_reason(member) {
+            return Err(CliError::UpgradeApplyRefused {
+                detail: format!("the archive carries a hostile member: {member} ({reason})"),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// The refusal reason a member name carries, if any.
+fn unsafe_member_reason(member: &str) -> Option<&'static str> {
+    if member.starts_with('/') {
+        return Some("absolute path");
+    }
+    if member.split('/').any(|component| component == "..") {
+        return Some("parent-directory path");
+    }
+    None
+}
+
+/// The refusal reason a symlink target carries, if any.
+fn unsafe_target_reason(target: &str) -> Option<&'static str> {
+    if target.starts_with('/') {
+        return Some("absolute target");
+    }
+    if target.split('/').any(|component| component == "..") {
+        return Some("parent-directory target");
+    }
+    None
+}
+
+/// Strips the `-tv` metadata columns (mode, owner, size, date) from a
+/// listing line, leaving the member name. The metadata is whitespace-
+/// separated fixed columns; the member name is the last field (or the
+/// whole line when the listing carries bare names, the plain `-t`
+/// spelling).
+fn strip_tar_metadata(line: &str) -> &str {
+    let name = line.rsplit(' ').next().unwrap_or(line);
+    if name.is_empty() { line } else { name }
 }
 
 /// The atomic replace: copy the new binary next to the running one, then
