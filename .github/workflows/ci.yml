@@ -128,13 +128,47 @@ jobs:
       - name: G7 msrv check
         run: cargo +1.90 check --workspace --all-targets
 
+  api-gate:
+    # G8: the public-API snapshot + semver gate (HM-125 A1). The published
+    # crates (docs/api-stability.md) carry a checked-in `cargo public-api`
+    # snapshot under docs/api-snapshots/; the gate refuses a missing
+    # snapshot, refuses drift between the checked-in listing and the
+    # current public API, and runs cargo-semver-checks against the
+    # previous release tag once one exists (before the first release the
+    # checked-in snapshot is the baseline, reported explicitly). Full git
+    # history so the baseline tag is visible; nightly is the rustdoc-JSON
+    # backend the snapshot tools need.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Install the nightly rustdoc backend (the snapshot format)
+        run: rustup toolchain install nightly --profile minimal
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/index
+            target
+          key: api-gate-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Install the API tools
+        run: |
+          cargo install cargo-public-api --locked
+          cargo install cargo-semver-checks --locked
+      - name: G8 api gate
+        run: cargo xtask api-gate
+
   docs-site:
     # HM-117: the docs cannot drift. The generated reference pages are
     # byte-compared with the committed tree (A1), every link resolves
     # (A3) and every tagged shell snippet executes against the fixture
     # project with the real binary (A2). G10 (generated-docs and link
     # check) becomes a session gate at the next gates-list bump; the
-    # parity test pins G0-G7 exactly, so this job is the CI half until
+    # parity test pins G0-G8 exactly, so this job is the CI half until
     # then.
     runs-on: ubuntu-latest
     steps:
