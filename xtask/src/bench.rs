@@ -1,6 +1,8 @@
 //! The HM-65 bench commands (`cargo xtask bench <claims|scenarios|gate>`):
 //! the claims backing check (A1), the scenario matrix validation (A4)
-//! and the deterministic Linux instruction-count gate (A2).
+//! and the deterministic Linux instruction-count gate (A2) — extended by
+//! HM-121 with the SLO budget gate (`slo`) and the ledger-series bisect
+//! (`bisect <claim>`).
 //!
 //! Every spawn rides the `hbr-exec` `RealDriver` seam (HM-07 A1): the
 //! gate builds the `hot-path` binary, verifies the measurement runner is
@@ -13,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use hbr_bench::BenchError;
 use hbr_bench::instruction::{self, Baseline, GateReport, HotPath};
+use hbr_bench::slo::{self, SloReport};
 use hbr_exec::ToolDriver;
 
 use crate::error::{XtaskError, XtaskResult};
@@ -40,6 +43,114 @@ pub fn bench_claims(root: &Path) -> XtaskResult<hbr_bench::claims::ClaimsReport>
 /// [`XtaskError::BenchStep`] when a scenario is unscripted.
 pub fn bench_scenarios(root: &Path) -> XtaskResult<hbr_bench::scenario::MatrixReport> {
     hbr_bench::scenario::validate_matrix(root).map_err(|error| bench_step("scenarios", &error))
+}
+
+/// The `cargo xtask bench slo [--strict]` command (HM-121 A1): evaluates
+/// the delivered `bench/slo.toml` budgets against the ledger — CI fails
+/// when the pinned runner exceeds a budget by more than its tolerance
+/// (`--strict` additionally fails the non-blocking verdicts: unmeasured
+/// budgets, foreign runners and thin sample sets) — and audits the
+/// published speedups (A3). The report rides back for the CLI to render
+/// and gate on.
+///
+/// # Errors
+///
+/// [`BenchError::SloInvalid`] for an unreadable or malformed SLO file,
+/// [`BenchError::LedgerInvalid`] for a damaged ledger.
+pub fn bench_slo(root: &Path) -> hbr_bench::BenchResult<SloReport> {
+    slo::evaluate_file(root)
+}
+
+/// The `cargo xtask bench bisect` outcome (HM-121 A2): the recorded
+/// series of one claim and the first commit crossing the budget's
+/// ceiling.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BisectOutcome {
+    /// The claim the series was recorded for.
+    pub claim: String,
+    /// The budget id the ceiling came from.
+    pub budget_id: String,
+    /// The ceiling the bisect used (`budget * (1 + tolerance)`).
+    pub ceiling: f64,
+    /// The number of recorded commits in the series.
+    pub series_len: usize,
+    /// The first crossing: the commit id and its recorded value (`None`
+    /// when no recorded commit crosses).
+    pub crossing: Option<(String, f64)>,
+}
+
+impl BisectOutcome {
+    /// The human-readable replay report (the golden-pinned rendering).
+    #[must_use]
+    pub fn render(&self) -> String {
+        use std::fmt::Write as _;
+        let mut out = String::new();
+        let _ = writeln!(
+            out,
+            "bench bisect {}: {} recorded commits, ceiling {:.0} (budget {})",
+            self.claim, self.series_len, self.ceiling, self.budget_id
+        );
+        match &self.crossing {
+            Some((commit, value)) => {
+                let _ = writeln!(out, "first crossing: commit {commit} at {value}");
+            }
+            None => {
+                let _ = writeln!(out, "no recorded commit crosses the ceiling");
+            }
+        }
+        out
+    }
+}
+
+/// The `cargo xtask bench bisect <claim>` command (HM-121 A2): builds
+/// the recorded series (the claim's ledger rows carrying commit ids, in
+/// file order), takes the ceiling from the SLO budget naming the claim
+/// and replays the bisect with its linear verification.
+///
+/// # Errors
+///
+/// [`BenchError::SloUnmeasured`] when no SLO budget covers the claim,
+/// [`BenchError::BisectSeriesInvalid`] when the recorded series is
+/// unusable, [`BenchError::LedgerInvalid`] for a damaged ledger.
+pub fn bench_bisect(root: &Path, claim: &str) -> hbr_bench::BenchResult<BisectOutcome> {
+    let slo_file = slo::read_slo(root)?;
+    let Some(budget) = slo_file.budgets.iter().find(|budget| budget.claim == claim) else {
+        return Err(BenchError::SloUnmeasured {
+            claim: claim.to_owned(),
+            detail: format!(
+                "add a [[budget]] citing claim {claim:?} to {}",
+                slo::DEFAULT_SLO
+            ),
+        });
+    };
+    let ledger_rows =
+        hbr_bench::ledger::read_ledger(&root.join(hbr_bench::ledger::DEFAULT_LEDGER))?;
+    let series: Vec<hbr_bench::bisect::SeriesPoint> = ledger_rows
+        .iter()
+        .filter(|row| row.claim == claim)
+        .filter_map(|row| {
+            row.commit
+                .clone()
+                .map(|commit| hbr_bench::bisect::SeriesPoint {
+                    commit,
+                    value: row.value,
+                })
+        })
+        .collect();
+    let ceiling = hbr_bench::bisect::ceiling(budget.budget, budget.tolerance_pct);
+    let series_len = series.len();
+    let crossing =
+        hbr_bench::bisect::bisect_first_crossing(claim, &series, ceiling)?.map(|index| {
+            let point = &series[index];
+            (point.commit.clone(), point.value)
+        });
+    Ok(BisectOutcome {
+        claim: claim.to_owned(),
+        budget_id: budget.id.clone(),
+        ceiling,
+        series_len,
+        crossing,
+    })
 }
 
 /// The gate runner: builds the `hot-path` binary once, then captures
