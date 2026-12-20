@@ -1400,6 +1400,12 @@ pub const CLI_DOCTOR_FIX_FAILED: u16 = 930;
 /// The message template of `HBR-0930` from the registry.
 pub const CLI_DOCTOR_FIX_FAILED_MESSAGE: &str = "the doctor safe fix for {check} failed: {detail}";
 
+/// `HBR-0931` message template.
+pub const CLI_PLAN_FINGERPRINT_STORE_INVALID: u16 = 931;
+/// The message template of `HBR-0931` from the registry.
+pub const CLI_PLAN_FINGERPRINT_STORE_INVALID_MESSAGE: &str =
+    "the plan fingerprint store is unusable: {detail}";
+
 /// `HBR-1001` message template.
 pub const XTASK_FRONT_MATTER_INVALID: u16 = 1001;
 /// The message template of `HBR-1001` from the registry.
@@ -3066,3 +3072,8 @@ pub const MODEL_CREDENTIAL_SOURCE_UNREADABLE: u16 = 3206;
 /// The message template of `HBR-3206` from the registry.
 pub const MODEL_CREDENTIAL_SOURCE_UNREADABLE_MESSAGE: &str =
     "credential source is unreadable: {origin}: {detail}";
+
+/// `HBR-3207` message template.
+pub const MODEL_SCALE_TARGET_UNKNOWN: u16 = 3207;
+/// The message template of `HBR-3207` from the registry.
+pub const MODEL_SCALE_TARGET_UNKNOWN_MESSAGE: &str = "requested target is unknown: {detail}";
