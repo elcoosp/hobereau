@@ -1,0 +1,69 @@
+# The SLO budgets (HM-121 A1): the ceilings the pinned runner is held
+# to, evaluated against bench/ledger.jsonl by `cargo xtask bench slo`.
+# Schema bench-slo-v1 (additive and versioned, C.5): a budget lands only
+# with its recorded row — a claim without a recorded row is not in the
+# file (the FENCE: "No claim without a row"). The five scope nouns whose
+# rows need the Apple-Silicon lane (one-file edit latency, clean vs
+# xcodebuild, remote-cache clean build, link-only, memory) are absent
+# until that lane records them; the risk row's "non-blocking until
+# stable" covers the gap. Budget values are the recorded median plus
+# deliberate headroom for scheduler noise on a shared runner, and the
+# tolerance is the noise control: a value is a failure only beyond
+# budget * (1 + tolerance_pct / 100).
+
+schema = "bench-slo-v1"
+pinned_runner = "x86_64 (agent sandbox)"
+
+# Recorded 504 ns (median of 10, session-51 criterion run; row
+# noop-warm-daemon-hit-wall-ns). Ceiling 937.5 ns.
+[[budget]]
+id = "noop-warm-daemon-hit"
+claim = "noop-warm-daemon-hit-wall-ns"
+metric = "wall_ns"
+budget = 750.0
+tolerance_pct = 25.0
+min_samples = 5
+
+# Recorded 84.8 us (median of 10, session-51 criterion run; row
+# noop-cold-cli-hit-wall-ns). Ceiling 150 us.
+[[budget]]
+id = "noop-cold-cli-hit"
+claim = "noop-cold-cli-hit-wall-ns"
+metric = "wall_ns"
+budget = 120000.0
+tolerance_pct = 25.0
+min_samples = 5
+
+# Recorded 268 ms (median of 10, session-51 criterion run; row
+# cas-pack-append-100k-wall-ms). Ceiling 412.5 ms.
+[[budget]]
+id = "cas-pack-append"
+claim = "cas-pack-append-100k-wall-ms"
+metric = "wall_ms"
+budget = 330.0
+tolerance_pct = 25.0
+min_samples = 5
+
+# Recorded 1.098 ms (median of 5 real spawns of `hobereau --version` to
+# first output, session-101; row cli-startup-first-output-wall-ns). The
+# headroom is wide — a shared sandbox's cold-cache first spawn varies by
+# more than the measurement itself — and the tolerance doubles it.
+# Ceiling 3 ms.
+[[budget]]
+id = "cli-startup-first-output"
+claim = "cli-startup-first-output-wall-ns"
+metric = "wall_ns"
+budget = 2000000.0
+tolerance_pct = 50.0
+min_samples = 5
+
+# Recorded 16,964,856 bytes (the release `hobereau` binary, session-101;
+# row cli-binary-size-bytes). A deterministic byte count, so one sample
+# is the policy; the tolerance absorbs rebuild drift. Ceiling ~19.25 MB.
+[[budget]]
+id = "cli-binary-size"
+claim = "cli-binary-size-bytes"
+metric = "bytes"
+budget = 17500000.0
+tolerance_pct = 10.0
+min_samples = 1
