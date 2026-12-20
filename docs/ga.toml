@@ -1,0 +1,77 @@
+# The HM-126 machine-checked GA checklist (`cargo xtask ga-check`).
+#
+# Schema `hbr-ga-checklist-v1`. The `[[gate]]` rows mirror the real gate
+# runner (`xtask::gates::gates` over the workspace `rust-version`) exactly:
+# one row per gate, in gate order, with the command spelled as
+# `Gate::command_line()` spells it — `ga-check` refuses a checklist that
+# omits a gate, misspells a command, lists an unknown gate, or leaves a
+# gate without its verification record (A1: "A machine-checked GA
+# checklist lists every gate and xtask ga-check fails if any is unmet.").
+#
+# The `verified` record semantics: the date of the last local gate run on
+# the agent sandbox, or `ci` when the gate's parity-pinned CI job (the
+# same command line, asserted verbatim in `xtask/tests/gates.rs`) is the
+# runner — G4's `cargo deny` and G7's MSRV toolchain run on every PR in
+# CI where their toolchains are installed. An empty record is an unmet
+# gate and refuses.
+#
+# The `[compat]` section is the filled compatibility matrix: the
+# construct-vs-lowering table `docs/XCODEBUILD-COMPAT.md` carries (its
+# version provenance rides the recorded oracles and the macOS corpus job,
+# A.12), the site compatibility page and the platform set the shipped
+# model accepts today (the iOS family rides HM-66).
+
+schema = "hbr-ga-checklist-v1"
+
+[compat]
+matrix = "docs/XCODEBUILD-COMPAT.md"
+site_page = "docs/site/src/compat.md"
+platforms = ["macos"]
+
+[release]
+workflow = ".github/workflows/release.yml"
+
+[[gate]]
+id = "G0"
+command = "cargo fmt --all --check"
+verified = "2026-12-20"
+
+[[gate]]
+id = "G1"
+command = "cargo clippy --workspace --all-targets --all-features -- -D warnings -W clippy::pedantic"
+verified = "2026-12-20"
+
+[[gate]]
+id = "G2"
+command = "cargo test --workspace --all-features"
+verified = "2026-12-20"
+
+[[gate]]
+id = "G3"
+command = "cargo test --workspace --benches"
+verified = "2026-12-20"
+
+[[gate]]
+id = "G4"
+command = "cargo deny check licenses bans"
+verified = "2026-12-20"
+
+[[gate]]
+id = "G5"
+command = "cargo test --workspace --all-features r0"
+verified = "2026-12-20"
+
+[[gate]]
+id = "G6"
+command = "cargo doc --workspace --no-deps"
+verified = "2026-12-20"
+
+[[gate]]
+id = "G7"
+command = "cargo +1.90 check --workspace --all-targets"
+verified = "ci"
+
+[[gate]]
+id = "G8"
+command = "cargo xtask api-gate"
+verified = "2026-12-20"
