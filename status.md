@@ -1,3 +1,200 @@
+# STATUS.md — hobereau handoff (session of 2026-12-20, one-hundred-first session)
+
+## Session one hundred one (2026-12-20) — current handoff
+
+> Session one hundred one summary: **HM-121 (`perf_hw_gates`, `todo` →
+> `done`) — all four pins landed in one session as slices a/b/c over the
+> real seams; the frontier moved through HM-121 only (it is the
+> lowest-ID eligible row: the fourteen partials before it are each down
+> to hardware-gated pins — the blocked-external audit is in the PR
+> body; Phase 0 is a no-op, no stale statuses existed at HEAD).** A1:
+> the versioned SLO budget file `bench/slo.toml` (schema
+> `bench-slo-v1`, `pinned_runner = "x86_64 (agent sandbox)"`) — five
+> budgets, each citing a recorded ledger row (noop warm 504 ns, noop
+> cold 84.8 us, cas-pack-append 268 ms, CLI startup, binary size), the
+> `hbr-bench/src/slo.rs` engine (`parse_slo`/`validate_slo` typed
+> refusals, `evaluate` verdicts Pass/Exceeded/Unmeasured/
+> RunnerMismatch/InsufficientSamples — last pinned-runner row wins,
+> software rows never satisfy a budget, thin samples refuse via the
+> `min_samples` noise policy), `cargo xtask bench slo [--strict]` and
+> the CI `bench-gate` step (`cargo xtask bench slo` after the
+> instruction gate; only `Exceeded` and speedup-audit violations fail
+> CI — the risk row's non-blocking until stable). A2:
+> `hbr-bench/src/bisect.rs` — `ceiling`, `linear_first_crossing` (the
+> verifier), `bisect_first_crossing` (binary search verified against
+> the scan + predecessor + post-crossing dip checks; a non-monotone
+> series refuses HBR-2713, never a guessed commit), the additive
+> `LedgerRow.commit` field (serde default + skip-serializing — every
+> pre-HM-121 row byte-identical on disk), `cargo xtask bench bisect
+> <claim>` with the golden-pinned replay rendering. A3:
+> `slo::speedup_audit` — CLAIMS speedup rows through their ledger cell,
+> prose tokens in README/docs (digit-before-the-x, `)`-parentheticals
+> are flag docs like `--speed 10` = 10x, version ranges `6.x`/`0.x`
+> never match, adr/archive/site out of the published-claims surface)
+> must map to hardware `speedup_ratio` rows on the pinned runner
+> (HBR-2714). A4: `hbr-bench/src/startup.rs` — the `StartupProbe` seam
+> (`RealProbe`: real fork/exec to the first stdout byte, honest `None`
+> for a silent child; `ScriptedProbe`: the fake lane),
+> `measure_startup` (median/MAD over N runs), `startup_row`/
+> `binary_size_row` (hardware rows with the full stamp set). The REAL
+> rows were recorded this session on the pinned runner through
+> `crates/hbr-bench/examples/perf_hw_gates.rs --measure-startup
+> target/release/hobereau --version --samples 5 --record --binary`:
+> `cli-startup-first-output-wall-ns` median 1,098,410 ns (MAD 20,264,
+> 5 real spawns of the release `hobereau`) and `cli-binary-size-bytes`
+> 16,964,856 — and the delivered budgets cite them (2 ms + 50% tol; 17.5
+> MB + 10% tol). Registry: HBR-2708..2714 appended
+> (slo_invalid/slo_budget_exceeded/slo_unmeasured/slo_runner_mismatch/
+> slo_samples_insufficient/bisect_series_invalid/speedup_unpinned),
+> `cargo xtask codegen` regenerated `codes.rs` (552 constants), the
+> diagnostics reference regenerated (`cargo xtask docs-site generate`).
+> The A4 spawn rides a NEW sanctioned seam:
+> `hbr_exec::RealDriver::run_first_output` (`crates/hbr-exec/src/real.rs`)
+> — the repo-wide `repo_spawn_seam` A1 meta-test caught the first draft
+> spawning directly, so the first-output timing moved into the one
+> sanctioned `Command` site (same group/env/cap/timeout wiring; the
+> first byte is read before the drain thread takes over), and
+> `hbr-bench` gains the workspace-local `hbr-exec` dep for it. Pins
+> tests: `crates/hbr-bench/tests/hm121_pins.rs` 12 tests (every
+> pin quoted verbatim; the file was written first and captured the red:
+> 16 unresolved-API errors) + `xtask/tests/hm121_xtask.rs` 7 tests
+> (the delivered gate, the exceeded-budget block, the replay + golden
+> `hm121_bisect_replay_v1.txt`, the thin/no-budget refusals, the
+> recorded startup row passing) + golden
+> `crates/hbr-bench/tests/goldens/hm121_slo_report_v1.txt` (byte-stable
+> in compare mode). Docs: `docs/bench.md` (the user-facing summary).
+> MICRO-DEBT (pre-existing at HEAD): the stale hm116 completion goldens
+> (session 99 shipped `--chaos` without refreshing them) regenerated —
+> the diff is exactly the flag; the six missing `Pipeline.chaos`
+> fixture fields (see the PR body) fixed; the 15 xtask pedantic errors
+> and the doc/OR-pattern/useless-to_string lints fixed; the corpus
+> commit-pin test red was a shallow-clone artifact (`git fetch
+> --unshallow` restored the recorded pin, nothing edited).
+> DEPS re-verified in code: HM-65 (`crates/hbr-bench/src/ledger.rs::
+> LedgerRow`/`read_ledger`/`append_row`), HM-120
+> (`xtask/src/corpus.rs:83` `CATEGORIES`,
+> `xtask/src/scoreboard.rs:221` `build_report`) — all real at HEAD.
+> SPOT-CHECKS: HM-44 (`crates/hbr-compile/src/lib.rs:58`
+> `macro_executable_action`) and HM-68
+> (`crates/hbr-model/src/product_type.rs:79` `ProductTypeSpec`) — both
+> real. MICRO-DEBT (pre-existing HEAD lint fallout on the pinned 1.99.1
+> clippy — the same version-drift class session 100 reported, plus the
+> full-history fix below): 15 xtask pedantic errors fixed
+> (`corpus.rs` doc backticks + `map().unwrap_or(false)`/match→if-let,
+> `scoreboard.rs` match→if-let + redundant closures +
+> `map().unwrap_or_else` + format!-append→`write!`/`writeln!`,
+> `write_diff_report` arity 9→6 via the `DiffReportEnv` slice), the
+> doc_markdown backticks in `hbr-bench`/`hbr-cli`/`hbr-graph` tests and
+> docs, the `0 | 1 | 2`→`0..=2` OR-pattern and a useless `to_string()`
+> in the hbr-cas HM-119 tests, plus the HM-119-era `Pipeline.chaos`
+> field missing from three hbr-cli test/bench/example fixtures
+> (`tests/hm30_pins.rs`, `tests/cli.rs`, `tests/hm107_pins.rs`,
+> `benches/cli.rs` ×2, `examples/editors.rs` — `cargo check
+> --all-targets` was red at HEAD before this). The corpus commit-pin
+> test's red was a shallow-clone artifact (`--depth 50` made the root
+> commit look like the last one touching `examples/hello-macos`);
+> `git fetch --unshallow` restored the recorded pin `b2104409` — the
+> manifest was never wrong. NOT-RUN (C.7 honesty): the five
+> Apple-Silicon budget nouns (one-file edit latency, clean vs
+> xcodebuild, remote-cache clean build, link-only, memory — no recorded
+> rows, no invented budgets; the risk row's non-blocking until
+> stable), `cargo xtask bench gate` in-session (the callgrind capture
+> is the CI lane's), the macOS corpus/mutants/chaos nightly lanes, the
+> PGO release-build recording. Gates: `cargo xtask gates` over the
+> final tree (see the session block tail for the verdict). Next row:
+> HM-122 after its depends_on audit.
+
+## Architectural decisions made
+
+- **The SLO gate is ledger-first**: a budget cites a recorded claim and
+  the gate evaluates rows, never re-measures. The tolerance is the
+  noise control (`value > budget × (1 + tolerance_pct/100)` blocks CI),
+  `min_samples` refuses thin rows, and the four non-blocking verdicts
+  keep an unstable runner lane from failing every PR.
+- **The bisect is verified, never trusted**: the binary search must
+  agree with the linear scan, its predecessor must be in-ceiling, and
+  no post-crossing dip may exist; any disagreement is a typed refusal
+  (`HBR-2713`). The recorded series is the ledger rows of one claim
+  carrying the additive `commit` field in file order.
+- **Published speedups have a defined surface**: CLAIMS via the ledger
+  cell, prose via the `(ledger: <claim>)` citation; `)`-parenthetical
+  tokens are flag documentation (`--speed 10` = 10x), version ranges
+  never match, and the append-only decision records (`docs/adr/`),
+  the archive and the generated site mirror are outside the audit.
+- **The startup budget is honest about its host**: the wide headroom
+  (2 ms + 50% tolerance over the 1.098 ms median) is deliberate for a
+  shared sandbox; the MAD rides the row and the budget cites the
+  recording script.
+
+## Gate state (verified this session)
+
+`cargo fmt --all --check` clean; `cargo clippy --workspace
+--all-targets --all-features -- -D warnings -W clippy::pedantic` 0
+errors; allow/expect grep over crates/ xtask (src/tests/examples) = 0;
+`cargo test --workspace --all-features` green (the count rides the
+`cargo xtask gates` tail); `cargo test --workspace --benches` exit 0;
+`RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` clean;
+`cargo xtask docs-check` 129/129; G7 MSRV + G4 deny per the gates
+output; the hbr-bench examples run (the demo exit 0) and the SLO gate
+prints `bench slo ok: every budget inside its tolerance`. Build env:
+rustup 1.99.1 (freshly installed in the sandbox, exactly the pinned
+toolchain), `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`.
+
+Gotchas for the next session: (1) the sandbox had no Rust —
+`rustup` was installed fresh with `--default-toolchain 1.99.1
+--profile minimal`; the toolchain matches the ledger stamps exactly;
+(2) the target dir filled the 9.9 GB disk once (`cargo build --release
+-p hbr-cli` + the debug tree) — `target/release` was deleted after the
+real rows were recorded, so a release rebuild is needed before any new
+release-mode measurement; (3) clone with FULL history — the corpus
+commit-pin test red-pins under a shallow clone; (4) the delivered
+ledger has no commit-stamped rows yet, so `bench bisect` honestly
+refuses until the first commit-stamped series lands; (5) `toml` is now
+an `hbr-bench` dependency (the workspace-approved parse-only feature
+set — `to_string` is NOT available, the SLO file is never
+re-serialized); (6) clippy pedantic wants `write!`/`writeln!` over
+`push_str(&format!(...))` and backticks on bare identifiers in doc
+comments — including in quoted pin text inside tests; (7) the pinned
+runner identity is the ledger stamp string
+`x86_64 (agent sandbox)` — a new row must carry exactly it or the gate
+reports RunnerMismatch.
+
+## Explicitly left undone (next milestones)
+
+- **HM-122 is next and eligible-pending-audit** (read
+  `milestones/HM-122.md` fully and re-verify its depends_on in code).
+- The five Apple-Silicon SLO nouns stay open with the pinned-runner
+  lane (rows first, budgets after — never invented).
+- The first commit-stamped ledger series is the A2 ratchet's live
+  input: record rows with `commit` on successive commits, then `bench
+  bisect` runs for real.
+- The HM-119-era drift items and the A2/A3 T3 ratchet for HM-28 remain
+  macOS CI work.
+
+## Where the next session should start
+
+1. Set `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+   CARGO_PROFILE_DEV_DEBUG=0`. Read `ROADMAP.md` Part C, then
+   `milestones/HM-122.md` fully, and inventory its pins against the
+   code before writing red tests. The HM-121 synthesis pattern and
+   `tests/hm121_pins.rs` are the model to follow.
+2. First micro-step (TDD red): the pins test quoting HM-122's pins
+   verbatim; the not-yet-implemented ones must fail before any change
+   lands.
+3. Registry: the next codes continue whichever block HM-122's front
+   matter names — check the block's last code first
+   (`grep -n "27[0-9][0-9]" crates/hbr-diag/registry.toml`), never
+   renumber.
+4. Gates before handoff: fmt, clippy pedantic (`-D warnings -W
+   clippy::pedantic`), `cargo test --workspace --all-features`,
+   `cargo test --workspace --benches`, the allow/expect grep, the `-D
+   warnings` doc build, `cargo +1.90 check --workspace --all-targets`,
+   `cargo deny check licenses bans`, `cargo xtask docs-check`, run
+   every touched example once. Leave the tree dirty; refresh
+   `ship.toml` (one [[commit]] per dirty file, `base_commit` = `git
+   rev-parse HEAD`), `.github/pr-body.md`, and this file. Zip = full
+   tracked tree + explicit untracked enumeration (never `git ls-files
+   --others --exclude-standard` alone).
 # STATUS.md — hobereau handoff (session of 2026-12-20, one-hundredth session)
 
 ## Session one hundred (2026-12-20) — current handoff
