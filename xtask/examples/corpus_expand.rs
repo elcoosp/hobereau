@@ -14,7 +14,7 @@
 use std::path::PathBuf;
 
 use xtask::corpus::{self, CorpusEntry, LedgerRow};
-use xtask::scoreboard::{self, GapEntry};
+use xtask::scoreboard::{self};
 
 fn main() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -56,7 +56,7 @@ fn main() {
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(&scratch).expect("the scratch dir is creatable");
     let ledger = scratch.join("ledger.jsonl");
-    let mut row = |entry: &str, attempt: usize, reproducible: bool, seconds: f64| LedgerRow {
+    let row = |entry: &str, attempt: usize, reproducible: bool, seconds: f64| LedgerRow {
         entry: String::from(entry),
         commit: String::from("0000000000000000000000000000000000000000"),
         host: String::from("aarch64-apple-darwin"),
@@ -128,8 +128,7 @@ fn main() {
     let removed = scoreboard::refresh_gaps(&ledger, &gaps_path).expect("the refresh runs");
     let shrunk = std::fs::read_to_string(&gaps_path).expect("the shrunk ratchet reads");
     eprintln!(
-        "--- gaps refresh removed {:?}; the ratchet now:\n{shrunk}--- (A4: only shrinks) ---",
-        removed
+        "--- gaps refresh removed {removed:?}; the ratchet now:\n{shrunk}--- (A4: only shrinks) ---"
     );
     let _ = std::fs::remove_dir_all(&scratch);
 
@@ -163,8 +162,7 @@ fn main() {
             project.r0,
             project
                 .speedup
-                .map(|s| format!("{s:.2}x"))
-                .unwrap_or_else(|| String::from("n/a")),
+                .map_or_else(|| String::from("n/a"), |s| format!("{s:.2}x")),
             project.assigned
         );
     }
