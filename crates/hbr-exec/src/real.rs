@@ -198,6 +198,16 @@ type SpawnParts = (
     mpsc::Receiver<CapturedStream>,
 );
 
+/// The first-output spawn plumbing (HM-121 A4): the child pid, the
+/// pre-drain first stdout byte and the standard receiver trio.
+type FirstOutputParts = (
+    u32,
+    Option<u8>,
+    mpsc::Receiver<std::io::Result<ExitStatus>>,
+    mpsc::Receiver<CapturedStream>,
+    mpsc::Receiver<CapturedStream>,
+);
+
 /// One captured stream: the in-memory prefix, the spill file (when one was
 /// needed and configured) and the capture failure, if any.
 #[derive(Debug, Default)]
@@ -311,6 +321,119 @@ pub(crate) fn assemble(
         dur,
         stdout_spill: stdout.spill,
         stderr_spill: stderr.spill,
+    }
+}
+
+/// The first-output observation (HM-121 A4): the wall nanoseconds from
+/// the spawn to the child's first stdout byte, plus the completed run's
+/// response. `produced_output` is honest: a child that exits silently
+/// records `false`, never a fabricated duration.
+#[derive(Debug, Clone)]
+pub struct FirstOutput {
+    /// The wall nanoseconds from the spawn to the first stdout byte.
+    pub first_output_ns: u64,
+    /// `true` when the child produced at least one stdout byte.
+    pub produced_output: bool,
+    /// The completed run's response (status and capped streams).
+    pub response: ToolResponse,
+}
+
+impl RealDriver {
+    /// The sanctioned first-output timing seam (HM-121 A4): spawns the
+    /// request exactly like [`ToolDriver::run`] — own process group,
+    /// exact env, caps, timeout, group kill — measures the wall time
+    /// from before the spawn to the first byte the child writes to
+    /// stdout, then drives the run to completion through the standard
+    /// [`RunHandle`] path and returns the full response. The A1
+    /// invariant holds: the child is spawned inside this crate, the one
+    /// sanctioned `Command` site.
+    ///
+    /// # Errors
+    ///
+    /// `HBR-1011` for an empty argv, `HBR-1006` when the tool cannot be
+    /// spawned, `HBR-1008` when a spill write failed mid-capture, the
+    /// HM-07 A2 timeout diagnostic when the group outlives the budget.
+    pub fn run_first_output(&self, req: &ToolRequest) -> Result<FirstOutput, Diagnostic> {
+        if req.argv.is_empty() {
+            return Err(ExecError::InvalidRequest {
+                detail: "argv is empty; a request needs at least the tool name".to_owned(),
+            }
+            .diagnostic());
+        }
+        let token = self.tokens.acquire();
+        let started = Instant::now();
+        let spawned = Self::spawn_child_first_output(req);
+        let (pid, first_byte, status_rx, stdout_rx, stderr_rx) = match spawned {
+            Ok(parts) => parts,
+            Err(diagnostic) => {
+                if let Some(acquired) = token {
+                    self.tokens.release(acquired);
+                }
+                return Err(diagnostic);
+            }
+        };
+        let first_output_ns = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        let mut handle = RunHandle {
+            pid,
+            status_rx,
+            stdout_rx: Some(stdout_rx),
+            stderr_rx: Some(stderr_rx),
+            tokens: Arc::clone(&self.tokens),
+            token,
+            released: false,
+        };
+        let response = handle.wait_bounded(req.timeout, started)?;
+        Ok(FirstOutput {
+            first_output_ns,
+            produced_output: first_byte.is_some(),
+            response,
+        })
+    }
+
+    /// The first-output spawn variant: identical wiring to
+    /// [`Self::spawn_child`] (minus the stdin payload — the startup
+    /// probes are argument-driven), except the first stdout byte is read
+    /// from the raw pipe before the drain thread takes the remainder.
+    fn spawn_child_first_output(req: &ToolRequest) -> Result<FirstOutputParts, Diagnostic> {
+        let tool = req.argv.first().map_or("<none>", String::as_str);
+        let mut command = Command::new(tool);
+        command
+            .args(req.argv.iter().skip(1))
+            .current_dir(&req.cwd)
+            .env_clear()
+            .envs(&req.env)
+            .process_group(0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().map_err(|source| {
+            ExecError::Spawn {
+                tool: tool.to_owned(),
+                detail: format!("could not spawn from cwd {}: {source}", req.cwd.display()),
+            }
+            .diagnostic()
+        })?;
+        let pid = child.id();
+        // The timing read happens here, in the sanctioned zone, before
+        // any drain thread: one byte or the honest `None` on EOF.
+        let mut stdout_pipe = child.stdout.take();
+        let first_byte = match stdout_pipe.as_mut() {
+            Some(pipe) => {
+                let mut first = [0_u8; 1];
+                match pipe.read(&mut first) {
+                    Ok(1) => Some(first[0]),
+                    _ => None,
+                }
+            }
+            None => None,
+        };
+        let stdout_rx = drain_stdout(stdout_pipe, req);
+        let stderr_rx = drain_stderr(child.stderr.take(), req);
+        let (status_tx, status_rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = status_tx.send(child.wait());
+        });
+        Ok((pid, first_byte, status_rx, stdout_rx, stderr_rx))
     }
 }
 
