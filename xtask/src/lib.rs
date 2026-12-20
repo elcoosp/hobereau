@@ -56,5 +56,6 @@ pub mod docs_site;
 pub mod error;
 pub mod fuzz;
 pub mod gates;
+pub mod mutants;
 pub mod oracle;
 pub mod release;
