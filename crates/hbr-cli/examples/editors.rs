@@ -171,5 +171,6 @@ fn pipeline_for(root: &Path, developer_dir: &Path, ld: &str) -> Pipeline {
         swift_incremental: hbr_compile::SwiftIncremental::Off,
         progress: None,
         chaos: None,
+        unstable_features: Vec::new(),
     }
 }

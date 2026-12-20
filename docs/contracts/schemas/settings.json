@@ -1,0 +1,9 @@
+{
+  "schema": "show-settings-v1",
+  "target": "HelloApp",
+  "configuration": "Release",
+  "sdk": "macosx",
+  "settings": {
+    "PRODUCT_BUNDLE_IDENTIFIER": "dev.example.hello"
+  }
+}

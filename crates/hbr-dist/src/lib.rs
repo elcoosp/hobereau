@@ -173,4 +173,4 @@ pub use upload::{
     source_file_checksum,
 };
 pub use upload_replay::AscUploadReplayServer;
-pub use zip::{ZipLayout, ZipRecord, read_zip, write_zip};
+pub use zip::{ZipEntry, ZipLayout, ZipRecord, read_zip, write_zip, write_zip_entries};

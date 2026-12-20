@@ -97,22 +97,26 @@ impl MockHttpCas {
     }
 
     /// Seeds one blob under its REST key (`{hash}-{size}` is built from
-    /// the hash and the byte length, the client's own spelling).
+    /// the hash and the byte length, the client's own spelling). The
+    /// store keys by digest: the GET/HEAD handlers treat the URL's size
+    /// suffix as the hint the REST shape gives it (a size-less prefetch
+    /// probe — `fetch(key, 0)`, the HM-103 lane's own contract — still
+    /// addresses the blob).
     pub fn put_blob(&self, hash_hex: &str, bytes: &[u8]) {
-        let key = format!("{hash_hex}-{}", bytes.len());
         self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .blobs
-            .insert(key, bytes.to_vec());
+            .insert(blob_hash_key(hash_hex), bytes.to_vec());
     }
 
     /// The A1 fault injection: the server serves `poisoned` (wrong bytes)
-    /// for the key `{hash}-{size}` the client will request, instead of
-    /// the stored blob. The local store is untouched — only the response
-    /// lies.
+    /// for every request addressing `hash_hex` (the size suffix is the
+    /// URL's hint), instead of the stored blob. The local store is
+    /// untouched — only the response lies.
     pub fn serve_corrupted(&self, hash_hex: &str, size: u64, poisoned: Vec<u8>) {
-        let key = format!("{hash_hex}-{size}");
+        let _ = size;
+        let key = blob_hash_key(hash_hex);
         self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -185,7 +189,11 @@ fn serve_connection(mut stream: TcpStream, state: &Mutex<MockState>) {
         respond(&mut stream, 400, b"unknown path");
         return;
     }
-    let key = path.trim_start_matches(prefix).to_owned();
+    // The store keys by digest: the URL's `-{size}` suffix is the hint
+    // the REST shape carries (bazel-remote spelling), never part of the
+    // stored key. A corrupted entry keeps its exact-URL spelling (the
+    // fault injections target one request shape).
+    let key = blob_hash_key(path.trim_start_matches(prefix));
     match method.as_str() {
         "GET" => {
             let guard = state
@@ -226,6 +234,12 @@ fn serve_connection(mut stream: TcpStream, state: &Mutex<MockState>) {
         }
         _ => respond(&mut stream, 400, b"unknown method"),
     }
+}
+
+/// The store key one blob lives under: the digest hex alone (the URL's
+/// `-{size}` suffix is the REST shape's hint, stripped before lookup).
+fn blob_hash_key(url_key: &str) -> String {
+    url_key.split('-').next().unwrap_or(url_key).to_owned()
 }
 
 /// Reads one request: the head through `\r\n\r\n`, then the

@@ -30,8 +30,10 @@ pub const CONFIG_SCHEMA_VERSION: u32 = 1;
 
 /// The reserved tables of the phase-1 schema (HM-20 scope). They are
 /// observable on the parsed manifest and the JSON Schema, but carry no keys
-/// until their owning milestones land (the HM-20 fence).
-pub const RESERVED_TABLES: [&str; 4] = ["targets", "destinations", "signing", "unstable"];
+/// until their owning milestones land (the HM-20 fence). `[unstable]`
+/// graduated in HM-125 (its gates landed: `unstable.features` is a known
+/// key, the `unstable list` verb answers); the rest stay reserved.
+pub const RESERVED_TABLES: [&str; 3] = ["targets", "destinations", "signing"];
 
 /// The canonical layer names, in ascending precedence order (the order
 /// of [`config_layers::CANONICAL_LAYERS`]).
@@ -78,7 +80,7 @@ struct KeySpec {
     default: Option<&'static str>,
 }
 
-const KNOWN_KEYS: [KeySpec; 12] = [
+const KNOWN_KEYS: [KeySpec; 13] = [
     KeySpec {
         key: "project.name",
         kind: ConfigKind::Text,
@@ -138,6 +140,11 @@ const KNOWN_KEYS: [KeySpec; 12] = [
         key: "scripts.mode",
         kind: ConfigKind::Text,
         default: Some("deny"),
+    },
+    KeySpec {
+        key: "unstable.features",
+        kind: ConfigKind::List,
+        default: Some(""),
     },
 ];
 
@@ -490,6 +497,7 @@ fn sections() -> impl Iterator<Item = &'static str> {
         "link",
         "cache",
         "build",
+        "unstable",
         "plugins",
         "schema_version",
     ]

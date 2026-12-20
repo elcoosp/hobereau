@@ -82,6 +82,9 @@ _hobereau() {
             hobereau,init)
                 cmd="hobereau__subcmd__init"
                 ;;
+            hobereau,issue)
+                cmd="hobereau__subcmd__issue"
+                ;;
             hobereau,list)
                 cmd="hobereau__subcmd__list"
                 ;;
@@ -108,6 +111,9 @@ _hobereau() {
                 ;;
             hobereau,tui)
                 cmd="hobereau__subcmd__tui"
+                ;;
+            hobereau,unstable)
+                cmd="hobereau__subcmd__unstable"
                 ;;
             hobereau,upgrade)
                 cmd="hobereau__subcmd__upgrade"
@@ -328,6 +334,9 @@ _hobereau() {
             hobereau__subcmd__help,init)
                 cmd="hobereau__subcmd__help__subcmd__init"
                 ;;
+            hobereau__subcmd__help,issue)
+                cmd="hobereau__subcmd__help__subcmd__issue"
+                ;;
             hobereau__subcmd__help,list)
                 cmd="hobereau__subcmd__help__subcmd__list"
                 ;;
@@ -354,6 +363,9 @@ _hobereau() {
                 ;;
             hobereau__subcmd__help,tui)
                 cmd="hobereau__subcmd__help__subcmd__tui"
+                ;;
+            hobereau__subcmd__help,unstable)
+                cmd="hobereau__subcmd__help__subcmd__unstable"
                 ;;
             hobereau__subcmd__help,upgrade)
                 cmd="hobereau__subcmd__help__subcmd__upgrade"
@@ -430,6 +442,9 @@ _hobereau() {
             hobereau__subcmd__help__subcmd__sdk,import)
                 cmd="hobereau__subcmd__help__subcmd__sdk__subcmd__import"
                 ;;
+            hobereau__subcmd__help__subcmd__unstable,list)
+                cmd="hobereau__subcmd__help__subcmd__unstable__subcmd__list"
+                ;;
             hobereau__subcmd__plugin,add)
                 cmd="hobereau__subcmd__plugin__subcmd__add"
                 ;;
@@ -460,6 +475,18 @@ _hobereau() {
             hobereau__subcmd__sdk__subcmd__help,import)
                 cmd="hobereau__subcmd__sdk__subcmd__help__subcmd__import"
                 ;;
+            hobereau__subcmd__unstable,help)
+                cmd="hobereau__subcmd__unstable__subcmd__help"
+                ;;
+            hobereau__subcmd__unstable,list)
+                cmd="hobereau__subcmd__unstable__subcmd__list"
+                ;;
+            hobereau__subcmd__unstable__subcmd__help,help)
+                cmd="hobereau__subcmd__unstable__subcmd__help__subcmd__help"
+                ;;
+            hobereau__subcmd__unstable__subcmd__help,list)
+                cmd="hobereau__subcmd__unstable__subcmd__help__subcmd__list"
+                ;;
             *)
                 ;;
         esac
@@ -467,7 +494,7 @@ _hobereau() {
 
     case "${cmd}" in
         hobereau)
-            opts="-h -V --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help --version doctor plan build clean cache ci verify why graph diff diff-builds explain resolve init import-report list show-settings test daemon cas profile xcode-env sdk tui bsp compdb generate xcodebuild plugin doc complete complete-words config env upgrade help"
+            opts="-h -V --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help --version doctor issue unstable plan build clean cache ci verify why graph diff diff-builds explain resolve init import-report list show-settings test daemon cas profile xcode-env sdk tui bsp compdb generate xcodebuild plugin doc complete complete-words config env upgrade help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -493,6 +520,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -501,7 +532,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__bsp)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -527,6 +558,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -535,7 +570,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__build)
-            opts="-h --workspace --project --package --scheme --target --configuration --destination --sdk --arch --print-commands --result-json --profile --timing --watch --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --workspace --project --package --scheme --target --configuration --destination --sdk --arch --print-commands --result-json --profile --timing --watch --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -605,6 +640,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -613,7 +652,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__cache)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help stats gc verify prefetch doctor help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help stats gc verify prefetch doctor help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -639,6 +678,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -647,7 +690,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__cache__subcmd__doctor)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -670,6 +713,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -681,7 +728,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__cache__subcmd__gc)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -704,6 +751,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -813,13 +864,17 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__cache__subcmd__prefetch)
-            opts="-h --plan --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --plan --remote --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
                 --plan)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --remote)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -840,6 +895,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -851,7 +910,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__cache__subcmd__stats)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -874,6 +933,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -885,7 +948,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__cache__subcmd__verify)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -911,6 +974,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -919,7 +986,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__cas)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help proxy gc help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help proxy gc help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -945,6 +1012,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -953,7 +1024,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__cas__subcmd__gc)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -976,6 +1047,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -1043,7 +1118,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__cas__subcmd__proxy)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1069,6 +1144,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -1077,7 +1156,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__ci)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help init help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help init help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1100,6 +1179,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -1153,7 +1236,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__ci__subcmd__init)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help github gitlab buildkite circleci bitrise"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help github gitlab buildkite circleci bitrise"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1179,6 +1262,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -1187,7 +1274,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__clean)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1213,6 +1300,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -1221,7 +1312,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__compdb)
-            opts="-h --out --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --out --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1251,6 +1342,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -1259,7 +1354,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__complete)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help bash elvish fish powershell zsh"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help bash elvish fish powershell zsh"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1282,6 +1377,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -1293,7 +1392,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__complete__subcmd__words)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1316,6 +1415,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -1327,7 +1430,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__config)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help get set edit list help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help get set edit list help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1353,6 +1456,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -1361,7 +1468,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__config__subcmd__edit)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1384,6 +1491,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -1395,7 +1506,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__config__subcmd__get)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1418,6 +1529,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -1513,7 +1628,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__config__subcmd__list)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1536,6 +1651,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -1547,7 +1666,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__config__subcmd__set)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1573,6 +1692,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -1581,7 +1704,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__daemon)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help status stop logs help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help status stop logs help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1604,6 +1727,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -1685,7 +1812,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__daemon__subcmd__logs)
-            opts="-h --tail --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --tail --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1715,6 +1842,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -1723,7 +1854,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__daemon__subcmd__status)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1746,6 +1877,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -1757,7 +1892,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__daemon__subcmd__stop)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1783,6 +1918,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -1791,7 +1930,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__diff)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1814,6 +1953,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -1825,7 +1968,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__diff__subcmd__builds)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1848,6 +1991,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -1859,7 +2006,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__doc)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help build preview help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help build preview help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1885,6 +2032,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -1893,7 +2044,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__doc__subcmd__build)
-            opts="-h --target --base-path --symbol-graph-only --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --target --base-path --symbol-graph-only --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1924,6 +2075,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -1991,7 +2146,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__doc__subcmd__preview)
-            opts="-h --target --symbol-graph-only --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --target --symbol-graph-only --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2021,6 +2176,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -2029,7 +2188,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__doctor)
-            opts="-h --settings-coverage --host --fix --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --settings-coverage --host --fix --bundle --bundle-out --exclude --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2037,6 +2196,14 @@ _hobereau() {
             case "${prev}" in
                 --host)
                     COMPREPLY=($(compgen -W "linux" -- "${cur}"))
+                    return 0
+                    ;;
+                --bundle-out)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --exclude)
+                    COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
                 --repo)
@@ -2056,6 +2223,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -2067,7 +2238,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__env)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2090,6 +2261,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -2101,7 +2276,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__explain)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2124,6 +2299,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -2135,7 +2314,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__generate)
-            opts="-h --check --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --check --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2161,6 +2340,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -2169,7 +2352,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__graph)
-            opts="-h --format --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --format --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2199,6 +2382,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -2207,7 +2394,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__help)
-            opts="doctor plan build clean cache ci verify why graph diff diff-builds explain resolve init import-report list show-settings test daemon cas profile xcode-env sdk tui bsp compdb generate xcodebuild plugin doc complete complete-words config env upgrade help"
+            opts="doctor issue unstable plan build clean cache ci verify why graph diff diff-builds explain resolve init import-report list show-settings test daemon cas profile xcode-env sdk tui bsp compdb generate xcodebuild plugin doc complete complete-words config env upgrade help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2766,6 +2953,20 @@ _hobereau() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        hobereau__subcmd__help__subcmd__issue)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         hobereau__subcmd__help__subcmd__list)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -2934,6 +3135,34 @@ _hobereau() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        hobereau__subcmd__help__subcmd__unstable)
+            opts="list"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        hobereau__subcmd__help__subcmd__unstable__subcmd__list)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         hobereau__subcmd__help__subcmd__upgrade)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -3005,7 +3234,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__import__subcmd__report)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3028,6 +3257,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -3039,7 +3272,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__init)
-            opts="-h --force --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --force --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3065,6 +3298,56 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        hobereau__subcmd__issue)
+            opts="-h --kind --title --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --kind)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --title)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --repo)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --jobs)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --linker)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --verify-cas)
+                    COMPREPLY=($(compgen -W "true false" -- "${cur}"))
+                    return 0
+                    ;;
+                --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -3073,7 +3356,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__list)
-            opts="-h --workspace --project --package --scheme --target --configuration --destination --sdk --arch --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --workspace --project --package --scheme --target --configuration --destination --sdk --arch --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3135,6 +3418,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -3143,7 +3430,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__plan)
-            opts="-h --target --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --target --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3173,6 +3460,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -3181,7 +3472,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__plugin)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help add list help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help add list help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3207,6 +3498,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -3215,7 +3510,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__plugin__subcmd__add)
-            opts="-h --name --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --name --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3242,6 +3537,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -3309,7 +3608,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__plugin__subcmd__list)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3335,6 +3634,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -3343,7 +3646,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__profile)
-            opts="-h --jobs --html --diff --repo --json --dry-run --verbose --ci --linker --verify-cas --chaos --help"
+            opts="-h --jobs --html --diff --repo --json --dry-run --verbose --ci --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3377,6 +3680,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -3385,7 +3692,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__resolve)
-            opts="-h --update --offline --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --update --offline --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3415,6 +3722,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -3423,7 +3734,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__sdk)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help import help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help import help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3446,6 +3757,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -3499,7 +3814,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__sdk__subcmd__import)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3525,6 +3840,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -3533,7 +3852,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__show__subcmd__settings)
-            opts="-h --workspace --project --package --scheme --target --configuration --destination --sdk --arch --oracle --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --workspace --project --package --scheme --target --configuration --destination --sdk --arch --oracle --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3599,6 +3918,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -3607,7 +3930,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__test)
-            opts="-h --workspace --project --package --scheme --target --configuration --destination --sdk --arch --list --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --workspace --project --package --scheme --target --configuration --destination --sdk --arch --list --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3669,6 +3992,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -3677,7 +4004,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__tui)
-            opts="-h --replay --attach --speed --progress --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --replay --attach --speed --progress --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3715,6 +4042,10 @@ _hobereau() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -3722,8 +4053,8 @@ _hobereau() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
-        hobereau__subcmd__upgrade)
-            opts="-h --apply --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+        hobereau__subcmd__unstable)
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help list help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3746,6 +4077,128 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        hobereau__subcmd__unstable__subcmd__help)
+            opts="list help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        hobereau__subcmd__unstable__subcmd__help__subcmd__help)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        hobereau__subcmd__unstable__subcmd__help__subcmd__list)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        hobereau__subcmd__unstable__subcmd__list)
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --repo)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --jobs)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --linker)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --verify-cas)
+                    COMPREPLY=($(compgen -W "true false" -- "${cur}"))
+                    return 0
+                    ;;
+                --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        hobereau__subcmd__upgrade)
+            opts="-h --apply --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --repo)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --jobs)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --linker)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --verify-cas)
+                    COMPREPLY=($(compgen -W "true false" -- "${cur}"))
+                    return 0
+                    ;;
+                --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -3757,7 +4210,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__verify)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3780,6 +4233,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -3791,7 +4248,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__why)
-            opts="-h --not --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --not --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3814,6 +4271,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -3825,7 +4286,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__xcode__subcmd__env)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3848,6 +4309,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -3859,7 +4324,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__xcodebuild)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3882,6 +4347,10 @@ _hobereau() {
                     return 0
                     ;;
                 --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

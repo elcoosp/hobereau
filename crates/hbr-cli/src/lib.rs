@@ -52,6 +52,7 @@ pub mod support;
 pub mod test_cmd;
 pub mod timing;
 pub mod tui;
+pub mod unstable;
 pub mod upgrade;
 pub mod verify;
 pub mod version;

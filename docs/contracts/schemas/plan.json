@@ -1,0 +1,16 @@
+{
+  "schema": "hobereau-plan-v1",
+  "command": "plan",
+  "config": {
+    "jobs": 2,
+    "backend": "auto"
+  },
+  "targets": [],
+  "actions": 0,
+  "link": [],
+  "bundle": [],
+  "plan": {
+    "schema": "hbr-action-graph-v1",
+    "actions": []
+  }
+}

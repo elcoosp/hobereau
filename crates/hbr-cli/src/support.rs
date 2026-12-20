@@ -173,15 +173,17 @@ pub fn plan_bundle(
     })
 }
 
-/// Writes the reviewed bundle: the manifest JSON is the first file in
-/// the zip (A3: the manifest lists every file before writing — the zip
-/// the user inspects opens with the exact list), then every entry.
+/// Writes the reviewed bundle through the ordered zip writer: the
+/// manifest JSON is the FIRST record in the zip (A3: the manifest lists
+/// every file before writing — the zip the user inspects opens with the
+/// exact list), then every entry in its deterministic sorted order. No
+/// staging tree: the manifest's entries already carry their bytes.
 /// Returns the zip path and the manifest document.
 ///
 /// # Errors
 ///
-/// [`CliError::Orchestration`] when the staging tree or the zip cannot
-/// be written.
+/// [`CliError::Orchestration`] when the zip cannot be written (including
+/// the boundary refusal an unsafe entry name draws).
 ///
 /// # Panics
 ///
@@ -194,39 +196,25 @@ pub fn write_bundle(
     std::fs::create_dir_all(dest_dir).map_err(|error| CliError::Orchestration {
         detail: format!("could not create the bundle dir: {error}"),
     })?;
-    let staging = dest_dir.join("staging");
-    let _ = std::fs::remove_dir_all(&staging);
-    std::fs::create_dir_all(&staging).map_err(|error| CliError::Orchestration {
-        detail: format!("could not create the staging dir: {error}"),
-    })?;
     // The manifest rides FIRST: the zip opens with the reviewed list.
     let manifest_json = manifest.to_json();
-    std::fs::write(
-        staging.join("manifest.json"),
+    let mut entries = vec![hbr_dist::ZipEntry::file(
+        "manifest.json",
         format!(
             "{}\n",
             serde_json::to_string_pretty(&manifest_json).expect("serializes")
-        ),
-    )
-    .map_err(|error| CliError::Orchestration {
-        detail: format!("could not write the manifest: {error}"),
-    })?;
-    for entry in &manifest.entries {
-        let target = staging.join(&entry.path);
-        if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| CliError::Orchestration {
-                detail: format!("could not stage {}: {error}", entry.path),
-            })?;
-        }
-        std::fs::write(&target, &entry.bytes).map_err(|error| CliError::Orchestration {
-            detail: format!("could not stage {}: {error}", entry.path),
-        })?;
+        )
+        .into_bytes(),
+    )];
+    let mut carried: Vec<&BundleEntry> = manifest.entries.iter().collect();
+    carried.sort_by(|a, b| a.path.cmp(&b.path));
+    for entry in carried {
+        entries.push(hbr_dist::ZipEntry::file(&entry.path, entry.bytes.clone()));
     }
     let zip_path = dest_dir.join("hobereau-support.zip");
-    hbr_dist::write_zip(&zip_path, &staging, "").map_err(|error| CliError::Orchestration {
+    hbr_dist::write_zip_entries(&zip_path, &entries).map_err(|error| CliError::Orchestration {
         detail: format!("could not write the bundle zip: {error}"),
     })?;
-    let _ = std::fs::remove_dir_all(&staging);
     Ok((zip_path, manifest_json))
 }
 
@@ -315,7 +303,7 @@ impl CrashReport {
             "panic": self.panic,
             "backtrace": self.backtrace,
             "recent_events": self.recent_events,
-            "diagnostic": "HBR-0932",
+            "diagnostic": "HBR-0933",
             "event_window": RECENT_EVENT_WINDOW,
         })
     }
@@ -379,10 +367,12 @@ pub fn capture_crash_report(
     let recent_events = journal_path
         .and_then(|path| hbr_events::JournalReader::read_all(path).ok())
         .map(|entries| {
-            entries
+            // The LAST window events in their recorded (chronological)
+            // order: a crash report reads as the journal's tail, newest
+            // last.
+            let start = entries.len().saturating_sub(RECENT_EVENT_WINDOW);
+            entries[start..]
                 .iter()
-                .rev()
-                .take(RECENT_EVENT_WINDOW)
                 .map(|entry| serde_json::Value::Object(entry.to_map()))
                 .collect::<Vec<_>>()
         })
@@ -419,6 +409,28 @@ fn stamp_from_events(recent_events: &[serde_json::Value]) -> String {
         Some(ts) => format!("ts{ts}"),
         None => format!("n{}", COUNTER.fetch_add(1, Ordering::Relaxed)),
     }
+}
+
+/// The newest journal file under the default cache dir (the crash
+/// handler's event source in the real binary): the lexically-greatest
+/// `*.jsonl` name under `$HOME/.cache/hobereau/journals`, `None` when
+/// the cache carries none. Never a wall clock — the recorded name order
+/// is the order.
+#[must_use]
+pub fn latest_journal() -> Option<PathBuf> {
+    let home = std::env::var("HOME").ok()?;
+    let dir = PathBuf::from(home)
+        .join(".cache")
+        .join("hobereau")
+        .join("journals");
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .ok()?
+        .filter_map(std::result::Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "jsonl"))
+        .collect();
+    paths.sort();
+    paths.pop()
 }
 
 /// The prefilled, non-sensitive issue URL (the `issue` command): the

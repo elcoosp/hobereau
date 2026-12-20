@@ -1,0 +1,14 @@
+{
+  "schema": "hobereau-mcp-tools-v1",
+  "tools": [
+    {
+      "name": "build",
+      "input": {
+        "type": "object"
+      },
+      "output": {
+        "type": "object"
+      }
+    }
+  ]
+}

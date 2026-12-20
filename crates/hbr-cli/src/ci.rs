@@ -582,7 +582,12 @@ fn remote_diagnostic(error: &RemoteError) -> Diagnostic {
 ///
 /// [`CliError::PrefetchPlanInvalid`] when the plan cannot be read or is
 /// not a hobereau plan document; store failures ride through.
-pub fn cache_prefetch(pipeline: &crate::pipeline::Pipeline, plan: &Path) -> CliResult<Value> {
+pub fn cache_prefetch(
+    pipeline: &crate::pipeline::Pipeline,
+    plan: &Path,
+    remote: Option<&str>,
+    cli_unstable: &[String],
+) -> CliResult<Value> {
     let plan_path = if plan.is_absolute() {
         plan.to_path_buf()
     } else {
@@ -605,11 +610,59 @@ pub fn cache_prefetch(pipeline: &crate::pipeline::Pipeline, plan: &Path) -> CliR
         hbr_cas::ActionCache::open(&pipeline.cache_dir).map_err(|error| CliError::CacheFailed {
             detail: error.to_string(),
         })?;
-    let report = prefetch_plan(&cache, None, &plan_json, pipeline.jobs, &pipeline.cache_dir)?;
+    let Some(url) = remote else {
+        let report = prefetch_plan(&cache, None, &plan_json, pipeline.jobs, &pipeline.cache_dir)?;
+        let mut value = report.to_json();
+        if let Some(object) = value.as_object_mut() {
+            object.insert("command".to_owned(), json!("cache"));
+            object.insert("subcommand".to_owned(), json!("prefetch"));
+        }
+        return Ok(value);
+    };
+    // HM-125 A3: the remote tier is the unstable `remote-cache` feature —
+    // reachable only behind the `--unstable` flag or the `[unstable]`
+    // features table; the gate refuses typed before any network I/O.
+    crate::unstable::ensure_enabled("remote-cache", cli_unstable, &pipeline.unstable_features)?;
+    let addr = parse_remote_url(url)?;
+    let backend = Arc::new(hbr_remote::HttpCasBackend::new(
+        addr,
+        hbr_remote::DigestFunction::Blake3,
+    ));
+    let report = prefetch_plan(
+        &cache,
+        Some(backend),
+        &plan_json,
+        pipeline.jobs,
+        &pipeline.cache_dir,
+    )?;
     let mut value = report.to_json();
     if let Some(object) = value.as_object_mut() {
         object.insert("command".to_owned(), json!("cache"));
         object.insert("subcommand".to_owned(), json!("prefetch"));
+        object.insert("remote".to_owned(), json!(url));
     }
     Ok(value)
+}
+
+/// Parses the `--remote` URL into the backend address: the http(s) shape
+/// over host:port (the reference server's loopback form and a remote
+/// host's form both ride). Anything else is the usage refusal — the URL
+/// is a flag value, so a bad one exits 2 at the surface.
+///
+/// # Errors
+///
+/// [`CliError::Usage`] when the URL is not `http(s)://host:port`.
+fn parse_remote_url(url: &str) -> CliResult<std::net::SocketAddr> {
+    let Some(rest) = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"))
+    else {
+        return Err(CliError::Usage {
+            detail: format!("--remote {url:?} is not an http(s) URL"),
+        });
+    };
+    rest.parse::<std::net::SocketAddr>()
+        .map_err(|_| CliError::Usage {
+            detail: format!("--remote {url:?} does not carry a host:port address"),
+        })
 }

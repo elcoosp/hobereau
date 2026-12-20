@@ -38,6 +38,12 @@ use crate::journal::JournalDriver;
 use crate::project::{LoadedProject, effective_env, load_project, load_project_scoped};
 use crate::style;
 
+/// The plan document's schema tag (HM-125 A2 froze it at v1).
+pub const PLAN_SCHEMA: &str = "hobereau-plan-v1";
+
+/// The doctor report's schema tag (HM-125 A2 froze it at v1).
+pub const DOCTOR_SCHEMA: &str = "hobereau-doctor-v1";
+
 /// One configured command run: the repo root, the §5.4 driver, the raw
 /// env, the config-resolved scheduler concurrency, cache dir, link
 /// backend and verify flag.
@@ -72,6 +78,10 @@ pub struct Pipeline {
     /// schedule derives from and the store hook the build's CAS writes
     /// consult. `None` (production default) builds fault-free.
     pub chaos: Option<ChaosPlan>,
+    /// The HM-125 unstable tier: the features the `[unstable] features`
+    /// table enables for this repo (the `--unstable` argv flags ride the
+    /// CLI layer above this).
+    pub unstable_features: Vec<String>,
 }
 
 /// One compiled object of one target: its repo-relative path and the CAS
@@ -214,6 +224,7 @@ pub fn doctor_with_host(
         }
     };
     let mut value = serde_json::json!({
+        "schema": DOCTOR_SCHEMA,
         "command": "doctor",
         "healthy": healthy,
         "checks": checks,
@@ -509,6 +520,7 @@ pub fn plan_with_selection(
     let link = link_shapes(pipeline, &context, &objects)?;
     let bundle = bundle_shapes(pipeline, &context)?;
     Ok(serde_json::json!({
+        "schema": PLAN_SCHEMA,
         "command": "plan",
         "config": {
             "jobs": pipeline.jobs,
@@ -1460,6 +1472,7 @@ fn pipeline_at(pipeline: &Pipeline, root: &Path) -> Pipeline {
         swift_incremental: pipeline.swift_incremental,
         progress: pipeline.progress.clone(),
         chaos: pipeline.chaos.clone(),
+        unstable_features: pipeline.unstable_features.clone(),
     }
 }
 

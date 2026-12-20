@@ -182,11 +182,12 @@ pub struct SwiftCompileSection {
 }
 
 /// A reserved configuration table (`[targets]`, `[destinations]`,
-/// `[signing]`, `[unstable]`; HM-20 scope: "reserved … tables"). Phase 1
-/// carries no semantics for them (the HM-20 fence): an empty table is
+/// `[signing]`; HM-20 scope: "reserved … tables"). Phase 1
+/// carries no semantics for them: an empty table is
 /// legal, any content fails closed with `HBR-0417`. Presence is
 /// observable via the [`Manifest`] fields so later milestones can detect
-/// authored-but-unimplemented intent.
+/// authored-but-unimplemented intent. (`[unstable]` used to sit here
+/// too; HM-125 gave it its typed [`UnstableTable`].)
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ReservedTable {
     _private: (),
@@ -218,8 +219,20 @@ pub struct Manifest {
     pub destinations: Option<ReservedTable>,
     /// The reserved `[signing]` table (HM-80 owns the semantics).
     pub signing: Option<ReservedTable>,
-    /// The reserved `[unstable]` table (docs milestones own the gates).
-    pub unstable: Option<ReservedTable>,
+    /// The `[unstable]` table (HM-125 owns the gates now): the
+    /// experimental features the manifest enables for this repo.
+    pub unstable: Option<UnstableTable>,
+}
+
+/// The typed `[unstable]` table (HM-125): `features` names the
+/// experimental features the repo enables. Any other key inside the
+/// table fails closed with `HBR-0417` (the reserved-table fence's
+/// successor rule: the table carries exactly the keys its milestone
+/// defined).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnstableTable {
+    /// The enabled experimental feature names (`remote-cache`).
+    pub features: Vec<String>,
 }
 
 /// Serde view of the manifest: every field optional so the documented A.11
@@ -339,8 +352,10 @@ impl Manifest {
         };
 
         // Reserved tables (HM-20): present-but-empty is legal, any
-        // content fails closed with the table named.
-        let reserved = check_reserved_tables(text)?;
+        // content fails closed with the table named. `[unstable]` is
+        // HM-125's now: its `features` key parses typed, other keys
+        // still fail closed.
+        let (reserved, unstable) = parse_reserved_tables(text)?;
 
         Ok(Manifest {
             project: ProjectSection {
@@ -398,7 +413,7 @@ impl Manifest {
                 .contains("destinations")
                 .then(ReservedTable::default),
             signing: reserved.contains("signing").then(ReservedTable::default),
-            unstable: reserved.contains("unstable").then(ReservedTable::default),
+            unstable,
         })
     }
 
@@ -413,6 +428,12 @@ impl Manifest {
             "project.name".to_owned(),
             ConfigValue::Text(self.project.name.clone()),
         );
+        if let Some(unstable) = &self.unstable {
+            entries.insert(
+                "unstable.features".to_owned(),
+                ConfigValue::List(unstable.features.clone()),
+            );
+        }
         entries.insert(
             "project.platforms".to_owned(),
             ConfigValue::List(
@@ -509,8 +530,15 @@ impl Manifest {
 pub(crate) fn partial_entries(text: &str) -> ModelResult<BTreeMap<String, ConfigValue>> {
     let raw: ManifestToml =
         toml::from_str(text).map_err(|error| invalid(format!("TOML parse failed: {error}")))?;
-    check_reserved_tables(text)?;
+    let (reserved, unstable) = parse_reserved_tables(text)?;
     let mut entries = BTreeMap::new();
+    if let Some(unstable) = &unstable {
+        entries.insert(
+            "unstable.features".to_owned(),
+            ConfigValue::List(unstable.features.clone()),
+        );
+    }
+    let _ = reserved;
     if let Some(project) = &raw.project {
         if let Some(name) = project.name.as_deref().filter(|name| !name.is_empty()) {
             entries.insert(
@@ -605,7 +633,7 @@ pub(crate) fn partial_entries(text: &str) -> ModelResult<BTreeMap<String, Config
 /// The reserved-table contract (HM-20): present-but-empty is legal, any
 /// content fails closed with the table named. Returns the set of tables
 /// present in the document.
-fn check_reserved_tables(text: &str) -> ModelResult<BTreeSet<String>> {
+fn parse_reserved_tables(text: &str) -> ModelResult<(BTreeSet<String>, Option<UnstableTable>)> {
     let raw_table: toml::Table =
         toml::from_str(text).map_err(|error| invalid(format!("TOML parse failed: {error}")))?;
     let mut reserved = BTreeSet::new();
@@ -627,7 +655,42 @@ fn check_reserved_tables(text: &str) -> ModelResult<BTreeSet<String>> {
         }
         reserved.insert((*table).to_owned());
     }
-    Ok(reserved)
+    // The `[unstable]` table (HM-125): `features` parses typed, any
+    // other key still fails closed (the fence's successor rule).
+    let unstable = match raw_table.get("unstable") {
+        None => None,
+        Some(value) => {
+            let contents = value
+                .as_table()
+                .ok_or_else(|| invalid("[unstable] must be a table"))?;
+            let mut features = Vec::new();
+            for (key, value) in contents {
+                if key != "features" {
+                    return Err(ModelError::ConfigInvalidValue {
+                        detail: format!(
+                            "[unstable] carries the key {key:?}; the table takes `features` \
+                             only"
+                        ),
+                    });
+                }
+                let Some(list) = value.as_array() else {
+                    return Err(invalid(
+                        "[unstable] features must be a list of feature names",
+                    ));
+                };
+                for name in list {
+                    let Some(name) = name.as_str().filter(|name| !name.is_empty()) else {
+                        return Err(invalid(
+                            "[unstable] features must be a list of non-empty feature names",
+                        ));
+                    };
+                    features.push(name.to_owned());
+                }
+            }
+            Some(UnstableTable { features })
+        }
+    };
+    Ok((reserved, unstable))
 }
 
 #[cfg(test)]

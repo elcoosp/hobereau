@@ -56,11 +56,33 @@ const MODE_FILE: u32 = 0o100_644;
 const MODE_SYMLINK: u32 = 0o120_777;
 
 /// One zip entry: the archive-relative name, the payload bytes, the
-/// external attributes' upper word (the Unix mode).
-pub(crate) struct ZipEntry {
-    pub(crate) name: String,
-    pub(crate) data: Vec<u8>,
-    pub(crate) mode: u32,
+/// external attributes' upper word (the Unix mode). The in-memory
+/// constructor [`ZipEntry::file`] fixes the same mode the non-Unix
+/// walk fallback fixes (in-memory entries carry no filesystem
+/// metadata to derive one from).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZipEntry {
+    /// The archive-relative entry name (directories keep the trailing
+    /// slash).
+    pub name: String,
+    /// The payload bytes (empty for a directory record).
+    pub data: Vec<u8>,
+    /// The Unix mode the external attributes carry.
+    pub mode: u32,
+}
+
+impl ZipEntry {
+    /// A regular-file entry with the fixed mode `0o100_644` (the same
+    /// constant the non-Unix walk fallback fixes — in-memory entries
+    /// have no metadata to derive a real mode from).
+    #[must_use]
+    pub fn file(name: &str, data: Vec<u8>) -> Self {
+        Self {
+            name: name.to_owned(),
+            data,
+            mode: 0o100_644,
+        }
+    }
 }
 
 /// The layout the writer produced: the sorted zip entry names (the
@@ -191,6 +213,37 @@ pub fn write_zip(zip_path: &Path, root: &Path, prefix: &str) -> DistResult<ZipLa
     })?;
     Ok(ZipLayout {
         entries: entries.into_iter().map(|entry| entry.name).collect(),
+    })
+}
+
+/// Writes the caller-ordered zip of in-memory `entries` to `zip_path`:
+/// the record order is exactly the caller's (the sorted writer above is
+/// the default for directory trees; this variant exists for producers
+/// whose container contract names the first record — the HM-124 support
+/// bundle opens with the reviewed manifest). Every name passes the same
+/// record-boundary validation the reader enforces (HM-123 A2): empty,
+/// absolute and parent-directory names refuse before any byte lands.
+///
+/// # Errors
+///
+/// [`DistError::ZipEntryUnsafe`] when an entry name fails the boundary
+/// validation; [`DistError::ZipSourceInvalid`] when the target is
+/// unwritable.
+pub fn write_zip_entries(zip_path: &Path, entries: &[ZipEntry]) -> DistResult<ZipLayout> {
+    for entry in entries {
+        validate_entry_name(&entry.name)?;
+    }
+    let bytes = render_zip(entries);
+    if let Some(parent) = zip_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| DistError::ZipSourceInvalid {
+            detail: format!("the zip parent {} is unwritable: {error}", parent.display()),
+        })?;
+    }
+    std::fs::write(zip_path, &bytes).map_err(|error| DistError::ZipSourceInvalid {
+        detail: format!("the zip {} is unwritable: {error}", zip_path.display()),
+    })?;
+    Ok(ZipLayout {
+        entries: entries.iter().map(|entry| entry.name.clone()).collect(),
     })
 }
 

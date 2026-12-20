@@ -1,0 +1,11 @@
+{
+  "schema": "hobereau-doctor-v1",
+  "command": "doctor",
+  "healthy": true,
+  "checks": [
+    {
+      "id": "swiftc",
+      "ok": true
+    }
+  ]
+}

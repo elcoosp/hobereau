@@ -16,6 +16,9 @@ pub(crate) mod codes {
     pub const BUNDLE_REFUSED: u16 = 932;
     /// `HBR-0933`: the internal error a crash report rides (HM-124 A2).
     pub const CRASH_REPORT_INTERNAL: u16 = 933;
+    /// `HBR-0934`: an experimental surface ran without its unstable gate
+    /// (HM-125 A3).
+    pub const UNSTABLE_DISABLED: u16 = 934;
     /// `HBR-0902`: the build orchestration failed (package lowering,
     /// source materialization, request assembly).
     pub const ORCHESTRATION: u16 = 902;
@@ -341,6 +344,16 @@ pub enum CliError {
         /// What the scan hit, with the entry named.
         detail: String,
     },
+    /// (`HBR-0934`, HM-125 A3): an experimental surface ran without its
+    /// unstable gate — the feature is registered but neither the
+    /// `--unstable` flag nor the `[unstable]` table enabled it.
+    #[error("the unstable feature {feature:?} is not enabled, which {surface} needs")]
+    UnstableDisabled {
+        /// The registered feature name (`remote-cache`).
+        feature: String,
+        /// The surface that needs the feature (`cache prefetch --remote`).
+        surface: String,
+    },
     /// A workspace crate reported a [`Diagnostic`] (its own registered
     /// code rides through): the command failed, exit code 1.
     #[error("{}", .0.message())]
@@ -451,6 +464,7 @@ impl CliError {
                  and re-plan the bundle",
                 detail.clone(),
             ),
+            CliError::UnstableDisabled { .. } => hm125_diagnostic(self),
             CliError::Failure(diagnostic) => diagnostic.clone(),
             CliError::InitRefusesOverwrite { root } => plain(
                 codes::INIT_REFUSES_OVERWRITE,
@@ -578,6 +592,22 @@ impl CliError {
             _ => 1,
         }
     }
+}
+
+/// The HM-125 refusal's mapping (`HBR-0934`): split out of the big
+/// match so it stays under the line budget.
+fn hm125_diagnostic(error: &CliError) -> Diagnostic {
+    let CliError::UnstableDisabled { feature, surface } = error else {
+        unreachable!("hm125_diagnostic names the unstable refusal only")
+    };
+    plain(
+        codes::UNSTABLE_DISABLED,
+        format!("the unstable feature {feature:?} is not enabled, which {surface} needs"),
+        "run `hobereau unstable list` for the registered features and their \
+         description; enable the gate with --unstable <feature> (repeatable) or the \
+         [unstable] features table in hobereau.toml",
+        format!("{feature} at {surface}"),
+    )
 }
 
 /// The HM-116 refusals' mapping (HBR-0923..0930): split out of

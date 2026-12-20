@@ -26,7 +26,9 @@ use crate::pipeline::{self, Pipeline};
 use crate::preimage;
 use crate::project;
 use crate::query;
+use crate::support;
 use crate::test_cmd;
+use crate::unstable;
 use crate::verify;
 use crate::version;
 use crate::why;
@@ -109,6 +111,11 @@ pub struct Cli {
     /// run).
     #[arg(long, global = true, value_name = "SEED", num_args = 0..=1, default_missing_value = "0")]
     chaos: Option<u64>,
+    /// HM-125: enable an experimental feature for this run (repeatable;
+    /// `hobereau unstable list` names the registry). The `[unstable]
+    /// features` table enables the same features repo-wide.
+    #[arg(long, global = true, value_name = "FEATURE")]
+    unstable: Vec<String>,
 }
 
 /// The global output-mode flags (A.11 surface): JSON, dry-run, verbose,
@@ -126,6 +133,15 @@ struct OutputFlags {
     /// `RecordingDriver` log) to stderr after the command runs.
     #[arg(long, global = true)]
     verbose: bool,
+}
+
+/// The `unstable` operations (HM-125 A3).
+#[derive(Subcommand)]
+enum UnstableCommand {
+    /// List the registered experimental features, their descriptions and
+    /// their enabled state (the `--unstable` flags ∪ the `[unstable]`
+    /// table).
+    List,
 }
 
 /// The phase-1 command set (A.11 v0.1 surface — HM-30's commands plus
@@ -148,6 +164,45 @@ enum Command {
         /// Hardware and toolchain checks are never touched.
         #[arg(long)]
         fix: bool,
+        /// HM-124: write the support bundle instead of the probe report —
+        /// the manifest-first redacted zip (versions, probes, config,
+        /// last journals, tokenized plan, system info) the user reviews
+        /// before sending anything. Dispatches before the pipeline stage:
+        /// the bundle must work on a broken project. Nothing is ever
+        /// sent automatically.
+        #[arg(long)]
+        bundle: bool,
+        /// HM-124: the directory the bundle (the manifest and the zip)
+        /// lands in. Defaults to `support-bundle` in the current
+        /// directory.
+        #[arg(long, value_name = "DIR")]
+        bundle_out: Option<String>,
+        /// HM-124 A3: exclude a manifest entry non-interactively (repeat:
+        /// `--exclude plan.json --exclude probes.json`). The excluded
+        /// names ride the manifest's `excluded` list.
+        #[arg(long, value_name = "PATH")]
+        exclude: Vec<String>,
+    },
+    /// Print the prefilled, non-sensitive issue URL (HM-124): the kind,
+    /// the title, the version and the OS ride the query — never a path,
+    /// a username or a secret. The support bundle attaches the detail;
+    /// nothing is ever sent automatically.
+    Issue {
+        /// The issue kind (`bug`, `feature` — free text the template
+        /// names).
+        #[arg(long, default_value = "bug")]
+        kind: String,
+        /// The issue title (one line).
+        #[arg(long)]
+        title: String,
+    },
+    /// The unstable tier (HM-125 A3): list the registered experimental
+    /// features and their gate state. The features themselves are
+    /// reachable only behind the gates the list documents.
+    Unstable {
+        /// The unstable operation.
+        #[command(subcommand)]
+        command: UnstableCommand,
     },
     /// Emit the deterministic plan dump (compile, link, bundle). The
     /// HM-122 A1 `--target` filter re-roots the plan at the target's
@@ -703,11 +758,18 @@ pub enum CacheCommand {
     /// Re-hash every referenced content blob; mismatches are quarantined.
     Verify,
     /// Download the action-entry blobs for a plan's keys in parallel and
-    /// report coverage (HM-103 A4).
+    /// report coverage (HM-103 A4). HM-125: `--remote URL` fetches the
+    /// missing keys through the real remote CAS tier (the REAPI HTTP
+    /// client), reachable only behind the `remote-cache` unstable gate.
     Prefetch {
         /// The plan document (`hobereau plan --json` wrote it).
         #[arg(long, value_name = "PATH")]
         plan: std::path::PathBuf,
+        /// The remote CAS base URL (`http://127.0.0.1:8080`). Refuses
+        /// typed (`HBR-0934`) unless the `remote-cache` feature is
+        /// enabled via `--unstable` or the `[unstable]` table.
+        #[arg(long, value_name = "URL")]
+        remote: Option<String>,
     },
     /// The cache-miss doctor (HM-109 A2/A4): fold the recorded journals'
     /// key-preimage events into a bounded ring per action id, name the
@@ -855,6 +917,7 @@ pub fn run_argv_with_output(
             settings_coverage,
             host,
             fix,
+            ..
         } => pipeline::doctor_with_host(
             &pipeline,
             *settings_coverage,
@@ -928,8 +991,8 @@ pub fn run_argv_with_output(
             command: CacheCommand::Verify,
         } => pipeline::cache_verify(&pipeline),
         Command::Cache {
-            command: CacheCommand::Prefetch { plan },
-        } => crate::ci::cache_prefetch(&pipeline, plan),
+            command: CacheCommand::Prefetch { plan, remote },
+        } => crate::ci::cache_prefetch(&pipeline, plan, remote.as_deref(), &cli.unstable),
         Command::Cache {
             command: CacheCommand::Doctor,
         } => preimage::cache_doctor(&pipeline),
@@ -945,6 +1008,18 @@ pub fn run_argv_with_output(
         // only the registry) — this arm stays for the match's
         // exhaustiveness only and is unreachable.
         Command::Explain { code } => explain::explain(code),
+        // HM-124: `issue` dispatches before the pipeline stage (it prints
+        // the prefilled URL from constants); this arm keeps the match
+        // exhaustive and is unreachable.
+        Command::Issue { .. } => Err(CliError::Usage {
+            detail: "the issue surface dispatches before the pipeline stage".to_owned(),
+        }),
+        // HM-125: `unstable` dispatches before the pipeline stage (it
+        // answers from the registry); this arm keeps the match
+        // exhaustive and is unreachable.
+        Command::Unstable { .. } => Err(CliError::Usage {
+            detail: "the unstable surface dispatches before the pipeline stage".to_owned(),
+        }),
         // HM-116: the polish surfaces dispatch before the pipeline stage
         // too (the pre-pipeline dispatch above owns them); these arms
         // keep the match exhaustive and are unreachable.
@@ -1033,6 +1108,8 @@ fn pre_pipeline_only(detail: &str) -> CliError {
 fn command_label(command: &Command) -> &'static str {
     match command {
         Command::Doctor { .. } => "doctor",
+        Command::Issue { .. } => "issue",
+        Command::Unstable { .. } => "unstable",
         Command::Plan { target: _ } => "plan",
         Command::Build { .. } => "build",
         Command::Clean => "clean",
@@ -1528,6 +1605,44 @@ fn pre_pipeline_dispatch(
         };
         return Some(tui_command_exit(cli, &invocation, env, out, err));
     }
+    // HM-124: the support-bundle flow dispatches before the pipeline
+    // stage — the bundle must work on a broken project (it reads the
+    // recorded artifacts, never the manifest). `doctor` without
+    // `--bundle` falls through to the pipeline stage unchanged.
+    if let Command::Doctor {
+        bundle: true,
+        bundle_out,
+        exclude,
+        ..
+    } = &cli.command
+    {
+        return Some(doctor_bundle_command_exit(
+            cli,
+            serve_env,
+            bundle_out.as_deref(),
+            exclude,
+            out,
+            err,
+        ));
+    }
+    // HM-124: the `issue` verb answers from constants only (the version,
+    // the OS, the typed kind and title) — no project, no pipeline, no
+    // network I/O (it prints the URL; sending is the user's act).
+    if let Command::Issue { kind, title } = &cli.command {
+        return Some(issue_command_exit(cli, kind, title, out, err));
+    }
+    // HM-125: `unstable list` answers from the registry (constants +
+    // the two gates' state) — no project, no pipeline.
+    if let Command::Unstable {
+        command: UnstableCommand::List,
+    } = &cli.command
+    {
+        let flags = cli.unstable.clone();
+        let table = table_unstable_features(cli, serve_env);
+        let _ = writeln!(err, "{}", unstable::render_human(&flags, &table));
+        let value = unstable::list_json(&flags, &table);
+        return Some(finish_value(cli, out, err, &value));
+    }
     if let Command::Bsp = &cli.command {
         let serve_env: BTreeMap<String, String> =
             env.cloned().unwrap_or_else(|| std::env::vars().collect());
@@ -1579,6 +1694,86 @@ fn pre_pipeline_dispatch(
         ));
     }
     None
+}
+
+/// The `[unstable] features` table's enabled names for the pre-pipeline
+/// surfaces (`unstable list`): the layered config resolves over the
+/// repo root (user config, `hobereau.toml`, `hobereau.local.toml`
+/// layers). A layer that does not resolve leaves the table empty — the
+/// list still answers, from the argv flags and the registry.
+fn table_unstable_features(cli: &Cli, env: &BTreeMap<String, String>) -> Vec<String> {
+    let root = cli.repo.clone().unwrap_or_else(|| PathBuf::from("."));
+    config::resolve(&root, env, &BTreeMap::new())
+        .map(|resolved| resolved.unstable_features)
+        .unwrap_or_default()
+}
+
+/// The `doctor --bundle` dispatch (HM-124 slice c): plan the manifest,
+/// refuse redacted material through the secrets layer (A1) and write the
+/// manifest-first zip — nothing is sent automatically. The one-final-JSON
+/// value carries the schema, the zip path and the reviewed manifest.
+fn doctor_bundle_command_exit(
+    cli: &Cli,
+    env: &BTreeMap<String, String>,
+    bundle_out: Option<&str>,
+    excludes: &[String],
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    let root = cli.repo.clone().unwrap_or_else(|| PathBuf::from("."));
+    let dest = match bundle_out {
+        Some(dir) => PathBuf::from(dir),
+        None => PathBuf::from("support-bundle"),
+    };
+    let result = support::plan_bundle(&root, env, excludes).and_then(|manifest| {
+        let redactor = support::env_redactor(env);
+        support::assert_redacted(&manifest, &redactor)?;
+        let (zip_path, manifest_json) = support::write_bundle(&manifest, &dest)?;
+        let _ = writeln!(
+            err,
+            "support bundle: {} file(s) reviewed in {}, zip at {} — nothing was sent; \
+             attach it to the issue yourself",
+            manifest.entries.len(),
+            dest.join("manifest.json").display(),
+            zip_path.display(),
+        );
+        Ok(serde_json::json!({
+            "schema": support::BUNDLE_SCHEMA,
+            "zip": zip_path.display().to_string(),
+            "manifest": manifest_json,
+        }))
+    });
+    match result {
+        Ok(value) => finish_value(cli, out, err, &value),
+        Err(error) => {
+            let _ = writeln!(err, "{}", error.diagnostic().message());
+            error.exit_code()
+        }
+    }
+}
+
+/// The `issue` dispatch (HM-124 slice c): the prefilled, non-sensitive
+/// URL from [`support::issue_url`]. Printing is the whole command — no
+/// network I/O, the user opens and sends the URL themselves.
+fn issue_command_exit(
+    cli: &Cli,
+    kind: &str,
+    title: &str,
+    out: &mut dyn IoWrite,
+    err: &mut dyn IoWrite,
+) -> i32 {
+    let url = support::issue_url(kind, title);
+    let _ = writeln!(err, "{url}");
+    finish_value(
+        cli,
+        out,
+        err,
+        &serde_json::json!({
+            "schema": "hbr-issue-url-v1",
+            "kind": kind,
+            "url": url,
+        }),
+    )
 }
 
 /// The env map the pre-pipeline surfaces resolve under: the injected one
@@ -2250,6 +2445,7 @@ pub(crate) fn pipeline_from(
             swift_incremental: resolved.swift_incremental,
             progress: Some(Arc::new(std::sync::Mutex::new(Vec::new()))),
             chaos,
+            unstable_features: resolved.unstable_features,
         },
         recording,
     ))

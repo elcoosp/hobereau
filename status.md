@@ -1,3 +1,78 @@
+# STATUS.md — hobereau handoff (session of 2026-12-20, one-hundred-fourth session)
+
+## Session one hundred four (2026-12-20) — current handoff
+
+> Session one hundred four summary: **HM-124 (`support_bundle`,
+> `todo` → `done`) — slice c landed: the `doctor
+> --bundle|--bundle-out|--exclude` argv + the `issue` verb dispatch
+> pre-pipeline (`crates/hbr-cli/src/cli.rs`), the panic hook installs in
+> the real binary (`crates/hbr-cli/src/main.rs`), the ordered zip writer
+> behind the manifest-first contract (`hbr-dist` `ZipEntry` +
+> `write_zip_entries`), the docs entry (`docs/support-bundle.md`); pins
+> 8/8. HM-125 (`api_stability`, `todo` → `partial`) — slices a/b/d:
+> the unstable tier (registry + `unstable list` + `--unstable` +
+> the typed `[unstable] features` table + `HBR-0934` + the real
+> `remote-cache` capability over the real HTTP tier), the schema goldens
+> (`hobereau-plan-v1`/`hobereau-doctor-v1` tags + `docs/contracts/schemas/`
+> + the A2 reader test), the embed example (A4, runs exit 0). Slice c
+> (A1: public-API snapshot/G8) NOT started — tool installs did not fit
+> the sandbox; recorded honestly. Three pre-existing reds the 103 gates
+> missed were fixed (crash-report diagnostic code, the A2 journal
+> fixture schema, the HM-101 import's symlink-ancestor check) and the
+> hm116 completion golden regenerated twice over the grown surface.**
+> The full evidence lives in the milestone Progress logs.
+
+## Gate state (verified this session)
+
+`cargo fmt` applied and clean over the touched crates; G1 clippy over
+hbr-cli/hbr-model/hbr-remote/hbr-dist/hbr-sdk
+(`--all-targets --all-features -D warnings -W clippy::pedantic`):
+hbr-cli 0 errors after the final hm125 lint batch — re-run `cargo xtask
+gates` on a host with ≥8 GB free before merge (this sandbox pruned
+target/ three times at ~10 GB disk); hbr-model/hbr-remote/hbr-dist/
+hbr-sdk clippy green earlier in the session. G2: hbr-cli 200 passed /
+0 failed (26 suites incl. hm124 8/8 + hm125 6/6); hbr-model 128 passed
+(the HM-20 origin pin's effective-key count ratcheted 12 → 13 for
+`unstable.features`); hbr-remote all suites green after the mock's
+digest-keyed lookup change; hbr-dist 11 suites green; hbr-sdk 49 lib
+tests green (the ancestor fix). The `support_bundle` and `embed_engine`
+examples run exit 0. Build env: rustup/rustc 1.99.1;
+`CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`; disk pruned between
+runs (`find target/debug/deps -type f ! -name "*.rlib" ! -name "*.rmeta"
+! -name "*.d" -delete`). NOT-RUN in this sandbox: the full
+workspace-wide G2/G3/G5/G7 pass, G4 `cargo deny`, G8 public-API/semver
+(the A1 machinery itself is the open slice-c work), the networked
+cargo-vet job.
+
+Gotchas for the next session: (1) finish HM-125 slice c — the
+`cargo xtask api-snapshot`/G8 wiring + `docs/api-snapshots/`; the
+policy doc already records the design (`docs/api-stability.md`) and
+the published-crate decision (`hbr-cli`, `hbr-plugin-sdk`); (2) the
+unstable registry is append-only — new features go in
+`crates/hbr-cli/src/unstable.rs` `FEATURES`; (3) the mock CAS keys
+blobs by digest (the URL size suffix is a hint) — fault injections
+target the digest, not the URL shape; (4) `[unstable]` content other
+than `features` still fails closed (`HBR-0417` successor rule);
+(5) disk: prune target/debug/deps between gate runs.
+
+## Explicitly left undone (next milestones)
+
+- **HM-125 slice c (A1)**: `cargo xtask api-snapshot`, G8, and the
+  `docs/api-snapshots/` ratchet — the policy doc and the published-crate
+  decision landed (`docs/api-stability.md`).
+- **HM-126 is next** (v1.0.0 GA; depends_on HM-125 — re-verify at pick
+  time; the row is blocked on HM-125's remaining slice).
+- The fourteen hardware-gated partials (HM-39/40/42/55/61/62/80/82/85/
+  86/101/102/106/110) stay blocked-external.
+
+## Where the next session should start
+
+Read `status.md` top block, `milestones/HM-125.md` (slice c is the open
+work) and `docs/api-stability.md`. The unstable seam
+(`crates/hbr-cli/src/unstable.rs`) and the frozen goldens
+(`docs/contracts/schemas/`) are this session's new seams.
+
+---
 # STATUS.md — hobereau handoff (session of 2026-12-20, one-hundred-third session)
 
 ## Session one hundred three (2026-12-20) — current handoff

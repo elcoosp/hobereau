@@ -1,6 +1,5 @@
 //! HM-124 — the support bundle and crash-report pins (module-level
-//! slices a/b; the `doctor --bundle` argv wiring rides the next slice,
-//! recorded in the Progress log).
+//! slices a/b, the argv wiring in slice c).
 //!
 //! Plan pins, quoted verbatim from `milestones/HM-124.md`:
 //!
@@ -19,6 +18,7 @@ use std::sync::Arc;
 use hbr_exec::ToolResponse;
 use hbr_fixtures::{FakeDriver, ScriptStep};
 
+use hbr_cli::cli::run_argv_with_output;
 use hbr_cli::support;
 
 /// HM-124 A1: "A support bundle contains no registered secret, absolute
@@ -86,13 +86,15 @@ fn poisoned_manifest(poisoned: &str) -> support::BundleManifest {
 fn a2_a_panic_writes_the_crash_report_with_backtrace_and_events() {
     let dir = tempfile::tempdir().expect("tempdir");
     let journal = dir.path().join("journal.jsonl");
-    // 250 events; the report carries the LAST 200.
+    // 250 events; the report carries the LAST 200. The lines speak the
+    // real journal schema (integer `schema`, envelope keys at the top
+    // level); the unknown kind decodes as the tolerant-reader
+    // Extension event and round-trips its fields.
     let mut lines = Vec::new();
     for index in 0..250 {
         lines.push(format!(
-            "{{\"schema\":\"hbr-journal-v1\",\"ts_ms\":{index},\"event\":{{\"kind\":\
-             \"extension\",\"extension_key\":\"hm124.event\",\"payload\":\
-             {{\"index\":{index}}}}}}}"
+            "{{\"schema\":1,\"ts_ms\":{index},\"build_id\":\"hm124-crash\",\
+             \"kind\":\"hm124.event\",\"index\":{index}}}"
         ));
     }
     std::fs::write(&journal, lines.join("\n")).expect("the journal writes");
@@ -184,5 +186,205 @@ fn a4_the_bundle_and_crash_flows_spawn_no_network_process() {
     assert!(
         invocations.is_empty(),
         "the bundle and crash flows spawn nothing at all: {invocations:?}"
+    );
+}
+
+/// Builds the fixture environment the argv runs answer over: a scratch
+/// `HOME` with one recorded journal, so the bundle has real candidates.
+fn argv_env(home: &std::path::Path) -> BTreeMap<String, String> {
+    let cache = home.join(".cache/hobereau/journals");
+    std::fs::create_dir_all(&cache).expect("the fixture cache creates");
+    std::fs::write(cache.join("run.jsonl"), b"{}\n").expect("the fixture journal writes");
+    let mut env = BTreeMap::new();
+    env.insert("HOME".to_owned(), home.display().to_string());
+    env
+}
+
+/// Slice c — the `doctor --bundle` argv wiring (A3 at the surface):
+/// `hobereau doctor --bundle --bundle-out DIR` parses, runs the
+/// manifest-first bundle flow over the fixture env and prints the one
+/// final JSON object whose manifest lists exactly what the zip carries.
+#[test]
+fn c1_doctor_bundle_writes_the_reviewed_zip_through_the_real_argv() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let env = argv_env(root.path());
+    let bundle_out = root.path().join("bundle");
+    let argv = [
+        "hobereau",
+        "doctor",
+        "--bundle",
+        "--bundle-out",
+        bundle_out.to_str().expect("utf-8 out dir"),
+        "--json",
+    ];
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let exit = run_argv_with_output(&argv, None, Some(&env), &mut out, &mut err)
+        .expect("the doctor --bundle argv runs");
+    assert_eq!(
+        exit,
+        0,
+        "the bundle flow succeeds over the fixture env: stderr {}",
+        String::from_utf8_lossy(&err)
+    );
+    // The one final JSON object names the schema, the zip and the
+    // reviewed manifest.
+    let value: serde_json::Value =
+        serde_json::from_slice(&out).expect("doctor --bundle prints one final JSON object");
+    assert_eq!(
+        value["schema"],
+        support::BUNDLE_SCHEMA,
+        "the bundle schema rides the document: {value}"
+    );
+    let zip_text = value["zip"]
+        .as_str()
+        .expect("the zip path rides the document")
+        .to_owned();
+    assert!(
+        zip_text.ends_with("hobereau-support.zip"),
+        "the zip path is the bundle zip: {zip_text}"
+    );
+    assert!(
+        std::path::Path::new(&zip_text).is_file(),
+        "the zip exists at the named path"
+    );
+    // The manifest rides FIRST in the zip and lists exactly the carried
+    // entries (A3, through the real surface).
+    let records = hbr_dist::read_zip(std::path::Path::new(&zip_text)).expect("the zip reads");
+    let names: Vec<&str> = records.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(
+        names[0], "manifest.json",
+        "the manifest rides FIRST: {names:?}"
+    );
+    assert!(
+        names.contains(&"versions.json") && names.contains(&"journals/run.jsonl"),
+        "the fixture candidates landed: {names:?}"
+    );
+    let listed = value["manifest"]["entries"]
+        .as_array()
+        .expect("the manifest lists");
+    assert_eq!(
+        listed.len()
+            + value["manifest"]["excluded"]
+                .as_array()
+                .expect("excluded")
+                .len(),
+        names.len() - 1,
+        "manifest entries + excluded == the carried files (manifest.json itself excluded)"
+    );
+}
+
+/// Slice c — the A1 refusal is observable at the surface: a config that
+/// carries a registered secret makes `doctor --bundle` exit 1 with the
+/// bundle-refused diagnostic, never a zip.
+#[test]
+fn c2_doctor_bundle_refuses_redacted_material_at_the_surface() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let config = root.path().join(".config/hobereau");
+    std::fs::create_dir_all(&config).expect("the fixture config dir creates");
+    std::fs::write(config.join("config.toml"), "token = \"s3cr3t-token\"\n")
+        .expect("the fixture config writes");
+    let mut env = argv_env(root.path());
+    env.insert("HOBBEREAU_TOKEN".to_owned(), "s3cr3t-token".to_owned());
+    let bundle_out = root.path().join("bundle");
+    let argv = [
+        "hobereau",
+        "doctor",
+        "--bundle",
+        "--bundle-out",
+        bundle_out.to_str().expect("utf-8 out dir"),
+    ];
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let exit = run_argv_with_output(&argv, None, Some(&env), &mut out, &mut err)
+        .expect("the refusing argv still runs to an exit code");
+    assert_eq!(exit, 1, "the refused bundle exits 1: stderr {err:?}");
+    let stderr = String::from_utf8_lossy(&err);
+    assert!(
+        stderr.contains("registered secret") || stderr.contains("redacted material"),
+        "the refusal names the shape: {stderr}"
+    );
+    assert!(
+        !bundle_out.join("hobereau-support.zip").exists(),
+        "a refused bundle never writes the zip"
+    );
+}
+
+/// Slice c — the `issue` verb (the prefilled, non-sensitive URL): the
+/// URL carries the kind and the title, never the home path or the
+/// username the environment registered.
+#[test]
+fn c3_issue_prints_the_prefilled_nonsensitive_url() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let mut env = argv_env(root.path());
+    env.insert("HOME".to_owned(), "/home/alice".to_owned());
+    env.insert("USER".to_owned(), "alice".to_owned());
+    let argv = [
+        "hobereau",
+        "issue",
+        "--kind",
+        "bug",
+        "--title",
+        "crash on plan",
+        "--json",
+    ];
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let exit = run_argv_with_output(&argv, None, Some(&env), &mut out, &mut err)
+        .expect("the issue argv runs");
+    assert_eq!(
+        exit,
+        0,
+        "issue answers: stderr {}",
+        String::from_utf8_lossy(&err)
+    );
+    let value: serde_json::Value =
+        serde_json::from_slice(&out).expect("issue prints one final JSON object");
+    let url = value["url"].as_str().expect("the url rides the document");
+    assert!(
+        url.starts_with("https://github.com/elcoosp/hobereau/issues/new"),
+        "the URL is the repo's issue template: {url}"
+    );
+    assert!(
+        url.contains("crash%20on%20plan"),
+        "the title is percent-encoded into the URL: {url}"
+    );
+    assert!(
+        !url.contains("alice") && !url.contains("/home"),
+        "the URL is non-sensitive (no username, no home path): {url}"
+    );
+}
+
+/// Slice c — A4 at the surface: `doctor --bundle` through an injected
+/// driver spawns nothing (the bundle reads recorded artifacts only).
+#[test]
+fn c4_the_bundle_flow_at_the_surface_spawns_no_tool() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let env = argv_env(root.path());
+    let fake = Arc::new(FakeDriver::new(Vec::new()));
+    let bundle_out = root.path().join("bundle");
+    let argv = [
+        "hobereau",
+        "doctor",
+        "--bundle",
+        "--bundle-out",
+        bundle_out.to_str().expect("utf-8 out dir"),
+        "--json",
+    ];
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let exit = run_argv_with_output(
+        &argv,
+        Some(fake.clone() as Arc<dyn hbr_exec::ToolDriver>),
+        Some(&env),
+        &mut out,
+        &mut err,
+    )
+    .expect("the bundle argv runs");
+    assert_eq!(exit, 0, "the bundle flow succeeds: stderr {err:?}");
+    let invocations = fake.invocations();
+    assert!(
+        invocations.is_empty(),
+        "doctor --bundle spawns no tool at all: {invocations:?}"
     );
 }

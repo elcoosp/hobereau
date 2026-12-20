@@ -62,6 +62,7 @@ let package = Package(
         swift_incremental: SwiftIncremental::Off,
         progress: None,
         chaos: None,
+        unstable_features: Vec::new(),
     };
     (root, pipeline)
 }
@@ -191,6 +192,7 @@ let package = Package(
         swift_incremental: SwiftIncremental::Off,
         progress: None,
         chaos: None,
+        unstable_features: Vec::new(),
     };
     let first = hbr_cli::pipeline::build(&pipeline).expect("the warm build");
     assert_eq!(first["targets"][0]["bundle_cache"], "miss");

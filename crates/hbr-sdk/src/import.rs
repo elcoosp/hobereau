@@ -426,7 +426,10 @@ fn validate_symlink_target(entry_path: &str, target: &str) -> SdkResult<()> {
 /// lands under must not be an existing symlink — a link placed earlier in
 /// the same archive could redirect this entry's bytes outside the tree.
 /// The walk is over `staging`-relative components and never follows a
-/// link (the check reads link metadata, not targets).
+/// link (the check reads link metadata, not targets). A MISSING ancestor
+/// is not the escape shape: the writers below create it as a real
+/// directory (`create_dir_all`), so `NotFound` passes and only a real
+/// inspection failure refuses.
 fn ensure_no_symlink_ancestors(staging: &Path, relative: &Path) -> SdkResult<()> {
     let mut cursor = staging.to_path_buf();
     let components: Vec<_> = relative.components().collect();
@@ -437,14 +440,19 @@ fn ensure_no_symlink_ancestors(staging: &Path, relative: &Path) -> SdkResult<()>
         if index + 1 == components.len() {
             break;
         }
-        let metadata =
-            std::fs::symlink_metadata(&cursor).map_err(|error| SdkError::ExtractFailed {
-                detail: format!(
-                    "the ancestor {} of {} could not be inspected: {error}",
-                    cursor.display(),
-                    relative.display()
-                ),
-            })?;
+        let metadata = match std::fs::symlink_metadata(&cursor) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(SdkError::ExtractFailed {
+                    detail: format!(
+                        "the ancestor {} of {} could not be inspected: {error}",
+                        cursor.display(),
+                        relative.display()
+                    ),
+                });
+            }
+        };
         if metadata.file_type().is_symlink() {
             return Err(SdkError::ImportRefused {
                 detail: format!(

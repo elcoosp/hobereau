@@ -49,6 +49,9 @@ pub struct ResolvedConfig {
     /// `key -> origin rendering` for the resolved keys (HM-20 A2), the
     /// layering evidence `plan --json` reports.
     pub origins: BTreeMap<String, String>,
+    /// The HM-125 unstable tier: the features the `[unstable] features`
+    /// table enables (the `--unstable` argv flags ride the CLI layer).
+    pub unstable_features: Vec<String>,
 }
 
 /// Resolves the layered configuration for one command run: the built-in
@@ -143,6 +146,17 @@ pub fn resolve(
         .effective
         .get("cache.verify")
         .is_some_and(|entry| entry.value == ConfigValue::Flag(true));
+    let unstable_features = match resolution.effective.get("unstable.features") {
+        Some(entry) => match &entry.value {
+            ConfigValue::List(values) => values.clone(),
+            other => {
+                return Err(CliError::Orchestration {
+                    detail: format!("unstable.features must be a list, got {other}"),
+                });
+            }
+        },
+        None => Vec::new(),
+    };
     let swift_incremental = match resolution.effective.get("compile.swift.incremental") {
         Some(entry) => {
             hbr_compile::SwiftIncremental::parse(&entry.value.to_string()).map_err(|_| {
@@ -163,6 +177,7 @@ pub fn resolve(
         verify_cas,
         swift_incremental,
         origins,
+        unstable_features,
     })
 }
 
