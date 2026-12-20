@@ -40,6 +40,7 @@
 
 #![deny(missing_docs)]
 
+pub mod chaos;
 pub mod client;
 pub mod cold_path;
 pub mod env;
@@ -51,6 +52,7 @@ pub mod server;
 pub mod state;
 pub mod watch;
 
+pub use chaos::{KillChaosReport, WatchChaosReport, WatchFault, kill_daemon_mid_session, run_chaos_watch, seeded_watch_schedule};
 pub use client::{BuildOutcome, spawn_binary};
 pub use cold_path::{ColdFastPath, ColdVerdict};
 pub use env::DaemonEnv;
