@@ -1804,6 +1804,13 @@ HBR-xxxx` renders one entry.
 - message: the doctor safe fix for {check} failed: {detail}
 - remediation: fix the reported cause by hand and rerun `hobereau doctor --fix`; the fix pass reports every check it repaired and never touches a check without a known safe fix
 
+### HBR-0931
+
+- crate: `hbr-cli`
+- name: `plan_fingerprint_store_invalid`
+- message: the plan fingerprint store is unusable: {detail}
+- remediation: re-plan whole; the store is discarded and rebuilt from the fresh fingerprints
+
 ### HBR-1001
 
 - crate: `xtask`
@@ -3868,4 +3875,11 @@ HBR-xxxx` renders one entry.
 - name: `credential_source_unreadable`
 - message: credential source is unreadable: {origin}: {detail}
 - remediation: create the credential source and make it readable by the owner only; file sources must exist with mode 0600
+
+### HBR-3207
+
+- crate: `hbr-model`
+- name: `scale_target_unknown`
+- message: requested target is unknown: {detail}
+- remediation: request a target the manifest declares; list the declared targets with `hobereau list`
 
