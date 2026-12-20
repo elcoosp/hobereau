@@ -292,6 +292,34 @@ HBR-xxxx` renders one entry.
 - message: action weight exceeds the resource pool: {detail}
 - remediation: raise the pool's cpu slots or memory budget, or lower the action's declared weight; the scheduler refuses to start a build it could not finish
 
+### HBR-0214
+
+- crate: `hbr-graph`
+- name: `sim_fault_injected`
+- message: chaos fault injected: {detail}
+- remediation: this fault is the chaos executor's injected fault, not a real build failure; re-run without --chaos to build normally
+
+### HBR-0215
+
+- crate: `hbr-graph`
+- name: `sim_invariant_violated`
+- message: chaos invariant violated: {detail}
+- remediation: a faulted build diverged from the serial reference; replay the logged seed with the minimizer to shrink the failing schedule, then fix the bug it isolates
+
+### HBR-0216
+
+- crate: `hbr-graph`
+- name: `sim_replay_mismatch`
+- message: chaos seed does not replay: {detail}
+- remediation: the minimized schedule must reproduce the same violations deterministically; re-run the minimizer and check the harness for real nondeterminism
+
+### HBR-0217
+
+- crate: `hbr-graph`
+- name: `sim_schedule_invalid`
+- message: chaos schedule is invalid: {detail}
+- remediation: fault targets must name actions of the graph the session runs; derive schedules with ChaosSchedule::seeded instead of hand-writing targets
+
 ### HBR-0301
 
 - crate: `hbr-fixtures`
