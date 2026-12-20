@@ -67,7 +67,7 @@ pub struct MutantsReport {
 ///
 /// # Errors
 ///
-/// [`XtaskError::Repo`] when the ratchet or a workflow violates the
+/// [`XtaskError::RepoFile`] when the ratchet or a workflow violates the
 /// contract (the detail names the violation).
 pub fn check(root: &Path) -> XtaskResult<MutantsReport> {
     let ratchet_path = root.join(RATCHET);
