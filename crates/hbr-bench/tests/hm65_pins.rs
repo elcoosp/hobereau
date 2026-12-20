@@ -41,6 +41,7 @@ fn hardware_row(claim: &str) -> LedgerRow {
         }),
         script: "tools/bench/scenarios/clean.sh".to_owned(),
         source: "test".to_owned(),
+        commit: None,
     }
 }
 
