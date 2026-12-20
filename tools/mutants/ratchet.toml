@@ -1,0 +1,38 @@
+# The cargo-mutants ratchet (HM-119 A3): the mutation-score floors for
+# the three scope crates. The floors can only rise — the `mutants-check`
+# repository check refuses a history that decreases, and the weekly CI
+# job (`mutants.yml`) compares the measured score against the current
+# floor and fails the run when it drops below it.
+#
+# The floors ship at 0 on purpose: no score has been measured yet (the
+# cargo-mutants runs execute in the weekly CI lane, not in a session).
+# The first weekly run prints the measured scores; pin them by appending
+# one `[[history]]` entry per crate (append-only, non-decreasing — the
+# check enforces both) and moving the `[floors]` value to match the last
+# entry. Schema: `mutants-ratchet-v1`.
+
+schema = "mutants-ratchet-v1"
+
+# The current floors the CI job compares against (must equal the last
+# history entry per crate).
+[floors]
+hbr-fs = 0
+hbr-cas = 0
+hbr-graph = 0
+
+# Append-only history of measured scores, one entry per measurement.
+# Per-crate sequences must be non-decreasing (A3: "cannot decrease").
+[[history]]
+crate = "hbr-fs"
+score = 0
+note = "unmeasured — pinned by the first weekly CI run"
+
+[[history]]
+crate = "hbr-cas"
+score = 0
+note = "unmeasured — pinned by the first weekly CI run"
+
+[[history]]
+crate = "hbr-graph"
+score = 0
+note = "unmeasured — pinned by the first weekly CI run"
