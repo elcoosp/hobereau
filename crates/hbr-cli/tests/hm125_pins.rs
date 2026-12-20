@@ -65,7 +65,10 @@ fn install_demo_app(root: &std::path::Path) {
 fn copy_tree(source: &std::path::Path, destination: &std::path::Path) {
     let mut stack: Vec<std::path::PathBuf> = vec![source.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir).expect("read_dir").filter_map(Result::ok) {
+        for entry in std::fs::read_dir(&dir)
+            .expect("read_dir")
+            .filter_map(Result::ok)
+        {
             let target = destination.join(entry.path().strip_prefix(source).expect("under source"));
             if entry.path().is_dir() {
                 std::fs::create_dir_all(&target).expect("dir");
