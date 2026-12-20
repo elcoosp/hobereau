@@ -1977,6 +1977,11 @@ pub const DIST_SHIP_IDENTITY_MISMATCH: u16 = 1530;
 pub const DIST_SHIP_IDENTITY_MISMATCH_MESSAGE: &str =
     "the Linux pre-signature digest {linux} differs from the macOS reference {macos}";
 
+/// `HBR-1531` message template.
+pub const DIST_ZIP_ENTRY_UNSAFE: u16 = 1531;
+/// The message template of `HBR-1531` from the registry.
+pub const DIST_ZIP_ENTRY_UNSAFE_MESSAGE: &str = "the zip carries an unsafe entry: {detail}";
+
 /// `HBR-1601` message template.
 pub const DEVICE_DEVICE_LIST_UNREADABLE: u16 = 1601;
 /// The message template of `HBR-1601` from the registry.
