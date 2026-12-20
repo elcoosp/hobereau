@@ -1,5 +1,6 @@
 //! The `xtask` binary: `cargo xtask gates`, `cargo xtask docs-check`,
-//! `cargo xtask api-snapshot`/`api-gate` (HM-125 A1), `cargo xtask
+//! `cargo xtask api-snapshot`/`api-gate` (HM-125 A1),
+//! `cargo xtask ga-check`/`ga-gaps` (HM-126), `cargo xtask
 //! docs-site` (HM-117), `cargo xtask codegen`, `cargo xtask release`
 //! (HM-32), `cargo xtask corpus` (HM-33), `cargo xtask oracle` (HM-39),
 //! `cargo xtask argv-oracle` (HM-40) and `cargo xtask bench` (HM-65).
@@ -16,6 +17,7 @@ use xtask::corpus;
 use xtask::docs_check;
 use xtask::docs_site;
 use xtask::fuzz;
+use xtask::ga;
 use xtask::gates;
 use xtask::gen_monorepo;
 use xtask::mutants;
@@ -33,7 +35,7 @@ pub fn repo_root() -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from("."))
 }
 
-const USAGE: &str = "usage: cargo xtask <gates|docs-check|fuzz-check|security-check|api-snapshot|api-gate|docs-site \
+const USAGE: &str = "usage: cargo xtask <gates|docs-check|fuzz-check|security-check|api-snapshot|api-gate|ga-check|ga-gaps|docs-site \
 <generate|check|links|snippets>|codegen|release \
 <build|checksums|sbom|rebuild-check>|corpus \
 <run|validate|ledger|report|gaps>|oracle \
@@ -148,6 +150,17 @@ fn main() -> ExitCode {
         }
         Some("api-gate") => api::api_gate(&root, &mut api::real_runner()).map(|report| {
             println!("{}", report.summary());
+            ExitCode::SUCCESS
+        }),
+        Some("ga-check") => ga::check(&root, &mut api::real_runner()).map(|report| {
+            println!("{}", report.summary());
+            ExitCode::SUCCESS
+        }),
+        Some("ga-gaps") => ga::refresh_known_gaps(&root).map(|written| {
+            println!(
+                "ga-gaps ok: {written} known-gap entry(ies) rendered to {}",
+                ga::KNOWN_GAPS_PATH
+            );
             ExitCode::SUCCESS
         }),
         Some("docs-check") => docs_check::check(&root).map(|report| {
