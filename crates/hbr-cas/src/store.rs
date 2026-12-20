@@ -45,6 +45,16 @@ pub struct CasMeta {
     /// Wall-clock creation timestamp (unix seconds) — observational only,
     /// never keyed (A.6: no wall-clock in keyed artifacts).
     pub created_at: u64,
+    /// The payload length the sidecar's put recorded (HM-119 A2): the
+    /// reference the verify-on-read check compares the stored blob
+    /// against. `None` for sidecars written before HM-119 (fail-open —
+    /// see `CasStore::get`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload_len: Option<u64>,
+    /// The payload BLAKE3 hex digest the sidecar's put recorded (HM-119
+    /// A2). `None` for pre-HM-119 sidecars.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload_digest: Option<String>,
 }
 
 /// The aggregate result of one mark-sweep run.
@@ -82,9 +92,30 @@ pub struct CasStats {
 }
 
 /// The content-addressed store rooted at `<cache>/cas/v1` (A.6).
-#[derive(Debug, Clone)]
 pub struct CasStore {
     root: PathBuf,
+    /// The HM-119 write-fault seam (`None` in production — one branch per
+    /// put; the chaos executor installs a [`crate::sim::ChaosFaultHook`]).
+    hook: Option<std::sync::Arc<dyn crate::sim::WriteFaultHook>>,
+}
+
+impl std::fmt::Debug for CasStore {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CasStore")
+            .field("root", &self.root)
+            .field("hook", &self.hook.is_some())
+            .finish()
+    }
+}
+
+impl Clone for CasStore {
+    fn clone(&self) -> Self {
+        CasStore {
+            root: self.root.clone(),
+            hook: self.hook.clone(),
+        }
+    }
 }
 
 impl CasStore {
@@ -96,7 +127,16 @@ impl CasStore {
     pub fn open(cache_dir: &Path) -> CasResult<Self> {
         let root = cache_dir.join("cas").join("v1");
         std::fs::create_dir_all(&root).map_err(|e| io_write(&root, e))?;
-        Ok(CasStore { root })
+        Ok(CasStore { root, hook: None })
+    }
+
+    /// Installs the HM-119 write-fault seam (milestones/HM-119.md): every
+    /// subsequent blob write consults `hook` once. Production callers
+    /// never install one; the chaos executor does.
+    #[must_use]
+    pub fn with_fault_hook(mut self, hook: std::sync::Arc<dyn crate::sim::WriteFaultHook>) -> Self {
+        self.hook = Some(hook);
+        self
     }
 
     /// The store root (`<cache>/cas/v1`).
@@ -143,13 +183,24 @@ impl CasStore {
             }
         } else {
             std::fs::create_dir_all(self.bucket_dir(key)).map_err(|e| io_write(&blob, e))?;
-            write_atomic(&blob, bytes).map_err(|e| io_write(&blob, io_of_fs(e)))?;
+            // HM-119 A2: the write consults the fault seam once (truncated
+            // bytes or a failed write), then lands through the same
+            // atomic temp+rename as every production put. The meta
+            // sidecar below records the digest of the *caller's* bytes,
+            // so a torn write is detectable on the next consult.
+            let write_bytes = match &self.hook {
+                Some(hook) => hook.write(&blob, bytes).map_err(|e| io_write(&blob, e))?,
+                None => bytes.to_vec(),
+            };
+            write_atomic(&blob, &write_bytes).map_err(|e| io_write(&blob, io_of_fs(e)))?;
         }
 
         let meta = CasMeta {
             domain: key.domain().to_string(),
             cost_ms,
             created_at: unix_secs(),
+            payload_len: Some(u64::try_from(bytes.len()).unwrap_or(u64::MAX)),
+            payload_digest: Some(Digest::of_bytes(bytes).to_hex()),
         };
         let meta_path = self.meta_path(key);
         let meta_bytes = serde_json::to_vec_pretty(&meta)
@@ -167,7 +218,20 @@ impl CasStore {
     /// blob (permissions, corruption).
     pub fn get(&self, key: &ActionKey) -> CasResult<Get> {
         match read_blob_opt(&self.blob_path(key))? {
-            Some(bytes) => Ok(Get::Hit(bytes)),
+            Some(bytes) => {
+                // HM-119 A2 verify-on-read: when the sidecar recorded a
+                // payload reference, the stored bytes must match it or
+                // the entry is quarantined and served as a miss — corrupt
+                // bytes are never handed out. A sidecar without a
+                // reference (written before HM-119, or lost to a crash
+                // between blob and meta write) fails open: there is no
+                // reference to betray the bytes.
+                if self.key_entry_is_corrupt(key, &bytes) {
+                    self.quarantine_key(key)?;
+                    return Ok(Get::Miss);
+                }
+                Ok(Get::Hit(bytes))
+            }
             None => Ok(Get::Miss),
         }
     }
@@ -211,6 +275,19 @@ impl CasStore {
                 io::Error::other("no blob stored under this key"),
             ));
         }
+        // HM-119 A2 verify-on-read: the copy refuses bytes the sidecar's
+        // recorded digest disagrees with (quarantining them first), so a
+        // torn entry is an `HBR-0109` error, never a materialized
+        // corrupt output.
+        let bytes = read_blob_opt(&blob)?.ok_or_else(|| {
+            io_read(&blob, io::Error::other("no blob stored under this key"))
+        })?;
+        if self.key_entry_is_corrupt(key, &bytes) {
+            self.quarantine_key(key)?;
+            return Err(CasError::VerifyMismatch {
+                digest: key.digest_hex().to_owned(),
+            });
+        }
         file_copy
             .copy_file(&blob, dst)
             .map_err(|source| CasError::CloneOut {
@@ -218,6 +295,81 @@ impl CasStore {
                 dst: dst.to_path_buf(),
                 source,
             })
+    }
+
+    /// Moves the blob of an action-key entry out of the addressed layout
+    /// into the quarantine directory (HM-119 A2; same volume, so the
+    /// rename is atomic). The next [`CasStore::get`] is a Miss. Missing
+    /// entries are left alone (idempotent).
+    ///
+    /// # Errors
+    ///
+    /// [`CasError::Write`] (`HBR-0103`) when the quarantine directory or
+    /// the move itself fails.
+    pub fn quarantine_key(&self, key: &ActionKey) -> CasResult<()> {
+        let blob = self.blob_path(key);
+        if !blob.is_file() {
+            return Ok(());
+        }
+        let dir = self.root.join("quarantine");
+        std::fs::create_dir_all(&dir).map_err(|e| io_write(&dir, e))?;
+        let dst = dir.join(key.digest_hex());
+        std::fs::rename(&blob, &dst).map_err(|e| io_write(&blob, e))?;
+        Ok(())
+    }
+
+    /// The HM-119 A2 store-wide check the chaos executor runs after every
+    /// injected-fault build: verifies every named action-key entry's
+    /// stored bytes against its sidecar-recorded payload digest,
+    /// quarantining and naming every mismatch. Entries without a recorded
+    /// reference (pre-HM-119 sidecars) verify vacuously (fail-open, the
+    /// [`CasStore::get`] contract).
+    ///
+    /// # Errors
+    ///
+    /// [`CasError::Read`] (`HBR-0104`) when a walk or read fails other
+    /// than a missing entry.
+    pub fn verify_keys<'a>(
+        &self,
+        keys: impl IntoIterator<Item = &'a ActionKey>,
+    ) -> CasResult<VerifyReport> {
+        let mut report = VerifyReport::default();
+        for key in keys {
+            let Some(bytes) = read_blob_opt(&self.blob_path(key))? else {
+                continue; // nothing stored under the key: nothing to verify
+            };
+            if self.key_entry_is_corrupt(key, &bytes) {
+                self.quarantine_key(key)?;
+                report.quarantined.push(key.digest_hex().to_owned());
+            } else {
+                report.verified += 1;
+            }
+        }
+        report.quarantined.sort();
+        Ok(report)
+    }
+
+    /// The verify-on-read probe behind [`CasStore::get`],
+    /// [`CasStore::clone_out`] and [`CasStore::verify_keys`]: `true` when
+    /// the sidecar recorded a payload reference and the stored bytes
+    /// disagree with it. A missing or unreadable sidecar, or one without
+    /// a reference, is fail-open (`false`).
+    fn key_entry_is_corrupt(&self, key: &ActionKey, bytes: &[u8]) -> bool {
+        let Ok(text) = std::fs::read_to_string(self.meta_path(key)) else {
+            return false;
+        };
+        let Ok(meta) = serde_json::from_str::<CasMeta>(&text) else {
+            return false;
+        };
+        let Some(expected) = &meta.payload_digest else {
+            return false;
+        };
+        if let Some(len) = meta.payload_len
+            && len != u64::try_from(bytes.len()).unwrap_or(u64::MAX)
+        {
+            return true;
+        }
+        Digest::of_bytes(bytes).to_hex() != *expected
     }
 
     /// Mark-sweep garbage collection over action-key blobs: keeps every
