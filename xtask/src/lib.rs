@@ -53,6 +53,7 @@
 //!   target), the supply-chain coverage check (`supply-chain/vet.toml`)
 //!   and the release-artifact supply check.
 
+pub mod api;
 pub mod argv_oracle;
 pub mod bench;
 pub mod corpus;
