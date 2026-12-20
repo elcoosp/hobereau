@@ -86,6 +86,9 @@ hbr-toolchain = { path = "../hbr-toolchain" }
 # approved read-only `object` crate (A.5 approved list; the raw header
 # and load-command walk is byte-level in src/diff.rs).
 object = { workspace = true }
+# The HM-122 A4 fingerprint store serializes per-target plan fingerprints
+# (serde_json needs the derive; workspace-approved).
+serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
