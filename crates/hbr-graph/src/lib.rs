@@ -30,6 +30,7 @@ mod cancel;
 mod depfile;
 mod error;
 mod graph;
+mod intern;
 mod jobserver;
 mod manifest;
 mod plan;
@@ -48,6 +49,7 @@ pub use cancel::{CancelOutcome, CancelToken};
 pub use depfile::{Depfile, DepfileParser, DiscoveryConfig, fingerprint_digest};
 pub use error::{GraphError, GraphResult};
 pub use graph::ActionGraph;
+pub use intern::IdTable;
 pub use jobserver::{Jobserver, JobserverClient};
 pub use manifest::{
     DEFAULT_MANIFEST_BOUND, DISCOVERED_MANIFEST_SCHEMA_VERSION, DiscoveredManifest, ManifestInput,
