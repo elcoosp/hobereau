@@ -866,6 +866,7 @@ impl McpSession {
             backend: hbr_link::BackendConfig::Auto,
             verify_cas: false,
             swift_incremental: hbr_compile::SwiftIncremental::Off,
+            chaos: None,
             progress: None,
         }
     }
