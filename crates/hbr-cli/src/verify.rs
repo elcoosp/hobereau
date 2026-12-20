@@ -159,6 +159,7 @@ pub fn verify(pipeline: &Pipeline) -> CliResult<Value> {
         verify_cas: false,
         swift_incremental: pipeline.swift_incremental,
         progress: pipeline.progress.clone(),
+        chaos: None,
     };
     let mirror = pipeline::build(&mirror_pipeline)?;
 
