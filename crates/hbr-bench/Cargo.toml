@@ -14,14 +14,19 @@ workspace = true
 [dependencies]
 hbr-cas = { path = "../hbr-cas" }
 hbr-diag = { path = "../hbr-diag" }
+hbr-exec = { path = "../hbr-exec" }
 hbr-fs = { path = "../hbr-fs" }
 hbr-pbxproj = { path = "../hbr-pbxproj" }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+# HM-121: the SLO budget file is TOML like the diagnostic registry and
+# the hobereau.toml manifest (the approved workspace parser, C.3).
+toml = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"
+hbr-fixtures = { path = "../hbr-fixtures" }
 
 [[bin]]
 name = "hot-path"
@@ -29,3 +34,6 @@ path = "src/bin/hot_path.rs"
 
 [[example]]
 name = "perf_ledger"
+
+[[example]]
+name = "perf_hw_gates"
