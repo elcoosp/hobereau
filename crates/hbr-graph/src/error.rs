@@ -33,6 +33,14 @@ pub(crate) mod codes {
     /// `HBR-0212`: a persisted action-record state read or write failed
     /// (HM-15).
     pub const STATE_IO: u16 = 212;
+    /// `HBR-0214`: a chaos fault was injected (HM-119).
+    pub const SIM_FAULT: u16 = 214;
+    /// `HBR-0215`: a chaos invariant was violated (HM-119).
+    pub const SIM_INVARIANT: u16 = 215;
+    /// `HBR-0216`: a chaos seed does not replay (HM-119).
+    pub const SIM_REPLAY: u16 = 216;
+    /// `HBR-0217`: a chaos schedule names an unknown action (HM-119).
+    pub const SIM_SCHEDULE: u16 = 217;
     /// `HBR-0213`: an action's declared weight exceeds the resource pool's
     /// total capacity (HM-41: the scheduler refuses a build it could not
     /// finish instead of deadlocking the pool).
@@ -170,6 +178,13 @@ pub enum GraphError {
         /// The action id and the weight versus the pool budgets.
         detail: String,
     },
+    /// The HM-119 simulation machinery refused or detected something:
+    /// an invalid fault schedule, an invariant violation, a seed that
+    /// does not replay. The variant carries the sim error verbatim; the
+    /// diagnostic mapping passes it through (the sim codes carry their
+    /// own remediation text).
+    #[error("{0}")]
+    Sim(#[from] crate::sim::SimError),
 }
 
 impl GraphError {
@@ -249,6 +264,11 @@ impl GraphError {
                 format!("action weight exceeds the resource pool: {detail}"),
                 vec![("detail", detail.clone())],
             ),
+            // The sim codes map themselves (their remediation text is
+            // the registry's); pass the diagnostic through untouched.
+            GraphError::Sim(error) => {
+                return error.diagnostic();
+            }
         };
         let mut diagnostic = Diagnostic::new(Code::new(code), message, remediation)
             .with_context("origin", "hbr-graph");
