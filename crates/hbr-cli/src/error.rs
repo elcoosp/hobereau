@@ -12,6 +12,10 @@ use hbr_diag::{Code, Diagnostic};
 pub(crate) mod codes {
     /// `HBR-0901`: the `hobereau.toml` manifest is missing or invalid.
     pub const MANIFEST_INVALID: u16 = 901;
+    /// `HBR-0932`: the support bundle was refused (HM-124 A1).
+    pub const BUNDLE_REFUSED: u16 = 932;
+    /// `HBR-0933`: the internal error a crash report rides (HM-124 A2).
+    pub const CRASH_REPORT_INTERNAL: u16 = 933;
     /// `HBR-0902`: the build orchestration failed (package lowering,
     /// source materialization, request assembly).
     pub const ORCHESTRATION: u16 = 902;
@@ -329,10 +333,36 @@ pub enum CliError {
         /// What the fix could not do.
         detail: String,
     },
+    /// The support bundle was refused by its own redaction scan
+    /// (`HBR-0932`, HM-124 A1): a bundle byte carries a registered
+    /// secret, the absolute home path or the username.
+    #[error("the support bundle was refused: {detail}")]
+    BundleRefused {
+        /// What the scan hit, with the entry named.
+        detail: String,
+    },
     /// A workspace crate reported a [`Diagnostic`] (its own registered
     /// code rides through): the command failed, exit code 1.
     #[error("{}", .0.message())]
     Failure(Diagnostic),
+}
+
+/// The internal-error message the crash handler prints (HM-124 A2): the
+/// `HBR-0933` diagnostic text — the panic and the report file's path —
+/// rendered the way every other CLI diagnostic renders.
+#[must_use]
+pub fn internal_error_message(panic: &str, report_path: &std::path::Path) -> String {
+    let diagnostic = plain(
+        codes::CRASH_REPORT_INTERNAL,
+        format!(
+            "internal error: {panic} (the crash report is at {})",
+            report_path.display()
+        ),
+        "inspect the crash report file and attach the reviewed support bundle when \
+         reporting; nothing was sent anywhere",
+        report_path.display().to_string(),
+    );
+    hbr_diag::render_human(&diagnostic)
 }
 
 impl CliError {
@@ -413,6 +443,14 @@ impl CliError {
                 detail.clone(),
             ),
             // Foreign diagnostics keep their own registered code.
+            CliError::BundleRefused { detail } => plain(
+                codes::BUNDLE_REFUSED,
+                format!("the support bundle was refused: {detail}"),
+                "the bundle's contents carried redacted material (a registered secret, \
+                 the absolute home path or the username); remove the source of the leak \
+                 and re-plan the bundle",
+                detail.clone(),
+            ),
             CliError::Failure(diagnostic) => diagnostic.clone(),
             CliError::InitRefusesOverwrite { root } => plain(
                 codes::INIT_REFUSES_OVERWRITE,
@@ -627,7 +665,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(CliError, &str); 18] = [
+        let cases: [(CliError, &str); 19] = [
             (
                 CliError::ManifestInvalid {
                     detail: "no [project]".to_owned(),
@@ -744,6 +782,12 @@ mod tests {
                     build: "nope".to_owned(),
                 },
                 "HBR-0922",
+            ),
+            (
+                CliError::BundleRefused {
+                    detail: "versions.json: carries a registered secret".to_owned(),
+                },
+                "HBR-0932",
             ),
         ];
         for (error, code) in cases {
