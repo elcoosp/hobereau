@@ -1,0 +1,27 @@
+# The HM-119 A4 nightly lane: execute at least ten thousand schedules
+# through the deterministic simulation executor and log their seeds.
+# Every seed line lands in seeds.ndjson (uploaded as an artifact); any
+# invariant violation fails the run (the example exits non-zero).
+name: chaos-nightly
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch: {}
+
+jobs:
+  schedules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Execute the seeded schedules
+        run: |
+          cargo run --release -p hbr-graph --example sim_testing -- schedules 10000 | tee seeds.ndjson
+        env:
+          CARGO_INCREMENTAL: "0"
+      - name: Upload the seeds log
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaos-seeds
+          path: seeds.ndjson
