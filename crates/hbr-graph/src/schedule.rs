@@ -29,6 +29,7 @@ use crate::cache::{CacheLookup, CacheProvider, ResolvedKey};
 use crate::cancel::CancelToken;
 use crate::error::{GraphError, GraphResult};
 use crate::graph::ActionGraph;
+use crate::intern::IdTable;
 use crate::jobserver::Jobserver;
 use crate::resources::{ResourceAccounting, ResourcePool};
 use crate::state::{ActionRecord, Reason, StateStore};
@@ -88,13 +89,17 @@ struct ExecEnv {
 struct SpawnEnv<'a> {
     driver: &'a Arc<dyn ToolDriver>,
     scratch_dir: &'a Path,
-    settled: &'a BTreeMap<ActionId, Produced>,
-    previous_records: &'a BTreeMap<ActionId, ActionRecord>,
+    settled: &'a [Option<Produced>],
+    table: &'a IdTable,
+    previous_records: &'a [Option<ActionRecord>],
 }
 
 /// One completion message from a scheduled task back to the run loop.
 struct Completion {
     id: ActionId,
+    /// The interned slot of the completing action (HM-122 A3): the loop
+    /// unlocks dependents and settles productions through it.
+    slot: u32,
     /// The weight the action claimed while running (the run loop releases
     /// it from the resource pool, HM-41).
     weight: ActionWeight,
@@ -273,9 +278,13 @@ impl FinalReport {
 struct LoopState {
     plan: Plan,
     ready: BTreeSet<ReadyEntry>,
-    settled: BTreeMap<ActionId, Produced>,
-    completed: BTreeSet<ActionId>,
-    dynamic: BTreeMap<ActionId, Arc<dyn Action>>,
+    /// The settled productions, indexed by the interned slot (HM-122 A3:
+    /// the hot loop never keys a string map). Newcomers append.
+    settled: Vec<Option<Produced>>,
+    /// The slots that settled successfully (the unlock gate).
+    completed: Vec<bool>,
+    /// The dynamically expanded actions by slot (HM-41).
+    dynamic: Vec<Option<Arc<dyn Action>>>,
     resources: Option<ResourceAccounting>,
     expanded_total: usize,
     ignored: usize,
@@ -284,10 +293,11 @@ struct LoopState {
 }
 
 /// The admission policy one engine pass runs under: the full graph, or
-/// the scan closure only (the resolve pass; the closure set rides along).
+/// the scan closure only (the resolve pass; the closure mask rides
+/// along, indexed by the interned slot).
 struct Admission<'a> {
     mode: RunMode,
-    closure: &'a BTreeSet<ActionId>,
+    closure: &'a [bool],
 }
 
 /// The spawn-time references the admission pass reads every iteration:
@@ -296,17 +306,17 @@ struct Admission<'a> {
 struct EngineRefs<'a> {
     driver: &'a Arc<dyn ToolDriver>,
     scratch_dir: &'a Path,
-    previous_records: &'a BTreeMap<ActionId, ActionRecord>,
+    previous_records: &'a [Option<ActionRecord>],
     completions: &'a mpsc::UnboundedSender<Completion>,
 }
 
 /// Everything [`Scheduler::prepare`] derives before the loop starts.
 struct RunSetup {
-    closure: BTreeSet<ActionId>,
+    closure: Vec<bool>,
     expansion_points: Vec<ActionId>,
     driver: Arc<dyn ToolDriver>,
     scratch_dir: PathBuf,
-    previous_records: BTreeMap<ActionId, ActionRecord>,
+    previous_records: Vec<Option<ActionRecord>>,
     state_notes: Vec<Diagnostic>,
     completions_tx: mpsc::UnboundedSender<Completion>,
     completions_rx: mpsc::UnboundedReceiver<Completion>,
@@ -328,38 +338,46 @@ pub enum FailurePolicy {
 }
 
 /// The tie-break policy of the ready queue (HM-41): without a seed, the
-/// HM-13 deterministic order (smallest action id first); with a seed, a
-/// seeded pseudo-random key per action — the same seed reproduces the same
-/// admission order, different seeds explore different (valid) orders of
-/// equal-priority work. Mixed comparisons never occur (one run has one
-/// policy); the derived order still totals.
+/// HM-13 deterministic order (smallest action id first) — carried by the
+/// interned slot's packed tie key (HM-122 A3: static slots are
+/// lexicographic ranks, so the slot order is the string order; dynamic
+/// newcomers pack their sort rank with a global arrival serial in the
+/// low word, and every static id ties above a same-rank newcomer). With
+/// a seed, a seeded pseudo-random key per action — the same seed
+/// reproduces the same admission order, different seeds explore
+/// different (valid) orders of equal-priority work. Mixed comparisons
+/// never occur (one run has one policy); the derived order still totals.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Tie {
-    /// Unseeded: smallest action id first.
-    Id(ActionId),
+    /// Unseeded: smallest action id first (the packed slot key).
+    Id(u64),
     /// Seeded: the action's pseudo-random key, ascending.
     Seeded(u64),
 }
 
 /// A ready-queue entry: highest critical path first, ties broken by the
 /// queue's [`Tie`] policy, so `--jobs 1` and the dry schedule are
-/// deterministic (HM-13 scope; HM-41 adds the seeded ties). The id rides
-/// along for the run loop; the ordering never consults it (the unseeded
-/// tie *is* the id).
+/// deterministic (HM-13 scope; HM-41 adds the seeded ties). The interned
+/// slot rides along for the run loop (HM-122 A3: the hot queue never
+/// clones the id text); the ordering never consults it (the unseeded tie
+/// *is* the packed id order).
 #[derive(Debug)]
 struct ReadyEntry {
     critical_path: u64,
-    id: ActionId,
+    slot: u32,
     tie: Tie,
 }
 
 impl ReadyEntry {
     /// Builds an entry under the scheduler's tie policy.
-    fn new(critical_path: u64, id: &ActionId, seed: Option<u64>) -> Self {
+    fn new(critical_path: u64, slot: u32, tie_key: u64, seed: Option<u64>, text: &str) -> Self {
         ReadyEntry {
             critical_path,
-            id: id.clone(),
-            tie: tie_for(seed, id),
+            slot,
+            tie: match seed {
+                None => Tie::Id(tie_key),
+                Some(seed) => Tie::Seeded(splitmix64(seed ^ fnv1a(text))),
+            },
         }
     }
 }
@@ -387,15 +405,6 @@ impl PartialOrd for ReadyEntry {
     }
 }
 
-/// The tie key of `id` under the scheduler's policy: the id itself when
-/// unseeded, otherwise `splitmix64(seed ^ fnv1a(id))`.
-fn tie_for(seed: Option<u64>, id: &ActionId) -> Tie {
-    match seed {
-        None => Tie::Id(id.clone()),
-        Some(seed) => Tie::Seeded(splitmix64(seed ^ fnv1a(id.as_str()))),
-    }
-}
-
 /// FNV-1a over the id's bytes.
 fn fnv1a(text: &str) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -419,77 +428,103 @@ fn splitmix64(x: u64) -> u64 {
 /// The planning data the scheduler derives once per run: indegrees,
 /// reverse edges and the critical-path priority (A.6: "critical-path
 /// priority from recorded costs" — the longest downstream chain of
-/// recorded costs through each action, falling back to `cost_hint`).
-/// HM-41: the plan is incremental — [`Plan::absorb`] admits an expansion
-/// batch into the live planning data.
+/// recorded costs through each action, falling back to `cost_hint`),
+/// all in the interned arena (HM-122 A3: `Vec`s indexed by the dense
+/// `u32` slot, never a string-keyed map). HM-41: the plan is incremental
+/// — [`Plan::absorb`] admits an expansion batch into the live planning
+/// data.
 struct Plan {
-    critical_path: BTreeMap<ActionId, u64>,
-    dependents: BTreeMap<ActionId, Vec<ActionId>>,
-    indegree: BTreeMap<ActionId, usize>,
+    critical_path: Vec<u64>,
+    dependents: Vec<Vec<u32>>,
+    indegree: Vec<usize>,
     seed: Option<u64>,
 }
 
 impl Plan {
     /// The initial ready queue: every zero-indegree action, highest
     /// critical path first.
-    fn roots(&self) -> BTreeSet<ReadyEntry> {
+    fn roots(&self, table: &IdTable) -> BTreeSet<ReadyEntry> {
         self.indegree
             .iter()
+            .enumerate()
             .filter(|(_, degree)| **degree == 0)
-            .map(|(id, _)| ReadyEntry::new(self.critical_path[id], id, self.seed))
+            .map(|(slot, _)| {
+                let slot = u32::try_from(slot).expect("slot counts fit u32");
+                ReadyEntry::new(
+                    self.critical_path[slot as usize],
+                    slot,
+                    table.tie_key_for(slot),
+                    self.seed,
+                    table.text(slot),
+                )
+            })
             .collect()
     }
 
     /// Absorbs one validated expansion batch into the planning data
     /// (HM-41 A1): every batch action's indegree counts only its
-    /// not-yet-settled deps (`completed` holds the ids that settled
+    /// not-yet-settled deps (`completed` holds the slots that settled
     /// successfully), its critical path extends the batch-internal
     /// dependents, and the newcomers (indegree zero) return ready to run.
+    /// The batch interns in lexicographic order (HM-122 A3: the arrival
+    /// serial then follows string order within the batch), and the arena
+    /// grows by one slot per newcomer.
     fn absorb(
         &mut self,
         batch: &[Arc<dyn Action>],
-        completed: &BTreeSet<ActionId>,
+        completed: &[bool],
+        table: &mut IdTable,
     ) -> Vec<ReadyEntry> {
+        // Intern the batch in lexicographic order; the slots append after
+        // the static range.
+        let mut sorted: Vec<&Arc<dyn Action>> = batch.iter().collect();
+        sorted.sort_by(|left, right| left.id().as_str().cmp(right.id().as_str()));
+        let mut slots: BTreeMap<ActionId, u32> = BTreeMap::new();
+        for action in &sorted {
+            let newcomer = table.admit_newcomer(&action.id());
+            slots.insert(action.id(), newcomer.slot);
+        }
+        // Grow the arena by one slot per newcomer.
+        for _ in 0..sorted.len() {
+            self.critical_path.push(0);
+            self.dependents.push(Vec::new());
+            self.indegree.push(0);
+        }
         // Batch-internal edges for the critical-path pass; the union
         // validation already proved the batch acyclic.
-        let mut batch_dependents: BTreeMap<ActionId, Vec<ActionId>> = BTreeMap::new();
+        let mut batch_dependents: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
         for action in batch {
+            let id = slots[&action.id()];
             for dep in action.deps() {
-                if batch.iter().any(|other| other.id() == *dep) {
-                    batch_dependents
-                        .entry(dep.clone())
-                        .or_default()
-                        .push(action.id());
+                if let Some(dep_slot) = slots.get(dep) {
+                    batch_dependents.entry(*dep_slot).or_default().push(id);
                 }
             }
         }
         // Bottom-up within the batch: process in reverse topological order
         // (dependents before dependencies). The batch is a DAG, so a
         // Kahn pass names the order.
-        let mut pending: BTreeMap<ActionId, usize> = batch
+        let mut pending: BTreeMap<u32, usize> = batch
             .iter()
             .map(|action| {
                 let count = action
                     .deps()
                     .iter()
-                    .filter(|dep| batch.iter().any(|other| other.id() == **dep))
+                    .filter(|dep| slots.contains_key(*dep))
                     .count();
-                (action.id(), count)
+                (slots[&action.id()], count)
             })
             .collect();
-        let mut order: Vec<ActionId> = Vec::with_capacity(batch.len());
-        while let Some(id) = pending
-            .iter()
-            .filter(|(_, count)| **count == 0)
-            .map(|(id, _)| id.clone())
-            .next()
-        {
-            pending.remove(&id);
-            order.push(id.clone());
+        let mut order: Vec<u32> = Vec::with_capacity(batch.len());
+        while let Some((&slot, _)) = pending.iter().find(|(_, count)| **count == 0) {
+            pending.remove(&slot);
+            order.push(slot);
             for (other, count) in &mut pending {
-                if batch
-                    .iter()
-                    .any(|action| action.id() == *other && action.deps().contains(&id))
+                if batch_dependents
+                    .get(&slot)
+                    .into_iter()
+                    .flatten()
+                    .any(|dependent| dependent == other)
                 {
                     *count -= 1;
                 }
@@ -497,50 +532,65 @@ impl Plan {
         }
 
         for action in batch {
-            let id = action.id();
+            let id = slots[&action.id()];
             let unsettled = action
                 .deps()
                 .iter()
-                .filter(|dep| !completed.contains(*dep))
+                .filter(|dep| {
+                    let slot = table
+                        .intern(dep)
+                        .expect("the validated batch's dependencies are all interned");
+                    // Newcomer slots are never settled yet (the completed
+                    // arena only covers the static range when the batch
+                    // absorbs).
+                    !completed.get(slot as usize).copied().unwrap_or(false)
+                })
                 .count();
-            self.indegree.insert(id.clone(), unsettled);
+            self.indegree[id as usize] = unsettled;
             for dep in action.deps() {
                 // Only live edges: a dependency that already settled never
                 // completes again, so no unlock will ever fire for it —
                 // and its indegree contribution was excluded above.
-                if !completed.contains(dep) {
-                    self.dependents
-                        .entry(dep.clone())
-                        .or_default()
-                        .push(id.clone());
+                let dep_slot = table
+                    .intern(dep)
+                    .expect("the validated batch's dependencies are all interned");
+                if !completed.get(dep_slot as usize).copied().unwrap_or(false) {
+                    self.dependents[dep_slot as usize].push(id);
                 }
             }
         }
         // Critical path bottom-up in the computed order (dependents seen
         // before their dependencies carry their chains already).
-        let mut critical: BTreeMap<ActionId, u64> = BTreeMap::new();
-        for id in order.iter().rev() {
+        let mut critical: BTreeMap<u32, u64> = BTreeMap::new();
+        for slot in order.iter().rev() {
             let action = batch
                 .iter()
-                .find(|action| action.id() == *id)
-                .expect("the order only holds batch ids");
+                .find(|action| slots[&action.id()] == *slot)
+                .expect("the order only holds batch slots");
             let best_dependent = batch_dependents
-                .get(id)
+                .get(slot)
                 .into_iter()
                 .flatten()
                 .map(|dependent| critical.get(dependent).copied().unwrap_or(0))
                 .max()
                 .unwrap_or(0);
             let cost = action.cost_hint();
-            critical.insert(id.clone(), cost.saturating_add(best_dependent));
-            self.critical_path.insert(id.clone(), critical[id]);
+            critical.insert(*slot, cost.saturating_add(best_dependent));
+            self.critical_path[*slot as usize] = critical[slot];
         }
 
         batch
             .iter()
-            .filter(|action| self.indegree[&action.id()] == 0)
+            .filter(|action| self.indegree[slots[&action.id()] as usize] == 0)
             .map(|action| {
-                ReadyEntry::new(self.critical_path[&action.id()], &action.id(), self.seed)
+                let slot = slots[&action.id()];
+                ReadyEntry::new(
+                    self.critical_path[slot as usize],
+                    slot,
+                    table.tie_key_for(slot),
+                    self.seed,
+                    table.text(slot),
+                )
             })
             .collect()
     }
@@ -580,6 +630,12 @@ pub struct Scheduler {
     /// admit in the seeded pseudo-random order; the same seed reproduces
     /// the same run.
     seed: Option<u64>,
+    /// The interned id table (HM-122 A3): built once at construction, in
+    /// lexicographic slot order; the hot passes borrow it.
+    table: IdTable,
+    /// The static actions in slot order (the sorted view the arena
+    /// indexes into).
+    static_actions: Vec<Arc<dyn Action>>,
 }
 
 impl Scheduler {
@@ -598,6 +654,9 @@ impl Scheduler {
         build_id: BuildId,
         scratch_root: &Path,
     ) -> Self {
+        let table = IdTable::of_actions(graph.actions());
+        let mut static_actions: Vec<Arc<dyn Action>> = graph.actions().to_vec();
+        static_actions.sort_by(|left, right| left.id().as_str().cmp(right.id().as_str()));
         Scheduler {
             graph,
             cache,
@@ -614,6 +673,8 @@ impl Scheduler {
             pool: None,
             cost_history: BTreeMap::new(),
             seed: None,
+            table,
+            static_actions,
         }
     }
 
@@ -724,13 +785,16 @@ impl Scheduler {
     /// when the graph is invalid.
     pub fn dry_schedule(&self) -> GraphResult<Vec<ActionId>> {
         self.graph.validate()?;
+        // HM-122 A3: the table interned once at construction — the pass
+        // plans over the borrowed slots and never rebuilds it.
+        let table = &self.table;
         let history = self.merged_history();
-        let mut plan = self.plan(&history);
-        let mut ready: BTreeSet<ReadyEntry> = plan.roots();
+        let mut plan = self.plan(&history, table, &self.static_actions);
+        let mut ready: BTreeSet<ReadyEntry> = plan.roots(table);
         let mut order = Vec::with_capacity(self.graph.len());
         while let Some(entry) = ready.pop_first() {
-            unlock_dependents(&mut plan, &entry.id, &mut ready);
-            order.push(entry.id);
+            unlock_dependents(&mut plan, entry.slot, &mut ready, table);
+            order.push(table.action_id(entry.slot));
         }
         Ok(order)
     }
@@ -803,7 +867,10 @@ impl Scheduler {
     /// The phases live in [`Scheduler::prepare`], [`Scheduler::admit`],
     /// [`Scheduler::process_completion`] and [`Scheduler::finalize`].
     async fn run_inner(self, mode: RunMode) -> GraphResult<FinalReport> {
-        let setup = self.prepare(mode)?;
+        let mut owned = self;
+        let mut id_table = std::mem::take(&mut owned.table);
+        let static_actions = std::mem::take(&mut owned.static_actions);
+        let setup = owned.prepare(mode, &id_table, &static_actions)?;
         let RunSetup {
             closure,
             expansion_points,
@@ -817,7 +884,7 @@ impl Scheduler {
             total,
         } = setup;
         let mut report = MatchReport {
-            build_id: self.build_id.as_str().to_owned(),
+            build_id: owned.build_id.as_str().to_owned(),
             ran: 0,
             cached: 0,
             skipped: 0,
@@ -837,11 +904,11 @@ impl Scheduler {
             completions: &completions_tx,
         };
         loop {
-            if !state.stopping && self.cancel.is_cancelled() {
+            if !state.stopping && owned.cancel.is_cancelled() {
                 state.stopping = true;
-                self.release_blocked_clients(&mut report);
+                owned.release_blocked_clients(&mut report);
             }
-            self.admit(&mut state, &refs, &admission);
+            owned.admit(&mut state, &refs, &admission, &id_table, &static_actions);
             if state.running == 0 {
                 break;
             }
@@ -849,7 +916,14 @@ impl Scheduler {
                 .recv()
                 .await
                 .expect("every live task holds its completion sender");
-            self.process_completion(completion, &mut state, &mut report, &admission);
+            owned.process_completion(
+                completion,
+                &mut state,
+                &mut id_table,
+                &static_actions,
+                &mut report,
+                &admission,
+            );
         }
 
         // Never-started actions: their dependencies failed (or were
@@ -859,9 +933,19 @@ impl Scheduler {
         let accounted = report.ran + report.cached + report.failed + report.cancelled;
         report.skipped = match mode {
             RunMode::All => (total + state.expanded_total).saturating_sub(accounted),
-            RunMode::ResolveDynamic => closure.len().saturating_sub(accounted),
+            RunMode::ResolveDynamic => closure
+                .iter()
+                .filter(|allowed| **allowed)
+                .count()
+                .saturating_sub(accounted),
         };
-        self.finalize(&state, &previous_records, state_notes, &mut report);
+        owned.finalize(
+            &state,
+            &previous_records,
+            &id_table,
+            state_notes,
+            &mut report,
+        );
         Ok(FinalReport {
             report,
             mode,
@@ -873,10 +957,17 @@ impl Scheduler {
     /// Validates the graph, refuses over-capacity pools, creates the
     /// scratch directory, loads the record state, materializes the driver
     /// and derives the planning data — everything before the loop.
-    fn prepare(&self, mode: RunMode) -> GraphResult<RunSetup> {
+    fn prepare(
+        &self,
+        mode: RunMode,
+        id_table: &IdTable,
+        static_actions: &[Arc<dyn Action>],
+    ) -> GraphResult<RunSetup> {
         self.graph.validate()?;
+        // HM-122 A3: the table interned once at construction (it rides
+        // `self`); the planning borrows the slots.
         let history = self.merged_history();
-        let plan = self.plan(&history);
+        let plan = self.plan(&history, id_table, static_actions);
         // HM-41 (fail-closed): an action whose declared weight exceeds the
         // pool's total capacity could never start — refuse the build
         // before anything runs instead of deadlocking the pool.
@@ -908,24 +999,35 @@ impl Scheduler {
         // HM-15: load the per-repo records before scheduling. Corrupt or
         // schema-mismatched state is discarded with a diagnostic (A4) and
         // the build proceeds — the records are rebuilt from what the cache
-        // and the actions actually produce, never trusted.
-        let (previous_records, state_notes) = self.load_state();
+        // and the actions actually produce, never trusted. The arena view
+        // (indexed by the interned slot) is what the spawn path reads.
+        let (records_by_id, state_notes) = self.load_state();
+        let previous_records: Vec<Option<ActionRecord>> = (0..id_table.static_len())
+            .map(|slot| {
+                id_table
+                    .static_ids()
+                    .get(slot)
+                    .and_then(|id| records_by_id.get(id))
+                    .cloned()
+            })
+            .collect();
         let driver = self.materialize_driver();
         let (completions_tx, completions_rx) = mpsc::unbounded_channel::<Completion>();
 
         // HM-41 scope (--resolve-dynamic): the resolve set is the
         // expansion points plus their transitive dependencies. Everything
-        // else is ignored, never admitted.
-        let closure: BTreeSet<ActionId> = match mode {
-            RunMode::All => BTreeSet::new(),
-            RunMode::ResolveDynamic => self.scan_closure(),
+        // else is ignored, never admitted. The mask indexes the interned
+        // slots.
+        let closure: Vec<bool> = match mode {
+            RunMode::All => vec![false; id_table.static_len()],
+            RunMode::ResolveDynamic => self.scan_closure_mask(id_table),
         };
         let ready: BTreeSet<ReadyEntry> = plan
-            .roots()
+            .roots(id_table)
             .into_iter()
             .filter(|entry| match mode {
                 RunMode::All => true,
-                RunMode::ResolveDynamic => closure.contains(&entry.id),
+                RunMode::ResolveDynamic => closure[entry.slot as usize],
             })
             .collect();
         Ok(RunSetup {
@@ -941,9 +1043,9 @@ impl Scheduler {
             loop_state: LoopState {
                 plan,
                 ready,
-                settled: BTreeMap::new(),
-                completed: BTreeSet::new(),
-                dynamic: BTreeMap::new(),
+                settled: Vec::new(),
+                completed: Vec::new(),
+                dynamic: Vec::new(),
                 resources: self.pool.map(ResourceAccounting::new),
                 expanded_total: 0,
                 ignored: 0,
@@ -959,11 +1061,19 @@ impl Scheduler {
     /// pass (resources free up as completions release theirs), and
     /// resolve-mode actions outside the closure are ignored, never
     /// started.
-    fn admit(&self, state: &mut LoopState, refs: &EngineRefs<'_>, admission: &Admission<'_>) {
+    fn admit(
+        &self,
+        state: &mut LoopState,
+        refs: &EngineRefs<'_>,
+        admission: &Admission<'_>,
+        table: &IdTable,
+        static_actions: &[Arc<dyn Action>],
+    ) {
         let spawn_env = SpawnEnv {
             driver: refs.driver,
             scratch_dir: refs.scratch_dir,
             settled: &state.settled,
+            table,
             previous_records: refs.previous_records,
         };
         let mut deferred = Vec::new();
@@ -972,12 +1082,16 @@ impl Scheduler {
                 break;
             };
             if let RunMode::ResolveDynamic = admission.mode
-                && !admission.closure.contains(&entry.id)
+                && !admission
+                    .closure
+                    .get(entry.slot as usize)
+                    .copied()
+                    .unwrap_or(false)
             {
                 state.ignored += 1;
                 continue;
             }
-            let action = action_for(&entry.id, &self.graph, &state.dynamic)
+            let action = action_for(entry.slot, static_actions, &state.dynamic)
                 .expect("the ready queue only references added actions");
             let weight = action.weight();
             if let Some(accounting) = state.resources.as_mut() {
@@ -988,7 +1102,7 @@ impl Scheduler {
                 accounting.acquire(weight);
             }
             state.running += 1;
-            self.spawn(action, weight, &spawn_env, refs.completions);
+            self.spawn(action, entry.slot, weight, &spawn_env, refs.completions);
         }
         state.ready.extend(deferred);
     }
@@ -1001,6 +1115,8 @@ impl Scheduler {
         &self,
         completion: Completion,
         state: &mut LoopState,
+        table: &mut IdTable,
+        static_actions: &[Arc<dyn Action>],
         report: &mut MatchReport,
         admission: &Admission<'_>,
     ) {
@@ -1025,7 +1141,7 @@ impl Scheduler {
             && !outcome.expansion.is_empty()
         {
             let batch = std::mem::take(&mut outcome.expansion);
-            match validate_expansion(&self.graph, &state.dynamic, &batch)
+            match validate_expansion(static_actions, &state.dynamic, &batch)
                 .and_then(|()| self.check_batch_capacity(&batch))
             {
                 Ok(()) => validated_batch = Some(batch),
@@ -1053,19 +1169,36 @@ impl Scheduler {
 
         // Record the production before unlocking dependents, so a
         // newly ready action re-keys from every settled producer (the
-        // constructive-trace invariant).
+        // constructive-trace invariant). The slots index the arena
+        // (HM-122 A3); newcomers appended by the absorption extend it.
+        let slot = completion.slot as usize;
         if matches!(outcome.verdict, Verdict::Cached | Verdict::Ran) {
-            state.completed.insert(completion.id.clone());
+            while state.completed.len() <= slot {
+                state.completed.push(false);
+            }
+            state.completed[slot] = true;
             if let Some(produced) = outcome.produced.take() {
-                state.settled.insert(completion.id.clone(), produced);
+                while state.settled.len() <= slot {
+                    state.settled.push(None);
+                }
+                state.settled[slot] = Some(produced);
             }
             if let Some(batch) = validated_batch {
                 let batch_ids: Vec<ActionId> = batch.iter().map(|action| action.id()).collect();
                 match admission.mode {
                     RunMode::All => {
-                        let newcomers = state.plan.absorb(&batch, &state.completed);
+                        let newcomers = state.plan.absorb(&batch, &state.completed, table);
                         for action in batch {
-                            state.dynamic.insert(action.id(), action);
+                            let action_slot = table
+                                .intern(&action.id())
+                                .expect("the absorbed batch actions are interned");
+                            // The dynamic arena is relative to the static
+                            // range: newcomer slot N lives at N - static_len.
+                            let index = action_slot as usize - static_actions.len();
+                            while state.dynamic.len() <= index {
+                                state.dynamic.push(None);
+                            }
+                            state.dynamic[index] = Some(action);
                         }
                         state.expanded_total += batch_ids.len();
                         report.expansions.insert(completion.id.clone(), batch_ids);
@@ -1086,7 +1219,7 @@ impl Scheduler {
                         .collect(),
                 });
             }
-            unlock_dependents(&mut state.plan, &completion.id, &mut state.ready);
+            unlock_dependents(&mut state.plan, completion.slot, &mut state.ready, table);
         }
         if !state.stopping
             && matches!(outcome.verdict, Verdict::Failed(_))
@@ -1105,14 +1238,21 @@ impl Scheduler {
     fn finalize(
         &self,
         state: &LoopState,
-        previous_records: &BTreeMap<ActionId, ActionRecord>,
+        previous_records: &[Option<ActionRecord>],
+        table: &IdTable,
         state_notes: Vec<Diagnostic>,
         report: &mut MatchReport,
     ) {
         // HM-15: rewrite the record set (GC on save) and persist the
         // provider's observational state (the stat pass of the next
         // no-change rebuild, A2).
-        self.persist_state(&state.settled, previous_records, &state.dynamic, report);
+        self.persist_state(
+            &state.settled,
+            previous_records,
+            &state.dynamic,
+            table,
+            report,
+        );
         self.cache.persist();
 
         // State-load diagnostics (A4 discards) are observational notes on
@@ -1132,16 +1272,34 @@ impl Scheduler {
     /// (the `--resolve-dynamic` run set): the points themselves plus
     /// everything they (transitively) depend on. Call only after
     /// [`ActionGraph::validate`].
-    fn scan_closure(&self) -> BTreeSet<ActionId> {
-        let mut closure: BTreeSet<ActionId> = self.graph.expansion_points().into_iter().collect();
-        let mut queue: Vec<ActionId> = closure.iter().cloned().collect();
-        while let Some(id) = queue.pop() {
-            let Some(action) = self.graph.get(&id) else {
+    fn scan_closure_mask(&self, table: &IdTable) -> Vec<bool> {
+        let mut closure: Vec<bool> = vec![false; table.static_len()];
+        let mut queue: Vec<u32> = self
+            .graph
+            .expansion_points()
+            .iter()
+            .filter_map(|id| table.intern(id))
+            .collect();
+        while let Some(slot) = queue.pop() {
+            let index = slot as usize;
+            if closure[index] {
                 continue;
-            };
+            }
+            closure[index] = true;
+            let action = self
+                .graph
+                .get(
+                    table
+                        .static_ids()
+                        .get(index)
+                        .expect("static slots name static actions"),
+                )
+                .expect("expansion points name added actions");
             for dep in action.deps() {
-                if closure.insert(dep.clone()) {
-                    queue.push(dep.clone());
+                if let Some(dep_slot) = table.intern(dep)
+                    && !closure[dep_slot as usize]
+                {
+                    queue.push(dep_slot);
                 }
             }
         }
@@ -1213,30 +1371,44 @@ impl Scheduler {
     /// correctness.
     fn persist_state(
         &self,
-        settled: &BTreeMap<ActionId, Produced>,
-        previous_records: &BTreeMap<ActionId, ActionRecord>,
-        dynamic: &BTreeMap<ActionId, Arc<dyn Action>>,
+        settled: &[Option<Produced>],
+        previous_records: &[Option<ActionRecord>],
+        dynamic: &[Option<Arc<dyn Action>>],
+        table: &IdTable,
         report: &mut MatchReport,
     ) {
         let Some(state) = &self.state else {
             return;
         };
         let mut final_records: BTreeMap<ActionId, ActionRecord> = BTreeMap::new();
-        let all = self
-            .graph
-            .actions()
-            .iter()
-            .cloned()
-            .chain(dynamic.values().cloned())
-            .collect::<Vec<_>>();
-        for action in all {
-            let id = action.id();
-            if let Some(produced) = settled.get(&id) {
-                if let Some(record) = &produced.record {
-                    final_records.insert(id, record.clone());
-                }
-            } else if let Some(record) = previous_records.get(&id) {
-                final_records.insert(id, record.clone());
+        let static_len = table.static_len();
+        for (slot, id) in table.static_ids().iter().enumerate() {
+            let record = settled
+                .get(slot)
+                .and_then(|produced| produced.as_ref())
+                .and_then(|produced| produced.record.as_ref())
+                .or_else(|| {
+                    previous_records
+                        .get(slot)
+                        .and_then(|record| record.as_ref())
+                });
+            if let Some(record) = record {
+                final_records.insert(id.clone(), record.clone());
+            }
+        }
+        for (index, action) in dynamic.iter().flatten().enumerate() {
+            let slot = static_len + index;
+            let record = settled
+                .get(slot)
+                .and_then(|produced| produced.as_ref())
+                .and_then(|produced| produced.record.as_ref())
+                .or_else(|| {
+                    previous_records
+                        .get(slot)
+                        .and_then(|record| record.as_ref())
+                });
+            if let Some(record) = record {
+                final_records.insert(action.id(), record.clone());
             }
         }
         if let Err(error) = state.save(&final_records) {
@@ -1255,13 +1427,17 @@ impl Scheduler {
     fn spawn(
         &self,
         action: Arc<dyn Action>,
+        slot: u32,
         weight: ActionWeight,
         env: &SpawnEnv<'_>,
         completions: &mpsc::UnboundedSender<Completion>,
     ) {
         let id = action.id();
-        let dep_outputs = dep_outputs_for(&action, env.settled);
-        let previous = env.previous_records.get(&id).cloned();
+        let dep_outputs = dep_outputs_for(&action, env.settled, env.table);
+        let previous = env
+            .previous_records
+            .get(slot as usize)
+            .and_then(std::clone::Clone::clone);
         let forced = self.forced.contains(&id);
         let exec = ExecEnv {
             cache: Arc::clone(&self.cache),
@@ -1279,6 +1455,7 @@ impl Scheduler {
             // resource pool (HM-41).
             let _ = completions.send(Completion {
                 id,
+                slot,
                 weight,
                 outcome,
             });
@@ -1316,57 +1493,67 @@ impl Scheduler {
     /// critical-path priority — the longest downstream chain of recorded
     /// costs (HM-41 A3: `history` overlays `cost_hint` where a recorded
     /// cost exists). Call only after [`ActionGraph::validate`].
-    fn plan(&self, history: &BTreeMap<ActionId, u64>) -> Plan {
-        let mut indegree: BTreeMap<ActionId, usize> = BTreeMap::new();
-        let mut dependents: BTreeMap<ActionId, Vec<ActionId>> = BTreeMap::new();
-        for action in self.graph.actions() {
-            indegree.insert(action.id(), action.deps().len());
-            for dep in action.deps() {
-                dependents.entry(dep.clone()).or_default().push(action.id());
+    fn plan(
+        &self,
+        history: &BTreeMap<ActionId, u64>,
+        table: &IdTable,
+        static_actions: &[Arc<dyn Action>],
+    ) -> Plan {
+        let count = table.static_len();
+        let mut indegree: Vec<usize> = vec![0; count];
+        let mut dependents: Vec<Vec<u32>> = vec![Vec::new(); count];
+        let mut critical_path: Vec<u64> = vec![0; count];
+        // The recorded costs resolve through the table once (HM-122 A3:
+        // the planning pass never clones an id); each action's effective
+        // cost is its recorded duration when history holds one (>0), its
+        // `cost_hint` otherwise — the pre-interning semantics exactly.
+        let mut costs: Vec<u64> = vec![0; count];
+        for (id, cost) in history {
+            if *cost > 0
+                && let Some(slot) = table.intern(id)
+            {
+                costs[slot as usize] = *cost;
             }
+        }
+        for (slot, action) in static_actions.iter().enumerate() {
+            indegree[slot] = action.deps().len();
+            for dep in action.deps() {
+                let dep_slot = table
+                    .intern(dep)
+                    .expect("the validated graph's dependencies are all interned");
+                dependents[dep_slot as usize]
+                    .push(u32::try_from(slot).expect("slot counts fit u32"));
+            }
+            if costs[slot] == 0 {
+                costs[slot] = action.cost_hint();
+            }
+            critical_path[slot] = costs[slot];
         }
         // Longest downstream chain, computed from the leaves backwards
         // (the waves are topological, so reversed iteration sees every
-        // dependent before its dependency). The cost of each action is
-        // its recorded duration when history holds one, its `cost_hint`
-        // otherwise.
-        let mut critical_path: BTreeMap<ActionId, u64> = self
-            .graph
-            .actions()
-            .iter()
-            .map(|action| {
-                let cost = history
-                    .get(&action.id())
-                    .copied()
-                    .filter(|cost| *cost > 0)
-                    .unwrap_or_else(|| action.cost_hint());
-                (action.id(), cost)
-            })
-            .collect();
+        // dependent before its dependency).
         let waves = self
             .graph
             .waves()
             .expect("the graph was validated before planning");
         for wave in waves.iter().rev() {
             for id in wave {
-                let best_dependent = dependents
-                    .get(id)
-                    .into_iter()
-                    .flatten()
-                    .map(|dependent| critical_path[dependent])
+                let slot = table
+                    .intern(id)
+                    .expect("waves only reference added actions")
+                    as usize;
+                let best_dependent = dependents[slot]
+                    .iter()
+                    .map(|dependent| critical_path[*dependent as usize])
                     .max()
                     .unwrap_or(0);
-                let hint = self
-                    .graph
-                    .get(id)
-                    .expect("waves only reference added actions")
-                    .cost_hint();
+                let hint = static_actions[slot].cost_hint();
                 let cost = history
                     .get(id)
                     .copied()
                     .filter(|cost| *cost > 0)
                     .unwrap_or(hint);
-                critical_path.insert(id.clone(), cost.saturating_add(best_dependent));
+                critical_path[slot] = cost.saturating_add(best_dependent);
             }
         }
         Plan {
@@ -1379,35 +1566,47 @@ impl Scheduler {
 }
 
 /// Unlocks the dependents of a successfully settled action: decrements
-/// their indegrees and admits the newly ready ones.
-fn unlock_dependents(plan: &mut Plan, id: &ActionId, ready: &mut BTreeSet<ReadyEntry>) {
-    for dependent in plan.dependents.get(id).into_iter().flatten() {
-        let count = plan
-            .indegree
-            .get_mut(dependent)
-            .expect("dependents reference known ids");
+/// their indegrees and admits the newly ready ones (HM-122 A3: the
+/// interned arena, never a string-keyed map).
+fn unlock_dependents(
+    plan: &mut Plan,
+    slot: u32,
+    ready: &mut BTreeSet<ReadyEntry>,
+    table: &IdTable,
+) {
+    let index = slot as usize;
+    for dependent in &plan.dependents[index] {
+        let count = &mut plan.indegree[*dependent as usize];
         *count -= 1;
         if *count == 0 {
+            let dependent = *dependent;
             ready.insert(ReadyEntry::new(
-                plan.critical_path[dependent],
+                plan.critical_path[dependent as usize],
                 dependent,
+                table.tie_key_for(dependent),
                 plan.seed,
+                table.text(dependent),
             ));
         }
     }
 }
 
-/// Resolves an id to its action across the base graph and the dynamically
-/// expanded set (HM-41): the ready queue references both.
+/// Resolves a slot to its action across the sorted static view and the
+/// dynamically expanded set (HM-41; HM-122 A3: the arena, indexed by the
+/// interned slot). The ready queue references only interned slots.
 fn action_for(
-    id: &ActionId,
-    graph: &ActionGraph,
-    dynamic: &BTreeMap<ActionId, Arc<dyn Action>>,
+    slot: u32,
+    static_actions: &[Arc<dyn Action>],
+    dynamic: &[Option<Arc<dyn Action>>],
 ) -> Option<Arc<dyn Action>> {
-    if let Some(action) = graph.get(id) {
-        return Some(Arc::clone(action));
+    let index = slot as usize;
+    if index < static_actions.len() {
+        return Some(Arc::clone(&static_actions[index]));
     }
-    dynamic.get(id).cloned()
+    dynamic
+        .get(index - static_actions.len())
+        .and_then(|slot_action| slot_action.as_ref())
+        .cloned()
 }
 
 /// Validates one expansion batch (HM-41 A1: "expanded actions obey cycle
@@ -1417,15 +1616,15 @@ fn action_for(
 /// conflicts and cycles all reject the whole batch with the registered
 /// diagnostic.
 fn validate_expansion(
-    graph: &ActionGraph,
-    dynamic: &BTreeMap<ActionId, Arc<dyn Action>>,
+    static_actions: &[Arc<dyn Action>],
+    dynamic: &[Option<Arc<dyn Action>>],
     batch: &[Arc<dyn Action>],
 ) -> Result<(), GraphError> {
     let mut union = ActionGraph::new();
-    for action in graph.actions() {
+    for action in static_actions {
         union.add(Arc::clone(action))?;
     }
-    for action in dynamic.values() {
+    for action in dynamic.iter().flatten() {
         union.add(Arc::clone(action))?;
     }
     for action in batch {
@@ -1441,7 +1640,8 @@ fn validate_expansion(
 /// Sorted by `(producer, slot)` for a deterministic fold.
 fn dep_outputs_for(
     action: &Arc<dyn Action>,
-    settled: &BTreeMap<ActionId, Produced>,
+    settled: &[Option<Produced>],
+    table: &IdTable,
 ) -> Vec<DepOutput> {
     let mut outputs = Vec::new();
     for input in action.inputs() {
@@ -1449,8 +1649,9 @@ fn dep_outputs_for(
             action: producer,
             slot,
         } = input
-            && let Some(produced) = settled.get(&producer)
-            && let Some(digest) = produced.digest
+            && let Some(producer_slot) = table.intern(&producer)
+            && let Some(produced) = settled.get(producer_slot as usize)
+            && let Some(digest) = produced.as_ref().and_then(|produced| produced.digest)
         {
             outputs.push(DepOutput::new(producer.as_str(), slot, digest));
         }
