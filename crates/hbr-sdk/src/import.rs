@@ -279,7 +279,10 @@ fn extract_into(
 
 /// Writes one cpio entry into the staging tree, refusing paths that would
 /// escape it (the zip-slip refusal: an absolute path or a `..` component
-/// is not SDK content, it is an attack shape).
+/// is not SDK content, it is an attack shape). The symlink lane validates
+/// the link's target the same way (HM-123 A2: a link pointing outside the
+/// tree is the symlink-escape shape), and every write refuses a symlinked
+/// ancestor so a hostile link can never redirect a later entry's bytes.
 fn write_entry(staging: &Path, entry: &CpioEntry, report: &mut ImportReport) -> SdkResult<()> {
     let normalized = entry.path.strip_prefix("./").unwrap_or(&entry.path);
     if normalized.starts_with('/') {
@@ -322,6 +325,7 @@ fn write_entry(staging: &Path, entry: &CpioEntry, report: &mut ImportReport) -> 
     let target = staging.join(&relative);
     match entry.kind() {
         CpioKind::Directory => {
+            ensure_no_symlink_ancestors(staging, &relative)?;
             std::fs::create_dir_all(&target).map_err(|error| SdkError::ExtractFailed {
                 detail: format!("the directory {} could not be created: {error}", entry.path),
             })?;
@@ -329,6 +333,7 @@ fn write_entry(staging: &Path, entry: &CpioEntry, report: &mut ImportReport) -> 
             report.directories += 1;
         }
         CpioKind::File => {
+            ensure_no_symlink_ancestors(staging, &relative)?;
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent).map_err(|error| SdkError::ExtractFailed {
                     detail: format!("the parent of {} could not be created: {error}", entry.path),
@@ -352,6 +357,8 @@ fn write_entry(staging: &Path, entry: &CpioEntry, report: &mut ImportReport) -> 
                     detail: format!("the symlink {} target is not UTF-8: {error}", entry.path),
                 })?
                 .to_owned();
+            validate_symlink_target(&entry.path, &target_path)?;
+            ensure_no_symlink_ancestors(staging, &relative)?;
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent).map_err(|error| SdkError::ExtractFailed {
                     detail: format!("the parent of {} could not be created: {error}", entry.path),
@@ -380,6 +387,73 @@ fn write_entry(staging: &Path, entry: &CpioEntry, report: &mut ImportReport) -> 
         }
         CpioKind::Other => {
             report.skipped.push(entry.path.clone());
+        }
+    }
+    Ok(())
+}
+
+/// The HM-123 A2 symlink-target check: a link whose target is absolute
+/// or carries `..` components would resolve outside (or climb out of)
+/// the extraction tree — the escape shape, refused before the link is
+/// created. An in-tree sibling target (the SDK tree's
+/// `libinternal.dylib -> libSystem.tbd` shape) passes.
+fn validate_symlink_target(entry_path: &str, target: &str) -> SdkResult<()> {
+    if target.is_empty() {
+        return Err(SdkError::ImportRefused {
+            detail: format!("the symlink {entry_path} carries an empty target"),
+        });
+    }
+    if target.starts_with('/') {
+        return Err(SdkError::ImportRefused {
+            detail: format!(
+                "the archive carries a symlink escape: {entry_path} targets the absolute \
+                 path {target}"
+            ),
+        });
+    }
+    if target.split('/').any(|component| component == "..") {
+        return Err(SdkError::ImportRefused {
+            detail: format!(
+                "the archive carries a symlink escape: {entry_path} targets {target}, which \
+                 climbs out of the extraction tree"
+            ),
+        });
+    }
+    Ok(())
+}
+
+/// The HM-123 A2 write-through check: every ancestor directory the entry
+/// lands under must not be an existing symlink — a link placed earlier in
+/// the same archive could redirect this entry's bytes outside the tree.
+/// The walk is over `staging`-relative components and never follows a
+/// link (the check reads link metadata, not targets).
+fn ensure_no_symlink_ancestors(staging: &Path, relative: &Path) -> SdkResult<()> {
+    let mut cursor = staging.to_path_buf();
+    let components: Vec<_> = relative.components().collect();
+    for (index, component) in components.iter().enumerate() {
+        cursor.push(component);
+        // The final component is the entry itself (a link entry is
+        // legitimately a link); only the ancestors matter.
+        if index + 1 == components.len() {
+            break;
+        }
+        let metadata =
+            std::fs::symlink_metadata(&cursor).map_err(|error| SdkError::ExtractFailed {
+                detail: format!(
+                    "the ancestor {} of {} could not be inspected: {error}",
+                    cursor.display(),
+                    relative.display()
+                ),
+            })?;
+        if metadata.file_type().is_symlink() {
+            return Err(SdkError::ImportRefused {
+                detail: format!(
+                    "the archive writes through a symlink escape: {} is a symlinked \
+                     ancestor of {}",
+                    cursor.display(),
+                    relative.display()
+                ),
+            });
         }
     }
     Ok(())
