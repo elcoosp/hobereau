@@ -31,6 +31,7 @@ fn pipeline_for(root: &Path, developer_dir: &Path, driver: &Arc<FakeDriver>) -> 
         verify_cas: false,
         swift_incremental: hbr_compile::SwiftIncremental::Off,
         progress: None,
+        chaos: None,
     }
 }
 
