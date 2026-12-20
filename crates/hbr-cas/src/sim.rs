@@ -82,6 +82,11 @@ impl ChaosFaultHook {
     /// Arms `fault` on the `at_write`-th blob write (1-based, absolute
     /// over the hook's lifetime; see [`ChaosFaultHook::next_ordinal`]
     /// for the next-write primitive).
+    ///
+    /// # Panics
+    ///
+    /// Only when the armed-schedule mutex is poisoned, which cannot
+    /// happen in practice: no fault path panics while the lock is held.
     pub fn arm(&self, at_write: usize, fault: CasFault) {
         self.armed
             .lock()
@@ -90,6 +95,11 @@ impl ChaosFaultHook {
     }
 
     /// Clears every armed fault (the recovery half of a chaos step).
+    ///
+    /// # Panics
+    ///
+    /// Only when the armed-schedule mutex is poisoned, which cannot
+    /// happen in practice: no fault path panics while the lock is held.
     pub fn disarm_all(&self) {
         self.armed
             .lock()
@@ -99,6 +109,11 @@ impl ChaosFaultHook {
 
     /// The faults that fired so far, in ordinal order, as `(ordinal,
     /// fault)` pairs.
+    ///
+    /// # Panics
+    ///
+    /// Only when the fired-log mutex is poisoned, which cannot happen in
+    /// practice: no fault path panics while the lock is held.
     #[must_use]
     pub fn fired(&self) -> Vec<(usize, CasFault)> {
         self.fired

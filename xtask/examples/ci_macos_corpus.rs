@@ -69,6 +69,7 @@ fn main() {
         reproducible: true,
         differing: Vec::new(),
         claim: String::from("r0-swiftpm-app"),
+        seconds: None,
     };
     let line = corpus::append_ledger(&fake_ledger, &fake_row).expect("the fake row appends");
     eprintln!("--- fake ledger row (scripted): {line}");

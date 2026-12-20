@@ -53,6 +53,10 @@ pub struct MutantsReport {
     pub floors: BTreeMap<String, u64>,
     /// The history entries validated.
     pub history_entries: usize,
+    /// The history entries carrying a human note (the ratchet's rationale
+    /// column; rendered so the recorded rationale surfaces in the check
+    /// output instead of rotting unread in the TOML).
+    pub noted_entries: usize,
     /// The workflows the parity check verified.
     pub workflows: Vec<&'static str>,
 }
@@ -68,20 +72,25 @@ pub struct MutantsReport {
 pub fn check(root: &Path) -> XtaskResult<MutantsReport> {
     let ratchet_path = root.join(RATCHET);
     let text = std::fs::read_to_string(&ratchet_path).map_err(|e| io_repo(&ratchet_path, e))?;
-    let ratchet: RatchetFile = toml::from_str(&text)
-        .map_err(|e| XtaskError::Fuzz {
-            check: String::from("mutants-ratchet"),
-            detail: format!("{RATCHET} is not valid {SCHEMA} TOML: {e}"),
-        })?;
+    let ratchet: RatchetFile = toml::from_str(&text).map_err(|e| XtaskError::Fuzz {
+        check: String::from("mutants-ratchet"),
+        detail: format!("{RATCHET} is not valid {SCHEMA} TOML: {e}"),
+    })?;
     if ratchet.schema != SCHEMA {
         return Err(XtaskError::Fuzz {
             check: String::from("mutants-ratchet"),
-            detail: format!("{RATCHET} declares schema {:?}, expected {SCHEMA}", ratchet.schema),
+            detail: format!(
+                "{RATCHET} declares schema {:?}, expected {SCHEMA}",
+                ratchet.schema
+            ),
         });
     }
     let scope: std::collections::BTreeSet<&str> = SCOPE_CRATES.iter().copied().collect();
     if ratchet.floors.len() != SCOPE_CRATES.len()
-        || !ratchet.floors.keys().all(|crate_name| scope.contains(crate_name.as_str()))
+        || !ratchet
+            .floors
+            .keys()
+            .all(|crate_name| scope.contains(crate_name.as_str()))
     {
         return Err(XtaskError::Fuzz {
             check: String::from("mutants-ratchet"),
@@ -126,14 +135,19 @@ pub fn check(root: &Path) -> XtaskResult<MutantsReport> {
         last_per_crate.insert(entry.crate_name.clone(), entry.score);
     }
     for crate_name in SCOPE_CRATES {
-        let last = last_per_crate.get(crate_name).ok_or_else(|| XtaskError::Fuzz {
-            check: String::from("mutants-ratchet"),
-            detail: format!("{RATCHET} history has no entry for {crate_name}"),
-        })?;
-        let floor = ratchet.floors.get(crate_name).ok_or_else(|| XtaskError::Fuzz {
-            check: String::from("mutants-ratchet"),
-            detail: format!("{RATCHET} floors have no entry for {crate_name}"),
-        })?;
+        let last = last_per_crate
+            .get(crate_name)
+            .ok_or_else(|| XtaskError::Fuzz {
+                check: String::from("mutants-ratchet"),
+                detail: format!("{RATCHET} history has no entry for {crate_name}"),
+            })?;
+        let floor = ratchet
+            .floors
+            .get(crate_name)
+            .ok_or_else(|| XtaskError::Fuzz {
+                check: String::from("mutants-ratchet"),
+                detail: format!("{RATCHET} floors have no entry for {crate_name}"),
+            })?;
         if floor != last {
             return Err(XtaskError::Fuzz {
                 check: String::from("mutants-ratchet"),
@@ -176,12 +190,19 @@ pub fn check(root: &Path) -> XtaskResult<MutantsReport> {
     if !chaos.contains("upload-artifact") || !chaos.contains("seeds.ndjson") {
         return Err(XtaskError::Fuzz {
             check: String::from("mutants-ratchet"),
-            detail: format!("{CHAOS_WORKFLOW} must upload the seeds.ndjson log (A4: log their seeds)"),
+            detail: format!(
+                "{CHAOS_WORKFLOW} must upload the seeds.ndjson log (A4: log their seeds)"
+            ),
         });
     }
     Ok(MutantsReport {
         floors: ratchet.floors,
         history_entries: ratchet.history.len(),
+        noted_entries: ratchet
+            .history
+            .iter()
+            .filter(|entry| !entry.note.is_empty())
+            .count(),
         workflows: vec!["mutants.yml", "chaos.yml"],
     })
 }

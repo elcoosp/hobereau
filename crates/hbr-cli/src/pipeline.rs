@@ -1597,15 +1597,15 @@ fn run_scheduler(
     let (cache_provider, driver): (Arc<dyn hbr_graph::CacheProvider>, Arc<dyn ToolDriver>) =
         match &pipeline.chaos {
             Some(plan) => {
-                let targets: Vec<ActionId> =
-                    run.graph.actions().iter().map(|a| a.id()).collect();
-                let schedule =
-                    hbr_graph::sim::ChaosSchedule::seeded(plan.seed, 6, &targets);
+                let targets: Vec<ActionId> = run.graph.actions().iter().map(|a| a.id()).collect();
+                let schedule = hbr_graph::sim::ChaosSchedule::seeded(plan.seed, 6, &targets);
                 for fault in &schedule {
                     match fault {
                         hbr_graph::sim::Fault::PartialWrite { at_write, keep } => {
-                            plan.hook
-                                .arm(*at_write, hbr_cas::sim::CasFault::PartialWrite { keep: *keep });
+                            plan.hook.arm(
+                                *at_write,
+                                hbr_cas::sim::CasFault::PartialWrite { keep: *keep },
+                            );
                         }
                         hbr_graph::sim::Fault::DiskFull { at_write } => {
                             plan.hook.arm(*at_write, hbr_cas::sim::CasFault::DiskFull);
@@ -1673,7 +1673,9 @@ fn run_scheduler(
             "chaos",
             &format!(
                 "fired crashes={} partitions={} store_faults={}",
-                crashes, partitions.len(), store_faults.len()
+                crashes,
+                partitions.len(),
+                store_faults.len()
             ),
         );
         let stored = faulty.stored_keys();
@@ -1699,9 +1701,9 @@ fn run_scheduler(
     }
     Ok(report)
 }
-
+/// The injected crashes the report carries (the `ChaoticDriver`'s failures
 /// The injected crashes the report carries (the ChaoticDriver's failures
-/// surface as the registered HBR-0214 diagnostics the scheduler
+/// surface as the registered `HBR-0214` diagnostics the scheduler
 /// journalled); the count is the crash evidence the chaos line reports.
 fn faulty_stored_crashes(report: &RunReport) -> usize {
     report

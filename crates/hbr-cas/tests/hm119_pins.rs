@@ -45,7 +45,9 @@ fn hm119_a2_partial_write_is_never_served() {
         .expect("store opens")
         .with_fault_hook(Arc::clone(&hook) as Arc<dyn hbr_cas::sim::WriteFaultHook>);
     let key = key_for("partial");
-    let payload: Vec<u8> = (0..64u32).map(|i| u8::try_from(i % 251).expect("in range")).collect();
+    let payload: Vec<u8> = (0..64u32)
+        .map(|i| u8::try_from(i % 251).expect("in range"))
+        .collect();
 
     // The fault fires on the first blob write: the blob lands truncated
     // (the put itself cannot know better — a torn write looks like a
@@ -60,12 +62,17 @@ fn hm119_a2_partial_write_is_never_served() {
     // the truncated bytes.
     let served = store.get(&key).expect("the read itself is infallible");
     assert_eq!(served, Get::Miss, "a partial write is never served");
-    assert!(!store.contains(&key), "the quarantined blob is out of the layout");
+    assert!(
+        !store.contains(&key),
+        "the quarantined blob is out of the layout"
+    );
     let quarantine = store.root().join("quarantine");
     assert!(quarantine.is_dir(), "the truncated copy was quarantined");
 
     // A clean re-put (the fault is spent) restores the entry.
-    store.put(&key, &payload, 5).expect("the clean re-put succeeds");
+    store
+        .put(&key, &payload, 5)
+        .expect("the clean re-put succeeds");
     let served = store.get(&key).expect("the read succeeds");
     assert_eq!(served, Get::Hit(payload), "the clean bytes are served");
 }
@@ -121,7 +128,9 @@ fn hm119_a2_torn_stored_bytes_are_quarantined_on_consult() {
     let store = CasStore::open(&dir).expect("store opens");
     let key = key_for("torn");
     let payload = b"a payload long enough to truncate meaningfully".to_vec();
-    store.put(&key, &payload, 5).expect("the clean put succeeds");
+    store
+        .put(&key, &payload, 5)
+        .expect("the clean put succeeds");
 
     Corruption::Truncate { keep: 6 }
         .apply(&hbr_cas::sim::blob_path(&store, &key))
@@ -190,9 +199,7 @@ fn hm119_a2_legacy_meta_without_digest_fails_open() {
     let meta_path = hbr_cas::sim::meta_path(&store, &key);
     std::fs::write(
         &meta_path,
-        format!(
-            "{{\n  \"domain\": \"module\",\n  \"cost_ms\": 5,\n  \"created_at\": 1\n}}"
-        ),
+        format!("{{\n  \"domain\": \"module\",\n  \"cost_ms\": 5,\n  \"created_at\": 1\n}}"),
     )
     .expect("the legacy sidecar is written");
     let served = store.get(&key).expect("the read is infallible");

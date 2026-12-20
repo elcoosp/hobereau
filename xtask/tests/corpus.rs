@@ -364,6 +364,8 @@ fn a2_every_corpus_entry_pins_a_commit_sha_and_a_tool_version_expectation() {
         commit: String::from("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
         license: String::from("MIT"),
         tool_expectation: String::from("swift >= 5.9"),
+        category: String::from("SwiftPM sample"),
+        reference: None,
     }];
     assert!(
         corpus::validate_entries(&ghost, &root).is_err(),
@@ -379,11 +381,45 @@ fn a2_every_corpus_entry_pins_a_commit_sha_and_a_tool_version_expectation() {
     );
 }
 
+/// The sample-only manifest fixture the A3 runs mount (HM-120 expanded the
+/// checked-in manifest to the full corpus; the HM-33 A3 pin is about the
+/// `SwiftPM` sample's R0 behavior, so the scripted runs ride the sample
+/// entry alone — the entry block is the checked-in manifest's verbatim).
+fn sample_manifest(root: &Path) -> PathBuf {
+    let manifest_text =
+        std::fs::read_to_string(root.join(DEFAULT_MANIFEST)).expect("the corpus manifest exists");
+    let entries = corpus::parse_manifest(&manifest_text).expect("the checked-in manifest pins");
+    let sample = entries
+        .iter()
+        .find(|entry| entry.id == "hello-macos")
+        .expect("the SwiftPM sample entry exists");
+    let mut text = format!("schema = \"{MANIFEST_SCHEMA}\"\n");
+    text.push_str(&format!(
+        "\n[[entry]]\nid = \"{}\"\nkind = \"{}\"\nsource = \"{}\"\nrepo = \"{}\"\ncommit = \
+         \"{}\"\nlicense = \"{}\"\ntool_expectation = \"{}\"\ncategory = \"{}\"\n",
+        sample.id,
+        sample.kind,
+        sample.source,
+        sample.repo,
+        sample.commit,
+        sample.license,
+        sample.tool_expectation,
+        sample.category
+    ));
+    // The reference argv is deliberately NOT copied: the A3 pins count the
+    // verify-attempt rows (the recorded retry policy); the timed reference
+    // row is HM-120's own pin, tested by the HM-120 suite.
+    let path = scratch("a3-manifest").join("manifest.toml");
+    std::fs::write(&path, text).expect("the sample manifest writes");
+    path
+}
+
 /// The honest A3 half (see [`PIN_A3`]): the scripted macOS run passes R0
 /// on the first attempt — one passing ledger row, the verify evidence
 /// embedded, no diff report.
 fn a3_honest_run_records_a_passing_row(root: &Path) {
     let ledger = scratch("a3-honest").join("ledger.jsonl");
+    let manifest = sample_manifest(root);
     let script = Script {
         host: Script::MACOS_HOST,
         verify_exit: 0,
@@ -391,7 +427,7 @@ fn a3_honest_run_records_a_passing_row(root: &Path) {
     };
     let verdict = corpus::run(
         root,
-        None,
+        Some(&manifest),
         Some(&ledger),
         DEFAULT_ATTEMPTS,
         &mut script_runner(&script),
@@ -434,6 +470,7 @@ fn a3_honest_run_records_a_passing_row(root: &Path) {
 fn a3_regressing_run_reports_the_diff(root: &Path) {
     let scratch = scratch("a3-regressing");
     let ledger = scratch.join("ledger.jsonl");
+    let manifest = sample_manifest(root);
     let script = Script {
         host: Script::MACOS_HOST,
         verify_exit: 1,
@@ -441,7 +478,7 @@ fn a3_regressing_run_reports_the_diff(root: &Path) {
     };
     let verdict = corpus::run(
         root,
-        None,
+        Some(&manifest),
         Some(&ledger),
         DEFAULT_ATTEMPTS,
         &mut script_runner(&script),
@@ -528,6 +565,7 @@ fn the_claims_ledger_stub_row_is_deterministic_ndjson() {
         reproducible: true,
         differing: Vec::new(),
         claim: String::from("r0-swiftpm-app"),
+        seconds: None,
     };
     let line = corpus::ledger_row_json(&row);
     let golden =

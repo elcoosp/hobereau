@@ -35,24 +35,19 @@ fn hm119_watch_schedule_is_the_seed() {
 /// > that is later served from cache."
 #[test]
 fn hm119_watch_chaos_never_misses_a_change() {
-    let report = hbr_daemon::run_chaos_watch(0x1199_00DA, 120)
-        .expect("the chaos watch runs");
+    let report = hbr_daemon::run_chaos_watch(0x1199_00DA, 120).expect("the chaos watch runs");
     assert!(
         report.faults_fired > 0,
-        "the schedule fired at least one fault: {:?}",
-        report
+        "the schedule fired at least one fault: {}",
+        report.faults_fired
     );
-    assert!(
-        report.changes_scripted > 0,
-        "the schedule scripted changes"
-    );
+    assert!(report.changes_scripted > 0, "the schedule scripted changes");
     assert_eq!(
         report.missed_changes, 0,
         "every scripted change surfaced despite the faults: {report:?}"
     );
     // Replay: the same seed produces the same evidence.
-    let replay = hbr_daemon::run_chaos_watch(0x1199_00DA, 120)
-        .expect("the chaos watch replays");
+    let replay = hbr_daemon::run_chaos_watch(0x1199_00DA, 120).expect("the chaos watch replays");
     assert_eq!(
         WatchChaosReport {
             steps: replay.steps,
@@ -98,8 +93,7 @@ fn hm119_overflow_burst_covers_every_change() {
 /// > that is later served from cache."
 #[test]
 fn hm119_daemon_kill_is_typed_and_reconnects() {
-    let report = hbr_daemon::kill_daemon_mid_session()
-        .expect("the kill chaos runs");
+    let report = hbr_daemon::kill_daemon_mid_session().expect("the kill chaos runs");
     assert_eq!(
         report,
         KillChaosReport {

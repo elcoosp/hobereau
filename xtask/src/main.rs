@@ -12,13 +12,14 @@ use hbr_exec::{RealDriver, ToolDriver};
 use xtask::argv_oracle;
 use xtask::bench;
 use xtask::corpus;
-use xtask::mutants;
 use xtask::docs_check;
 use xtask::docs_site;
 use xtask::fuzz;
 use xtask::gates;
+use xtask::mutants;
 use xtask::oracle;
 use xtask::release::{self, BuildSpec};
+use xtask::scoreboard;
 
 /// The repository root: the workspace containing this crate.
 #[must_use]
@@ -31,7 +32,8 @@ pub fn repo_root() -> PathBuf {
 
 const USAGE: &str = "usage: cargo xtask <gates|docs-check|fuzz-check|docs-site \
 <generate|check|links|snippets>|codegen|release \
-<build|checksums|sbom|rebuild-check>|corpus <run|validate|ledger>|oracle \
+<build|checksums|sbom|rebuild-check>|corpus \
+<run|validate|ledger|report|gaps>|oracle \
 <diff|refresh>|argv-oracle <diff|refresh>|mutants-check|bench <claims|scenarios|gate \
 [--update-baseline]>>";
 
@@ -146,9 +148,10 @@ fn main() -> ExitCode {
         }),
         Some("mutants-check") => mutants::check(&root).map(|report| {
             println!(
-                "mutants-check ok: {} floors, {} history entries, lanes {:?}",
+                "mutants-check ok: {} floors, {} history entries ({} noted), lanes {:?}",
                 report.floors.len(),
                 report.history_entries,
+                report.noted_entries,
                 report.workflows
             );
             ExitCode::SUCCESS
@@ -323,24 +326,45 @@ struct CorpusFlags {
     manifest: Option<PathBuf>,
     ledger: Option<PathBuf>,
     attempts: usize,
+    /// The gaps ratchet path (`report`/`gaps`).
+    gaps: Option<PathBuf>,
+    /// The scoreboard output path override (`report`).
+    out: Option<PathBuf>,
+    /// The A3/A4 enforcement mode (`report --check` / `gaps check`).
+    check: bool,
 }
 
-/// Parses the `--manifest/--ledger/--attempts` flag pairs; `None` on an
-/// unknown or dangling flag (the caller prints the usage line and exits
-/// with the usage code).
+/// Parses the `--manifest/--ledger/--attempts/--gaps/--out` flag pairs and
+/// the bare `--check` flag; `None` on an unknown or dangling flag (the
+/// caller prints the usage line and exits with the usage code).
 fn parse_corpus_flags(args: &[String]) -> Option<CorpusFlags> {
     let mut flags = CorpusFlags {
         manifest: None,
         ledger: None,
         attempts: corpus::DEFAULT_ATTEMPTS,
+        gaps: None,
+        out: None,
+        check: false,
     };
     let mut index = 0;
     while index < args.len() {
+        // The bare `--check` flag and the `gaps <check|refresh>` positional
+        // subcommand (read by the gaps branch) carry no value.
+        if args[index].as_str() == "--check"
+            || args[index].as_str() == "check"
+            || args[index].as_str() == "refresh"
+        {
+            flags.check = true;
+            index += 1;
+            continue;
+        }
         let value = args.get(index + 1)?;
         match args[index].as_str() {
             "--manifest" => flags.manifest = Some(PathBuf::from(value)),
             "--ledger" => flags.ledger = Some(PathBuf::from(value)),
             "--attempts" => flags.attempts = value.parse().ok()?,
+            "--gaps" => flags.gaps = Some(PathBuf::from(value)),
+            "--out" => flags.out = Some(PathBuf::from(value)),
             _ => return None,
         }
         index += 2;
@@ -422,6 +446,114 @@ fn run_corpus(root: &Path, args: &[String]) -> Result<ExitCode, xtask::error::Xt
             }
             for row in &rows {
                 println!("{}", corpus::ledger_row_json(row));
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        // The HM-120 compatibility scoreboard: the per-project status, R0
+        // result and speedup vs xcodebuild, generated from the ledger rows
+        // the run appended (A2); `--check` enforces A3/A4 (a failure
+        // without an assigned gap or HBR code, a stale gap or a ghost
+        // milestone reference breaks the check).
+        "report" => {
+            let entries = corpus::load_manifest(root, flags.manifest.as_deref())?;
+            let ledger_path = flags
+                .ledger
+                .clone()
+                .unwrap_or_else(|| root.join(corpus::DEFAULT_LEDGER));
+            // An absent ledger is an empty one: the fresh-corpus state
+            // publishes honest `not-run` rows, not an error.
+            let rows = if ledger_path.is_file() {
+                corpus::read_ledger(&ledger_path)?
+            } else {
+                Vec::new()
+            };
+            let gaps_path = flags
+                .gaps
+                .clone()
+                .unwrap_or_else(|| root.join(scoreboard::DEFAULT_GAPS));
+            let gaps = if gaps_path.is_file() {
+                let text = std::fs::read_to_string(&gaps_path).map_err(|source| {
+                    xtask::error::XtaskError::RepoFile {
+                        path: gaps_path.clone(),
+                        source,
+                    }
+                })?;
+                scoreboard::parse_gaps(&text)?
+            } else {
+                Vec::new()
+            };
+            let verdict = scoreboard::build_report(&entries, &rows, &gaps, root);
+            let markdown = scoreboard::render_markdown(&verdict);
+            let written = scoreboard::write_report(root, flags.out.as_deref(), &markdown)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&verdict).expect("struct serializes")
+            );
+            eprintln!("scoreboard written to {}", written.display());
+            if flags.check && !verdict.ok {
+                return Ok(ExitCode::FAILURE);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        // The gaps ratchet (A4): `check` enforces the milestone references
+        // and the monotone shrink; `refresh` removes the gaps of projects
+        // that now pass and never adds one.
+        "gaps" => {
+            let command = args.get(1).map(String::as_str);
+            if command != Some("check") && command != Some("refresh") {
+                eprintln!("{USAGE}");
+                return Ok(ExitCode::from(2));
+            }
+            if command == Some("refresh") {
+                let ledger_path = flags
+                    .ledger
+                    .clone()
+                    .unwrap_or_else(|| root.join(corpus::DEFAULT_LEDGER));
+                let gaps_path = flags
+                    .gaps
+                    .clone()
+                    .unwrap_or_else(|| root.join(scoreboard::DEFAULT_GAPS));
+                let removed = scoreboard::refresh_gaps(&ledger_path, &gaps_path)?;
+                if removed.is_empty() {
+                    println!("corpus gaps refresh: nothing to shrink");
+                }
+                for id in &removed {
+                    println!("removed gap for {id} (the project now passes)");
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+            let entries = corpus::load_manifest(root, flags.manifest.as_deref())?;
+            let ledger_path = flags
+                .ledger
+                .clone()
+                .unwrap_or_else(|| root.join(corpus::DEFAULT_LEDGER));
+            let rows = if ledger_path.is_file() {
+                corpus::read_ledger(&ledger_path)?
+            } else {
+                Vec::new()
+            };
+            let gaps_path = flags
+                .gaps
+                .clone()
+                .unwrap_or_else(|| root.join(scoreboard::DEFAULT_GAPS));
+            let gaps = if gaps_path.is_file() {
+                let text = std::fs::read_to_string(&gaps_path).map_err(|source| {
+                    xtask::error::XtaskError::RepoFile {
+                        path: gaps_path.clone(),
+                        source,
+                    }
+                })?;
+                scoreboard::parse_gaps(&text)?
+            } else {
+                Vec::new()
+            };
+            let verdict = scoreboard::build_report(&entries, &rows, &gaps, root);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&verdict).expect("struct serializes")
+            );
+            if !verdict.ok {
+                return Ok(ExitCode::FAILURE);
             }
             Ok(ExitCode::SUCCESS)
         }

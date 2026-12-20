@@ -51,18 +51,25 @@ fn next_random(state: &mut u64) -> u64 {
 
 /// Derives `count` faults from `seed`, each pinned to a step in
 /// `0..steps`.
+///
+/// # Panics
+///
+/// Only on the two `try_from` conversions, which cannot fail: the
+/// modulus bounds the step value and `usize` holds `u64` on every
+/// supported platform.
 #[must_use]
 pub fn seeded_watch_schedule(seed: u64, count: usize, steps: usize) -> Vec<(usize, WatchFault)> {
     let mut state = seed.max(1);
     let mut schedule = Vec::with_capacity(count);
     for _ in 0..count {
-        let step = usize::try_from(next_random(&mut state) % u64::try_from(steps.max(1)).expect("small"))
-            .expect("usize on any supported platform")
-            .min(steps.saturating_sub(1));
+        let step =
+            usize::try_from(next_random(&mut state) % u64::try_from(steps.max(1)).expect("small"))
+                .expect("usize on any supported platform")
+                .min(steps.saturating_sub(1));
         let roll = next_random(&mut state);
-        let fault = if roll % 2 == 0 {
+        let fault = if roll.is_multiple_of(2) {
             WatchFault::ClockJump {
-                jump_ms: u64::try_from(next_random(&mut state) % 64 + 16).expect("bounded"),
+                jump_ms: next_random(&mut state) % 64 + 16,
             }
         } else {
             WatchFault::WatcherOverflow
@@ -106,6 +113,12 @@ pub struct WatchChaosReport {
 ///
 /// Propagates nothing today (the watcher path is total); the signature
 /// keeps [`DaemonError`] so callers can treat it like any watch run.
+///
+/// # Panics
+///
+/// Only on the harness-setup filesystem operations under the run's
+/// temporary directory (the fixture tree must be creatable), which
+/// cannot fail on a writable temp dir.
 pub fn run_chaos_watch(seed: u64, steps: usize) -> Result<WatchChaosReport, DaemonError> {
     let dir = std::env::temp_dir().join(format!(
         "hbr-daemon-chaos-watch-{}-{}",
@@ -238,11 +251,14 @@ pub struct KillChaosReport {
 /// [`DaemonError`] when the setup itself fails (the serve loop never
 /// came up, the healthy round trip failed); the kill's *expected* error
 /// is captured as evidence, not propagated.
+///
+/// # Panics
+///
+/// Only on the harness-setup filesystem operations under the kill run's
+/// temporary directory (the fixture tree must be creatable), which
+/// cannot fail on a writable temp dir.
 pub fn kill_daemon_mid_session() -> Result<KillChaosReport, DaemonError> {
-    let dir = std::env::temp_dir().join(format!(
-        "hbr-daemon-chaos-kill-{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("hbr-daemon-chaos-kill-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("the kill chaos temp dir is created");
     let env = crate::DaemonEnv::default();
@@ -270,17 +286,19 @@ pub fn kill_daemon_mid_session() -> Result<KillChaosReport, DaemonError> {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    crate::client::status(&socket_path, &socket_dir, &env)
-        .map_err(|error| DaemonError::Unavailable {
+    crate::client::status(&socket_path, &socket_dir, &env).map_err(|error| {
+        DaemonError::Unavailable {
             detail: format!("the healthy round trip failed: {error}"),
-        })?;
+        }
+    })?;
 
     // The kill: the operator's stop frame ends the serve loop; the
     // socket goes away with the daemon.
-    crate::client::stop(&socket_path, &socket_dir, &env)
-        .map_err(|error| DaemonError::Unavailable {
+    crate::client::stop(&socket_path, &socket_dir, &env).map_err(|error| {
+        DaemonError::Unavailable {
             detail: format!("the stop frame failed: {error}"),
-        })?;
+        }
+    })?;
     let _ = server.join();
 
     // The next request observes the typed error — never a panic.

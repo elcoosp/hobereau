@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use hbr_cas::sim::{CasFault, ChaosFaultHook};
-use hbr_cas::{ActionKey, ArgToken, CasStore, Domain, Digest, KeyBuilder, KeyPreimage};
+use hbr_cas::{ActionKey, ArgToken, CasStore, Digest, Domain, KeyBuilder, KeyPreimage};
 use hbr_diag::Diagnostic;
 use hbr_exec::{ToolDriver, ToolRequest, ToolResponse};
 use hbr_fixtures::{FakeDriver, ScriptStep};
@@ -137,10 +137,10 @@ impl Action for SimAction {
         // a deterministic fold.
         let mut payload = Self::base_bytes(self.id.as_str());
         for dep in &self.deps {
-            let artifact = ctx.scratch_dir.join("artifacts").join(format!(
-                "{}.bin",
-                dep.as_str()
-            ));
+            let artifact = ctx
+                .scratch_dir
+                .join("artifacts")
+                .join(format!("{}.bin", dep.as_str()));
             let bytes = std::fs::read(&artifact).map_err(|error| {
                 Diagnostic::new(
                     hbr_diag::Code::new(214),
@@ -184,7 +184,7 @@ impl HarnessCache {
         self.cache_root.join("artifacts").join(format!("{id}.bin"))
     }
 
-    fn artifact_in_scratch(&self, id: &str, scratch_dir: &Path) -> PathBuf {
+    fn artifact_in_scratch(id: &str, scratch_dir: &Path) -> PathBuf {
         scratch_dir.join("artifacts").join(format!("{id}.bin"))
     }
 
@@ -226,7 +226,7 @@ impl CacheProvider for HarnessCache {
             )
             .with_context("origin", "hbr-graph"));
         };
-        let artifact = self.artifact_in_scratch(&id, scratch_dir);
+        let artifact = HarnessCache::artifact_in_scratch(&id, scratch_dir);
         std::fs::create_dir_all(artifact.parent().expect("the artifact has a parent"))
             .expect("the artifacts dir is created");
         std::fs::write(artifact, &bytes).expect("the artifact is restored");
@@ -324,15 +324,18 @@ fn harness_work() -> (ChaosWork, Registry) {
     let steps: Vec<ScriptStep> = ["a", "b1", "b2", "d1", "d2"]
         .iter()
         .map(|id| {
-            ScriptStep::new(&[id], ToolResponse {
-                exit: 0,
-                signal: None,
-                stdout: format!("ok:{id}").into_bytes(),
-                stderr: Vec::new(),
-                dur: std::time::Duration::ZERO,
-                stdout_spill: None,
-                stderr_spill: None,
-            })
+            ScriptStep::new(
+                &[id],
+                ToolResponse {
+                    exit: 0,
+                    signal: None,
+                    stdout: format!("ok:{id}").into_bytes(),
+                    stderr: Vec::new(),
+                    dur: std::time::Duration::ZERO,
+                    stdout_spill: None,
+                    stderr_spill: None,
+                },
+            )
         })
         .collect();
     let work = ChaosWork {
@@ -350,7 +353,10 @@ fn harness_work() -> (ChaosWork, Registry) {
                 registry_for_graph
                     .lock()
                     .expect("the registry never poisons (no fault panics while held)")
-                    .insert(action.key().digest_hex().to_owned(), action.id().as_str().to_owned());
+                    .insert(
+                        action.key().digest_hex().to_owned(),
+                        action.id().as_str().to_owned(),
+                    );
                 graph.add(Arc::clone(action))?;
             }
             graph.validate()?;
@@ -444,9 +450,7 @@ fn hm119_a2_faulted_phase_matches_serial_reference() {
     let run = session.run(&work, &schedule).expect("the session runs");
 
     // The faults demonstrably fired (the chaos did happen).
-    let fired = run.crashes.len()
-        + run.partitions.len()
-        + run.store_faults.len();
+    let fired = run.crashes.len() + run.partitions.len() + run.store_faults.len();
     assert!(fired > 0, "the schedule fired at least one fault: {fired}");
     assert!(
         !run.report.is_success(),
@@ -596,7 +600,9 @@ fn hm119_a1_failing_seed_replays_and_minimizes() {
             "the minimizer only removes faults: {fault:?}"
         );
     }
-    let replay_minimized = session.run(&work, &minimized).expect("the minimized replay");
+    let replay_minimized = session
+        .run(&work, &minimized)
+        .expect("the minimized replay");
     assert_eq!(
         sorted_violations(&minimized_run.violations),
         sorted_violations(&replay_minimized.violations),
@@ -686,7 +692,11 @@ fn hm119_sim_errors_map_to_their_registry_codes() {
     for (error, code) in cases {
         let diagnostic = error.diagnostic();
         assert_eq!(diagnostic.code().to_string(), code);
-        assert!(!diagnostic.remediation().is_empty());
+        assert_ne!(
+            diagnostic.remediation(),
+            "",
+            "the remediation text is recorded for every diagnostic"
+        );
     }
 }
 

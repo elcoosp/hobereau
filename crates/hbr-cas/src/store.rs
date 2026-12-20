@@ -279,9 +279,8 @@ impl CasStore {
         // recorded digest disagrees with (quarantining them first), so a
         // torn entry is an `HBR-0109` error, never a materialized
         // corrupt output.
-        let bytes = read_blob_opt(&blob)?.ok_or_else(|| {
-            io_read(&blob, io::Error::other("no blob stored under this key"))
-        })?;
+        let bytes = read_blob_opt(&blob)?
+            .ok_or_else(|| io_read(&blob, io::Error::other("no blob stored under this key")))?;
         if self.key_entry_is_corrupt(key, &bytes) {
             self.quarantine_key(key)?;
             return Err(CasError::VerifyMismatch {

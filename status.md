@@ -1,3 +1,92 @@
+# STATUS.md — hobereau handoff (session of 2026-12-20, one-hundredth session)
+
+## Session one hundred (2026-12-20) — current handoff
+
+> Session one hundred summary: **HM-120 (`corpus_expand`, `todo` →
+> `done`) — all four pins landed in one session as slices a/b/c/d over
+> the real seams; the frontier moved through HM-120 only (it is the
+> lowest-ID eligible row: the fourteen partials before it are each down
+> to hardware-gated pins — the blocked-external audit is in the PR
+> body; Phase 0 is a no-op, no stale statuses existed at HEAD).** A1:
+> `corpus/manifest.toml` expands to 14 entries across ALL 11 scope
+> categories — the HM-33 `SwiftPM` sample plus 13 real external
+> projects pinned via `git ls-remote` HEAD SHAs (2026-12-20) with the
+> license files read at the pinned commits (swift-nio/vapor large SPM
+> graph, TCA macro-heavy, sentry-cocoa C++ via SwiftPM — `cxxSettings`
+> in its Package.swift, SDWebImage CocoaPods, AFNetworking ObjC legacy,
+> Sparkle+iina mixed framework, SwiftUIX SwiftUI multiplatform,
+> wikipedia-ios UIKit storyboards, IceCubesApp widget/extension,
+> Meshtastic-Apple watchOS companion, visionOS_30Days visionOS); the
+> required `category` field validates against the closed
+> `CATEGORIES` list (`xtask/src/corpus.rs`, unknown → typed refusal),
+> the runner kinds gain `swiftpm-package`/`xcodeproj-app` with
+> workspace-marker checks in `validate_entries`, and `corpus::run`
+> clones external entries at their pinned SHA through the `hbr-exec`
+> seam (`git clone` + `git checkout --detach` into fresh
+> `.hobereau/tmp/corpus-clone/<id>`), a foreign project the pipeline
+> cannot yet build degrading to an honest regressed row (the tolerant
+> verify), never an abort. A2: `LedgerRow.seconds` (additive,
+> skip_serializing_if keeps the HM-33 golden byte-identical) records
+> each attempt's measured wall-clock seconds; the manifest's optional
+> `reference` argv (validated: non-empty, first word `xcodebuild`)
+> executes timed per entry as one `xcodebuild-ref` row
+> (`hello-macos` carries the real documented invocation; foreign
+> entries publish `n/a` speedups honestly — never an invented build
+> command); `xtask/src/scoreboard.rs::build_report` generates the
+> `corpus-report-v1` scoreboard from the ledger rows (per-project
+> status pass/known-gap/fail/not-run, R0 result, speedup = min
+> reference seconds / min passing seconds, license per row) writing
+> `corpus/report.md`, riding the nightly `macos.yml` job after the run
+> with the `corpus-report` artifact. A3: a failing project without an
+> assigned gap or HBR code breaks the report check
+> (`ReportVerdict.unassigned_failures` → exit 1 in `--check`). A4: the
+> `corpus/gaps.toml` ratchet (`corpus-gaps-v1`, starts empty — no
+> recorded failures yet): `gaps check` breaks on a ghost milestone
+> reference (`milestones/HM-NN.md` must exist) and on a stale gap (the
+> project now passes); `gaps refresh` removes the gaps of projects
+> that pass and NEVER adds one (canonical re-render, byte-stable
+> idempotence — the HM-39 Ratchet pattern). Pins
+> `xtask/tests/hm120_corpus.rs` 9 tests (all four pins quoted
+> verbatim, RED first as 11 unresolved-API errors) + golden
+> `tests/goldens/hm120_report_v1.md`; example
+> `xtask/examples/corpus_expand.rs` (exit 0). No new diagnostic block
+> (the front matter's "Diagnostic blocks: none" holds — the refusals
+> reuse `XtaskError::FrontMatter`/`CorpusStep`, the HM-33 pattern), no
+> new dependencies, Cargo.lock unchanged. DEPS re-verified in code:
+> HM-55 (`crates/hbr-cli/src/workspace.rs`, partial only on A4's T3
+> corpus gate), HM-67 (`crates/hbr-model/src/platform.rs`), HM-75
+> (`crates/hbr-resources/src/ib.rs`), HM-113
+> (`crates/hbr-import/src/pods.rs`), HM-44
+> (`crates/hbr-compile/src/lib.rs::macro_executable_action`), HM-68
+> (`crates/hbr-model/src/product_type.rs`) — all real at HEAD.
+> SPOT-CHECKS: HM-33 (`.github/workflows/macos.yml` corpus job,
+> nightly, `corpus run --attempts 2`) and HM-65
+> (`crates/hbr-bench/src/claims.rs:51` `parse_claims`) both real.
+> MICRO-DEBT (pre-handoff lint fallout on the pinned 1.99.1 toolchain
+> — session 99's gate claim does not reproduce here, most plausibly
+> clippy version drift): 6 missing-`# Panics` doc sections added
+> (`crates/hbr-cas/src/sim.rs` ×3, `crates/hbr-graph/src/sim.rs`
+> seeded/fired×2/stored_keys, `crates/hbr-daemon/src/chaos.rs` ×3),
+> the pre-existing dead `HistoryEntry::note` now feeds
+> `MutantsReport::noted_entries`, the `BTreeMap<_, ()>` zero-sized
+> maps became `BTreeSet` (ChaoticDriver.crashes,
+> FaultyCache.partitions), `ChaosWork::cache` factored into
+> `CacheFactory`, `ChaosSession::run_build` lost its unused `self` (5
+> call sites → `Self::run_build`), `roll.is_multiple_of(2)` + a
+> useless `u64::try_from` dropped, two format!-inline fixes, one
+> match→if-let, one `assert_is_empty` → `assert_ne!` — all
+> lint-level or mechanical, no semantics moved; `cargo fmt --all` on
+> the pinned rustfmt also normalized ~14 files from earlier sessions
+> (whitespace only). NOT-RUN (C.7 honesty): the real nightly corpus
+> run over the 13 external clones (macOS lane; the first run is
+> EXPECTED to red until the gap assignments land — the ratchet's
+> designed bite), the real `xcodebuild` reference build for
+> hello-macos, the cargo-mutants/nightly lanes. Gates: `cargo xtask
+> gates` over the final tree (see the session block tail for the
+> verdict). Next row: HM-121 (Hardware performance gates and SLOs)
+> after its depends_on audit — its ledger consumers build on
+> `LedgerRow.seconds` and the scoreboard verdicts directly.
+
 # STATUS.md — hobereau handoff (session of 2026-12-19, ninety-ninth session)
 
 ## Session ninety-nine (2026-12-19) — current handoff

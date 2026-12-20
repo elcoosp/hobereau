@@ -1,0 +1,28 @@
+# The HM-120 known-gaps ratchet (`cargo xtask corpus gaps check|refresh`,
+# `milestones/HM-120.md`).
+#
+# HM-120 A4, quoted verbatim: "Known gaps reference milestone IDs and
+# shrink monotonically (ratchet)."
+#
+# Schema `corpus-gaps-v1`. One `[[gap]]` block per known gap:
+#
+# - `id`         the corpus entry id the gap covers (`corpus/manifest.toml`).
+# - `milestone`  the milestone ID that owns the gap (`HM-42` — the file
+#                `milestones/HM-42.md` must exist; the report check breaks
+#                on a ghost reference).
+# - `hbr`        the optional HBR diagnostic code the failure maps to
+#                (HM-120 A3's alternative assignment).
+# - `note`       the optional human rationale.
+#
+# The ratchet contract (the HM-39 `Ratchet` pattern): entries enter ONLY
+# by a human edit — when a corpus entry regresses on the nightly, the
+# report check breaks (A3: "A failure without an assigned gap or HBR code
+# breaks the report check.") until a gap is assigned here; `cargo xtask
+# corpus gaps refresh` removes the gaps of projects whose latest ledger
+# rows pass and NEVER adds one, so the set shrinks monotonically. The
+# canonical shape is the `render_gaps` output (sorted by id, fields in
+# the fixed order); the file starts empty — the fresh corpus has no
+# recorded failures yet, and a gap without recorded failure evidence
+# would be a stale ratchet by definition.
+
+schema = "corpus-gaps-v1"

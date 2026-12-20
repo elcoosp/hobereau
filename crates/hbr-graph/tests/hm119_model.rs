@@ -73,10 +73,16 @@ fn hm119_model_stat_cache_never_serves_stale_digests() {
     let files = ["m0.o", "m1.o", "m2.o", "m3.o"];
     let tokens: Vec<(String, PathToken)> = files
         .iter()
-        .map(|file| ((*file).to_owned(), PathToken::new(file).expect("valid token")))
+        .map(|file| {
+            (
+                (*file).to_owned(),
+                PathToken::new(file).expect("valid token"),
+            )
+        })
         .collect();
     for (_, token) in &tokens {
-        std::fs::write(root.join(token.as_path()), b"seed bytes").expect("the seed file is written");
+        std::fs::write(root.join(token.as_path()), b"seed bytes")
+            .expect("the seed file is written");
     }
     let mut model = Model::default();
     for (name, token) in &tokens {

@@ -31,8 +31,10 @@ fn next_random(state: &mut u64) -> u64 {
 }
 
 fn scratch(label: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("hbr-cas-hm119-model-{label}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "hbr-cas-hm119-model-{label}-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("scratch dir is creatable");
     dir
@@ -54,9 +56,7 @@ fn key_for(id: &str) -> ActionKey {
 fn payload_for(id: &str, version: u64) -> Vec<u8> {
     let mut bytes = format!("{id}:v{version}:").into_bytes();
     let base = u32::try_from(version % 251).unwrap_or(0);
-    bytes.extend(
-        (0..96u32).map(|i| u8::try_from((i * 7 + base) % 251).expect("in range")),
-    );
+    bytes.extend((0..96u32).map(|i| u8::try_from((i * 7 + base) % 251).expect("in range")));
     bytes
 }
 
@@ -123,11 +123,7 @@ fn hm119_model_cas_never_serves_wrong_bytes() {
                 hook.disarm_all();
                 if model.torn_on_disk.contains(id) {
                     let served = store.get(key).expect("the read is infallible");
-                    assert_eq!(
-                        served,
-                        Get::Miss,
-                        "the torn entry is never served"
-                    );
+                    assert_eq!(served, Get::Miss, "the torn entry is never served");
                     assert!(!store.contains(key), "the consult quarantined it");
                     model.torn_on_disk.remove(id);
                     model.live.remove(id);
@@ -136,9 +132,7 @@ fn hm119_model_cas_never_serves_wrong_bytes() {
                 let payload = payload_for(id, version);
                 store
                     .put(key, &payload, 5)
-                    .unwrap_or_else(|error| {
-                        panic!("step {step}: put for {id} failed: {error:?}")
-                    });
+                    .unwrap_or_else(|error| panic!("step {step}: put for {id} failed: {error:?}"));
                 model.live.insert(id.clone(), version);
             }
             // A get: the served bytes must be the model's or a miss.
@@ -153,7 +147,9 @@ fn hm119_model_cas_never_serves_wrong_bytes() {
                     }
                     (None, Get::Miss) => {}
                     (None, Get::Hit(_)) => {
-                        panic!("step {step}: the store served an entry the model holds no intact bytes for ({id})");
+                        panic!(
+                            "step {step}: the store served an entry the model holds no intact bytes for ({id})"
+                        );
                     }
                     (Some(_), Get::Miss) => {
                         panic!("step {step}: the store lost an intact entry ({id})");
@@ -203,8 +199,7 @@ fn hm119_model_cas_never_serves_wrong_bytes() {
             6 => {
                 let blob = blob_path(&store, key);
                 if blob.is_file() {
-                    let keep = usize::try_from(next_random(&mut state) % 32 + 1)
-                        .expect("bounded");
+                    let keep = usize::try_from(next_random(&mut state) % 32 + 1).expect("bounded");
                     Corruption::Truncate { keep }
                         .apply(&blob)
                         .expect("the corruption applies");

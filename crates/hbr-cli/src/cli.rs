@@ -2391,26 +2391,26 @@ mod tests {
     #[test]
     fn hm119_chaos_flag_installs_the_plan() {
         let cli = Cli::parse_from(["hobereau", "build", "--chaos", "42"]);
-        let (pipeline, _) =
-            pipeline_from(&cli, Some(Arc::new(FakeDriver::new(Vec::new()))), None)
-                .expect("the pipeline resolves");
+        let (pipeline, _) = pipeline_from(&cli, Some(Arc::new(FakeDriver::new(Vec::new()))), None)
+            .expect("the pipeline resolves");
         let plan = pipeline.chaos.expect("--chaos installs the plan");
         assert_eq!(plan.seed, 42, "the explicit seed is kept verbatim");
 
         let cli = Cli::parse_from(["hobereau", "build", "--chaos"]);
-        let (pipeline, _) =
-            pipeline_from(&cli, Some(Arc::new(FakeDriver::new(Vec::new()))), None)
-                .expect("the pipeline resolves");
+        let (pipeline, _) = pipeline_from(&cli, Some(Arc::new(FakeDriver::new(Vec::new()))), None)
+            .expect("the pipeline resolves");
         assert_eq!(
-            pipeline.chaos.expect("the bare flag installs the plan").seed,
+            pipeline
+                .chaos
+                .expect("the bare flag installs the plan")
+                .seed,
             0,
             "the bare flag defaults to seed 0"
         );
 
         let cli = Cli::parse_from(["hobereau", "build"]);
-        let (pipeline, _) =
-            pipeline_from(&cli, Some(Arc::new(FakeDriver::new(Vec::new()))), None)
-                .expect("the pipeline resolves");
+        let (pipeline, _) = pipeline_from(&cli, Some(Arc::new(FakeDriver::new(Vec::new()))), None)
+            .expect("the pipeline resolves");
         assert!(
             pipeline.chaos.is_none(),
             "without the flag the build is fault-free"

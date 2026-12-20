@@ -59,3 +59,4 @@ pub mod gates;
 pub mod mutants;
 pub mod oracle;
 pub mod release;
+pub mod scoreboard;

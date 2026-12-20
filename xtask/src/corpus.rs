@@ -65,9 +65,40 @@ pub const DEFAULT_ATTEMPTS: usize = 2;
 pub const A1_REFUSAL_REASON: &str =
     "The corpus runs only on macOS CI and never on session gates (HM-33 A1).";
 
-/// The only entry kind HM-33 runs (unknown kinds fail validation — P2:
-/// unknown input is a typed refusal, never silently skipped).
-const KINDS: [&str; 1] = ["swiftpm-app"];
+/// The only entry kind HM-33 ran (unknown kinds fail validation — P2:
+/// unknown input is a typed refusal, never silently skipped). HM-120
+/// expands the corpus across real projects, so the kind names the runner
+/// shape the nightly attempts: a SwiftPM app fixture (`swiftpm-app`), a
+/// SwiftPM package/library graph (`swiftpm-package`) or an Xcode-project
+/// application (`xcodeproj-app`). Every kind runs the same clone-at-SHA +
+/// `hobereau verify` flow; a project the pipeline cannot yet build
+/// degrades to an honest regressed row (the scoreboard's raw material),
+/// never to a skipped entry.
+const KINDS: [&str; 3] = ["swiftpm-app", "swiftpm-package", "xcodeproj-app"];
+
+/// The corpus categories (HM-120 Scope, quoted verbatim names) plus the
+/// `SwiftPM sample` category the HM-33 runner fixture rides — the sample
+/// is the runner's own in-repo fixture, not one of the scope's real
+/// projects. An unknown category fails validation (P2).
+pub const CATEGORIES: [&str; 12] = [
+    "SwiftUI multiplatform",
+    "UIKit with storyboards",
+    "ObjC legacy",
+    "C++ via SwiftPM",
+    "mixed framework",
+    "macro-heavy",
+    "CocoaPods",
+    "widget/extension",
+    "watchOS companion",
+    "visionOS",
+    "large SPM graph",
+    "SwiftPM sample",
+];
+
+/// The claim the timed xcodebuild reference rows record (HM-120 A2's
+/// "speedup vs xcodebuild" raw material): one row per entry whose manifest
+/// record carries a `reference` argv, `seconds` the measured duration.
+pub const REFERENCE_CLAIM: &str = "xcodebuild-ref";
 
 /// The entry sources (an unknown source fails validation the same way).
 const SOURCES: [&str; 2] = ["workspace", "external"];
@@ -84,12 +115,18 @@ const BUNDLE_SUFFIX: &str = ".app";
 /// is hobereau's own state tree).
 const DIFF_STAGING: &str = ".hobereau/tmp/corpus-diff";
 
+/// The state-relative staging directory the external entries clone into
+/// (HM-120: "external entries will be cloned at their SHA" — the manifest
+/// header contract). Fresh per run: the pinned SHA is the content.
+const CLONE_STAGING: &str = ".hobereau/tmp/corpus-clone";
+
 /// One validated corpus entry of `corpus/manifest.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CorpusEntry {
     /// The unique stable label (`hello-macos`).
     pub id: String,
-    /// The entry kind (`swiftpm-app`).
+    /// The entry kind (`swiftpm-app`, `swiftpm-package` or
+    /// `xcodeproj-app`).
     pub kind: String,
     /// `workspace` (an in-repo fixture) or `external` (a git URL).
     pub source: String,
@@ -102,6 +139,15 @@ pub struct CorpusEntry {
     pub license: String,
     /// The pinned tool-version expectation (A2).
     pub tool_expectation: String,
+    /// The HM-120 category the entry rides (A1: "across the categories";
+    /// the scope's list plus the runner sample's documented category).
+    pub category: String,
+    /// The optional timed xcodebuild reference build (A2's speedup raw
+    /// material): the argv the nightly executes over the entry root, the
+    /// measured duration recorded as one [`REFERENCE_CLAIM`] ledger row.
+    /// Absent entries publish `n/a` speedups honestly until a human pins
+    /// the reference argv (never an invented build command).
+    pub reference: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -123,6 +169,10 @@ struct EntryRaw {
     license: Option<String>,
     #[serde(default)]
     tool_expectation: Option<String>,
+    #[serde(default)]
+    category: Option<String>,
+    #[serde(default)]
+    reference: Option<Vec<String>>,
 }
 
 /// The manifest-validation failure: the registered front-matter code with
@@ -226,6 +276,41 @@ pub fn parse_manifest(text: &str) -> XtaskResult<Vec<CorpusEntry>> {
                 raw.id
             )));
         };
+        let Some(category) = raw
+            .category
+            .as_deref()
+            .filter(|category| !category.trim().is_empty())
+        else {
+            return Err(manifest_error(format!(
+                "entry {} carries no category (HM-120 A1: across the categories)",
+                raw.id
+            )));
+        };
+        if !CATEGORIES.contains(&category) {
+            return Err(manifest_error(format!(
+                "entry {} has unknown category {:?} (known: the HM-120 scope list plus \
+                 \"SwiftPM sample\")",
+                raw.id, category
+            )));
+        }
+        let reference = match &raw.reference {
+            None => None,
+            Some(argv) if argv.is_empty() => {
+                return Err(manifest_error(format!(
+                    "entry {} has an empty reference (the timed xcodebuild reference is a \
+                     non-empty argv or absent)",
+                    raw.id
+                )));
+            }
+            Some(argv) if argv[0] != "xcodebuild" => {
+                return Err(manifest_error(format!(
+                    "entry {} has a reference that is not an xcodebuild argv (A2: the \
+                     speedup is vs xcodebuild)",
+                    raw.id
+                )));
+            }
+            Some(argv) => Some(argv.clone()),
+        };
         entries.push(CorpusEntry {
             id: raw.id.clone(),
             kind: raw.kind.clone(),
@@ -234,6 +319,8 @@ pub fn parse_manifest(text: &str) -> XtaskResult<Vec<CorpusEntry>> {
             commit: commit.to_owned(),
             license: license.to_owned(),
             tool_expectation: expectation.to_owned(),
+            category: category.to_owned(),
+            reference,
         });
     }
     Ok(entries)
@@ -241,7 +328,9 @@ pub fn parse_manifest(text: &str) -> XtaskResult<Vec<CorpusEntry>> {
 
 /// Validates the workspace-side facts of the entries: a workspace entry's
 /// `repo` must be an existing fixture directory with the kind's markers
-/// (`Package.swift` and `hobereau.toml` for a `swiftpm-app`).
+/// (`Package.swift` and `hobereau.toml` for a `swiftpm-app`,
+/// `Package.swift` for a `swiftpm-package`, a `*.xcodeproj` directory for
+/// an `xcodeproj-app`).
 ///
 /// # Errors
 ///
@@ -259,13 +348,29 @@ pub fn validate_entries(entries: &[CorpusEntry], root: &Path) -> XtaskResult<()>
                 entry.id, entry.repo
             )));
         }
-        if entry.kind == "swiftpm-app"
-            && (!fixture.join("Package.swift").is_file()
-                || !fixture.join("hobereau.toml").is_file())
-        {
+        let has_package = fixture.join("Package.swift").is_file();
+        let has_xcodeproj = fixture
+            .read_dir()
+            .map(|children| {
+                children.filter_map(Result::ok).any(|child| {
+                    child
+                        .path()
+                        .extension()
+                        .is_some_and(|extension| extension == "xcodeproj")
+                })
+            })
+            .unwrap_or(false);
+        let complete = match entry.kind.as_str() {
+            "swiftpm-app" => has_package && fixture.join("hobereau.toml").is_file(),
+            "swiftpm-package" => has_package,
+            "xcodeproj-app" => has_xcodeproj,
+            _ => false,
+        };
+        if !complete {
             return Err(manifest_error(format!(
-                "entry {} is a swiftpm-app but {} carries no Package.swift and hobereau.toml",
-                entry.id, entry.repo
+                "entry {} is a {} but {} lacks the kind's fixture markers \
+                 (Package.swift and hobereau.toml / Package.swift / an .xcodeproj)",
+                entry.id, entry.kind, entry.repo
             )));
         }
     }
@@ -288,11 +393,15 @@ pub fn load_manifest(root: &Path, manifest: Option<&Path>) -> XtaskResult<Vec<Co
 }
 
 /// One claims-ledger row (the HM-33 stub; HM-65 `hbr-bench` owns the real
-/// ledger). The row is deterministic NDJSON — no wall clock, no absolute
-/// paths (P1) — so runs are comparable and golden-pinnable: the entry, its
-/// pinned commit, the probed host, the recorded Xcode version, the
-/// attempt number, the R0 verdict and the differing targets.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// ledger). The row is deterministic NDJSON — no absolute paths (P1) — so
+/// runs are comparable and golden-pinnable: the entry, its pinned commit,
+/// the probed host, the recorded Xcode version, the attempt number, the
+/// R0 verdict and the differing targets. HM-120 adds the optional measured
+/// duration (`seconds`, HM-120 A2's speedup raw material): `None` keeps
+/// the golden-pinned fixture rows byte-identical; a real run records the
+/// measured wall-clock seconds of the attempt (a recorded measurement, not
+/// a key — P1 governs keyed/cached data).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LedgerRow {
     /// The corpus entry id.
     pub entry: String,
@@ -306,12 +415,18 @@ pub struct LedgerRow {
     pub xcode_version: String,
     /// The 1-based attempt number (the recorded retry policy).
     pub attempt: usize,
-    /// The R0 verdict of this attempt.
+    /// The R0 verdict of this attempt (`true` also records a passing
+    /// [`REFERENCE_CLAIM`] reference build).
     pub reproducible: bool,
     /// The differing targets of this attempt (empty when reproducible).
     pub differing: Vec<String>,
-    /// The claim the row records (`r0-<kind>` for HM-33's runs).
+    /// The claim the row records (`r0-<kind>` for the verify attempts,
+    /// [`REFERENCE_CLAIM`] for the timed xcodebuild reference build).
     pub claim: String,
+    /// The measured wall-clock seconds of this attempt's build, rounded to
+    /// milliseconds; `None` in golden-pinned fixture rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<f64>,
 }
 
 /// Renders one ledger row as a single NDJSON line (embedded newlines and
@@ -392,7 +507,7 @@ pub struct EntryVerdict {
 
 /// The corpus-run verdict: the refusal state (A1), the per-entry evidence
 /// (A3) and the ledger rows the run appended.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CorpusVerdict {
     /// The command label (`corpus-run`).
     pub command: String,
@@ -424,11 +539,23 @@ fn run_step(
     root: &Path,
     runner: Runner<'_>,
 ) -> XtaskResult<ToolResponse> {
+    run_step_at(step, argv, root, runner)
+}
+
+/// The cwd-aware spawn: the reference build (HM-120) runs with the entry
+/// root as the working directory while the env collection stays the
+/// caller's.
+fn run_step_at(
+    step: &'static str,
+    argv: &[String],
+    cwd: &Path,
+    runner: Runner<'_>,
+) -> XtaskResult<ToolResponse> {
     let env: BTreeMap<String, String> = std::env::vars().collect();
     let request = ToolRequest {
         argv: argv.to_vec(),
         env,
-        cwd: PathBuf::from(root),
+        cwd: PathBuf::from(cwd),
         stdin: None,
         timeout: None,
         limits: hbr_exec::Limits::default(),
@@ -456,6 +583,13 @@ fn run_step(
         });
     }
     Ok(response)
+}
+
+/// The measured wall-clock seconds between `start` and now, rounded to
+/// milliseconds (the A2 speedup's raw material; a recorded measurement,
+/// not a key — P1 governs keyed/cached data).
+fn elapsed_secs(start: std::time::Instant) -> f64 {
+    (start.elapsed().as_secs_f64() * 1000.0).round() / 1000.0
 }
 
 /// Probes and returns the host tool versions the risk table requires
@@ -489,35 +623,46 @@ fn ensure_cli_binary(root: &Path, runner: Runner<'_>) -> XtaskResult<PathBuf> {
 }
 
 /// The verify evidence of one attempt: the raw JSON and the extracted
-/// verdict fields.
+/// verdict fields, plus the measured wall-clock seconds of the spawn.
 struct VerifyEvidence {
     verify: serde_json::Value,
     reproducible: bool,
     differing: Vec<String>,
+    seconds: Option<f64>,
 }
 
-/// Spawns the real `hobereau verify` over the entry (`--repo <fixture>
+/// Spawns the real `hobereau verify` over the entry (`--repo <repo_arg>
 /// verify --json`) and parses the one-final-JSON verdict. `verify` exits
 /// `1` on an R0 regression while still printing the verdict — both `0`
-/// and `1` carry parsable evidence; anything else is infrastructure.
+/// and `1` carry parsable evidence.
+///
+/// A *tolerant* call (HM-120's external entries) turns every
+/// non-verdict outcome — a spawn failure, a `2`+ exit (the typed
+/// refusal a foreign project produces while the pipeline cannot yet
+/// build it) or an unparsable output — into honest regressed evidence
+/// instead of an infrastructure abort: the scoreboard's raw material is
+/// the row, never a skipped project. A workspace entry keeps the strict
+/// path (its failures are infrastructure).
 ///
 /// # Errors
 ///
-/// [`XtaskError::CorpusStep`] when the spawn fails or its output is not
-/// the verify verdict.
+/// [`XtaskError::CorpusStep`] when the strict (workspace) path's spawn
+/// fails or its output is not the verify verdict.
 fn run_verify(
-    entry_root: &str,
+    repo_arg: &str,
     binary: &Path,
     root: &Path,
     runner: Runner<'_>,
+    tolerant: bool,
 ) -> XtaskResult<VerifyEvidence> {
     let argv = vec![
         binary.display().to_string(),
         String::from("verify"),
         String::from("--repo"),
-        entry_root.to_owned(),
+        repo_arg.to_owned(),
         String::from("--json"),
     ];
+    let start = std::time::Instant::now();
     let env: BTreeMap<String, String> = std::env::vars().collect();
     let request = ToolRequest {
         argv,
@@ -528,12 +673,38 @@ fn run_verify(
         limits: hbr_exec::Limits::default(),
         tag: String::from("corpus-verify"),
     };
-    let response = runner(&request).map_err(|diagnostic| XtaskError::CorpusStep {
-        step: String::from("verify"),
-        exit: -1,
-        detail: diagnostic.message().to_owned(),
-    })?;
+    let spawn = runner(&request);
+    let seconds = elapsed_secs(start);
+    let unsupported = |detail: String| VerifyEvidence {
+        verify: serde_json::json!({
+            "command": "verify",
+            "unsupported": true,
+            "detail": detail,
+        }),
+        reproducible: false,
+        differing: Vec::new(),
+        seconds: Some(seconds),
+    };
+    let response = match spawn {
+        Ok(response) => response,
+        Err(diagnostic) => {
+            if tolerant {
+                return Ok(unsupported(diagnostic.message().to_owned()));
+            }
+            return Err(XtaskError::CorpusStep {
+                step: String::from("verify"),
+                exit: -1,
+                detail: diagnostic.message().to_owned(),
+            });
+        }
+    };
     if response.exit != 0 && response.exit != 1 {
+        if tolerant {
+            return Ok(unsupported(format!(
+                "verify exited {} without a verdict",
+                response.exit
+            )));
+        }
         return Err(XtaskError::CorpusStep {
             step: String::from("verify"),
             exit: response.exit,
@@ -541,12 +712,22 @@ fn run_verify(
         });
     }
     let stdout = String::from_utf8_lossy(&response.stdout);
-    let verify: serde_json::Value =
-        serde_json::from_str(stdout.trim()).map_err(|detail| XtaskError::CorpusStep {
-            step: String::from("verify"),
-            exit: response.exit,
-            detail: format!("the verify output is not a verdict: {detail}"),
-        })?;
+    let parsed = serde_json::from_str::<serde_json::Value>(stdout.trim());
+    let verify = match parsed {
+        Ok(verify) => verify,
+        Err(detail) => {
+            if tolerant {
+                return Ok(unsupported(format!(
+                    "the verify output is not a verdict: {detail}"
+                )));
+            }
+            return Err(XtaskError::CorpusStep {
+                step: String::from("verify"),
+                exit: response.exit,
+                detail: format!("the verify output is not a verdict: {detail}"),
+            });
+        }
+    };
     let reproducible = response.exit == 0 && verify["reproducible"].as_bool().unwrap_or(false);
     let differing = verify["differing"]
         .as_array()
@@ -561,6 +742,7 @@ fn run_verify(
         verify,
         reproducible,
         differing,
+        seconds: Some(seconds),
     })
 }
 
@@ -610,7 +792,10 @@ struct ArtifactDiff {
 /// and, when both artifacts exist, the real `hobereau diff` verdict over
 /// the mirror artifact staged inside the entry root. The report is
 /// written next to the ledger (`corpus-diff-<entry>.json`) and returned
-/// serialized.
+/// serialized. `entry_root` is the resolved tree the diff stages inside
+/// (the workspace fixture or the external clone); `repo_arg` is the
+/// `--repo` value the diff spawn passes (relative for a workspace entry,
+/// the clone path for an external one).
 ///
 /// # Errors
 ///
@@ -619,6 +804,8 @@ struct ArtifactDiff {
 /// digest-only entry.
 fn write_diff_report(
     entry: &CorpusEntry,
+    entry_root: &Path,
+    repo_arg: &str,
     verify: &serde_json::Value,
     differing: &[String],
     binary: &Path,
@@ -626,7 +813,6 @@ fn write_diff_report(
     ledger_path: &Path,
     runner: Runner<'_>,
 ) -> XtaskResult<(PathBuf, String)> {
-    let entry_root = root.join(&entry.repo);
     let mirror_root = PathBuf::from(verify["mirror"].as_str().unwrap_or_default());
     let mut artifacts: Vec<ArtifactDiff> = Vec::with_capacity(differing.len());
     for target in differing {
@@ -671,7 +857,7 @@ fn write_diff_report(
                 relative.clone(),
                 staged_relative,
                 String::from("--repo"),
-                entry.repo.clone(),
+                repo_arg.to_owned(),
                 String::from("--json"),
             ];
             match run_step("diff", &argv, root, runner) {
@@ -721,10 +907,16 @@ fn write_diff_report(
 
 /// The corpus run (HM-33 scope "xtask corpus run"): validate the pinned
 /// manifest (A2), refuse on any non-macOS host (A1), then run the real
-/// `hobereau verify` (the R0 double-build) over every `swiftpm-app`
-/// entry through the runner seam, recording the Xcode identity, a ledger
-/// row per attempt (the recorded retry policy: [`DEFAULT_ATTEMPTS`]) and
-/// — on a regression — the differing-artifacts report (A3).
+/// `hobereau verify` (the R0 double-build) over every entry through the
+/// runner seam, recording the Xcode identity, a ledger row per attempt
+/// (the recorded retry policy: [`DEFAULT_ATTEMPTS`]) and — on a
+/// regression — the differing-artifacts report (A3). HM-120 extends the
+/// flow over the expanded corpus: external entries clone at their pinned
+/// SHA through the seam before verifying (a project the pipeline cannot
+/// yet build degrades to an honest regressed row, never an abort), every
+/// attempt records its measured duration, and an entry with a `reference`
+/// argv gets one timed [`REFERENCE_CLAIM`] row (A2's speedup raw
+/// material).
 ///
 /// The A1 refusal is a verdict, not an error: the caller renders it and
 /// exits with the usage code; no entry work happens and no ledger is
@@ -735,7 +927,7 @@ fn write_diff_report(
 /// [`XtaskError::RepoFile`] when the manifest or the ledger cannot be
 /// read or written, [`XtaskError::FrontMatter`] when the manifest does
 /// not validate (A2), [`XtaskError::CorpusStep`] when a build, probe,
-/// verify or diff spawn fails.
+/// clone, verify or diff spawn fails.
 pub fn run(
     root: &Path,
     manifest: Option<&Path>,
@@ -766,10 +958,41 @@ pub fn run(
     let mut entry_verdicts: Vec<EntryVerdict> = Vec::new();
     let mut reproducible = true;
     for entry in &entries {
+        // The resolved entry tree: the workspace fixture, or the external
+        // repo cloned at its pinned SHA (the manifest header's HM-120
+        // contract — fresh per run, the SHA is the content). The clone
+        // rides the same seam as every spawn (HM-07 A1).
+        let tolerant = entry.source != "workspace";
+        let (entry_root, repo_arg) = if tolerant {
+            let dir = root.join(CLONE_STAGING).join(&entry.id);
+            let _ = std::fs::remove_dir_all(&dir);
+            if let Some(parent) = dir.parent() {
+                std::fs::create_dir_all(parent).map_err(|source| io_repo(parent, source))?;
+            }
+            let clone_argv = vec![
+                String::from("git"),
+                String::from("clone"),
+                entry.repo.clone(),
+                dir.display().to_string(),
+            ];
+            run_step("clone", &clone_argv, root, runner)?;
+            let checkout_argv = vec![
+                String::from("git"),
+                String::from("-C"),
+                dir.display().to_string(),
+                String::from("checkout"),
+                String::from("--detach"),
+                entry.commit.clone(),
+            ];
+            run_step("checkout", &checkout_argv, root, runner)?;
+            (dir.clone(), dir.display().to_string())
+        } else {
+            (root.join(&entry.repo), entry.repo.clone())
+        };
         let mut final_evidence: Option<VerifyEvidence> = None;
         let mut final_attempt = 1usize;
         for attempt in 1..=attempts {
-            let evidence = run_verify(&entry.repo, &binary, root, runner)?;
+            let evidence = run_verify(&repo_arg, &binary, root, runner, tolerant)?;
             let row = LedgerRow {
                 entry: entry.id.clone(),
                 commit: entry.commit.clone(),
@@ -779,6 +1002,7 @@ pub fn run(
                 reproducible: evidence.reproducible,
                 differing: evidence.differing.clone(),
                 claim: format!("r0-{}", entry.kind),
+                seconds: evidence.seconds,
             };
             append_ledger(&ledger_path, &row)?;
             rows.push(row);
@@ -794,11 +1018,37 @@ pub fn run(
         let Some(evidence) = final_evidence else {
             unreachable!("at least one attempt runs per entry");
         };
+        // The timed xcodebuild reference build (HM-120 A2's speedup raw
+        // material): entries whose manifest record carries a `reference`
+        // argv get one row with the measured duration. A failed reference
+        // build is honest evidence (the speedup publishes n/a), never an
+        // abort — the reference is optional per entry.
+        if let Some(reference) = &entry.reference {
+            let start = std::time::Instant::now();
+            let response = run_step_at("reference", reference, &entry_root, runner);
+            let seconds = elapsed_secs(start);
+            let passed = response.is_ok_and(|response| response.exit == 0);
+            let row = LedgerRow {
+                entry: entry.id.clone(),
+                commit: entry.commit.clone(),
+                host: host.clone(),
+                xcode_version: xcode_version.clone(),
+                attempt: 1,
+                reproducible: passed,
+                differing: Vec::new(),
+                claim: String::from(REFERENCE_CLAIM),
+                seconds: Some(seconds),
+            };
+            append_ledger(&ledger_path, &row)?;
+            rows.push(row);
+        }
         reproducible = reproducible && evidence.reproducible;
         let mut diff_report = String::new();
         if !evidence.reproducible {
             let (path, _text) = write_diff_report(
                 entry,
+                &entry_root,
+                &repo_arg,
                 &evidence.verify,
                 &evidence.differing,
                 &binary,
@@ -861,6 +1111,7 @@ mod tests {
             reproducible: false,
             differing: vec![String::from("HelloApp")],
             claim: String::from("r0-swiftpm-app"),
+            seconds: None,
         };
         let line = ledger_row_json(&row);
         assert!(!line.contains('\n'), "one NDJSON line");

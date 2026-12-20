@@ -36,9 +36,16 @@ fn repo_root() -> PathBuf {
 #[test]
 fn a3_ratchet_check_is_green_over_the_real_tree() {
     let report = xtask::mutants::check(&repo_root()).expect("the ratchet check is green");
-    assert_eq!(report.floors.len(), 3, "exactly the scope crates have floors");
+    assert_eq!(
+        report.floors.len(),
+        3,
+        "exactly the scope crates have floors"
+    );
     for crate_name in ["hbr-fs", "hbr-cas", "hbr-graph"] {
-        assert!(report.floors.contains_key(crate_name), "{crate_name} floored");
+        assert!(
+            report.floors.contains_key(crate_name),
+            "{crate_name} floored"
+        );
     }
     assert!(
         report.history_entries >= 3,
@@ -71,10 +78,7 @@ fn a3_a_decreasing_history_fails_the_check() {
 fn a3_a_floor_off_its_history_fails_the_check() {
     let (dir, ratchet) = staged_root();
     let text = std::fs::read_to_string(&ratchet).expect("read");
-    let drifted = text.replace(
-        "[floors]\nhbr-fs = 0",
-        "[floors]\nhbr-fs = 50",
-    );
+    let drifted = text.replace("[floors]\nhbr-fs = 0", "[floors]\nhbr-fs = 50");
     assert_ne!(drifted, text, "the mutation applies");
     std::fs::write(&ratchet, drifted).expect("write");
     let error = xtask::mutants::check(dir.path()).expect_err("the drift refuses");
@@ -91,7 +95,8 @@ fn a3_a_floor_off_its_history_fails_the_check() {
 fn a4_nightly_runs_ten_thousand_schedules_and_logs_seeds() {
     let report = xtask::mutants::check(&repo_root()).expect("the parity check is green");
     assert_eq!(
-        xtask::mutants::NIGHTLY_SCHEDULES, 10_000,
+        xtask::mutants::NIGHTLY_SCHEDULES,
+        10_000,
         "the A4 schedule contract"
     );
     assert!(

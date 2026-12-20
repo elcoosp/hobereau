@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use hbr_cas::sim::ChaosFaultHook;
-use hbr_cas::{ActionKey, ArgToken, CasStore, Domain, Digest, Get, KeyBuilder, KeyPreimage};
+use hbr_cas::{ActionKey, ArgToken, CasStore, Digest, Domain, Get, KeyBuilder, KeyPreimage};
 use hbr_diag::Diagnostic;
 use hbr_exec::{ToolDriver, ToolRequest, ToolResponse};
 use hbr_fixtures::{FakeDriver, ScriptStep};
@@ -180,11 +180,7 @@ impl CacheProvider for HarnessCache {
     }
 
     fn materialize(&self, key: &ActionKey, scratch_dir: &Path) -> Result<(), Diagnostic> {
-        let bytes = match self
-            .store
-            .get(key)
-            .expect("the read is infallible")
-        {
+        let bytes = match self.store.get(key).expect("the read is infallible") {
             Get::Hit(bytes) => bytes,
             Get::Miss => {
                 return Err(Diagnostic::new(
@@ -313,101 +309,98 @@ fn main() {
         .map(|id| ActionId::new(*id).expect("valid id"))
         .collect();
 
-    match args.first().map(String::as_str) {
-        Some("schedules") => {
-            // The A4 nightly shape: N seeded schedules through the real
-            // executor, every seed logged, every 100th upgraded to the
-            // full serial-equivalence session.
-            let count: usize = args
-                .get(1)
-                .and_then(|value| value.parse().ok())
-                .unwrap_or(10_000);
-            let session = ChaosSession::new(3);
-            let mut unclean = 0usize;
-            for index in 0..count {
-                let seed = 0x1199_0000u64.wrapping_add(index as u64);
-                let schedule = ChaosSchedule::seeded(seed, 6, &targets);
-                let full = index % 100 == 0;
-                let schedule_len = schedule.len();
-                let outcome = if full {
-                    session.run(&work, &schedule)
-                } else {
-                    session.run_population(&work, &schedule)
-                };
-                match outcome {
-                    Ok(run) => {
-                        let fired = run.crashes.len()
-                            + run.partitions.len()
-                            + run.store_faults.len();
-                        let clean = run.is_clean();
-                        if !clean {
-                            unclean += 1;
-                        }
-                        println!(
-                            "{{\"seed\":{seed},\"schedule\":{len},\"fired\":{fired},\"full\":{full},\"clean\":{clean}}}",
-                            len = schedule_len
-                        );
-                        if !clean {
-                            eprintln!("seed {seed} violated: {:?}", run.violations);
-                        }
-                    }
-                    Err(error) => {
-                        eprintln!("seed {seed} refused: {error}");
+    if let Some("schedules") = args.first().map(String::as_str) {
+        // The A4 nightly shape: N seeded schedules through the real
+        // executor, every seed logged, every 100th upgraded to the
+        // full serial-equivalence session.
+        let count: usize = args
+            .get(1)
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(10_000);
+        let session = ChaosSession::new(3);
+        let mut unclean = 0usize;
+        for index in 0..count {
+            let seed = 0x1199_0000u64.wrapping_add(index as u64);
+            let schedule = ChaosSchedule::seeded(seed, 6, &targets);
+            let full = index % 100 == 0;
+            let schedule_len = schedule.len();
+            let outcome = if full {
+                session.run(&work, &schedule)
+            } else {
+                session.run_population(&work, &schedule)
+            };
+            match outcome {
+                Ok(run) => {
+                    let fired = run.crashes.len() + run.partitions.len() + run.store_faults.len();
+                    let clean = run.is_clean();
+                    if !clean {
                         unclean += 1;
                     }
+                    println!(
+                        "{{\"seed\":{seed},\"schedule\":{schedule_len},\"fired\":{fired},\"full\":{full},\"clean\":{clean}}}"
+                    );
+                    if !clean {
+                        eprintln!("seed {seed} violated: {:?}", run.violations);
+                    }
+                }
+                Err(error) => {
+                    eprintln!("seed {seed} refused: {error}");
+                    unclean += 1;
                 }
             }
-            if unclean == 0 {
-                println!("sim_testing: {count} schedules clean");
-            } else {
-                eprintln!("sim_testing: {unclean} of {count} schedules violated");
-                std::process::exit(1);
-            }
         }
-        _ => {
-            // The demo: one full session over a fixed seed, evidence
-            // printed, invariant verdicts asserted.
-            let seed = 0x1199_0001u64;
-            let mut schedule = ChaosSchedule::seeded(seed, 6, &targets);
-            schedule.push(Fault::PartialWrite {
-                at_write: 1,
-                keep: 8,
-            });
-            let session = ChaosSession::new(3);
-            let run = session.run(&work, &schedule).expect("the session runs");
-            println!("chaos session seed {seed}");
-            println!(
-                "  schedule: {} faults; fired crashes {} partitions {} store faults {}",
-                run.schedule.len(),
-                run.crashes.len(),
-                run.partitions.len(),
-                run.store_faults.len()
-            );
-            println!(
-                "  population build: ran {} cached {} failed {} skipped {}",
-                run.report.ran, run.report.cached, run.report.failed, run.report.skipped
-            );
-            println!(
-                "  recovery build:   ran {} cached {} failed {} skipped {}",
-                run.recovery_report.ran,
-                run.recovery_report.cached,
-                run.recovery_report.failed,
-                run.recovery_report.skipped
-            );
-            println!(
-                "  settled digests: chaotic {} serial {}",
-                run.chaotic_digests.len(),
-                run.serial_digests.len()
-            );
-            println!("  invariants: {}", if run.is_clean() { "clean" } else { "VIOLATED" });
-            for violation in &run.violations {
-                println!("    {violation:?}");
-            }
-            assert!(
-                run.is_clean(),
-                "the demo's harness is honest: the invariants must hold"
-            );
-            println!("sim_testing: the faulted build matched its serial reference");
+        if unclean == 0 {
+            println!("sim_testing: {count} schedules clean");
+        } else {
+            eprintln!("sim_testing: {unclean} of {count} schedules violated");
+            std::process::exit(1);
         }
+    } else {
+        // The demo: one full session over a fixed seed, evidence
+        // printed, invariant verdicts asserted.
+        let seed = 0x1199_0001u64;
+        let mut schedule = ChaosSchedule::seeded(seed, 6, &targets);
+        schedule.push(Fault::PartialWrite {
+            at_write: 1,
+            keep: 8,
+        });
+        let session = ChaosSession::new(3);
+        let run = session.run(&work, &schedule).expect("the session runs");
+        println!("chaos session seed {seed}");
+        println!(
+            "  schedule: {} faults; fired crashes {} partitions {} store faults {}",
+            run.schedule.len(),
+            run.crashes.len(),
+            run.partitions.len(),
+            run.store_faults.len()
+        );
+        println!(
+            "  population build: ran {} cached {} failed {} skipped {}",
+            run.report.ran, run.report.cached, run.report.failed, run.report.skipped
+        );
+        println!(
+            "  recovery build:   ran {} cached {} failed {} skipped {}",
+            run.recovery_report.ran,
+            run.recovery_report.cached,
+            run.recovery_report.failed,
+            run.recovery_report.skipped
+        );
+        println!(
+            "  settled digests: chaotic {} serial {}",
+            run.chaotic_digests.len(),
+            run.serial_digests.len()
+        );
+        println!(
+            "  invariants: {}",
+            if run.is_clean() { "clean" } else { "VIOLATED" }
+        );
+        for violation in &run.violations {
+            println!("    {violation:?}");
+        }
+        assert!(
+            run.is_clean(),
+            "the demo's harness is honest: the invariants must hold"
+        );
+        println!("sim_testing: the faulted build matched its serial reference");
     }
 }

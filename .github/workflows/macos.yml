@@ -76,6 +76,16 @@ jobs:
         # a claims-ledger row per attempt); a non-reproducible verdict
         # fails the job and uploads the differing-artifacts report.
         run: cargo xtask corpus run --attempts 2
+      - name: Compatibility scoreboard (HM-120)
+        # A2: "The nightly report publishes per-project status, R0 result
+        # and speedup vs xcodebuild, generated from ledger rows." The
+        # report reads the rows the run just appended and writes
+        # corpus/report.md. A3/A4: in --check mode a failure without an
+        # assigned gap or HBR code (corpus/gaps.toml), a stale gap or a
+        # ghost milestone reference breaks the job — the first nightly
+        # over the expanded corpus is expected to red until the gap
+        # assignments land (that is the ratchet's bite).
+        run: cargo xtask corpus report --check
       - name: Settings oracle — capture the pinned tuples (HM-39)
         # HM-39 A3: "Captures record Xcode version, build number and SDK
         # version and refresh with one command." The one command is
@@ -141,6 +151,15 @@ jobs:
           path: |
             corpus/ledger.jsonl
             corpus/corpus-diff-*.json
+          if-no-files-found: warn
+      - name: Upload the compatibility scoreboard and the gaps ratchet (HM-120)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-report
+          path: |
+            corpus/report.md
+            corpus/gaps.toml
           if-no-files-found: warn
       - name: Upload the differing artifacts on an R0 regression
         if: failure()

@@ -120,13 +120,9 @@ impl SimError {
                 detail.clone(),
             ),
         };
-        Diagnostic::new(
-            Code::new(code),
-            format!("{}", self),
-            remediation,
-        )
-        .with_context("detail", detail)
-        .with_context("origin", "hbr-graph")
+        Diagnostic::new(Code::new(code), format!("{self}"), remediation)
+            .with_context("detail", detail)
+            .with_context("origin", "hbr-graph")
     }
 }
 
@@ -207,6 +203,12 @@ impl ChaosSchedule {
     /// ordinals land in `1..=3` (fresh-cache builds invoke and store at
     /// most once per action; the wider band leaves room for multi-build
     /// harnesses).
+    ///
+    /// # Panics
+    ///
+    /// When `targets` is empty (a schedule must have someone to fault)
+    /// and on the two `usize::try_from` conversions, which cannot fail
+    /// (the moduli bound the values).
     #[must_use]
     pub fn seeded(seed: u64, count: usize, targets: &[ActionId]) -> Vec<Fault> {
         let mut state = seed.max(1);
@@ -244,10 +246,9 @@ impl ChaosSchedule {
 
     /// One deterministic target pick.
     fn pick(state: &mut u64, targets: &[ActionId]) -> ActionId {
-        let index =
-            usize::try_from(next_random(state) % u64::try_from(targets.len()).unwrap_or(1))
-                .unwrap_or(0)
-                .min(targets.len().saturating_sub(1));
+        let index = usize::try_from(next_random(state) % u64::try_from(targets.len()).unwrap_or(1))
+            .unwrap_or(0)
+            .min(targets.len().saturating_sub(1));
         targets[index].clone()
     }
 }
@@ -259,7 +260,7 @@ impl ChaosSchedule {
 /// replays.
 pub struct ChaoticDriver {
     inner: Arc<dyn ToolDriver>,
-    crashes: BTreeMap<(String, usize), ()>,
+    crashes: BTreeSet<(String, usize)>,
     counters: Mutex<BTreeMap<String, usize>>,
     fired: Mutex<Vec<String>>,
 }
@@ -268,14 +269,14 @@ impl ChaoticDriver {
     /// Builds the driver over `inner` and the crash faults of `schedule`.
     #[must_use]
     pub fn new(inner: Arc<dyn ToolDriver>, schedule: &[Fault]) -> Self {
-        let mut crashes = BTreeMap::new();
+        let mut crashes = BTreeSet::new();
         for fault in schedule {
             if let Fault::ProcessCrash {
                 target,
                 at_invocation,
             } = fault
             {
-                crashes.insert((target.as_str().to_owned(), *at_invocation), ());
+                crashes.insert((target.as_str().to_owned(), *at_invocation));
             }
         }
         ChaoticDriver {
@@ -287,6 +288,11 @@ impl ChaoticDriver {
     }
 
     /// The crashes that fired, in invocation order (the run evidence).
+    ///
+    /// # Panics
+    ///
+    /// Only when the fired-log mutex is poisoned, which cannot happen in
+    /// practice: no fault path panics while the lock is held.
     #[must_use]
     pub fn fired(&self) -> Vec<String> {
         self.fired
@@ -308,9 +314,8 @@ impl ToolDriver for ChaoticDriver {
             *entry += 1;
             *entry
         };
-        if self.crashes.contains_key(&(tool.clone(), ordinal)) {
-            let detail =
-                format!("process crash at invocation {ordinal} of {tool}");
+        if self.crashes.contains(&(tool.clone(), ordinal)) {
+            let detail = format!("process crash at invocation {ordinal} of {tool}");
             self.fired
                 .lock()
                 .expect("the fired log never poisons (no fault panics while held)")
@@ -331,7 +336,7 @@ pub struct FaultyCache {
     /// schedule's action targets are translated into their declared keys
     /// when the session builds the wrapper, because the store seam is
     /// key-addressed.
-    partitions: BTreeMap<(String, usize), ()>,
+    partitions: BTreeSet<(String, usize)>,
     counters: Mutex<BTreeMap<String, usize>>,
     stored: Mutex<BTreeSet<ActionKey>>,
     fired: Mutex<Vec<String>>,
@@ -347,12 +352,12 @@ impl FaultyCache {
         schedule: &[Fault],
         keys: &BTreeMap<String, ActionKey>,
     ) -> Self {
-        let mut partitions = BTreeMap::new();
+        let mut partitions = BTreeSet::new();
         for fault in schedule {
             if let Fault::RemotePartition { target, at_store } = fault
                 && let Some(key) = keys.get(target.as_str())
             {
-                partitions.insert((key.digest_hex().to_owned(), *at_store), ());
+                partitions.insert((key.digest_hex().to_owned(), *at_store));
             }
         }
         FaultyCache {
@@ -365,6 +370,11 @@ impl FaultyCache {
     }
 
     /// The partitions that fired, in store order (the run evidence).
+    ///
+    /// # Panics
+    ///
+    /// Only when the fired-log mutex is poisoned, which cannot happen in
+    /// practice: no fault path panics while the lock is held.
     #[must_use]
     pub fn fired(&self) -> Vec<String> {
         self.fired
@@ -374,6 +384,11 @@ impl FaultyCache {
     }
 
     /// Every key the faulted build stored (the integrity-check set).
+    ///
+    /// # Panics
+    ///
+    /// Only when the stored-set mutex is poisoned, which cannot happen in
+    /// practice: no fault path panics while the lock is held.
     #[must_use]
     pub fn stored_keys(&self) -> BTreeSet<ActionKey> {
         self.stored
@@ -413,10 +428,9 @@ impl CacheProvider for FaultyCache {
         };
         if self
             .partitions
-            .contains_key(&(key.digest_hex().to_owned(), ordinal))
+            .contains(&(key.digest_hex().to_owned(), ordinal))
         {
-            let detail =
-                format!("remote partition dropped the store of {key} (ordinal {ordinal})");
+            let detail = format!("remote partition dropped the store of {key} (ordinal {ordinal})");
             self.fired
                 .lock()
                 .expect("the fired log never poisons (no fault panics while held)")
@@ -455,6 +469,13 @@ impl CacheProvider for FaultyCache {
     }
 }
 
+/// The cache-provider factory the session opens fresh stores with: a
+/// fresh CAS per run rooted at `dir`, optionally armed with the chaos
+/// fault hook (`Some` on the chaotic run, `None` on the serial
+/// reference).
+pub type CacheFactory =
+    Arc<dyn Fn(&Path, Option<Arc<ChaosFaultHook>>) -> Arc<dyn CacheProvider> + Send + Sync>;
+
 /// The work the session runs: fresh graph, cache and driver per
 /// invocation, so a chaotic build and its serial reference start from
 /// the same state.
@@ -469,8 +490,7 @@ pub struct ChaosWork {
     /// run, the same `<dir>/cas-root` layout the session reopens for
     /// the integrity sweep). `hook` is `Some` on the chaotic run (the
     /// store faults arm it) and `None` on the serial reference.
-    pub cache:
-        Arc<dyn Fn(&Path, Option<Arc<ChaosFaultHook>>) -> Arc<dyn CacheProvider> + Send + Sync>,
+    pub cache: CacheFactory,
 }
 
 /// One invariant the post-run checker enforces.
@@ -562,6 +582,14 @@ impl ChaosSession {
     /// must catch. Every scheduled target must exist in the graph, or
     /// the session refuses the schedule outright.
     ///
+    /// # Panics
+    ///
+    /// Only on harness-setup failures under the run's temporary
+    /// directory — the journal cannot open or the scratch root cannot be
+    /// created — which cannot happen on a writable directory; the
+    /// session's own integrity sweep uses `expect` only after the phase
+    /// wrote the keys (an infallible read of its own writes).
+    ///
     /// # Errors
     ///
     /// [`SimError::ScheduleInvalid`] (as [`GraphError::Sim`]) when a
@@ -606,7 +634,7 @@ impl ChaosSession {
         let provider = (work.cache)(&chaotic_dir, Some(Arc::clone(&hook)));
         let faulty = Arc::new(FaultyCache::new(provider, schedule, &keys));
         let chaotic_driver = Arc::new(ChaoticDriver::new((work.driver)(), schedule));
-        let faulted = self.run_build(
+        let faulted = Self::run_build(
             work,
             &chaotic_dir,
             Arc::clone(&faulty) as Arc<dyn CacheProvider>,
@@ -630,7 +658,7 @@ impl ChaosSession {
         for _ in 0..5 {
             let recovery_provider = (work.cache)(&chaotic_dir, None);
             let recovery_cache = Arc::new(FaultyCache::new(recovery_provider, &[], &keys));
-            let recovery = self.run_build(
+            let recovery = Self::run_build(
                 work,
                 &chaotic_dir,
                 Arc::clone(&recovery_cache) as Arc<dyn CacheProvider>,
@@ -653,7 +681,7 @@ impl ChaosSession {
         let mut serial = None;
         for _ in 0..3 {
             let serial_provider = (work.cache)(&serial_dir, None);
-            serial = Some(self.run_build(
+            serial = Some(Self::run_build(
                 work,
                 &serial_dir,
                 serial_provider,
@@ -727,6 +755,14 @@ impl ChaosSession {
     /// are empty (no reference was run). The full [`ChaosSession::run`]
     /// remains the equivalence check.
     ///
+    /// # Panics
+    ///
+    /// Only on harness-setup failures under the run's temporary
+    /// directory — the journal cannot open or the scratch root cannot be
+    /// created — which cannot happen on a writable directory; the
+    /// integrity sweep uses `expect` only after the phase wrote the keys
+    /// (an infallible read of its own writes).
+    ///
     /// # Errors
     ///
     /// [`SimError::ScheduleInvalid`] (as [`GraphError::Sim`]) when a
@@ -765,7 +801,7 @@ impl ChaosSession {
         let provider = (work.cache)(&dir, Some(Arc::clone(&hook)));
         let faulty = Arc::new(FaultyCache::new(provider, schedule, &keys));
         let chaotic_driver = Arc::new(ChaoticDriver::new((work.driver)(), schedule));
-        let faulted = self.run_build(
+        let faulted = Self::run_build(
             work,
             &dir,
             Arc::clone(&faulty) as Arc<dyn CacheProvider>,
@@ -780,7 +816,7 @@ impl ChaosSession {
         for _ in 0..5 {
             let recovery_provider = (work.cache)(&dir, None);
             let recovery_cache = Arc::new(FaultyCache::new(recovery_provider, &[], &keys));
-            let report = self.run_build(
+            let report = Self::run_build(
                 work,
                 &dir,
                 Arc::clone(&recovery_cache) as Arc<dyn CacheProvider>,
@@ -823,7 +859,6 @@ impl ChaosSession {
     /// and `driver`, and the evidence (report, settled records, store
     /// handle) comes back for the invariant checks.
     fn run_build(
-        &self,
         work: &ChaosWork,
         dir: &Path,
         cache: Arc<dyn CacheProvider>,
@@ -832,9 +867,8 @@ impl ChaosSession {
     ) -> GraphResult<RunEvidence> {
         let graph = (work.graph)()?;
         let build_id = BuildId::now();
-        let journal = Arc::new(
-            Journal::open(dir, &build_id).expect("the journal opens under the temp dir"),
-        );
+        let journal =
+            Arc::new(Journal::open(dir, &build_id).expect("the journal opens under the temp dir"));
         let scratch_root = dir.join("tmp");
         std::fs::create_dir_all(&scratch_root).expect("the scratch root is created");
         let state = StateStore::open(&dir.join("state"))?;
