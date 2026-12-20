@@ -36,11 +36,20 @@ The v0.9 quality row: freeze what users and integrators depend on.
   enforces it).
 - **Semver gate (G8)**: the public API of every published crate is
   snapshotted (`cargo public-api`, nightly rustdoc JSON) and
-  `cargo-semver-checks` passes against the previous release. The tools
-  are CI-side installs (see `.github/workflows`); `cargo xtask gates`
-  reports G8 as not-run when the tools are absent rather than faking a
-  pass. The snapshot lands under `docs/api-snapshots/` when the gate
-  first runs on CI; until then the milestone's A1 pin stays open.
+  `cargo-semver-checks` passes against the previous release. The
+  snapshots are checked in under `docs/api-snapshots/<crate>.txt` for
+  `hbr-cli` and `hbr-plugin-sdk`; the G8 gate (`cargo xtask api-gate`)
+  refuses a missing snapshot, refuses drift between the checked-in
+  listing and the current public API, and runs `cargo semver-checks`
+  against the latest `v*` release tag once one exists — before the first
+  release the checked-in snapshot is the v0.9 baseline, reported
+  explicitly rather than skipped silently. The tools are CI-side
+  installs (`ci.yml` `api-gate` job, which also installs the nightly
+  rustdoc backend); locally `cargo xtask api-snapshot` regenerates the
+  listings and `cargo xtask gates` reports G8's tool halves as not-run
+  when the tools are absent rather than faking a pass. A toolchain bump
+  that changes the rustdoc JSON rendering rides the same review path:
+  regenerate with `api-snapshot`, review the diff, commit.
 - **non_exhaustive policy**: public enums that integrators match on
   (error enums, report kinds) grow `#[non_exhaustive]` when the crate
   publishes; within this milestone the rule is recorded here and
