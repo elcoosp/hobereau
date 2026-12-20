@@ -21,6 +21,7 @@ use xtask::mutants;
 use xtask::oracle;
 use xtask::release::{self, BuildSpec};
 use xtask::scoreboard;
+use xtask::security;
 
 /// The repository root: the workspace containing this crate.
 #[must_use]
@@ -31,7 +32,7 @@ pub fn repo_root() -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from("."))
 }
 
-const USAGE: &str = "usage: cargo xtask <gates|docs-check|fuzz-check|docs-site \
+const USAGE: &str = "usage: cargo xtask <gates|docs-check|fuzz-check|security-check|docs-site \
 <generate|check|links|snippets>|codegen|release \
 <build|checksums|sbom|rebuild-check>|corpus \
 <run|validate|ledger|report|gaps>|oracle \
@@ -167,6 +168,26 @@ fn main() -> ExitCode {
                 report.detected_parser_crates,
                 report.seeds,
                 report.max_seed_bytes,
+            );
+            ExitCode::SUCCESS
+        }),
+        Some("security-check") => security::check(&root).map(|report| {
+            println!(
+                "security-check ok: {} entry points ({} fuzz-covered, {} test-covered), \
+                 surfaces: repo_contents {}, remote_cache {}, downloaded_binaries {}, \
+                 network_apis {}, environment {}; vet: {} exempted, {} audited; \
+                 release supply checks verified: {}",
+                report.entries_checked,
+                report.fuzz_covered,
+                report.test_covered,
+                report.surface_entries(security::Surface::RepoContents),
+                report.surface_entries(security::Surface::RemoteCache),
+                report.surface_entries(security::Surface::DownloadedBinaries),
+                report.surface_entries(security::Surface::NetworkApis),
+                report.surface_entries(security::Surface::Environment),
+                report.vet_exempted,
+                report.vet_audited,
+                report.release_checks,
             );
             ExitCode::SUCCESS
         }),
