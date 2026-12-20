@@ -170,5 +170,6 @@ fn pipeline_for(root: &Path, developer_dir: &Path, ld: &str) -> Pipeline {
         verify_cas: false,
         swift_incremental: hbr_compile::SwiftIncremental::Off,
         progress: None,
+        chaos: None,
     }
 }
