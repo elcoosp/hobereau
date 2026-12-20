@@ -143,43 +143,49 @@ impl ActionGraph {
 
     /// HM-12 A2: Kahn's algorithm finds the leftover (cyclic) nodes; a
     /// deterministic walk then names the cycle path in edge order, back to
-    /// its starting action.
+    /// its starting action. HM-122 A3: the walk runs on a local interned
+    /// arena (dense `u32` slots over the sorted index keys) — the hot
+    /// planning pass never clones an id per queue move.
     fn validate_acyclic(&self) -> Result<(), GraphError> {
-        let mut indegree: BTreeMap<ActionId, usize> = self
-            .actions
-            .iter()
-            .map(|action| (action.id(), action.deps().len()))
-            .collect();
-        let mut dependents: BTreeMap<&ActionId, Vec<ActionId>> = BTreeMap::new();
-        for action in &self.actions {
+        // The index keys are the sorted id refs (HM-122 A3: the pass
+        // borrows them — no per-action id clone).
+        let ids: Vec<&ActionId> = self.index.keys().collect();
+        let count = ids.len();
+        let mut indegree: Vec<usize> = vec![0; count];
+        let mut dependents: Vec<Vec<u32>> = vec![Vec::new(); count];
+        for (position, id) in ids.iter().enumerate() {
+            let action_index = self.index[*id];
+            let action = &self.actions[action_index];
+            indegree[position] = action.deps().len();
             for dep in action.deps() {
-                dependents.entry(dep).or_default().push(action.id());
+                let dep_slot = ids.partition_point(|key| key.as_str() < dep.as_str());
+                dependents[dep_slot].push(u32::try_from(position).expect("slot counts fit u32"));
             }
         }
-        let mut ready: BTreeSet<ActionId> = indegree
-            .iter()
-            .filter(|(_, count)| **count == 0)
-            .map(|(id, _)| id.clone())
+        let mut ready: Vec<u32> = (0..count)
+            .filter(|slot| indegree[*slot] == 0)
+            .map(|slot| u32::try_from(slot).expect("slot counts fit u32"))
             .collect();
-        while let Some(id) = ready.pop_first() {
-            for dependent in dependents.get(&id).into_iter().flatten() {
-                let count = indegree
-                    .get_mut(dependent)
-                    .expect("dependents reference known ids");
+        let mut settled = 0usize;
+        while let Some(slot) = ready.pop() {
+            settled += 1;
+            for dependent in &dependents[slot as usize] {
+                let count = &mut indegree[*dependent as usize];
                 *count -= 1;
                 if *count == 0 {
-                    ready.insert(dependent.clone());
+                    ready.push(*dependent);
                 }
             }
         }
-        let leftover: BTreeSet<ActionId> = indegree
-            .iter()
-            .filter(|(_, count)| **count > 0)
-            .map(|(id, _)| id.clone())
-            .collect();
-        if leftover.is_empty() {
+        if settled == count {
             return Ok(());
         }
+        let leftover: BTreeSet<ActionId> = indegree
+            .iter()
+            .enumerate()
+            .filter(|(_, count)| **count > 0)
+            .map(|(slot, _)| ids[slot].clone())
+            .collect();
         Err(GraphError::Cycle {
             cycle: self.cycle_path(&leftover),
         })
@@ -230,30 +236,57 @@ impl ActionGraph {
     ///
     /// [`GraphError::InvalidGraph`] (`HBR-0201`) / [`GraphError::Cycle`]
     /// (`HBR-0202`) per [`ActionGraph::validate`].
+    ///
+    /// # Panics
+    ///
+    /// Panics when a graph slot exceeds `u32` — unreachable at any
+    /// realistic graph size, and a construction invariant of the
+    /// HM-122 interned arena.
     pub fn waves(&self) -> Result<Vec<Vec<ActionId>>, GraphError> {
         self.validate()?;
-        let mut remaining_deps: BTreeMap<ActionId, BTreeSet<ActionId>> = self
-            .actions
-            .iter()
-            .map(|action| (action.id(), action.deps().iter().cloned().collect()))
-            .collect();
-        let mut waves = Vec::new();
-        while !remaining_deps.is_empty() {
-            let ready: Vec<ActionId> = remaining_deps
-                .iter()
-                .filter(|(_, deps)| deps.is_empty())
-                .map(|(id, _)| id.clone())
-                .collect();
-            for id in &ready {
-                remaining_deps.remove(id);
+        // HM-122 A3: Kahn's pass over a local interned arena — dense `u32`
+        // slots over the sorted index keys (already lexicographic, so
+        // within-wave slot order is the within-wave id order). The result
+        // clones are the API's contract (owned `ActionId`s); the walk
+        // itself never keys a string map.
+        let ids: Vec<&ActionId> = self.index.keys().collect();
+        let count = ids.len();
+        let mut indegree: Vec<usize> = vec![0; count];
+        let mut dependents: Vec<Vec<u32>> = vec![Vec::new(); count];
+        for (position, id) in ids.iter().enumerate() {
+            let action_index = self.index[*id];
+            let action = &self.actions[action_index];
+            indegree[position] = action.deps().len();
+            for dep in action.deps() {
+                let dep_slot = ids.partition_point(|key| key.as_str() < dep.as_str());
+                dependents[dep_slot].push(u32::try_from(position).expect("slot counts fit u32"));
             }
-            for deps in remaining_deps.values_mut() {
-                for id in &ready {
-                    deps.remove(id);
-                }
-            }
-            waves.push(ready);
         }
+        let mut waves: Vec<Vec<ActionId>> = Vec::new();
+        let mut ready: Vec<usize> = (0..count).filter(|slot| indegree[*slot] == 0).collect();
+        while !ready.is_empty() {
+            let mut next: Vec<usize> = Vec::new();
+            let wave: Vec<ActionId> = ready
+                .iter()
+                .map(|slot| {
+                    for dependent in &dependents[*slot] {
+                        let count = &mut indegree[*dependent as usize];
+                        *count -= 1;
+                        if *count == 0 {
+                            next.push(*dependent as usize);
+                        }
+                    }
+                    ids[*slot].clone()
+                })
+                .collect();
+            waves.push(wave);
+            // `next` gathers slots in dependent-discovery order; the wave
+            // contract wants within-wave id order — the slots ARE the
+            // lexicographic ranks, so sort the slot numbers.
+            next.sort_unstable();
+            ready = next;
+        }
+        debug_assert_eq!(waves.iter().map(Vec::len).sum::<usize>(), count);
         Ok(waves)
     }
 }
