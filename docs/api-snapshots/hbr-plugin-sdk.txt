@@ -1,0 +1,344 @@
+pub mod hbr_plugin_sdk
+pub use hbr_plugin_sdk::Capability
+pub use hbr_plugin_sdk::PluginActionSpec
+pub use hbr_plugin_sdk::PluginDeclaration
+pub use hbr_plugin_sdk::PluginError
+pub use hbr_plugin_sdk::PluginHost
+pub mod hbr_plugin_sdk::harness
+pub struct hbr_plugin_sdk::harness::Check
+pub hbr_plugin_sdk::harness::Check::detail: alloc::string::String
+pub hbr_plugin_sdk::harness::Check::name: alloc::string::String
+pub hbr_plugin_sdk::harness::Check::passed: bool
+impl core::clone::Clone for hbr_plugin_sdk::harness::Check
+pub fn hbr_plugin_sdk::harness::Check::clone(&self) -> Self
+impl core::cmp::Eq for hbr_plugin_sdk::harness::Check
+impl core::cmp::PartialEq for hbr_plugin_sdk::harness::Check
+pub fn hbr_plugin_sdk::harness::Check::eq(&self, &Self) -> bool
+impl core::fmt::Debug for hbr_plugin_sdk::harness::Check
+pub fn hbr_plugin_sdk::harness::Check::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for hbr_plugin_sdk::harness::Check
+impl core::marker::Forget for hbr_plugin_sdk::harness::Check
+impl core::marker::Freeze for hbr_plugin_sdk::harness::Check
+impl core::marker::Move for hbr_plugin_sdk::harness::Check
+impl core::marker::Send for hbr_plugin_sdk::harness::Check
+impl core::marker::Sync for hbr_plugin_sdk::harness::Check
+impl core::marker::Unpin for hbr_plugin_sdk::harness::Check
+impl core::marker::UnsafeUnpin for hbr_plugin_sdk::harness::Check
+impl core::panic::unwind_safe::RefUnwindSafe for hbr_plugin_sdk::harness::Check
+impl core::panic::unwind_safe::UnwindSafe for hbr_plugin_sdk::harness::Check
+impl<Q, K> equivalent::Equivalent<K> for hbr_plugin_sdk::harness::Check where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::Check::equivalent(&self, &K) -> bool
+impl<T, U> core::convert::Into<U> for hbr_plugin_sdk::harness::Check where U: core::convert::From<T>
+pub fn hbr_plugin_sdk::harness::Check::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for hbr_plugin_sdk::harness::Check where U: core::convert::Into<T>
+pub type hbr_plugin_sdk::harness::Check::Error = never
+pub fn hbr_plugin_sdk::harness::Check::try_from(U) -> core::result::Result<T, never>
+impl<T, U> core::convert::TryInto<U> for hbr_plugin_sdk::harness::Check where U: core::convert::TryFrom<T>
+pub type hbr_plugin_sdk::harness::Check::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn hbr_plugin_sdk::harness::Check::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for hbr_plugin_sdk::harness::Check where T: core::clone::Clone
+pub type hbr_plugin_sdk::harness::Check::Owned = T
+pub fn hbr_plugin_sdk::harness::Check::clone_into(&self, &mut T)
+pub fn hbr_plugin_sdk::harness::Check::to_owned(&self) -> T
+impl<T> core::any::Any for hbr_plugin_sdk::harness::Check where T: 'static + ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::Check::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for hbr_plugin_sdk::harness::Check where T: ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::Check::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for hbr_plugin_sdk::harness::Check where T: ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::Check::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for hbr_plugin_sdk::harness::Check where T: core::clone::Clone
+pub unsafe fn hbr_plugin_sdk::harness::Check::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for hbr_plugin_sdk::harness::Check
+pub fn hbr_plugin_sdk::harness::Check::from(T) -> T
+impl<T> crossbeam_epoch::atomic::Pointable for hbr_plugin_sdk::harness::Check
+pub type hbr_plugin_sdk::harness::Check::Init = T
+pub const hbr_plugin_sdk::harness::Check::ALIGN: usize
+pub unsafe fn hbr_plugin_sdk::harness::Check::deref<'a>(usize) -> &'a T
+pub unsafe fn hbr_plugin_sdk::harness::Check::deref_mut<'a>(usize) -> &'a mut T
+pub unsafe fn hbr_plugin_sdk::harness::Check::drop(usize)
+pub unsafe fn hbr_plugin_sdk::harness::Check::init(<T as crossbeam_epoch::atomic::Pointable>::Init) -> usize
+impl<T> either::into_either::IntoEither for hbr_plugin_sdk::harness::Check
+impl<T> tracing::instrument::Instrument for hbr_plugin_sdk::harness::Check
+impl<T> tracing::instrument::WithSubscriber for hbr_plugin_sdk::harness::Check
+pub struct hbr_plugin_sdk::harness::ConformanceReport
+pub hbr_plugin_sdk::harness::ConformanceReport::checks: alloc::vec::Vec<hbr_plugin_sdk::harness::Check>
+pub hbr_plugin_sdk::harness::ConformanceReport::passed: bool
+impl hbr_plugin_sdk::harness::ConformanceReport
+pub fn hbr_plugin_sdk::harness::ConformanceReport::render(&self) -> alloc::string::String
+impl core::clone::Clone for hbr_plugin_sdk::harness::ConformanceReport
+pub fn hbr_plugin_sdk::harness::ConformanceReport::clone(&self) -> Self
+impl core::cmp::Eq for hbr_plugin_sdk::harness::ConformanceReport
+impl core::cmp::PartialEq for hbr_plugin_sdk::harness::ConformanceReport
+pub fn hbr_plugin_sdk::harness::ConformanceReport::eq(&self, &Self) -> bool
+impl core::fmt::Debug for hbr_plugin_sdk::harness::ConformanceReport
+pub fn hbr_plugin_sdk::harness::ConformanceReport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for hbr_plugin_sdk::harness::ConformanceReport
+impl core::marker::Forget for hbr_plugin_sdk::harness::ConformanceReport
+impl core::marker::Freeze for hbr_plugin_sdk::harness::ConformanceReport
+impl core::marker::Move for hbr_plugin_sdk::harness::ConformanceReport
+impl core::marker::Send for hbr_plugin_sdk::harness::ConformanceReport
+impl core::marker::Sync for hbr_plugin_sdk::harness::ConformanceReport
+impl core::marker::Unpin for hbr_plugin_sdk::harness::ConformanceReport
+impl core::marker::UnsafeUnpin for hbr_plugin_sdk::harness::ConformanceReport
+impl core::panic::unwind_safe::RefUnwindSafe for hbr_plugin_sdk::harness::ConformanceReport
+impl core::panic::unwind_safe::UnwindSafe for hbr_plugin_sdk::harness::ConformanceReport
+impl<Q, K> equivalent::Equivalent<K> for hbr_plugin_sdk::harness::ConformanceReport where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::ConformanceReport::equivalent(&self, &K) -> bool
+impl<T, U> core::convert::Into<U> for hbr_plugin_sdk::harness::ConformanceReport where U: core::convert::From<T>
+pub fn hbr_plugin_sdk::harness::ConformanceReport::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for hbr_plugin_sdk::harness::ConformanceReport where U: core::convert::Into<T>
+pub type hbr_plugin_sdk::harness::ConformanceReport::Error = never
+pub fn hbr_plugin_sdk::harness::ConformanceReport::try_from(U) -> core::result::Result<T, never>
+impl<T, U> core::convert::TryInto<U> for hbr_plugin_sdk::harness::ConformanceReport where U: core::convert::TryFrom<T>
+pub type hbr_plugin_sdk::harness::ConformanceReport::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn hbr_plugin_sdk::harness::ConformanceReport::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for hbr_plugin_sdk::harness::ConformanceReport where T: core::clone::Clone
+pub type hbr_plugin_sdk::harness::ConformanceReport::Owned = T
+pub fn hbr_plugin_sdk::harness::ConformanceReport::clone_into(&self, &mut T)
+pub fn hbr_plugin_sdk::harness::ConformanceReport::to_owned(&self) -> T
+impl<T> core::any::Any for hbr_plugin_sdk::harness::ConformanceReport where T: 'static + ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::ConformanceReport::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for hbr_plugin_sdk::harness::ConformanceReport where T: ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::ConformanceReport::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for hbr_plugin_sdk::harness::ConformanceReport where T: ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::ConformanceReport::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for hbr_plugin_sdk::harness::ConformanceReport where T: core::clone::Clone
+pub unsafe fn hbr_plugin_sdk::harness::ConformanceReport::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for hbr_plugin_sdk::harness::ConformanceReport
+pub fn hbr_plugin_sdk::harness::ConformanceReport::from(T) -> T
+impl<T> crossbeam_epoch::atomic::Pointable for hbr_plugin_sdk::harness::ConformanceReport
+pub type hbr_plugin_sdk::harness::ConformanceReport::Init = T
+pub const hbr_plugin_sdk::harness::ConformanceReport::ALIGN: usize
+pub unsafe fn hbr_plugin_sdk::harness::ConformanceReport::deref<'a>(usize) -> &'a T
+pub unsafe fn hbr_plugin_sdk::harness::ConformanceReport::deref_mut<'a>(usize) -> &'a mut T
+pub unsafe fn hbr_plugin_sdk::harness::ConformanceReport::drop(usize)
+pub unsafe fn hbr_plugin_sdk::harness::ConformanceReport::init(<T as crossbeam_epoch::atomic::Pointable>::Init) -> usize
+impl<T> either::into_either::IntoEither for hbr_plugin_sdk::harness::ConformanceReport
+impl<T> tracing::instrument::Instrument for hbr_plugin_sdk::harness::ConformanceReport
+impl<T> tracing::instrument::WithSubscriber for hbr_plugin_sdk::harness::ConformanceReport
+pub struct hbr_plugin_sdk::harness::HarnessSpec
+pub hbr_plugin_sdk::harness::HarnessSpec::actions: alloc::vec::Vec<hbr_plugin::manifest::PluginActionSpec>
+pub hbr_plugin_sdk::harness::HarnessSpec::binary: std::path::PathBuf
+pub hbr_plugin_sdk::harness::HarnessSpec::capabilities: alloc::vec::Vec<hbr_plugin::manifest::Capability>
+pub hbr_plugin_sdk::harness::HarnessSpec::plugin: alloc::string::String
+impl core::clone::Clone for hbr_plugin_sdk::harness::HarnessSpec
+pub fn hbr_plugin_sdk::harness::HarnessSpec::clone(&self) -> Self
+impl core::fmt::Debug for hbr_plugin_sdk::harness::HarnessSpec
+pub fn hbr_plugin_sdk::harness::HarnessSpec::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for hbr_plugin_sdk::harness::HarnessSpec
+impl core::marker::Freeze for hbr_plugin_sdk::harness::HarnessSpec
+impl core::marker::Move for hbr_plugin_sdk::harness::HarnessSpec
+impl core::marker::Send for hbr_plugin_sdk::harness::HarnessSpec
+impl core::marker::Sync for hbr_plugin_sdk::harness::HarnessSpec
+impl core::marker::Unpin for hbr_plugin_sdk::harness::HarnessSpec
+impl core::marker::UnsafeUnpin for hbr_plugin_sdk::harness::HarnessSpec
+impl core::panic::unwind_safe::RefUnwindSafe for hbr_plugin_sdk::harness::HarnessSpec
+impl core::panic::unwind_safe::UnwindSafe for hbr_plugin_sdk::harness::HarnessSpec
+impl<T, U> core::convert::Into<U> for hbr_plugin_sdk::harness::HarnessSpec where U: core::convert::From<T>
+pub fn hbr_plugin_sdk::harness::HarnessSpec::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for hbr_plugin_sdk::harness::HarnessSpec where U: core::convert::Into<T>
+pub type hbr_plugin_sdk::harness::HarnessSpec::Error = never
+pub fn hbr_plugin_sdk::harness::HarnessSpec::try_from(U) -> core::result::Result<T, never>
+impl<T, U> core::convert::TryInto<U> for hbr_plugin_sdk::harness::HarnessSpec where U: core::convert::TryFrom<T>
+pub type hbr_plugin_sdk::harness::HarnessSpec::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn hbr_plugin_sdk::harness::HarnessSpec::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for hbr_plugin_sdk::harness::HarnessSpec where T: core::clone::Clone
+pub type hbr_plugin_sdk::harness::HarnessSpec::Owned = T
+pub fn hbr_plugin_sdk::harness::HarnessSpec::clone_into(&self, &mut T)
+pub fn hbr_plugin_sdk::harness::HarnessSpec::to_owned(&self) -> T
+impl<T> core::any::Any for hbr_plugin_sdk::harness::HarnessSpec where T: 'static + ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::HarnessSpec::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for hbr_plugin_sdk::harness::HarnessSpec where T: ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::HarnessSpec::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for hbr_plugin_sdk::harness::HarnessSpec where T: ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::HarnessSpec::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for hbr_plugin_sdk::harness::HarnessSpec where T: core::clone::Clone
+pub unsafe fn hbr_plugin_sdk::harness::HarnessSpec::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for hbr_plugin_sdk::harness::HarnessSpec
+pub fn hbr_plugin_sdk::harness::HarnessSpec::from(T) -> T
+impl<T> crossbeam_epoch::atomic::Pointable for hbr_plugin_sdk::harness::HarnessSpec
+pub type hbr_plugin_sdk::harness::HarnessSpec::Init = T
+pub const hbr_plugin_sdk::harness::HarnessSpec::ALIGN: usize
+pub unsafe fn hbr_plugin_sdk::harness::HarnessSpec::deref<'a>(usize) -> &'a T
+pub unsafe fn hbr_plugin_sdk::harness::HarnessSpec::deref_mut<'a>(usize) -> &'a mut T
+pub unsafe fn hbr_plugin_sdk::harness::HarnessSpec::drop(usize)
+pub unsafe fn hbr_plugin_sdk::harness::HarnessSpec::init(<T as crossbeam_epoch::atomic::Pointable>::Init) -> usize
+impl<T> either::into_either::IntoEither for hbr_plugin_sdk::harness::HarnessSpec
+impl<T> tracing::instrument::Instrument for hbr_plugin_sdk::harness::HarnessSpec
+impl<T> tracing::instrument::WithSubscriber for hbr_plugin_sdk::harness::HarnessSpec
+pub fn hbr_plugin_sdk::harness::conformance(&hbr_plugin_sdk::harness::HarnessSpec, &dyn hbr_exec::driver::ToolDriver, &std::path::Path) -> hbr_plugin_sdk::harness::ConformanceReport
+pub mod hbr_plugin_sdk::types
+pub use hbr_plugin_sdk::types::Capability
+pub use hbr_plugin_sdk::types::Handshake
+pub use hbr_plugin_sdk::types::HelloRequest
+pub use hbr_plugin_sdk::types::HelloResult
+pub use hbr_plugin_sdk::types::InputDigest
+pub use hbr_plugin_sdk::types::OutputFile
+pub use hbr_plugin_sdk::types::PROTOCOL_VERSION
+pub use hbr_plugin_sdk::types::PerformRequest
+pub use hbr_plugin_sdk::types::PerformResult
+pub use hbr_plugin_sdk::types::PluginActionSpec
+pub use hbr_plugin_sdk::types::PluginDeclaration
+pub use hbr_plugin_sdk::types::PluginError
+pub use hbr_plugin_sdk::types::PluginHost
+pub struct hbr_plugin_sdk::Check
+pub hbr_plugin_sdk::Check::detail: alloc::string::String
+pub hbr_plugin_sdk::Check::name: alloc::string::String
+pub hbr_plugin_sdk::Check::passed: bool
+impl core::clone::Clone for hbr_plugin_sdk::harness::Check
+pub fn hbr_plugin_sdk::harness::Check::clone(&self) -> Self
+impl core::cmp::Eq for hbr_plugin_sdk::harness::Check
+impl core::cmp::PartialEq for hbr_plugin_sdk::harness::Check
+pub fn hbr_plugin_sdk::harness::Check::eq(&self, &Self) -> bool
+impl core::fmt::Debug for hbr_plugin_sdk::harness::Check
+pub fn hbr_plugin_sdk::harness::Check::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for hbr_plugin_sdk::harness::Check
+impl core::marker::Forget for hbr_plugin_sdk::harness::Check
+impl core::marker::Freeze for hbr_plugin_sdk::harness::Check
+impl core::marker::Move for hbr_plugin_sdk::harness::Check
+impl core::marker::Send for hbr_plugin_sdk::harness::Check
+impl core::marker::Sync for hbr_plugin_sdk::harness::Check
+impl core::marker::Unpin for hbr_plugin_sdk::harness::Check
+impl core::marker::UnsafeUnpin for hbr_plugin_sdk::harness::Check
+impl core::panic::unwind_safe::RefUnwindSafe for hbr_plugin_sdk::harness::Check
+impl core::panic::unwind_safe::UnwindSafe for hbr_plugin_sdk::harness::Check
+impl<Q, K> equivalent::Equivalent<K> for hbr_plugin_sdk::harness::Check where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::Check::equivalent(&self, &K) -> bool
+impl<T, U> core::convert::Into<U> for hbr_plugin_sdk::harness::Check where U: core::convert::From<T>
+pub fn hbr_plugin_sdk::harness::Check::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for hbr_plugin_sdk::harness::Check where U: core::convert::Into<T>
+pub type hbr_plugin_sdk::harness::Check::Error = never
+pub fn hbr_plugin_sdk::harness::Check::try_from(U) -> core::result::Result<T, never>
+impl<T, U> core::convert::TryInto<U> for hbr_plugin_sdk::harness::Check where U: core::convert::TryFrom<T>
+pub type hbr_plugin_sdk::harness::Check::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn hbr_plugin_sdk::harness::Check::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for hbr_plugin_sdk::harness::Check where T: core::clone::Clone
+pub type hbr_plugin_sdk::harness::Check::Owned = T
+pub fn hbr_plugin_sdk::harness::Check::clone_into(&self, &mut T)
+pub fn hbr_plugin_sdk::harness::Check::to_owned(&self) -> T
+impl<T> core::any::Any for hbr_plugin_sdk::harness::Check where T: 'static + ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::Check::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for hbr_plugin_sdk::harness::Check where T: ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::Check::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for hbr_plugin_sdk::harness::Check where T: ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::Check::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for hbr_plugin_sdk::harness::Check where T: core::clone::Clone
+pub unsafe fn hbr_plugin_sdk::harness::Check::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for hbr_plugin_sdk::harness::Check
+pub fn hbr_plugin_sdk::harness::Check::from(T) -> T
+impl<T> crossbeam_epoch::atomic::Pointable for hbr_plugin_sdk::harness::Check
+pub type hbr_plugin_sdk::harness::Check::Init = T
+pub const hbr_plugin_sdk::harness::Check::ALIGN: usize
+pub unsafe fn hbr_plugin_sdk::harness::Check::deref<'a>(usize) -> &'a T
+pub unsafe fn hbr_plugin_sdk::harness::Check::deref_mut<'a>(usize) -> &'a mut T
+pub unsafe fn hbr_plugin_sdk::harness::Check::drop(usize)
+pub unsafe fn hbr_plugin_sdk::harness::Check::init(<T as crossbeam_epoch::atomic::Pointable>::Init) -> usize
+impl<T> either::into_either::IntoEither for hbr_plugin_sdk::harness::Check
+impl<T> tracing::instrument::Instrument for hbr_plugin_sdk::harness::Check
+impl<T> tracing::instrument::WithSubscriber for hbr_plugin_sdk::harness::Check
+pub struct hbr_plugin_sdk::ConformanceReport
+pub hbr_plugin_sdk::ConformanceReport::checks: alloc::vec::Vec<hbr_plugin_sdk::harness::Check>
+pub hbr_plugin_sdk::ConformanceReport::passed: bool
+impl hbr_plugin_sdk::harness::ConformanceReport
+pub fn hbr_plugin_sdk::harness::ConformanceReport::render(&self) -> alloc::string::String
+impl core::clone::Clone for hbr_plugin_sdk::harness::ConformanceReport
+pub fn hbr_plugin_sdk::harness::ConformanceReport::clone(&self) -> Self
+impl core::cmp::Eq for hbr_plugin_sdk::harness::ConformanceReport
+impl core::cmp::PartialEq for hbr_plugin_sdk::harness::ConformanceReport
+pub fn hbr_plugin_sdk::harness::ConformanceReport::eq(&self, &Self) -> bool
+impl core::fmt::Debug for hbr_plugin_sdk::harness::ConformanceReport
+pub fn hbr_plugin_sdk::harness::ConformanceReport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for hbr_plugin_sdk::harness::ConformanceReport
+impl core::marker::Forget for hbr_plugin_sdk::harness::ConformanceReport
+impl core::marker::Freeze for hbr_plugin_sdk::harness::ConformanceReport
+impl core::marker::Move for hbr_plugin_sdk::harness::ConformanceReport
+impl core::marker::Send for hbr_plugin_sdk::harness::ConformanceReport
+impl core::marker::Sync for hbr_plugin_sdk::harness::ConformanceReport
+impl core::marker::Unpin for hbr_plugin_sdk::harness::ConformanceReport
+impl core::marker::UnsafeUnpin for hbr_plugin_sdk::harness::ConformanceReport
+impl core::panic::unwind_safe::RefUnwindSafe for hbr_plugin_sdk::harness::ConformanceReport
+impl core::panic::unwind_safe::UnwindSafe for hbr_plugin_sdk::harness::ConformanceReport
+impl<Q, K> equivalent::Equivalent<K> for hbr_plugin_sdk::harness::ConformanceReport where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::ConformanceReport::equivalent(&self, &K) -> bool
+impl<T, U> core::convert::Into<U> for hbr_plugin_sdk::harness::ConformanceReport where U: core::convert::From<T>
+pub fn hbr_plugin_sdk::harness::ConformanceReport::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for hbr_plugin_sdk::harness::ConformanceReport where U: core::convert::Into<T>
+pub type hbr_plugin_sdk::harness::ConformanceReport::Error = never
+pub fn hbr_plugin_sdk::harness::ConformanceReport::try_from(U) -> core::result::Result<T, never>
+impl<T, U> core::convert::TryInto<U> for hbr_plugin_sdk::harness::ConformanceReport where U: core::convert::TryFrom<T>
+pub type hbr_plugin_sdk::harness::ConformanceReport::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn hbr_plugin_sdk::harness::ConformanceReport::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for hbr_plugin_sdk::harness::ConformanceReport where T: core::clone::Clone
+pub type hbr_plugin_sdk::harness::ConformanceReport::Owned = T
+pub fn hbr_plugin_sdk::harness::ConformanceReport::clone_into(&self, &mut T)
+pub fn hbr_plugin_sdk::harness::ConformanceReport::to_owned(&self) -> T
+impl<T> core::any::Any for hbr_plugin_sdk::harness::ConformanceReport where T: 'static + ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::ConformanceReport::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for hbr_plugin_sdk::harness::ConformanceReport where T: ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::ConformanceReport::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for hbr_plugin_sdk::harness::ConformanceReport where T: ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::ConformanceReport::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for hbr_plugin_sdk::harness::ConformanceReport where T: core::clone::Clone
+pub unsafe fn hbr_plugin_sdk::harness::ConformanceReport::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for hbr_plugin_sdk::harness::ConformanceReport
+pub fn hbr_plugin_sdk::harness::ConformanceReport::from(T) -> T
+impl<T> crossbeam_epoch::atomic::Pointable for hbr_plugin_sdk::harness::ConformanceReport
+pub type hbr_plugin_sdk::harness::ConformanceReport::Init = T
+pub const hbr_plugin_sdk::harness::ConformanceReport::ALIGN: usize
+pub unsafe fn hbr_plugin_sdk::harness::ConformanceReport::deref<'a>(usize) -> &'a T
+pub unsafe fn hbr_plugin_sdk::harness::ConformanceReport::deref_mut<'a>(usize) -> &'a mut T
+pub unsafe fn hbr_plugin_sdk::harness::ConformanceReport::drop(usize)
+pub unsafe fn hbr_plugin_sdk::harness::ConformanceReport::init(<T as crossbeam_epoch::atomic::Pointable>::Init) -> usize
+impl<T> either::into_either::IntoEither for hbr_plugin_sdk::harness::ConformanceReport
+impl<T> tracing::instrument::Instrument for hbr_plugin_sdk::harness::ConformanceReport
+impl<T> tracing::instrument::WithSubscriber for hbr_plugin_sdk::harness::ConformanceReport
+pub struct hbr_plugin_sdk::HarnessSpec
+pub hbr_plugin_sdk::HarnessSpec::actions: alloc::vec::Vec<hbr_plugin::manifest::PluginActionSpec>
+pub hbr_plugin_sdk::HarnessSpec::binary: std::path::PathBuf
+pub hbr_plugin_sdk::HarnessSpec::capabilities: alloc::vec::Vec<hbr_plugin::manifest::Capability>
+pub hbr_plugin_sdk::HarnessSpec::plugin: alloc::string::String
+impl core::clone::Clone for hbr_plugin_sdk::harness::HarnessSpec
+pub fn hbr_plugin_sdk::harness::HarnessSpec::clone(&self) -> Self
+impl core::fmt::Debug for hbr_plugin_sdk::harness::HarnessSpec
+pub fn hbr_plugin_sdk::harness::HarnessSpec::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for hbr_plugin_sdk::harness::HarnessSpec
+impl core::marker::Freeze for hbr_plugin_sdk::harness::HarnessSpec
+impl core::marker::Move for hbr_plugin_sdk::harness::HarnessSpec
+impl core::marker::Send for hbr_plugin_sdk::harness::HarnessSpec
+impl core::marker::Sync for hbr_plugin_sdk::harness::HarnessSpec
+impl core::marker::Unpin for hbr_plugin_sdk::harness::HarnessSpec
+impl core::marker::UnsafeUnpin for hbr_plugin_sdk::harness::HarnessSpec
+impl core::panic::unwind_safe::RefUnwindSafe for hbr_plugin_sdk::harness::HarnessSpec
+impl core::panic::unwind_safe::UnwindSafe for hbr_plugin_sdk::harness::HarnessSpec
+impl<T, U> core::convert::Into<U> for hbr_plugin_sdk::harness::HarnessSpec where U: core::convert::From<T>
+pub fn hbr_plugin_sdk::harness::HarnessSpec::into(self) -> U
+impl<T, U> core::convert::TryFrom<U> for hbr_plugin_sdk::harness::HarnessSpec where U: core::convert::Into<T>
+pub type hbr_plugin_sdk::harness::HarnessSpec::Error = never
+pub fn hbr_plugin_sdk::harness::HarnessSpec::try_from(U) -> core::result::Result<T, never>
+impl<T, U> core::convert::TryInto<U> for hbr_plugin_sdk::harness::HarnessSpec where U: core::convert::TryFrom<T>
+pub type hbr_plugin_sdk::harness::HarnessSpec::Error = <U as core::convert::TryFrom<T>>::Error
+pub fn hbr_plugin_sdk::harness::HarnessSpec::try_into(self) -> core::result::Result<U, <U as core::convert::TryFrom<T>>::Error>
+impl<T> alloc::borrow::ToOwned for hbr_plugin_sdk::harness::HarnessSpec where T: core::clone::Clone
+pub type hbr_plugin_sdk::harness::HarnessSpec::Owned = T
+pub fn hbr_plugin_sdk::harness::HarnessSpec::clone_into(&self, &mut T)
+pub fn hbr_plugin_sdk::harness::HarnessSpec::to_owned(&self) -> T
+impl<T> core::any::Any for hbr_plugin_sdk::harness::HarnessSpec where T: 'static + ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::HarnessSpec::type_id(&self) -> core::any::TypeId
+impl<T> core::borrow::Borrow<T> for hbr_plugin_sdk::harness::HarnessSpec where T: ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::HarnessSpec::borrow(&self) -> &T
+impl<T> core::borrow::BorrowMut<T> for hbr_plugin_sdk::harness::HarnessSpec where T: ?core::marker::Sized
+pub fn hbr_plugin_sdk::harness::HarnessSpec::borrow_mut(&mut self) -> &mut T
+impl<T> core::clone::CloneToUninit for hbr_plugin_sdk::harness::HarnessSpec where T: core::clone::Clone
+pub unsafe fn hbr_plugin_sdk::harness::HarnessSpec::clone_to_uninit(&self, *mut u8)
+impl<T> core::convert::From<T> for hbr_plugin_sdk::harness::HarnessSpec
+pub fn hbr_plugin_sdk::harness::HarnessSpec::from(T) -> T
+impl<T> crossbeam_epoch::atomic::Pointable for hbr_plugin_sdk::harness::HarnessSpec
+pub type hbr_plugin_sdk::harness::HarnessSpec::Init = T
+pub const hbr_plugin_sdk::harness::HarnessSpec::ALIGN: usize
+pub unsafe fn hbr_plugin_sdk::harness::HarnessSpec::deref<'a>(usize) -> &'a T
+pub unsafe fn hbr_plugin_sdk::harness::HarnessSpec::deref_mut<'a>(usize) -> &'a mut T
+pub unsafe fn hbr_plugin_sdk::harness::HarnessSpec::drop(usize)
+pub unsafe fn hbr_plugin_sdk::harness::HarnessSpec::init(<T as crossbeam_epoch::atomic::Pointable>::Init) -> usize
+impl<T> either::into_either::IntoEither for hbr_plugin_sdk::harness::HarnessSpec
+impl<T> tracing::instrument::Instrument for hbr_plugin_sdk::harness::HarnessSpec
+impl<T> tracing::instrument::WithSubscriber for hbr_plugin_sdk::harness::HarnessSpec
