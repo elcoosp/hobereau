@@ -99,7 +99,7 @@ pub fn load_project(
 ///
 /// [`CliError::Orchestration`] (`HBR-0902`) for a missing `Package.swift`,
 /// an unreadable source tree, a lowering failure or an unknown requested
-/// target ([`ModelError::ScaleTargetUnknown`], `HBR-3207`).
+/// target ([`hbr_model::ModelError::ScaleTargetUnknown`], `HBR-3207`).
 pub fn load_project_scoped(
     root: &Path,
     raw_env: &BTreeMap<String, String>,
