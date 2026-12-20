@@ -1,6 +1,6 @@
 //! The CI-gates runner (`cargo xtask gates`, HM-03 A2).
 //!
-//! The ordered G0-G7 list mirrors the CI workflow exactly: the parity test
+//! The ordered G0-G8 list mirrors the CI workflow exactly: the parity test
 //! in `xtask/tests/gates.rs` asserts every gate command line appears verbatim
 //! in `.github/workflows/ci.yml`. The runner stops at the first failing gate
 //! and exits non-zero (A2), so a session never merges red.
@@ -16,7 +16,7 @@ use crate::error::{XtaskError, XtaskResult, io_repo};
 /// One gate: a program, its arguments and the environment it needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gate {
-    /// Stable gate id (`G0`..`G7`, ROADMAP section A.12).
+    /// Stable gate id (`G0`..`G8`, ROADMAP section A.12).
     pub id: &'static str,
     /// Program to spawn (always `cargo`).
     pub program: &'static str,
@@ -48,8 +48,9 @@ fn strs(items: &[&str]) -> Vec<String> {
     items.iter().map(|item| (*item).to_owned()).collect()
 }
 
-/// The ordered G0-G7 gate list (ROADMAP section A.12), with the MSRV gate
-/// pinned to the workspace `rust-version`.
+/// The ordered G0-G8 gate list (ROADMAP section A.12; G8 is the HM-125 A1
+/// api-snapshot + semver gate), with the MSRV gate pinned to the workspace
+/// `rust-version`.
 #[must_use]
 pub fn gates(msrv: &str) -> Vec<Gate> {
     let msrv_arg = msrv_toolchain_arg(msrv);
@@ -115,6 +116,12 @@ pub fn gates(msrv: &str) -> Vec<Gate> {
                 "--workspace".to_owned(),
                 "--all-targets".to_owned(),
             ],
+            env: Vec::new(),
+        },
+        Gate {
+            id: "G8",
+            program: "cargo",
+            args: strs(&["xtask", "api-gate"]),
             env: Vec::new(),
         },
     ]
