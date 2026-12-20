@@ -40,6 +40,11 @@ pub(crate) const DOS_DATE: u16 = 0x0021;
 pub(crate) const VERSION_MADE_BY: u16 = (3 << 8) | 0o24;
 /// The `version needed to extract` field: 2.0 (directories, symlinks).
 pub(crate) const VERSION_NEEDED: u16 = 20;
+/// The record boundary's mode mask separating the file-type bits from
+/// the permissions, and the file-type bits of a symlink record (the
+/// escape detector, HM-123 A2).
+const RECORD_MODE_FORMAT_MASK: u32 = 0o170_000;
+const RECORD_MODE_SYMLINK: u32 = 0o120_000;
 /// The fixed Unix modes the non-Unix fallback carries (never
 /// metadata-derived — the platform reports none): the upper word is
 /// the file-type bits, the lower the permissions.
@@ -267,6 +272,96 @@ pub(crate) fn render_zip(entries: &[ZipEntry]) -> Vec<u8> {
 /// parse (short EOCD, bad signature) or an entry is deflate-compressed
 /// (not the store method) or fails its CRC.
 ///
+/// Validates one entry name at the record boundary (HM-123 A2): the
+/// traversal and absolute-path refusals every extractor downstream
+/// inherits. Directories keep their trailing slash; the check strips it
+/// before testing components.
+///
+/// # Errors
+///
+/// [`DistError::ZipEntryUnsafe`] when the name is empty, absolute, or
+/// carries a parent-directory component.
+fn validate_entry_name(name: &str) -> DistResult<()> {
+    let base = name.strip_suffix('/').unwrap_or(name);
+    if base.is_empty() {
+        return Err(DistError::ZipEntryUnsafe {
+            detail: "the entry name is empty".to_owned(),
+        });
+    }
+    if base.starts_with('/') {
+        return Err(DistError::ZipEntryUnsafe {
+            detail: format!("the entry name {base:?} is an absolute path"),
+        });
+    }
+    if base.split('/').any(|part| part == "..") {
+        return Err(DistError::ZipEntryUnsafe {
+            detail: format!("the entry name {base:?} carries a parent-directory component"),
+        });
+    }
+    Ok(())
+}
+
+/// Validates a symlink record's target (HM-123 A2): a target that is
+/// absolute or climbs out of the extraction root is the symlink-escape
+/// shape, refused before any consumer could extract through it.
+///
+/// # Errors
+///
+/// [`DistError::ZipEntryUnsafe`] when the target is empty, absolute, or
+/// carries a parent-directory component.
+fn validate_symlink_target(name: &str, target: &str) -> DistResult<()> {
+    if target.is_empty() {
+        return Err(DistError::ZipEntryUnsafe {
+            detail: format!("the symlink {name:?} carries an empty target"),
+        });
+    }
+    if target.starts_with('/') {
+        return Err(DistError::ZipEntryUnsafe {
+            detail: format!(
+                "the symlink {name:?} escapes the tree: its target {target:?} is absolute"
+            ),
+        });
+    }
+    if target.split('/').any(|part| part == "..") {
+        return Err(DistError::ZipEntryUnsafe {
+            detail: format!(
+                "the symlink {name:?} escapes the tree: its target {target:?} climbs out \
+                 with parent-directory components"
+            ),
+        });
+    }
+    Ok(())
+}
+
+/// The record-layer hardening (HM-123 A2): one call validates a parsed
+/// record before it can reach any extractor — the name must stay inside
+/// the root, and a symlink record's target must stay inside it too.
+fn validate_record(record: &ZipRecord) -> DistResult<()> {
+    validate_entry_name(&record.name)?;
+    let is_symlink = record.mode & RECORD_MODE_FORMAT_MASK == RECORD_MODE_SYMLINK;
+    if is_symlink {
+        let target = record.data.as_deref().unwrap_or(&[]);
+        let target = std::str::from_utf8(target).map_err(|_| DistError::ZipEntryUnsafe {
+            detail: format!("the symlink {:?} target is not UTF-8", record.name),
+        })?;
+        validate_symlink_target(&record.name, target)?;
+    }
+    Ok(())
+}
+
+/// Reads the stored-method zip at `path` back into its records, with
+/// the HM-123 A2 record-boundary hardening: every parsed record is
+/// validated before it lands, so a hostile container (a traversal or
+/// absolute entry name, a symlink record whose target escapes) refuses
+/// typed instead of reaching any extractor downstream.
+///
+/// # Errors
+///
+/// [`DistError::ZipContainerUnreadable`] when the container does not
+/// parse (short EOCD, bad signature) or an entry is deflate-compressed
+/// (not the store method) or fails its CRC; [`DistError::ZipEntryUnsafe`]
+/// (`HBR-1531`) when a record's name or symlink target is hostile.
+///
 /// # Panics
 ///
 /// None for well-formed containers: the EOCD scan bounds the 22-byte
@@ -329,12 +424,17 @@ pub fn read_zip(path: &Path) -> DistResult<Vec<ZipRecord>> {
                 detail: format!("the zip entry name at {at} is not UTF-8"),
             })?;
         at += 46 + name_len as usize + extra_len as usize + comment_len as usize;
-        if name.ends_with('/') {
-            found.push(ZipRecord {
+        let is_directory = name.ends_with('/');
+        if is_directory {
+            // The record boundary validates before the record lands
+            // (HM-123 A2): a hostile name never reaches an extractor.
+            let record = ZipRecord {
                 name,
                 mode: attrs >> 0x10,
                 data: None,
-            });
+            };
+            validate_record(&record)?;
+            found.push(record);
             continue; // directory entry
         }
         if method != 0 {
@@ -357,18 +457,117 @@ pub fn read_zip(path: &Path) -> DistResult<Vec<ZipRecord>> {
                 detail: format!("the zip entry {name:?} fails its CRC"),
             });
         }
-        found.push(ZipRecord {
+        let record = ZipRecord {
             name,
             mode: attrs >> 0x10,
             data: Some(data.to_vec()),
-        });
+        };
+        validate_record(&record)?;
+        found.push(record);
     }
     Ok(found)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{DOS_DATE, DOS_TIME, VERSION_MADE_BY, VERSION_NEEDED, crc32, render_zip};
+    use super::{DOS_DATE, DOS_TIME, VERSION_MADE_BY, VERSION_NEEDED, ZipEntry, crc32, render_zip};
+    use crate::error::DistError;
+    use std::path::{Path, PathBuf};
+
+    /// The per-test scratch path (the suite never writes outside the
+    /// tempdir-shaped scratch file it cleans up; the counter keeps the
+    /// parallel test runs out of each other's files without a clock).
+    fn scratch_path(label: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!(
+            "hbr-dist-zip-hm123-{label}-{}-{unique}",
+            std::process::id()
+        ))
+    }
+
+    /// HM-123 A2: "Archive extraction rejects path traversal, absolute
+    /// paths and symlink escapes (tests for zip, tar, xip, xar)." — the
+    /// record-boundary half: a hostile container rendered by the crate's
+    /// own engine carries a `..` entry name and the reader refuses.
+    #[test]
+    fn a2_the_reader_refuses_parent_directory_entry_names() {
+        let path = scratch_path("traversal");
+        let bytes = render_zip(&[ZipEntry {
+            name: "Payload/MyApp.app/../../evil".to_owned(),
+            data: b"nope".to_vec(),
+            mode: 0o100_644,
+        }]);
+        std::fs::write(&path, &bytes).expect("the hostile container writes");
+        let error = super::read_zip(Path::new(&path)).expect_err("the traversal refuses");
+        std::fs::remove_file(&path).expect("the scratch container cleans up");
+        match &error {
+            DistError::ZipEntryUnsafe { detail } => {
+                assert!(
+                    detail.contains("parent-directory"),
+                    "the refusal names the traversal: {detail}"
+                );
+            }
+            other => panic!("expected ZipEntryUnsafe, got {other:?}"),
+        }
+    }
+
+    /// HM-123 A2, the absolute-path half: an entry named `/etc/evil`
+    /// refuses at the record boundary.
+    #[test]
+    fn a2_the_reader_refuses_absolute_entry_names() {
+        let path = scratch_path("absolute");
+        let bytes = render_zip(&[ZipEntry {
+            name: "/etc/evil".to_owned(),
+            data: b"nope".to_vec(),
+            mode: 0o100_644,
+        }]);
+        std::fs::write(&path, &bytes).expect("the hostile container writes");
+        let error = super::read_zip(Path::new(&path)).expect_err("the absolute refuses");
+        std::fs::remove_file(&path).expect("the scratch container cleans up");
+        match &error {
+            DistError::ZipEntryUnsafe { detail } => {
+                assert!(
+                    detail.contains("absolute"),
+                    "the refusal names the absolute path: {detail}"
+                );
+            }
+            other => panic!("expected ZipEntryUnsafe, got {other:?}"),
+        }
+    }
+
+    /// HM-123 A2, the symlink-escape half: a symlink record (the mode's
+    /// file-type bits) whose payload target is absolute or climbs out
+    /// refuses; an in-tree target passes.
+    #[test]
+    fn a2_the_reader_refuses_escaping_symlink_targets() {
+        for (label, target, escapes) in [
+            ("abs", "/etc/passwd", true),
+            ("rel", "../../etc/passwd", true),
+            ("ok", "sibling.tbd", false),
+        ] {
+            let path = scratch_path(label);
+            let bytes = render_zip(&[ZipEntry {
+                name: "Payload/MyApp.app/latest".to_owned(),
+                data: target.as_bytes().to_vec(),
+                mode: 0o120_777,
+            }]);
+            std::fs::write(&path, &bytes).expect("the container writes");
+            let outcome = super::read_zip(Path::new(&path));
+            std::fs::remove_file(&path).expect("the scratch container cleans up");
+            if escapes {
+                let error = outcome.expect_err("the escape refuses");
+                assert!(
+                    matches!(error, DistError::ZipEntryUnsafe { .. }),
+                    "the escaping link is an unsafe-entry refusal: {error:?}"
+                );
+            } else {
+                let records = outcome.expect("the in-tree link reads back");
+                assert_eq!(records.len(), 1, "the link record lands");
+            }
+        }
+    }
 
     #[test]
     fn the_crc32_matches_the_reference_vectors() {
