@@ -1,0 +1,35 @@
+# The HM-119 A3 weekly lane: measure the mutation score of the three
+# scope crates against the ratchet file (tools/mutants/ratchet.toml).
+# A score below the current floor fails the run; raising a floor is a
+# reviewed edit of the ratchet (append a history entry, move the floor).
+name: mutants-ratchet
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch: {}
+
+jobs:
+  mutation-score:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install cargo-mutants
+        run: cargo install --locked cargo-mutants
+      - name: Measure hbr-fs
+        run: |
+          cargo mutants --no-shuffle -p hbr-fs --timeout 180 --jobs 2 --in-place
+          score=$(awk '/caught/ {c=$1} /unviable|missed|timeout/ {next} END {}' mutants.out/outcomes.txt 2>/dev/null || true)
+          python3 tools/mutants/score.py mutants.out hbr-fs tools/mutants/ratchet.toml
+          rm -rf mutants.out
+      - name: Measure hbr-cas
+        run: |
+          cargo mutants --no-shuffle -p hbr-cas --timeout 180 --jobs 2 --in-place
+          python3 tools/mutants/score.py mutants.out hbr-cas tools/mutants/ratchet.toml
+          rm -rf mutants.out
+      - name: Measure hbr-graph
+        run: |
+          cargo mutants --no-shuffle -p hbr-graph --timeout 180 --jobs 2 --in-place
+          python3 tools/mutants/score.py mutants.out hbr-graph tools/mutants/ratchet.toml
+          rm -rf mutants.out
