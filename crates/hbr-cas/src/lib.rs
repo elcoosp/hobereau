@@ -39,6 +39,7 @@ mod error;
 mod key;
 mod migrate;
 mod pack;
+pub mod sim;
 mod store;
 
 pub use cache::{ActionCache, MANIFEST_SCHEMA_VERSION, ManifestEntry, OutputManifest};
