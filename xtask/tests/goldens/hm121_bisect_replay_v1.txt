@@ -1,0 +1,2 @@
+bench bisect fixture-noop-wall-ns: 5 recorded commits, ceiling 220 (budget fixture-noop)
+first crossing: commit c004 at 240
