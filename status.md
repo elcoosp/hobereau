@@ -1,3 +1,68 @@
+# STATUS.md — hobereau handoff (session of 2026-12-20, one-hundred-third session)
+
+## Session one hundred three (2026-12-20) — current handoff
+
+> Session one hundred three summary: **HM-123 (`security_audit`,
+> `todo` → `done`) — all four pins landed in one session as slices
+> a/b/c over the real seams (the STRIDE matrix + `cargo xtask
+> security-check` in CI; the A2 archive hardening over xip/xar/zip/tar
+> incl. the new `HBR-1531` refusal; the cargo-vet bootstrap
+> (`supply-chain/vet.toml`, 316 reasoned exemptions) enforced twice in
+> CI; SECURITY.md + the release `verify-artifacts` job). HM-124
+> (`support_bundle`) landed its module + all four pin tests + the
+> example at module level (`partial`): the `doctor --bundle` argv
+> wiring rides the next slice. Phase 0 no-op, no stale statuses.**
+> The full evidence lives in the milestone Progress logs.
+
+## Gate state (verified this session)
+
+`cargo fmt --all --check` clean; G1 clippy workspace
+(`--all-targets --all-features -D warnings -W clippy::pedantic`) exit 0;
+per-crate G2 verified green over the touched suites (xtask incl.
+hm123_pins 9/9, hbr-sdk, hbr-dist, hbr-cli hm123/hm124 pins, codegen
+regenerated for `HBR-1531`/`HBR-0932`/`HBR-0933`); `cargo xtask
+security-check` green (23 entry points, 316 vet exemptions, 5 release
+checks); the `security_audit` + `support_bundle` examples run exit 0.
+Build env: rustup/rustc 1.99.1; `CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. NOT-RUN in this sandbox: the full
+workspace-wide G2/G3/G5/G7 passes (the 10 GB disk exhausted twice —
+per-crate batches were used; `cargo deny` (G4) and cargo-vet need
+network installs this sandbox could not fit; `cargo xtask gates`
+must be re-run on a host with ≥8 GB free); the networked `cargo vet`
+job. One observed failing lib test (`hbr-cli`
+`cli::tests::sdk_import_runs_the_real_importer`, pre-existing at this
+HEAD's tree state, flagged for the next session — not touched).
+
+Gotchas for the next session: (1) finish HM-124 slice b — the
+`doctor --bundle` argv wiring + the `issue` command verb
+(`crates/hbr-cli/src/support.rs` carries the module API: `plan_bundle`,
+`write_bundle`, `assert_redacted`, `env_redactor`,
+`install_crash_handler`, `capture_crash_report`, `issue_url`);
+(2) the threat-model inventory (`security/threat-model.toml`) is
+existence-checked — new entry points need both the row and the harness
+in the same change; (3) the vet store: every Cargo.lock dep needs a
+reasoned `[[exempt]]` or an audit — `cargo xtask security-check`
+refuses otherwise; (4) the zip record boundary (`hbr-dist` `read_zip`)
+now refuses traversal/absolute/escaping-symlink records — the pkg/ipa
+readers build on it; (5) disk: keep `target/debug/deps` test binaries
+pruned between gate runs.
+
+## Explicitly left undone (next milestones)
+
+- **HM-124 is partial**: module + pins + example landed; the CLI
+  `doctor --bundle`/`issue` argv wiring is the remaining slice.
+- **HM-125 is next** (depends_on per its front matter — re-verify).
+- The fourteen hardware-gated partials (HM-39/40/42/55/61/62/80/82/85/
+  86/101/102/106/110) stay blocked-external.
+
+## Where the next session should start
+
+Read `status.md` top block, `milestones/HM-124.md` + `milestones/
+HM-125.md`, finish the HM-124 argv wiring first (one slice), then take
+HM-125. The security module (`xtask/src/security.rs`) and the support
+module (`crates/hbr-cli/src/support.rs`) are the new seams.
+
+---
 # STATUS.md — hobereau handoff (session of 2026-12-20, one-hundred-second session)
 
 ## Session one hundred two (2026-12-20) — current handoff
