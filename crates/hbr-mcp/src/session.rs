@@ -868,6 +868,10 @@ impl McpSession {
             swift_incremental: hbr_compile::SwiftIncremental::Off,
             chaos: None,
             progress: None,
+            // The MCP build tool never enables unstable features: the
+            // tier is fail-closed (HBR-0934), so the MCP caller gets the
+            // stable surface only (HM-125 A3).
+            unstable_features: Vec::new(),
         }
     }
 
