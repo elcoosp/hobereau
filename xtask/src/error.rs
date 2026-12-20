@@ -178,6 +178,24 @@ pub enum XtaskError {
         /// What failed, with the offending target or crate named.
         detail: String,
     },
+    /// A security-audit check failed (HM-123: the `cargo xtask
+    /// security-check` repository checks — the threat-model matrix
+    /// (`threat-model-schema`, `matrix`, `surfaces`), the supply-chain
+    /// coverage (`vet`) and the release-artifact supply check
+    /// (`release`)). Maps to the same registered code as
+    /// [`XtaskError::GateFailed`] — a failed check — following the
+    /// HM-32/HM-33/HM-39/HM-65/HM-117 infra precedent: HM-123's front
+    /// matter allocates no diagnostic block (`none`) and codes are never
+    /// reused or renumbered, so no new code is appended.
+    #[error("security check failed: {check}: {detail}")]
+    Security {
+        /// The failing check (`threat-model-schema`, `matrix`,
+        /// `surfaces`, `vet`, `release`).
+        check: String,
+        /// What failed, with the offending entry point, dependency or
+        /// artifact named.
+        detail: String,
+    },
 }
 
 /// The [`XtaskError::BenchStep`] diagnostic parts (HM-65), factored out
@@ -320,6 +338,16 @@ impl XtaskError {
                      repair the declared asset, and re-run cargo xtask fuzz-check",
                     vec![("check", check.clone()), ("detail", detail.clone())],
                 ),
+                XtaskError::Security { check, detail } => (
+                    codes::GATE_FAILED,
+                    format!("security check failed: {check}: {detail}"),
+                    "fix the reported audit issue — map the uncovered threat-model \
+                     entry point to a real test or fuzz target, restore the lost \
+                     scope surface, list the dependency in supply-chain/vet.toml or \
+                     audit it, or repair the release supply-chain wiring, then \
+                     re-run cargo xtask security-check",
+                    vec![("check", check.clone()), ("detail", detail.clone())],
+                ),
             };
         let mut diagnostic =
             Diagnostic::new(Code::new(code), message, remediation).with_context("origin", "xtask");
@@ -346,7 +374,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(XtaskError, &str); 9] = [
+        let cases: [(XtaskError, &str); 10] = [
             (
                 XtaskError::FrontMatter {
                     milestone: "HM-04".to_owned(),
@@ -411,6 +439,13 @@ mod tests {
                 XtaskError::Fuzz {
                     check: "coverage".to_owned(),
                     detail: "parser crates without a fuzz target: hbr-demo".to_owned(),
+                },
+                "HBR-1004",
+            ),
+            (
+                XtaskError::Security {
+                    check: "matrix".to_owned(),
+                    detail: "the entry point demo maps to no test or fuzz target".to_owned(),
                 },
                 "HBR-1004",
             ),
