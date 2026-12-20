@@ -119,7 +119,7 @@ fn hm119_model_cas_never_serves_wrong_bytes() {
             // a fresh payload. A torn entry is consulted first (the
             // consult quarantines it — the production recovery order),
             // then the put restores the entry.
-            0 | 1 | 2 => {
+            0..=2 => {
                 hook.disarm_all();
                 if model.torn_on_disk.contains(id) {
                     let served = store.get(key).expect("the read is infallible");
