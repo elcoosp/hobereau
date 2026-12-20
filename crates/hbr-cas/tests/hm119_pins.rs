@@ -199,7 +199,7 @@ fn hm119_a2_legacy_meta_without_digest_fails_open() {
     let meta_path = hbr_cas::sim::meta_path(&store, &key);
     std::fs::write(
         &meta_path,
-        format!("{{\n  \"domain\": \"module\",\n  \"cost_ms\": 5,\n  \"created_at\": 1\n}}"),
+        "{\n  \"domain\": \"module\",\n  \"cost_ms\": 5,\n  \"created_at\": 1\n}",
     )
     .expect("the legacy sidecar is written");
     let served = store.get(&key).expect("the read is infallible");
