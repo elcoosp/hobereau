@@ -386,6 +386,7 @@ fn a2_every_corpus_entry_pins_a_commit_sha_and_a_tool_version_expectation() {
 /// `SwiftPM` sample's R0 behavior, so the scripted runs ride the sample
 /// entry alone — the entry block is the checked-in manifest's verbatim).
 fn sample_manifest(root: &Path) -> PathBuf {
+    use std::fmt::Write as _;
     let manifest_text =
         std::fs::read_to_string(root.join(DEFAULT_MANIFEST)).expect("the corpus manifest exists");
     let entries = corpus::parse_manifest(&manifest_text).expect("the checked-in manifest pins");
@@ -394,7 +395,8 @@ fn sample_manifest(root: &Path) -> PathBuf {
         .find(|entry| entry.id == "hello-macos")
         .expect("the SwiftPM sample entry exists");
     let mut text = format!("schema = \"{MANIFEST_SCHEMA}\"\n");
-    text.push_str(&format!(
+    let _ = write!(
+        text,
         "\n[[entry]]\nid = \"{}\"\nkind = \"{}\"\nsource = \"{}\"\nrepo = \"{}\"\ncommit = \
          \"{}\"\nlicense = \"{}\"\ntool_expectation = \"{}\"\ncategory = \"{}\"\n",
         sample.id,
@@ -405,7 +407,7 @@ fn sample_manifest(root: &Path) -> PathBuf {
         sample.license,
         sample.tool_expectation,
         sample.category
-    ));
+    );
     // The reference argv is deliberately NOT copied: the A3 pins count the
     // verify-attempt rows (the recorded retry policy); the timed reference
     // row is HM-120's own pin, tested by the HM-120 suite.
