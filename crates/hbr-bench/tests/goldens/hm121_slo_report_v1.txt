@@ -1,8 +1,9 @@
-slo report: 5 budgets
+slo report: 6 budgets
 pass noop-warm-daemon-hit (noop-warm-daemon-hit-wall-ns) observed 504.0 <= ceiling 937.5 (+25% tol)
 pass noop-cold-cli-hit (noop-cold-cli-hit-wall-ns) observed 84800.0 <= ceiling 150000.0 (+25% tol)
 pass cas-pack-append (cas-pack-append-100k-wall-ms) observed 268.0 <= ceiling 412.5 (+25% tol)
 pass cli-startup-first-output (cli-startup-first-output-wall-ns) observed 1098410.0 <= ceiling 3000000.0 (+50% tol)
 pass cli-binary-size (cli-binary-size-bytes) observed 16964856.0 <= ceiling 19250000.0 (+10% tol)
+pass plan-peak-rss-1m-actions (plan-peak-rss-1m-actions-bytes) observed 803180544.0 <= ceiling 1405565952.5 (+25% tol)
 speedup audit: 2 CLAIMS speedups, 0 prose speedups, 0 violations
 verdict: ok
