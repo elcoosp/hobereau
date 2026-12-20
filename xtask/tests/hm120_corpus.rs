@@ -158,7 +158,7 @@ fn entry(id: &str, category: &str) -> CorpusEntry {
 /// second attempt (1.5 s) with an xcodebuild reference (6.0 s), `beta`
 /// regressed (no reference), `gamma` never ran.
 fn fixture_rows() -> Vec<LedgerRow> {
-    let mut row = |entry: &str, attempt: usize, reproducible: bool, seconds: f64| LedgerRow {
+    let row = |entry: &str, attempt: usize, reproducible: bool, seconds: f64| LedgerRow {
         entry: String::from(entry),
         commit: String::from("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
         host: String::from("aarch64-apple-darwin"),
@@ -166,7 +166,7 @@ fn fixture_rows() -> Vec<LedgerRow> {
         attempt,
         reproducible,
         differing: Vec::new(),
-        claim: format!("r0-swiftpm-package"),
+        claim: "r0-swiftpm-package".to_string(),
         seconds: Some(seconds),
     };
     let mut rows = vec![
@@ -309,8 +309,12 @@ fn a3_a_failure_without_an_assigned_gap_or_hbr_code_breaks_the_report_check() {
         hbr: None,
         note: None,
     };
-    let assigned =
-        scoreboard::build_report(&entries, &rows, &[milestone_gap.clone()], &repo_root());
+    let assigned = scoreboard::build_report(
+        &entries,
+        &rows,
+        std::slice::from_ref(&milestone_gap),
+        &repo_root(),
+    );
     assert_eq!(
         assigned
             .projects
@@ -770,7 +774,7 @@ const HONEST_VERIFY: &str = concat!(
 );
 
 /// The golden scoreboard (T2): the rendered markdown over the fixture
-/// ledger is byte-pinned (compare-or-update behind HBR_UPDATE_GOLDENS).
+/// ledger is byte-pinned (compare-or-update behind `HBR_UPDATE_GOLDENS`).
 #[test]
 fn the_rendered_scoreboard_is_golden_pinned() {
     let entries = fixture_entries();
