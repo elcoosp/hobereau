@@ -1,11 +1,16 @@
-//! The HM-129 build-farm demo (slice a: the worker agent, runnable on
-//! Linux): a real toolchain layout is built on disk (tools and an SDK
-//! tree under a temp developer dir — the host stand-in), enrolled
-//! through the REAL `hbr-toolchain` probe + fingerprint seams, and the
-//! agent's advertisement is matched against action requirements: the
-//! matching action is accepted, the one whose toolchain moved is
-//! refused typed (`HBR-1916` — the worker-side mirror of the pool
-//! selector's `HBR-1915`).
+//! The HM-129 build-farm demo (slices a+b+c, runnable on Linux): a real
+//! toolchain layout is built on disk (tools and an SDK tree under a temp
+//! developer dir — the host stand-in), enrolled through the REAL
+//! `hbr-toolchain` probe + fingerprint seams, and the agent's
+//! advertisement is matched against action requirements: the matching
+//! action is accepted, the one whose toolchain moved is refused typed
+//! (`HBR-1916` — the worker-side mirror of the pool selector's
+//! `HBR-1915`). Slice b executes an accepted action end-to-end: the
+//! vocabulary uploads through the REAL missing-only lane, the worker
+//! materializes it into an ephemeral sandbox and spawns a real child
+//! process (clean environment, fresh working directory, removed
+//! afterwards). Slice c prints the autoscaler's decisions over the
+//! enrolled pool and a simulated queue.
 //!
 //! Run it from the repository root:
 //!
@@ -15,8 +20,16 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::sync::Arc;
 
+use hbr_remote::action::ActionSpec;
+use hbr_remote::autoscaler::{PoolState, QueueDepth, ScalePolicy, decide};
+use hbr_remote::backend::BlobBackend;
 use hbr_remote::exec::{PROPERTY_SDK_FINGERPRINT, PROPERTY_TOOLCHAIN_FINGERPRINT};
+use hbr_remote::grpc::GrpcCasBackend;
+use hbr_remote::merkle::MerkleTree;
+use hbr_remote::mock_reapi::MockReapiServer;
+use hbr_remote::sandbox::WorkerSandbox;
 use hbr_remote::worker::WorkerAgent;
 use hbr_toolchain::Fingerprints;
 use hbr_toolchain::probe;
@@ -98,4 +111,117 @@ fn main() {
     });
     assert_eq!(replay.advertises(), agent.advertises());
     println!("replay enrollment carries the same advertisement");
+
+    // Slice b: one accepted action executes end-to-end — the vocabulary
+    // uploads through the REAL missing-only lane over the reference
+    // transport, the worker fetches it, materializes the input tree into
+    // an ephemeral sandbox and spawns a REAL child process there (the
+    // environment is exactly the declared variables; the parent's never
+    // reaches the child), and the sandbox is removed afterwards.
+    let server = MockReapiServer::spawn().expect("reference server spawns");
+    let backend = Arc::new(GrpcCasBackend::connect(server.addr(), "").expect("backend connects"));
+    let mut inputs = BTreeMap::new();
+    let _ = inputs.insert(
+        String::from("src/main.swift"),
+        b"print(\"hello build farm\")\n".to_vec(),
+    );
+    let tree = MerkleTree::build(&inputs, backend.digest_function());
+    let spec = ActionSpec {
+        argv: vec![
+            String::from("/bin/sh"),
+            String::from("-c"),
+            String::from("cat src/main.swift; pwd; env > env.txt"),
+        ],
+        env: vec![(String::from("HBR_DECLARED"), String::from("declared-only"))],
+        working_directory: String::new(),
+        output_paths: vec![String::from("env.txt")],
+        platform: agent.advertises(),
+        input_tree_hex: tree.root_digest.hash.clone(),
+        input_tree_size: tree.root_digest.size_bytes,
+        ..ActionSpec::default()
+    };
+    let command_bytes = spec.command_bytes();
+    let action_bytes = spec.action_bytes();
+    let mut blobs = tree.blobs.clone();
+    for bytes in [&command_bytes, &action_bytes] {
+        let identity = hbr_remote::digest::RemoteDigest::of(backend.digest_function(), bytes);
+        blobs.push((
+            hbr_remote::reapi::build::bazel::remote::execution::v2::Digest {
+                hash: identity.hash,
+                size_bytes: i64::try_from(identity.size).expect("size fits"),
+            },
+            bytes.clone(),
+        ));
+    }
+    let report = backend
+        .upload_missing(&blobs)
+        .expect("the action vocabulary uploads");
+    println!(
+        "action vocabulary uploaded ({} blobs sent, {} of {} requested were missing)",
+        report.uploaded, report.missing, report.requested
+    );
+    let sandbox_root = tempfile::tempdir().expect("pool sandbox root created");
+    let sandbox = WorkerSandbox::new(
+        agent.clone(),
+        Arc::clone(&backend) as Arc<dyn BlobBackend>,
+        sandbox_root.path().to_path_buf(),
+    );
+    match sandbox.run(&spec.action_digest(backend.digest_function())) {
+        Ok(result) => {
+            let stdout = String::from_utf8_lossy(&result.stdout_raw);
+            let pwd = stdout
+                .lines()
+                .find(|line| line.contains("/hbr-sandbox-"))
+                .unwrap_or("(no pwd)");
+            println!("action executed: exit {}, sandbox {pwd}", result.exit_code);
+            let echoed = stdout.contains("hello build farm");
+            println!("  input echoed: {}", if echoed { "yes" } else { "NO" });
+            let empty = fs::read_dir(sandbox_root.path()).map_or(1, std::iter::Iterator::count);
+            println!(
+                "  sandbox cleaned up: {}",
+                if empty == 0 {
+                    "yes (no leak)"
+                } else {
+                    "LEAKED"
+                }
+            );
+        }
+        Err(error) => println!("action refused: {error}"),
+    }
+
+    // Slice c: the autoscaler's decisions over the enrolled pool and a
+    // simulated queue — three workers of this fingerprint enrolled, two
+    // actions waiting on it: the need (2) is under the enrolled count,
+    // the warm floor holds, the verdict is Hold. A second fingerprint
+    // with demand but no worker scales out from zero.
+    let pool = PoolState::of_advertisements([&agent, &replay, &replay]);
+    let waiting: Vec<Vec<(String, String)>> = vec![
+        vec![(
+            PROPERTY_TOOLCHAIN_FINGERPRINT.to_owned(),
+            agent.fingerprints().toolchain.clone(),
+        )],
+        vec![(
+            PROPERTY_TOOLCHAIN_FINGERPRINT.to_owned(),
+            String::from("next-release-toolchain"),
+        )],
+    ];
+    let queue = QueueDepth::of_platform_properties(waiting.iter().map(Vec::as_slice));
+    let policy = ScalePolicy::new(1, 1, 8).expect("the demo policy is valid");
+    for decision in decide(&queue, &pool, &policy) {
+        let verdict = match decision.scale {
+            hbr_remote::autoscaler::Scale::Out { count } => {
+                format!("scale OUT by {count}")
+            }
+            hbr_remote::autoscaler::Scale::In { count } => {
+                format!("scale IN by {count}")
+            }
+            hbr_remote::autoscaler::Scale::Hold => "hold".to_owned(),
+        };
+        println!(
+            "autoscaler: fingerprint {}... waiting {} workers {} -> {verdict}",
+            &decision.fingerprint[..12.min(decision.fingerprint.len())],
+            decision.waiting,
+            decision.workers
+        );
+    }
 }
