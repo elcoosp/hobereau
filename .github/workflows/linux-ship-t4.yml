@@ -34,7 +34,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install pinned toolchain (rust-toolchain.toml)
-        run: rustup toolchain install 1.99.1 --profile minimal
+        # `shell: bash` carries -o pipefail, so the tee cannot mask a
+        # failed install; the log feeds the public failure diagnostics.
+        shell: bash
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal 2>&1 \
+            | tee "$RUNNER_TEMP/hbr-lane-rustup-install.log"
       - name: Cache cargo
         uses: actions/cache@v4
         with:
@@ -55,13 +60,15 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: The reference pre-signature digest (a1_t4_the_macos_reference_digest)
+        shell: bash
         env:
           HBR_SDK_ROOT: $(xcrun --sdk iphoneos --show-sdk-path)
           HBR_REFERENCE_DIGEST: ${{ runner.temp }}/macos-reference.digest
         run: |
           echo "HBR_SDK_ROOT=$(xcrun --sdk iphoneos --show-sdk-path)" >> "$GITHUB_ENV"
           echo "HBR_REFERENCE_DIGEST=${{ runner.temp }}/macos-reference.digest" >> "$GITHUB_ENV"
-          cargo test -p hbr-cli --features ship-t4 --test hm102_pins -- --ignored a1_t4_the_macos
+          cargo test -p hbr-cli --features ship-t4 --test hm102_pins -- --ignored a1_t4_the_macos \
+            2>&1 | tee "$RUNNER_TEMP/hbr-lane-reference-digest.log"
           cat "$HBR_REFERENCE_DIGEST"
       - name: Upload the reference digest
         uses: actions/upload-artifact@v4
@@ -69,6 +76,32 @@ jobs:
           name: macos-reference-digest
           path: ${{ runner.temp }}/macos-reference.digest
           if-no-files-found: error
+      - name: Failure diagnostics into the public summary
+        # The runner-side step logs are visible only to signed-in users;
+        # the lane's nightly failures (exit 101 at this job) were
+        # undiagnosable from the public run page. The steps above tee
+        # their output to logs, and this step prints the captured output
+        # plus the toolchain state into `$GITHUB_STEP_SUMMARY` — the
+        # run page's public section (P7: observability is an API).
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo '## Failure diagnostics (macos-reference)'
+            echo '- toolchain state:'
+            echo '```'
+            rustup show active-toolchain 2>&1 || true
+            rustc --version 2>&1 || true
+            cargo --version 2>&1 || true
+            echo '```'
+            for log in "$RUNNER_TEMP"/hbr-lane-*.log; do
+              [ -e "$log" ] || continue
+              echo "- \`${log##*/}\` (tail):"
+              echo '```'
+              tail -120 "$log"
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
   linux-comparison:
     needs: macos-reference
@@ -76,7 +109,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install pinned toolchain (rust-toolchain.toml)
-        run: rustup toolchain install 1.99.1 --profile minimal
+        shell: bash
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal 2>&1 \
+            | tee "$RUNNER_TEMP/hbr-lane-rustup-install.log"
       - name: Cache cargo
         uses: actions/cache@v4
         with:
@@ -121,7 +157,33 @@ jobs:
         if: steps.sdk.outputs.supplied == 'true'
         env:
           HBR_REFERENCE_DIGEST: ${{ runner.temp }}/macos-reference.digest
+        shell: bash
         run: |
           swift --version
-          cargo test -p hbr-sdk --features sdk-t4 -- --ignored
-          cargo test -p hbr-cli --features ship-t4 --test hm102_pins -- --ignored
+          cargo test -p hbr-sdk --features sdk-t4 -- --ignored 2>&1 | tee "$RUNNER_TEMP/hbr-lane-sdk-t4.log"
+          cargo test -p hbr-cli --features ship-t4 --test hm102_pins -- --ignored 2>&1 | tee "$RUNNER_TEMP/hbr-lane-ship-t4.log"
+
+      - name: Failure diagnostics into the public summary
+        # The runner-side step logs are visible only to signed-in users;
+        # this step prints the captured output of the tee'd steps above
+        # into `$GITHUB_STEP_SUMMARY` — the run page's public section
+        # (P7: observability is an API).
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo '## Failure diagnostics (linux-comparison)'
+            echo '- toolchain state:'
+            echo '```'
+            rustup show active-toolchain 2>&1 || true
+            rustc --version 2>&1 || true
+            cargo --version 2>&1 || true
+            echo '```'
+            for log in "$RUNNER_TEMP"/hbr-lane-*.log; do
+              [ -e "$log" ] || continue
+              echo "- \`${log##*/}\` (tail):"
+              echo '```'
+              tail -120 "$log"
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
