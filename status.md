@@ -1,6 +1,124 @@
-# STATUS.md — hobereau handoff (session of 2026-12-21, one-hundred-twelfth session)
+# STATUS.md — hobereau handoff (session of 2026-12-21, one-hundred-thirteenth session)
 
-## Session one hundred twelve (2026-12-21) — current handoff
+## Session one hundred thirteen (2026-12-21) — current handoff
+
+> Session one hundred thirteen summary: **the C.9 stop, verified a
+> third time — zero eligible rows (the sixteen-partial audit repeated
+> row-by-row against the open pins), the worker-image conditional
+> re-checked from a FRESH CLONE (the manifest still ships unrecorded —
+> nothing to ingest), and the FULL gate suite green from a bare
+> sandbox (rustup and both toolchains installed this session), zero
+> code deltas, zero status flips.** The task template's Phase-0
+> premise is stale again (`grep -l '^status: todo' milestones/*.md`
+> finds ZERO; 113 `done` / 16 `partial`). The per-row audit (C.2,
+> lowest-ID-not-done with deps done in code) re-verified each open
+> half from the milestone tails: HM-39/40 the T3 real-xcodebuild
+> captures (macos.yml, cron 02:30), HM-42 slice c's A4 T3 trace
+> (`a4_real_explicit_module_builds_touch_no_implicit_cache_path`,
+> macos.yml), HM-55 A4 T3 corpus, HM-61 A4 cross-root T3,
+> HM-62 A2/A3 T3, HM-80 the T3 codesign oracles, HM-82 the A2
+> codesign-parity oracle golden + A4, HM-85 A4's T3/T4 stapler
+> halves, HM-86 A2's pkgutil/installer + A3's hdiutil halves, HM-106
+> A5 sourcekit-lsp corpus, HM-110 A4's real `xcodebuild -list`
+> acceptance (all macos-corpus), HM-101/102 the T4 pins
+> (linux-ship-t4.yml, cron 03:30 — no Apple SDK on any Linux
+> sandbox), HM-127 the canary lane's first real run (canary.yml,
+> cron 03:45), HM-129 A4's T4 execution (worker-image.yml, cron
+> 04:30) — every remaining noun lane-gated with its nightly CI
+> wired, so no row is eligible and the session is the C.9 stop.
+> The handoff's one conditional task was re-checked first: the
+> worker-image lane has STILL not landed a record — the fresh clone
+> shows `git log -- tools/worker-image/` ending at 646668d1 and
+> `tools/worker-image/declared-fingerprint.json` shipping both
+> digests empty, so there is nothing to ingest into A4 (the GitHub
+> Actions API stayed rate-limited from this sandbox; the repo-state
+> evidence is the ground available). deps re-verified in code:
+> HM-126 (`xtask/src/release.rs::build_artifact` line 258,
+> `rebuild_check` line 288), HM-99 (`crates/hbr-remote/src/runner.rs::
+> RemoteRunner` line 41 + `action_spec` line 140; `crates/hbr-remote/
+> src/worker.rs::WorkerAgent` line 32 + `probe` line 47 + `accept`
+> line 100); done-row spot-checks HM-110 (`crates/hbr-xcodegen/src/
+> generate.rs::generate_project` line 209 + `canonical.rs::
+> canonicalize` line 143; workspace member line 39) and HM-88
+> (`crates/hbr-device/src/devices.rs::parse_device_list` line 87 +
+> `resolve_destination` line 188; workspace member line 33). Zero
+> status flips, zero plan-prose edits (C.8), zero code deltas (the
+> tree is clean apart from this status block).
+
+## Gate state (verified this session)
+
+Bare sandbox bootstrapped this session: rustup 1.29.4; toolchains
+1.99.1 (pinned by `rust-toolchain.toml`) and 1.90 MSRV installed for
+G7; cargo-deny and `ship` 0.2.1 installed. Build env
+`CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
+CARGO_PROFILE_TEST_DEBUG=0` with `cargo clean` + the
+`rm -rf target/doc target/debug/examples` prune between stages (the
+9.9G rootfs dipped to 896M before the mid-suite clean — the
+clean-between-stages pattern held). G0 `cargo fmt --all --check`
+exit 0. G1 `cargo clippy --workspace --all-targets --all-features
+-- -D warnings -W clippy::pedantic` exit 0 (3m33s, zero diagnostics).
+G2 `cargo test --workspace --all-features` exit 0 — **328 `test
+result: ok` lines, zero FAILED, 2399 tests passed** (matches session
+one hundred twelve exactly). G3 `cargo test --workspace --benches`
+exit 0 (43 ok lines). G4 `cargo deny check licenses bans` **exit 0 —
+RUN** ("bans ok, licenses ok"). G5 `cargo test --workspace
+--all-features r0` exit 0 (293 ok lines). G6 `RUSTDOCFLAGS="-D
+warnings" cargo doc --workspace --no-deps` exit 0, zero warnings
+(the doc tree pruned after). G7 `cargo +1.90 check --workspace
+--all-targets` **exit 0 — RUN**: the same six pre-existing
+MSRV-lint warnings in OTHER rows' pin files surface only under 1.90
+(`hm93_pins.rs` 4 — the coverage env/argv imports + dead fns,
+`hm82_pins.rs:10` unused import, `hm102_pins.rs` dead fn) — same
+class and inventory sessions one hundred eleven/twelve reported;
+none under 1.99 where G1's `-D warnings` is green; left untouched
+(other rows' files, zero functional gain, twice-ratified verdict).
+G8 api-gate NOT-RUN (no nightly slice of disk this session next to
+the two installed toolchains; `xtask/src/api.rs::PUBLISHED_CRATES =
+[hbr-cli, hbr-plugin-sdk]` and zero code deltas exist this session,
+so no published crate's public API changed). allow/expect grep over
+src/ crates/ tests/ benches/ examples/ build.rs = 0 hits (the only
+allows are the two rationaled `[workspace.lints.clippy]` entries —
+`result_large_err`, `struct_excessive_bools`, rationale comments
+re-read this session). `cargo xtask docs-check` exit 0 (129/129);
+`cargo xtask ga-check` exit 0 (9 gates, 0 unmet, 30 matrix rows,
+8 claims rows, 6 frozen schemas, 23 audit entries, 90 links,
+7 known gaps, 2 release checks); `cargo xtask mutants-check` exit 0
+(3 floors, 3 history entries).
+
+## Explicitly left undone (next milestones)
+
+- **HM-129 stays the frontier partial** — slices a-d all landed; the
+  open piece is exactly A4's T4 execution: the lane
+  (`.github/workflows/worker-image.yml`) runs `packer build`, the
+  in-image enrollment posts the record, the ignored pin enforces the
+  equality, and a human commit records the posted digests into
+  `tools/worker-image/declared-fingerprint.json`. Nothing to ingest
+  yet: the manifest still ships unrecorded (re-verified from the
+  fresh clone this session).
+- The fifteen hardware-gated partials stay blocked-external (HM-39/
+  40/42/55/61/62/80/82/85/86/101/102/106/110/127 — each with its
+  wired nightly lane, re-verified row-by-row this session).
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` (bare sandbox:
+rustup + 1.99.1 + 1.90 + cargo-deny + ship need installing first —
+the whole bootstrap fits one background command; mind the 9.9G disk
+with `cargo clean` + the doc prune between gate stages). Read this
+block, then the tail of `milestones/HM-129.md` (session 110/111
+Progress lines) and `tools/worker-image/README.md`.
+2. If the worker-image lane has run, take its uploaded
+`worker-enrollment-record` artifact, verify the digests against the
+pinned stamps, and commit them into `tools/worker-image/
+declared-fingerprint.json` — the next lane run then enforces the
+real `ImageVerdict::Equal` and A4 closes.
+3. Otherwise the row audit repeats (C.2) and the session is the C.9
+stop with the gate suite re-verified — the gate suite is proven to
+fit the disk with the clean-between-stages pattern (G4/G7 included;
+G8 still needs a nightly slice of disk nothing else wants).
+
+## Session one hundred twelve (2026-12-21)
 
 > Session one hundred twelve summary: **the C.9 stop, verified harder —
 > zero eligible rows (all sixteen partials re-audited as
