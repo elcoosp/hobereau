@@ -31,7 +31,9 @@ fn scratch(label: &str) -> PathBuf {
 }
 
 /// The doctor driver script: license accepted, peregrine present, Metal
-/// toolchain present (HM-76's `metal` check probes `metal --version`).
+/// toolchain present (HM-76's `metal` check probes `metal --version`),
+/// the security CLI present, and the HM-127 `xcode_version` probe reads
+/// a version line inside the validated range (support policy 26 and 25).
 fn doctor_driver() -> FakeDriver {
     FakeDriver::new(vec![
         ScriptStep::new(
@@ -49,6 +51,10 @@ fn doctor_driver() -> FakeDriver {
         ScriptStep::new(
             &["security", "--version"],
             ToolResponse::plain(0, b"security 5.9\n".to_vec(), Vec::new()),
+        ),
+        ScriptStep::new(
+            &["xcodebuild", "-version"],
+            ToolResponse::plain(0, b"Xcode 26.2\nBuild version 20C75\n".to_vec(), Vec::new()),
         ),
     ])
 }
@@ -103,12 +109,12 @@ fn healthy_clt_layout_reports_warn_free_checks() {
     assert_eq!(
         statuses,
         [
-            "warn", "warn", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "warn",
+            "warn", "warn", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "warn", "ok",
         ],
         "CLT layout: xcode/license warn, everything else ok (the secrets check is ok          \
          against the scripted security CLI); the HM-101 linux_sdk check warns because this \
          synthetic env carries no PATH — the lane never invents a capability the host map \
-         does not name"
+         does not name; the HM-127 xcode_version check is ok against the scripted 26.2 line"
     );
 }
 
@@ -201,8 +207,9 @@ fn unresolvable_developer_dir_fails_every_probe_check() {
     );
     assert_eq!(
         report.checks().len(),
-        12,
-        "every check still renders (never a panic; the HM-101 linux_sdk check joins)"
+        13,
+        "every check still renders (never a panic; the HM-101 linux_sdk check and the \
+         HM-127 xcode_version check join)"
     );
 }
 
