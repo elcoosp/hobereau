@@ -13,6 +13,7 @@ use hbr_exec::{RealDriver, ToolDriver};
 use xtask::api;
 use xtask::argv_oracle;
 use xtask::bench;
+use xtask::canary;
 use xtask::corpus;
 use xtask::docs_check;
 use xtask::docs_site;
@@ -39,7 +40,7 @@ const USAGE: &str = "usage: cargo xtask <gates|docs-check|fuzz-check|security-ch
 <generate|check|links|snippets>|codegen|release \
 <build|checksums|sbom|rebuild-check>|corpus \
 <run|validate|ledger|report|gaps>|oracle \
-<diff|refresh>|argv-oracle <diff|refresh>|mutants-check|bench <claims|scenarios|gate \
+<diff|refresh>|argv-oracle <diff|refresh>|canary|mutants-check|bench <claims|scenarios|gate \
 [--update-baseline]|slo [--strict]|bisect <claim>>";
 
 /// Regenerates the checked-in `crates/hbr-diag/src/codes.rs` from the
@@ -227,6 +228,7 @@ fn main() -> ExitCode {
         Some("corpus") => run_corpus(&root, &args[1..]),
         Some("oracle") => run_oracle(&root, &args[1..]),
         Some("argv-oracle") => run_argv_oracle(&root, &args[1..]),
+        Some("canary") => run_canary(&root, &args[1..]),
         Some("bench") => run_bench(&root, &args[1..]),
         Some("gen-monorepo") => {
             if let Some(flags) = gen_monorepo::parse_flags(&args[1..]) {
@@ -831,6 +833,161 @@ fn run_argv_oracle(root: &Path, args: &[String]) -> Result<ExitCode, xtask::erro
             Ok(ExitCode::from(2))
         }
     }
+}
+
+/// The parsed `cargo xtask canary` flag set (HM-127): the fresh capture
+/// directories and ratchet files the oracles compare, the validated
+/// baseline and the report output directory. The defaults are the
+/// checked-in `tools/` layout.
+struct CanaryFlags {
+    settings_captures: Option<PathBuf>,
+    argv_captures: Option<PathBuf>,
+    settings_ratchet: Option<PathBuf>,
+    argv_ratchet: Option<PathBuf>,
+    baseline: Option<PathBuf>,
+    out: Option<PathBuf>,
+    fingerprint: Option<String>,
+}
+
+/// Parses the `--settings-captures/--argv-captures/--settings-ratchet/
+/// --argv-ratchet/--baseline/--out/--fingerprint` flag pairs; `None` on
+/// an unknown or dangling flag (the caller prints the usage line and
+/// exits with the usage code).
+fn parse_canary_flags(args: &[String]) -> Option<CanaryFlags> {
+    let mut flags = CanaryFlags {
+        settings_captures: None,
+        argv_captures: None,
+        settings_ratchet: None,
+        argv_ratchet: None,
+        baseline: None,
+        out: None,
+        fingerprint: None,
+    };
+    let mut index = 0;
+    while index < args.len() {
+        let value = args.get(index + 1)?;
+        match args[index].as_str() {
+            "--settings-captures" => flags.settings_captures = Some(PathBuf::from(value)),
+            "--argv-captures" => flags.argv_captures = Some(PathBuf::from(value)),
+            "--settings-ratchet" => flags.settings_ratchet = Some(PathBuf::from(value)),
+            "--argv-ratchet" => flags.argv_ratchet = Some(PathBuf::from(value)),
+            "--baseline" => flags.baseline = Some(PathBuf::from(value)),
+            "--out" => flags.out = Some(PathBuf::from(value)),
+            "--fingerprint" => flags.fingerprint = Some(value.clone()),
+            _ => return None,
+        }
+        index += 2;
+    }
+    Some(flags)
+}
+
+/// Runs `cargo xtask canary` (HM-127 A1): loads the fresh captures and
+/// the shrink-only ratchets, runs both real oracle engines plus the
+/// SDK-inventory and capability probes over the `RealDriver` seam,
+/// posts the drift report (`canary-report.json`/`.md` + the next run's
+/// baseline) and prints the human table. Drift is a report, never an
+/// exit-code failure — the canary lane never fails the main pipeline;
+/// only infra failures (unreadable files, a failed SDK probe, an
+/// unwritable report dir) error.
+///
+/// # Errors
+///
+/// [`xtask::error::XtaskError::RepoFile`] when a capture/ratchet/baseline
+/// file cannot be read, [`xtask::error::XtaskError::FrontMatter`] when a
+/// capture or ratchet does not validate, [`xtask::error::XtaskError::Canary`]
+/// when an input is missing or the report cannot be posted,
+/// [`xtask::error::XtaskError::OracleStep`] when a tuple or TU cannot be
+/// resolved through the real seams.
+fn run_canary(root: &Path, args: &[String]) -> Result<ExitCode, xtask::error::XtaskError> {
+    let Some(flags) = parse_canary_flags(args) else {
+        eprintln!("{USAGE}");
+        return Ok(ExitCode::from(2));
+    };
+    let Some(out) = flags.out.clone() else {
+        eprintln!("usage: cargo xtask canary --baseline FILE --out DIR [capture/ratchet flags]");
+        return Ok(ExitCode::from(2));
+    };
+    let settings_captures_dir = flags
+        .settings_captures
+        .clone()
+        .unwrap_or_else(|| root.join(oracle::DEFAULT_CAPTURES_DIR));
+    let settings_captures = oracle::load_captures(&settings_captures_dir)?;
+    let argv_captures_dir = flags
+        .argv_captures
+        .clone()
+        .unwrap_or_else(|| root.join(argv_oracle::DEFAULT_CAPTURES_DIR));
+    let argv_captures = argv_oracle::load_captures(&argv_captures_dir)?;
+    let settings_ratchet_path = flags
+        .settings_ratchet
+        .clone()
+        .unwrap_or_else(|| root.join(oracle::DEFAULT_RATCHET));
+    let settings_ratchet = oracle::load_ratchet(&settings_ratchet_path)?;
+    let argv_ratchet_path = flags
+        .argv_ratchet
+        .clone()
+        .unwrap_or_else(|| root.join(argv_oracle::DEFAULT_RATCHET));
+    let argv_ratchet = argv_oracle::load_ratchet(&argv_ratchet_path)?;
+    // The baseline: the previous run's posted `canary-baseline.json`.
+    // Without one (the nightly job's first run) the canary bootstraps —
+    // the fresh captures' stamps and the probed inventory become the
+    // baseline the following run compares against; that first report
+    // measures the oracles, the capabilities and the gates, not drift.
+    let driver = RealDriver::new();
+    let (baseline_stamps, baseline_sdks) = if let Some(baseline_path) = flags.baseline.clone() {
+        let text = std::fs::read_to_string(&baseline_path).map_err(|source| {
+            xtask::error::XtaskError::RepoFile {
+                path: baseline_path.clone(),
+                source,
+            }
+        })?;
+        let baseline: canary::Baseline =
+            serde_json::from_str(&text).map_err(|error| xtask::error::XtaskError::Canary {
+                check: "inputs".to_owned(),
+                detail: format!(
+                    "the baseline does not parse: {} ({error})",
+                    baseline_path.display()
+                ),
+            })?;
+        (baseline.stamps, baseline.sdks)
+    } else {
+        if settings_captures.is_empty() && argv_captures.is_empty() {
+            return Err(xtask::error::XtaskError::Canary {
+                check: "inputs".to_owned(),
+                detail: format!(
+                    "no fresh captures under {} and no --baseline to bootstrap from \
+                         (record captures against the newest Xcode first)",
+                    settings_captures_dir.display()
+                ),
+            });
+        }
+        let inventory = canary::capture_sdk_inventory(&driver, &root.join("build/canary-probe"))?;
+        let stamps = settings_captures.first().map_or_else(
+            || argv_captures[0].stamps.clone(),
+            |capture| capture.stamps.clone(),
+        );
+        (stamps, inventory)
+    };
+    let report = canary::run(
+        root,
+        &driver,
+        &root.join("build/canary-probe"),
+        &canary::CanaryInputs {
+            settings_captures: &settings_captures,
+            argv_captures: &argv_captures,
+            settings_ratchet: &settings_ratchet,
+            argv_ratchet: &argv_ratchet,
+            fingerprint: flags.fingerprint.as_deref().unwrap_or("canary"),
+            baseline_stamps: &baseline_stamps,
+            baseline_sdks: &baseline_sdks,
+        },
+    )?;
+    print!("{}", report.render_report_table());
+    let posted = report.post(&out)?;
+    println!(
+        "drift report posted to {} (exit stays green: report only)",
+        posted.display()
+    );
+    Ok(ExitCode::SUCCESS)
 }
 
 /// The parsed `cargo xtask bench` flag set (HM-65): the gate's
