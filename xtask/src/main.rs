@@ -26,6 +26,7 @@ use xtask::oracle;
 use xtask::release::{self, BuildSpec};
 use xtask::scoreboard;
 use xtask::security;
+use xtask::wwdc;
 
 /// The repository root: the workspace containing this crate.
 #[must_use]
@@ -40,7 +41,7 @@ const USAGE: &str = "usage: cargo xtask <gates|docs-check|fuzz-check|security-ch
 <generate|check|links|snippets>|codegen|release \
 <build|checksums|sbom|rebuild-check>|corpus \
 <run|validate|ledger|report|gaps>|oracle \
-<diff|refresh>|argv-oracle <diff|refresh>|canary|mutants-check|bench <claims|scenarios|gate \
+<diff|refresh>|argv-oracle <diff|refresh>|canary|wwdc-cycle|mutants-check|bench <claims|scenarios|gate \
 [--update-baseline]|slo [--strict]|bisect <claim>>";
 
 /// Regenerates the checked-in `crates/hbr-diag/src/codes.rs` from the
@@ -229,6 +230,7 @@ fn main() -> ExitCode {
         Some("oracle") => run_oracle(&root, &args[1..]),
         Some("argv-oracle") => run_argv_oracle(&root, &args[1..]),
         Some("canary") => run_canary(&root, &args[1..]),
+        Some("wwdc-cycle") => run_wwdc_cycle(&root),
         Some("bench") => run_bench(&root, &args[1..]),
         Some("gen-monorepo") => {
             if let Some(flags) = gen_monorepo::parse_flags(&args[1..]) {
@@ -831,6 +833,60 @@ fn run_argv_oracle(root: &Path, args: &[String]) -> Result<ExitCode, xtask::erro
         _ => {
             eprintln!("{USAGE}");
             Ok(ExitCode::from(2))
+        }
+    }
+}
+
+/// Runs `cargo xtask wwdc-cycle` (HM-128): parses the playbook's
+/// `cycle-files` inventory (`docs/playbooks/annual-cycle.md`), probes
+/// the SDK version in use through the `RealDriver` seam, reads every
+/// listed file's `sdk-stamp` marker, validates the corpus manifest and
+/// posts the JSON report next to the human table. Unlike the
+/// report-only canary, the annual cycle is a gate: a stale or unstamped
+/// inventoried file (or a corpus manifest that does not validate)
+/// fails the command — the cycle's one PR is due until every stamp
+/// matches the SDK in use (HM-128 A2).
+///
+/// # Errors
+///
+/// [`xtask::error::XtaskError::RepoFile`] when the playbook, a listed
+/// file or the report directory cannot be written,
+/// [`xtask::error::XtaskError::Wwdc`] when the inventory does not parse,
+/// a listed file is missing, the version probe fails, a listed file is
+/// stale or unstamped, or the corpus manifest does not validate.
+fn run_wwdc_cycle(root: &Path) -> Result<ExitCode, xtask::error::XtaskError> {
+    let driver = RealDriver::new();
+    let plan = wwdc::run(root, &driver, &root.join("build/wwdc-probe"))?;
+    print!("{}", plan.render_report_table());
+    let report_path = root.join("build/wwdc-cycle-report.json");
+    if let Some(parent) = report_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|source| xtask::error::XtaskError::RepoFile {
+            path: parent.to_path_buf(),
+            source,
+        })?;
+    }
+    let report = serde_json::to_vec_pretty(&plan.to_json_value()).map_err(|error| {
+        xtask::error::XtaskError::Wwdc {
+            check: String::from("report"),
+            detail: format!("the cycle report does not serialize: {error}"),
+        }
+    })?;
+    std::fs::write(&report_path, report).map_err(|source| xtask::error::XtaskError::RepoFile {
+        path: report_path.clone(),
+        source,
+    })?;
+    println!("cycle report posted to {}", report_path.display());
+    match wwdc::check(&plan) {
+        Ok(()) => {
+            println!(
+                "annual cycle green: every inventoried file is adopted for SDK {}.{}",
+                plan.sdk_in_use.0, plan.sdk_in_use.1
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(error) => {
+            eprintln!("{}", render_human(&error.diagnostic()));
+            Ok(ExitCode::FAILURE)
         }
     }
 }
