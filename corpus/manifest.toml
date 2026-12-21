@@ -1,5 +1,6 @@
 # The pinned corpus manifest (`cargo xtask corpus run|validate|report`,
 # `milestones/HM-33.md` + `milestones/HM-120.md`).
+# sdk-stamp: 26.2
 #
 # HM-33 A2, quoted verbatim: "Every corpus entry pins a commit SHA and a
 # tool-version expectation; unpinned entries fail manifest validation."
