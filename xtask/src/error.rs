@@ -247,6 +247,23 @@ pub enum XtaskError {
         /// What failed, with the offending path or probe named.
         detail: String,
     },
+    /// An annual-cycle check failed (HM-128): the playbook inventory does
+    /// not parse, a listed data file is missing or unreadable, its
+    /// `sdk-stamp` marker is absent or unparsable, the stamp is older
+    /// than the SDK version in use, or the corpus manifest does not
+    /// validate. Maps to the same registered code as
+    /// [`XtaskError::GateFailed`] — a failed check — following the
+    /// HM-32/HM-33/HM-65/HM-117/HM-118/HM-123/HM-125/HM-126/HM-127 infra
+    /// precedent: HM-128's front matter allocates no diagnostic block
+    /// (`none`) and codes are never reused or renumbered, so no new code
+    /// is appended; the allocation question rides the PR drift section.
+    #[error("annual-cycle check failed: {check}: {detail}")]
+    Wwdc {
+        /// The failing check (`inventory`, `sdk-in-use`, `stale`).
+        check: String,
+        /// What failed, with the offending file or probe named.
+        detail: String,
+    },
 }
 
 /// The [`XtaskError::BenchStep`] diagnostic parts (HM-65), factored out
@@ -429,6 +446,16 @@ impl XtaskError {
                      is a report, never an error",
                     vec![("check", check.clone()), ("detail", detail.clone())],
                 ),
+                XtaskError::Wwdc { check, detail } => (
+                    codes::GATE_FAILED,
+                    format!("annual-cycle check failed: {check}: {detail}"),
+                    "fix the reported annual-cycle issue — repair the playbook's \
+                     cycle-files inventory, run the version probe where \
+                     `xcodebuild -version` answers, validate the file's content \
+                     against that SDK and raise its sdk-stamp, or fix the corpus \
+                     manifest, then re-run cargo xtask wwdc-cycle",
+                    vec![("check", check.clone()), ("detail", detail.clone())],
+                ),
             };
         let mut diagnostic =
             Diagnostic::new(Code::new(code), message, remediation).with_context("origin", "xtask");
@@ -455,7 +482,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(XtaskError, &str); 13] = [
+        let cases: [(XtaskError, &str); 14] = [
             (
                 XtaskError::FrontMatter {
                     milestone: "HM-04".to_owned(),
@@ -548,6 +575,15 @@ mod tests {
                 XtaskError::Canary {
                     check: "inputs".to_owned(),
                     detail: "the settings captures dir is unreadable".to_owned(),
+                },
+                "HBR-1004",
+            ),
+            (
+                XtaskError::Wwdc {
+                    check: "stale".to_owned(),
+                    detail: "crates/hbr-dist/src/preflight_rules.toml is stamped \
+                             26.2 but the SDK in use is 26.3"
+                        .to_owned(),
                 },
                 "HBR-1004",
             ),
