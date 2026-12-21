@@ -1,7 +1,8 @@
 # The preflight rules data file (HM-84): every rule carries an ID, a
 # severity, the evidence it names, its remediation and — for the
 # date-dependent rules — the effective-from date the `--as-of`
-# evaluation honors (A4). Apple policy changes land here in the annual
+# evaluation honors (A4).
+# sdk-stamp: 26.2 Apple policy changes land here in the annual
 # cycle (HM-128); the file is parsed at evaluation time, never
 # hard-coded into the engine.
 
