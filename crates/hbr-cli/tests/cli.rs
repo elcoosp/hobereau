@@ -96,8 +96,9 @@ fn doctor_reports_per_check_and_exits_zero_when_healthy() {
     let checks = report["checks"].as_array().expect("checks");
     assert_eq!(
         checks.len(),
-        12,
-        "the HM-17 list plus HM-76's metal, HM-79's secrets and HM-101's linux_sdk checks"
+        13,
+        "the HM-17 list plus HM-76's metal, HM-79's secrets, HM-101's linux_sdk and \
+         HM-127's xcode_version checks"
     );
     let names: Vec<&str> = checks
         .iter()
@@ -117,7 +118,8 @@ fn doctor_reports_per_check_and_exits_zero_when_healthy() {
             "peregrine",
             "metal",
             "secrets",
-            "linux_sdk"
+            "linux_sdk",
+            "xcode_version"
         ]
     );
     assert!(
