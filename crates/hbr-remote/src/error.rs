@@ -11,7 +11,8 @@ use hbr_diag::codes::{
     REMOTE_REMOTE_DIGEST_NEGOTIATION_EMPTY, REMOTE_REMOTE_ENTRY_FOREIGN_NAMESPACE,
     REMOTE_REMOTE_EXEC_FAILED, REMOTE_REMOTE_FALLBACK_LOCAL, REMOTE_REMOTE_METADATA_AUDIT_FAILED,
     REMOTE_REMOTE_RESPONSE_INVALID, REMOTE_REMOTE_STORE_FAILED, REMOTE_REMOTE_WORKER_UNAVAILABLE,
-    REMOTE_REMOTE_WRITER_SIGNATURE_INVALID,
+    REMOTE_REMOTE_WRITER_SIGNATURE_INVALID, REMOTE_WORKER_FINGERPRINT_MISMATCH,
+    REMOTE_WORKER_PROBE_FAILED,
 };
 use hbr_diag::{Code, Diagnostic};
 
@@ -121,6 +122,25 @@ pub enum RemoteError {
     #[error("no remote worker advertises the fingerprints the action requires: {detail}")]
     WorkerUnavailable {
         /// The fingerprints the action required and the pool's verdict.
+        detail: String,
+    },
+    /// The worker agent rejected the action (`HBR-1916`, HM-129 A1): a
+    /// required fingerprint platform property disagrees with the
+    /// agent's own advertised toolchain or SDK digest. The worker-side
+    /// mirror of the pool selector's `HBR-1915`: a mismatching worker
+    /// never executes the action.
+    #[error("the worker agent rejected the action: {detail}")]
+    WorkerFingerprint {
+        /// The offending property with both digests (required and
+        /// advertised).
+        detail: String,
+    },
+    /// The worker agent could not fingerprint its host (`HBR-1917`,
+    /// HM-129 A1): the real `hbr-toolchain` fingerprint walk failed
+    /// I/O-wise. The agent never enrolls with a guessed fingerprint.
+    #[error("the worker agent could not fingerprint its host: {detail}")]
+    WorkerProbe {
+        /// The underlying fingerprint diagnostic detail.
         detail: String,
     },
 }
@@ -243,6 +263,25 @@ impl RemoteError {
                 "a mismatching worker never selects the action; enroll a worker whose \
                  toolchain and sdk fingerprints match the action's platform properties, \
                  then re-issue the action",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
+            Self::WorkerFingerprint { detail } => Diagnostic::new(
+                Code::new(REMOTE_WORKER_FINGERPRINT_MISMATCH),
+                format!("the worker agent rejected the action: {detail}"),
+                "the worker agent never executes an action whose required platform \
+                 properties disagree with its own advertised toolchain or sdk \
+                 fingerprint; dispatch the action to a worker whose fingerprints \
+                 match, or re-probe the pool after the toolchain moved",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
+            Self::WorkerProbe { detail } => Diagnostic::new(
+                Code::new(REMOTE_WORKER_PROBE_FAILED),
+                format!("the worker agent could not fingerprint its host: {detail}"),
+                "the agent never enrolls with a guessed fingerprint; repair the \
+                 toolchain or sdk tree the probe walks (permissions, missing files), \
+                 then re-enroll the worker",
             )
             .with_context("origin", "hbr-remote")
             .with_context("detail", detail.as_str()),
