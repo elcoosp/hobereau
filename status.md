@@ -1,6 +1,91 @@
-# STATUS.md — hobereau handoff (session of 2026-12-21, one-hundred-thirteenth session)
+# STATUS.md — hobereau handoff (session of 2026-12-21, one-hundred-fourteenth session)
 
-## Session one hundred thirteen (2026-12-21) — current handoff
+## Session one hundred fourteen (2026-12-21) — current handoff
+
+> Session one hundred fourteen summary: **the C.9 stop verified a fourth
+> time, plus ONE real lane repair (HM-106 A5) and the first-ever
+> diagnosis of the red nightly lanes.** The task template's Phase-0
+> premise was stale again (HM-03 named as the frontier; re-verified in
+> code: F1's `hbr-fs` crate docs are original and name A.6/HM-05, G4
+> `cargo deny` runs in `ci.yml` lines 96-107, the G7 MSRV job rides
+> `ci.yml` lines 114-129, the F2 fixture builder is pinned by
+> `crates/hbr-fs/tests/bench_fixture.rs` — HM-03 `done`, 113 `done` /
+> 16 `partial` / 0 `todo`). The 16-partial row audit repeated C.2
+> row-by-row from each milestone's Progress log: every open pin is
+> T3/T4 hardware-gated (HM-39/40/42/55/61/62/80/82/85/86/106/110 the
+> macOS corpus/oracle/codesign lanes, HM-101/102 the `linux-ship-t4`
+> T4 lanes, HM-127 the canary, HM-129 A4 the worker-image T4) — zero
+> `todo!()`/`unimplemented!()`/TODO markers in production code, zero
+> un-gated `#[ignore]` tests, `docs/known-gaps.md` entries all owned.
+> NEW evidence the previous four handoffs could not see (the GitHub
+> Actions API was rate-limited; this session read the PUBLIC run
+> pages): the nightly lanes have never been green — `macos-corpus`
+> 0/12 (Dec 10-21: five runner-capacity refusals "The job was not
+> acquired by Runner of type hosted", at least two real step failures
+> with `Process completed with exit code 101` — runs #2 Dec 11 commit
+> `fc30ff41`, #7 Dec 16 commit `cb6d61e`, both before any artifact
+> existed), `linux-ship-t4` 0/5 (the `macos-reference` job, exit 101 at
+> the digest test step, ~1m15s — before the workspace could have
+> compiled, so the failure predates the test body), `canary.yml` and
+> `worker-image.yml` zero runs (both landed 2026-12-21, crons un-fired),
+> `linux-real-pgr` GREEN 24/25 (the one failure a 2s cancelled PR run).
+> The lane repair (the session's real noun, HM-106 A5): the milestone's
+> session-86 progress line calls A5 "wired in `.github/workflows/
+> macos.yml`" but the BSP step ran only the a5 harness half — the live
+> conversation `tools/bsp/record-session.sh` was never invoked, and
+> `target/debug/hobereau` (the argv the script spawns) is built by no
+> earlier lane step (the corpus run builds `build/bin`), so the live
+> half could never execute even on a green lane. Repair: the BSP step
+> builds `-p hbr-cli`, runs the harness half, invokes the script; the
+> toolchain-install/T3-tier/BSP steps tee their output and every macos
+> job in both lanes gains an `if: failure()` step printing the captured
+> output into `$GITHUB_STEP_SUMMARY` (public) — the next red run
+> diagnoses itself. Pinned by `xtask/tests/lane_wiring.rs` 3/3 RED
+> first. Verified locally: the a5 harness half passes on Linux over a
+> copy of `examples/hello-macos`; the script's honest no-sourcekit-lsp
+> refusal exits 1 naming the reason. Zero status flips, zero plan-prose
+> edits (C.8; the one milestone edit is HM-106's own Progress log per
+> C.1.7). deps re-verified in code: HM-126 (`xtask/src/release.rs::
+> build_artifact` line 258, `rebuild_check` line 288), HM-99
+> (`crates/hbr-remote/src/runner.rs::RemoteRunner` line 41 +
+> `action_spec` line 140; `crates/hbr-remote/src/worker.rs::
+> WorkerAgent` line 32 + `probe` line 47 + `accept` line 100); done-row
+> spot-checks HM-110 (`crates/hbr-xcodegen/src/generate.rs::
+> generate_project` line 209 + `canonical.rs::canonicalize` line 143;
+> workspace member line 39) and HM-88 (`crates/hbr-device/src/devices.rs::
+> parse_device_list` line 87 + `resolve_destination` line 188; workspace
+> member line 33).
+
+## Gate state (verified this session)
+
+Bare sandbox bootstrapped this session (rustup 1.29.4; toolchains 1.99.1
+pinned by `rust-toolchain.toml` and 1.90 for G7; cargo-deny and `ship`
+installed). Build env `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
+CARGO_PROFILE_TEST_DEBUG=0` with the clean-between-stages pattern (the
+single-shot G2 died at os error 28 mid-link — the 9.9G disk; G2/G5 re-ran
+the chunked way, four crate groups with the test artifacts pruned between
+groups). Verdicts: **G0 `cargo fmt --all --check` exit 0. G1
+`cargo clippy --workspace --all-targets --all-features -- -D warnings -W
+clippy::pedantic` exit 0** (the first run failed 101 on the new pin
+suite's own `doc_lazy_continuation` doc quotes — fixed at the root and
+re-run green; zero diagnostics). **G2 `cargo test` chunked exit 0 — 329
+`test result: ok` lines, zero FAILED, 2402 tests passed** (session 113's
+2399 + this session's 3 `lane_wiring` pins). G3 `cargo test --workspace
+--benches` exit 0. **G5 `r0` chunked exit 0 — 294 ok lines, zero
+FAILED** (293 + the HM-33 workflow pin that this session's first
+macos.yml edit had broken and the repair restored). **G4 `cargo deny
+check licenses bans` exit 0** ("bans ok, licenses ok"). G6
+`RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` exit 0.
+G7 `cargo +1.90 check --workspace --all-targets` exit 0 (the six known
+1.90-only warnings in other rows' pin files — hm93/hm82/hm102 —
+unchanged, twice-ratified, none under 1.99). `cargo xtask docs-check`
+exit 0 (129/129); `cargo xtask ga-check` exit 0 (9 gates, 0 unmet, 30
+matrix rows, 8 claims rows, 6 frozen schemas, 23 audit entries, 90
+links, 7 known gaps, 2 release checks). allow/expect grep over crates/
+xtask/ = 0 hits (the only allows are the two rationaled
+`[workspace.lints.clippy]` entries). YAML validity asserted
+(`yaml.safe_load`) on both edited workflows; `sh -n` on the lane script.
+
 
 > Session one hundred thirteen summary: **the C.9 stop, verified a
 > third time — zero eligible rows (the sixteen-partial audit repeated
