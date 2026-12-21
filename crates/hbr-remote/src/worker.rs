@@ -11,7 +11,7 @@
 //!
 //! The agent is a decision layer over the real probe edge: one
 //! [`WorkerAgent::probe`] per enrollment runs the real
-//! [`hbr_toolchain::fingerprint::fingerprint`] walk over the probed
+//! `hbr_toolchain::fingerprint` walk over the probed
 //! [`ToolchainLayout`]; every [`WorkerAgent::accept`] afterwards is a
 //! pure property comparison, unit-testable without a host.
 
