@@ -232,6 +232,21 @@ pub enum XtaskError {
         /// What failed, with the offending gate, entry or artifact named.
         detail: String,
     },
+    /// A canary infra step failed (HM-127): a capture or baseline file is
+    /// unreadable, the SDK-inventory probe returned nothing usable, or
+    /// the report could not be written. Maps to the same registered code
+    /// as [`XtaskError::GateFailed`] — a failed check — following the
+    /// HM-32/HM-33/HM-65/HM-117/HM-118/HM-123/HM-125/HM-126 infra
+    /// precedent (no new code is appended; codes are never reused or
+    /// renumbered). Drift itself is never an error: the canary lane is
+    /// report only, human triage.
+    #[error("canary check failed: {check}: {detail}")]
+    Canary {
+        /// The failing step (`inputs`, `sdk-inventory`, `post`).
+        check: String,
+        /// What failed, with the offending path or probe named.
+        detail: String,
+    },
 }
 
 /// The [`XtaskError::BenchStep`] diagnostic parts (HM-65), factored out
@@ -404,6 +419,16 @@ impl XtaskError {
                      report names, then re-run cargo xtask ga-check",
                     vec![("check", check.clone()), ("detail", detail.clone())],
                 ),
+                XtaskError::Canary { check, detail } => (
+                    codes::GATE_FAILED,
+                    format!("canary check failed: {check}: {detail}"),
+                    "fix the reported canary issue — repair the unreadable capture \
+                     or baseline file, run the SDK-inventory probe where \
+                     `xcodebuild -showsdks` answers, or check the report output \
+                     directory is writable, then re-run the canary; drift itself \
+                     is a report, never an error",
+                    vec![("check", check.clone()), ("detail", detail.clone())],
+                ),
             };
         let mut diagnostic =
             Diagnostic::new(Code::new(code), message, remediation).with_context("origin", "xtask");
@@ -430,7 +455,7 @@ mod tests {
 
     #[test]
     fn every_variant_maps_to_its_registered_code() {
-        let cases: [(XtaskError, &str); 12] = [
+        let cases: [(XtaskError, &str); 13] = [
             (
                 XtaskError::FrontMatter {
                     milestone: "HM-04".to_owned(),
@@ -516,6 +541,13 @@ mod tests {
                 XtaskError::Ga {
                     check: "gates".to_owned(),
                     detail: "the GA checklist does not list gate G7".to_owned(),
+                },
+                "HBR-1004",
+            ),
+            (
+                XtaskError::Canary {
+                    check: "inputs".to_owned(),
+                    detail: "the settings captures dir is unreadable".to_owned(),
                 },
                 "HBR-1004",
             ),
