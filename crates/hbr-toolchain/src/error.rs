@@ -42,6 +42,10 @@ pub(crate) mod codes {
     /// missing, a version is unreadable, or no SDK is imported (HM-101;
     /// the doctor `linux_sdk` check).
     pub const LINUX_SDK_LANE_INCOMPLETE: u16 = 318;
+    /// `HBR-0319`: the probed Xcode version is outside the
+    /// version-gating table's validated range (HM-127; the doctor
+    /// `xcode_version` check — report only, human triage).
+    pub const XCODE_VERSION_OUTSIDE: u16 = 319;
 }
 
 /// Errors raised by `hbr-toolchain` operations. Every variant maps to a
@@ -149,7 +153,16 @@ pub enum ToolchainError {
     /// best-effort build.
     #[error("the (Swift, SDK) pair is not in ADR-0031's supported matrix: {detail}")]
     LinuxSdkPairUnsupported {
-        /// What the matrix looked up.
+        /// The pair and the matrix row it fell outside.
+        detail: String,
+    },
+    /// The probed Xcode version is outside the version-gating table's
+    /// validated range, or the version line is unreadable (HM-127): the
+    /// doctor's `xcode_version` check warns — the canary lane is report
+    /// only, human triage — never a build failure.
+    #[error("the Xcode version is outside the validated range: {detail}")]
+    XcodeVersionOutside {
+        /// The probed version line and the behaviors excluded.
         detail: String,
     },
     /// The Linux host lane is incomplete (HM-101): a probe tool is
@@ -322,6 +335,14 @@ impl ToolchainError {
                 format!("the Linux host lane is incomplete: {detail}"),
                 vec![("detail", detail.clone())],
             ),
+            ToolchainError::XcodeVersionOutside { detail } => (
+                codes::XCODE_VERSION_OUTSIDE,
+                "select a validated Xcode with DEVELOPER_DIR or xcode-select (support \
+                 policy N and N-1), or review the canary drift report for the behaviors \
+                 the version excludes, then rerun hobereau doctor",
+                format!("the Xcode version is outside the validated range: {detail}"),
+                vec![("detail", detail.clone())],
+            ),
             _ => return None,
         };
         // The arms name the tuple (code, remediation, message, …); the alias order is (code, message, remediation, …).
@@ -378,8 +399,22 @@ mod tests {
             ToolchainError::MetalToolchain {
                 detail: "spawn".to_owned(),
             },
+            ToolchainError::KeychainCli {
+                detail: "spawn".to_owned(),
+            },
+            ToolchainError::LinuxSdkPairUnsupported {
+                detail: "swift 6.0 + iOS 99".to_owned(),
+            },
+            ToolchainError::LinuxSdkLaneIncomplete {
+                detail: "lld missing".to_owned(),
+            },
+            ToolchainError::XcodeVersionOutside {
+                detail: "Xcode 24.0".to_owned(),
+            },
         ];
-        let expected = [305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315];
+        let expected = [
+            305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319,
+        ];
         for (error, code) in variants.iter().zip(expected) {
             assert_eq!(error.diagnostic().code(), Code::new(code));
         }
