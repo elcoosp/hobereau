@@ -1,0 +1,84 @@
+name: worker-image-t4
+
+# HM-129 (A4): "A reference image recipe produces a worker image whose
+# probe fingerprint equals the declared one (T4)."
+#
+# The T4 real-tool tier (ARCHITECTURE A.12): the `worker-image-t4`
+# feature-gated `#[ignore]`d pin runs here and only here. The job builds
+# the worker + enrollment binaries, runs `packer build` over the
+# reference recipe (`tools/worker-image/recipe.pkr.hcl`, the Tart
+# builder plugin), which boots the built image's enrollment probe inside
+# the guest and downloads the posted record, then enforces the A4
+# equality through the real `hbr_remote::image::recipe_verdict` engine
+# against `declared-fingerprint.json`. The record is uploaded as an
+# artifact so the declared manifest's digests are recorded by a human
+# commit when the pinned base or toolchain intentionally moves — never a
+# session gate, never a faked T4 result.
+
+on:
+  schedule:
+    # Nightly (04:30 UTC).
+    - cron: "30 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  worker-image:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/index
+            target
+          key: worker-image-t4-${{ hashFiles('Cargo.lock') }}
+      - name: Install Tart and Packer
+        run: |
+          brew install cirruslabs/cli/tart
+          brew install packer
+      - name: Record the runner and tool versions
+        run: |
+          {
+            echo "## Worker image lane (HM-129 A4)"
+            echo "- runner: ${RUNNER_OS} (${RUNNER_ARCH})"
+            echo '```'
+            tart --version
+            packer version
+            xcodebuild -version
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Build the worker and enrollment binaries
+        run: |
+          cargo build --release -p hbr-cli --bin hobereau
+          cargo build --release -p hbr-remote --example worker_enroll
+      - name: Build the image and post the enrollment record (A4's producer half)
+        working-directory: tools/worker-image
+        run: |
+          packer init .
+          packer build \
+            -var "worker_binary=$GITHUB_WORKSPACE/target/release/hobereau" \
+            -var "enrollment_binary=$GITHUB_WORKSPACE/target/release/examples/worker_enroll" \
+            -var "enrollment_record=$RUNNER_TEMP/worker-fingerprints.json" \
+            recipe.pkr.hcl
+          test -s "$RUNNER_TEMP/worker-fingerprints.json"
+      - name: The T4 tier — the image's probe fingerprint equals the declared one (A4)
+        env:
+          HBR_WORKER_IMAGE_RECORD: ${{ runner.temp }}/worker-fingerprints.json
+        run: |
+          cargo test -p hbr-remote --features worker-image-t4 --test hm129_slice_d -- --ignored
+      - name: Upload the enrollment record (the manifest's digest source)
+        uses: actions/upload-artifact@v4
+        with:
+          name: worker-enrollment-record
+          path: ${{ runner.temp }}/worker-fingerprints.json
+          if-no-files-found: error
