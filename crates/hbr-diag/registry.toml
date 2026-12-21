@@ -3386,6 +3386,20 @@ message = "no remote worker advertises the fingerprints the action requires: {de
 remediation = "a mismatching worker never selects the action; enroll a worker whose toolchain and SDK fingerprints match the action's platform properties, then re-issue the action"
 
 [[diag]]
+code = "HBR-1916"
+name = "worker_fingerprint_mismatch"
+crate = "hbr-remote"
+message = "the worker agent rejected the action: {detail}"
+remediation = "the worker agent never executes an action whose required platform properties disagree with its own advertised toolchain or SDK fingerprint; dispatch the action to a worker whose fingerprints match, or re-probe the pool after the toolchain moved"
+
+[[diag]]
+code = "HBR-1917"
+name = "worker_probe_failed"
+crate = "hbr-remote"
+message = "the worker agent could not fingerprint its host: {detail}"
+remediation = "the agent never enrolls with a guessed fingerprint; repair the toolchain or SDK tree the probe walks (permissions, missing files), then re-enroll the worker"
+
+[[diag]]
 code = "HBR-2001"
 name = "casproxy_version_unknown"
 crate = "hbr-casproxy"
