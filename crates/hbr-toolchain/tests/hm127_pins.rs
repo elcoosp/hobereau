@@ -79,12 +79,15 @@ fn run_doctor(driver: &FakeDriver) -> VersionCheck {
         .expect("the xcode_version check renders");
     let status = check.status.name();
     let note = check.note.clone();
-    let (code, message) = check.diagnostic.as_ref().map_or((None, None), |diagnostic| {
-        (
-            Some(diagnostic.code()),
-            Some(diagnostic.message().to_owned()),
-        )
-    });
+    let (code, message) = check
+        .diagnostic
+        .as_ref()
+        .map_or((None, None), |diagnostic| {
+            (
+                Some(diagnostic.code()),
+                Some(diagnostic.message().to_owned()),
+            )
+        });
     let render = report.render_json();
     VersionCheck {
         status,
