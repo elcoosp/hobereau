@@ -1,5 +1,7 @@
 # XCODEBUILD-COMPAT — the `hobereau xcodebuild` compatibility shim (HM-111)
 
+<!-- sdk-stamp: 26.2 -->
+
 The drop-in migration path for scripts and fastlane: `hobereau xcodebuild`
 speaks the xcodebuild invocation shape — the flags, the actions, the
 `KEY=VALUE` overrides, the `-list` and `-showBuildSettings` surfaces, the
