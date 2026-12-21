@@ -73,8 +73,9 @@ fn env_with(developer_dir: &Path) -> BTreeMap<String, String> {
 }
 
 /// The scripted doctor driver: license + first-launch accepted, peregrine
-/// present, Metal toolchain present. Zero real processes: everything rides
-/// the `FakeDriver`.
+/// present, Metal toolchain present, the security CLI present, and the
+/// HM-127 `xcode_version` probe reading a validated-range version line.
+/// Zero real processes: everything rides the `FakeDriver`.
 fn doctor_driver() -> FakeDriver {
     FakeDriver::new(vec![
         ScriptStep::new(
@@ -92,6 +93,10 @@ fn doctor_driver() -> FakeDriver {
         ScriptStep::new(
             &["security", "--version"],
             ToolResponse::plain(0, b"security 5.9\n".to_vec(), Vec::new()),
+        ),
+        ScriptStep::new(
+            &["xcodebuild", "-version"],
+            ToolResponse::plain(0, b"Xcode 26.2\nBuild version 20C75\n".to_vec(), Vec::new()),
         ),
     ])
 }
@@ -162,6 +167,7 @@ fn a1_doctor_emits_per_check_verdicts_and_a_missing_sdk_fails_without_panicking(
             "metal",
             "secrets",
             "linux_sdk",
+            "xcode_version",
         ],
         "the HM-17 check list (plus HM-76's `metal` and HM-79's `secrets`), in fixed order"
     );
