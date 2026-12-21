@@ -2475,6 +2475,18 @@ pub const REMOTE_REMOTE_WORKER_UNAVAILABLE: u16 = 1915;
 pub const REMOTE_REMOTE_WORKER_UNAVAILABLE_MESSAGE: &str =
     "no remote worker advertises the fingerprints the action requires: {detail}";
 
+/// `HBR-1916` message template.
+pub const REMOTE_WORKER_FINGERPRINT_MISMATCH: u16 = 1916;
+/// The message template of `HBR-1916` from the registry.
+pub const REMOTE_WORKER_FINGERPRINT_MISMATCH_MESSAGE: &str =
+    "the worker agent rejected the action: {detail}";
+
+/// `HBR-1917` message template.
+pub const REMOTE_WORKER_PROBE_FAILED: u16 = 1917;
+/// The message template of `HBR-1917` from the registry.
+pub const REMOTE_WORKER_PROBE_FAILED_MESSAGE: &str =
+    "the worker agent could not fingerprint its host: {detail}";
+
 /// `HBR-2001` message template.
 pub const CASPROXY_CASPROXY_VERSION_UNKNOWN: u16 = 2001;
 /// The message template of `HBR-2001` from the registry.
