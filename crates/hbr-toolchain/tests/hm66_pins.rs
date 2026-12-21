@@ -4,8 +4,15 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use hbr_toolchain::{ToolchainError, resolve_sdk_auto};
+
+/// Process-local serial: two tests may build their fake developer dirs in
+/// the same microsecond, and a shared temp root would bleed one test's
+/// fixture into the other's assertions (the pid+serial pattern of
+/// `hbr-remote`'s `fresh_dir`).
+static FIXTURE_SERIAL: AtomicU64 = AtomicU64::new(0);
 
 /// Builds the fake developer dir: two macOS SDKs (the newest must win)
 /// and one iPhoneOS SDK, each carrying a minimal `SDKSettings.json` with
@@ -14,7 +21,7 @@ fn fake_developer_dir() -> PathBuf {
     let root = std::env::temp_dir().join(format!(
         "hm66-sdkauto-{}-{}",
         std::process::id(),
-        std::time::Instant::now().elapsed().as_nanos()
+        FIXTURE_SERIAL.fetch_add(1, Ordering::Relaxed),
     ));
     let sdk = |platform: &str, name: &str, settings: &str| {
         let dir = root
