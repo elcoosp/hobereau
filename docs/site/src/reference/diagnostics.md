@@ -3148,6 +3148,20 @@ HBR-xxxx` renders one entry.
 - message: the worker agent could not fingerprint its host: {detail}
 - remediation: the agent never enrolls with a guessed fingerprint; repair the toolchain or SDK tree the probe walks (permissions, missing files), then re-enroll the worker
 
+### HBR-1918
+
+- crate: `hbr-remote`
+- name: `worker_sandbox_escape`
+- message: the action names a path outside the worker sandbox: {detail}
+- remediation: the action was refused before any sandbox existed and nothing executed; fix the action's working directory and output paths to be relative paths inside the input root, then re-issue the action
+
+### HBR-1919
+
+- crate: `hbr-remote`
+- name: `worker_sandbox_failed`
+- message: the ephemeral sandbox could not be created or removed: {detail}
+- remediation: the worker's ephemeral-sandbox contract is broken (the leak gate would fail); check the sandbox root's permissions and free space, remove any leftover hbr-sandbox-* directory, then re-enroll the worker
+
 ### HBR-2001
 
 - crate: `hbr-casproxy`
