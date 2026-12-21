@@ -3162,6 +3162,20 @@ HBR-xxxx` renders one entry.
 - message: the ephemeral sandbox could not be created or removed: {detail}
 - remediation: the worker's ephemeral-sandbox contract is broken (the leak gate would fail); check the sandbox root's permissions and free space, remove any leftover hbr-sandbox-* directory, then re-enroll the worker
 
+### HBR-1920
+
+- crate: `hbr-remote`
+- name: `worker_image_recipe_invalid`
+- message: the worker image's declared fingerprint manifest is invalid: {detail}
+- remediation: the manifest is the image's identity contract and is parsed fail-closed; fix the schema stamp, sort the properties, or record a 64-hex digest, then re-run the image lane
+
+### HBR-1921
+
+- crate: `hbr-remote`
+- name: `worker_image_fingerprint_mismatch`
+- message: the worker image's probe fingerprint does not equal the declared one: {detail}
+- remediation: a worker image never joins the pool on an undeclared fingerprint; rebuild the image from the reference recipe under the tools/worker-image directory, or update the declared manifest only when the pinned base or toolchain intentionally moved
+
 ### HBR-2001
 
 - crate: `hbr-casproxy`
