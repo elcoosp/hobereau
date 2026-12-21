@@ -1,0 +1,74 @@
+name: xcode-canary
+
+# HM-127 (A1): "The canary job runs the settings and argv oracles against
+# the newest Xcode and posts a drift report without failing the main
+# pipeline."
+#
+# The nightly beta canary (ARCHITECTURE A.12's hardware-gated tier): on a
+# macOS runner the job records fresh settings and argv captures against
+# the newest installed Xcode (`cargo xtask oracle refresh`,
+# `cargo xtask argv-oracle refresh`), runs the canary over them through
+# the same module the T2 pins test drives with fixtures, and posts the
+# drift report (JSON + human render + the next run's baseline) as a
+# workflow artifact. The lane is report only, human triage — the FENCE
+# forbids auto-merging drift fixes, so the job carries
+# `continue-on-error: true` and no other workflow depends on it. The
+# baseline rides the cache keyed by date (restore-keys picks the most
+# recent prior run's baseline); the first-ever run bootstraps one from
+# the fresh captures and measures only the oracles, the capability
+# probes and the version gates.
+
+on:
+  schedule:
+    # Nightly (03:45 UTC — after the macOS corpus job's 02:30 slot).
+    - cron: "45 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  canary:
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Record the newest Xcode in the job summary
+        run: |
+          {
+            echo "## Xcode beta canary (HM-127)"
+            echo '- Xcode:'
+            echo '```'
+            xcodebuild -version
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Restore the previous run's baseline
+        uses: actions/cache@v4
+        with:
+          path: canary-state
+          key: canary-baseline-${{ github.run_id }}
+          restore-keys: |
+            canary-baseline-
+      - name: Record the fresh captures against the newest Xcode
+        run: |
+          cargo xtask oracle refresh
+          cargo xtask argv-oracle refresh
+      - name: Run the canary and post the drift report
+        run: |
+          cargo xtask canary \
+            --out canary-report \
+            --fingerprint canary-nightly
+      - name: Upload the drift report
+        uses: actions/upload-artifact@v4
+        with:
+          name: canary-report
+          path: |
+            canary-report/canary-report.json
+            canary-report/canary-report.md
+            canary-report/canary-baseline.json
+          if-no-files-found: error
