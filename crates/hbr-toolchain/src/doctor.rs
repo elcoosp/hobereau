@@ -147,8 +147,11 @@ pub struct DoctorReport {
 /// The fixed check order (deterministic renders and the HM-17 check list
 /// rely on it). The `metal` check rides HM-76 (spike S12, ADR-0025): the
 /// Metal toolchain is a separately downloadable Xcode 26 component and a
-/// missing one must surface here, before any shader compile runs.
-const CHECK_NAMES: [&str; 12] = [
+/// missing one must surface here, before any shader compile runs. The
+/// `xcode_version` check rides HM-127: the version-gating table's A3
+/// pin — the doctor warns outside the validated range (support policy
+/// N and N-1), never fails it (the canary lane is report only).
+const CHECK_NAMES: [&str; 13] = [
     "xcode",
     "license",
     "first_launch",
@@ -161,6 +164,7 @@ const CHECK_NAMES: [&str; 12] = [
     "metal",
     "secrets",
     "linux_sdk",
+    "xcode_version",
 ];
 
 impl DoctorReport {
@@ -211,6 +215,7 @@ impl DoctorReport {
                 metal_check(context),
                 secrets_check(context),
                 linux_sdk_check(context),
+                xcode_version_check(context),
             ],
         }
     }
@@ -816,6 +821,110 @@ fn linux_sdk_check(context: &DoctorContext<'_>) -> DoctorCheck {
             name: "linux_sdk".to_owned(),
             status: CheckStatus::Warn,
             note: format!("toolchain fingerprint {fingerprint}"),
+            diagnostic: Some(error.diagnostic()),
+        }
+    }
+}
+
+/// The Xcode-version check (HM-127 A3: "The version-gating table maps
+/// each behavior to validated Xcode versions and doctor warns outside
+/// the range"): one scripted `xcodebuild -version` call through the
+/// driver, the version parsed and decided against the
+/// [`crate::version_gate`] table plus the support policy (N and N-1).
+/// Every non-green verdict is a WARN (`HBR-0319`) — the canary lane is
+/// report only, human triage, and never fails a build: an unparsable
+/// version line, a failed probe or an unreachable tool all warn instead
+/// of guessing (the `HBR-0318` lane convention).
+fn xcode_version_check(context: &DoctorContext<'_>) -> DoctorCheck {
+    let request = ToolRequest::new(
+        &["xcodebuild", "-version"],
+        context.tmp_dir,
+        "doctor-version",
+    );
+    let response = match context.driver.run(&request) {
+        Ok(response) if response.exit == 0 => response,
+        Ok(response) => {
+            let error = ToolchainError::XcodeVersionOutside {
+                detail: format!(
+                    "xcodebuild -version exited {} (stderr: {})",
+                    response.exit,
+                    String::from_utf8_lossy(&response.stderr).trim()
+                ),
+            };
+            return DoctorCheck {
+                name: "xcode_version".to_owned(),
+                status: CheckStatus::Warn,
+                note: String::new(),
+                diagnostic: Some(error.diagnostic()),
+            };
+        }
+        Err(diagnostic) => {
+            let error = ToolchainError::XcodeVersionOutside {
+                detail: format!("xcodebuild could not be spawned: {}", diagnostic.message()),
+            };
+            return DoctorCheck {
+                name: "xcode_version".to_owned(),
+                status: CheckStatus::Warn,
+                note: String::new(),
+                diagnostic: Some(error.diagnostic()),
+            };
+        }
+    };
+    let text = String::from_utf8_lossy(&response.stdout);
+    let Some(version) = crate::version_gate::parse_xcode_version(&text) else {
+        let error = ToolchainError::XcodeVersionOutside {
+            detail: format!(
+                "xcodebuild -version printed no readable version line: {:?}",
+                text.trim()
+            ),
+        };
+        return DoctorCheck {
+            name: "xcode_version".to_owned(),
+            status: CheckStatus::Warn,
+            note: String::new(),
+            diagnostic: Some(error.diagnostic()),
+        };
+    };
+    let outside = crate::version_gate::behaviors_outside(version);
+    let policy = crate::version_gate::policy_outside(version);
+    if outside.is_empty() && !policy {
+        DoctorCheck {
+            name: "xcode_version".to_owned(),
+            status: CheckStatus::Ok,
+            note: format!(
+                "Xcode {}.{} is inside the validated range (support policy {} and {})",
+                version.0,
+                version.1,
+                crate::version_gate::SUPPORTED_MAX_MAJOR,
+                crate::version_gate::SUPPORTED_MIN_MAJOR
+            ),
+            diagnostic: None,
+        }
+    } else {
+        let mut detail = format!(
+            "Xcode {}.{} excludes {} behavior(s)",
+            version.0,
+            version.1,
+            outside.len()
+        );
+        if policy {
+            let _ = write!(
+                detail,
+                "; Xcode {}.{} is outside the support policy majors {}-{}",
+                version.0,
+                version.1,
+                crate::version_gate::SUPPORTED_MIN_MAJOR,
+                crate::version_gate::SUPPORTED_MAX_MAJOR
+            );
+        }
+        if !outside.is_empty() {
+            let _ = write!(detail, ": {}", outside.join(", "));
+        }
+        let error = ToolchainError::XcodeVersionOutside { detail };
+        DoctorCheck {
+            name: "xcode_version".to_owned(),
+            status: CheckStatus::Warn,
+            note: String::new(),
             diagnostic: Some(error.diagnostic()),
         }
     }
