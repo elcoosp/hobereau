@@ -1,0 +1,16 @@
+{
+  "schema": "worker-image-declared-v1",
+  "image": "hobereau-worker-macos",
+  "base_image": "ghcr.io/cirruslabs/macos-sonoma-xcode:latest",
+  "toolchain": "the Xcode toolchain of the pinned base image (the digests below were recorded against it; update this stamp together with the digests when the pinned base moves)",
+  "properties": [
+    {
+      "name": "hbr.sdk-fingerprint",
+      "value": ""
+    },
+    {
+      "name": "hbr.toolchain-fingerprint",
+      "value": ""
+    }
+  ]
+}
