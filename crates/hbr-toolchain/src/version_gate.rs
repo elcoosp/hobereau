@@ -11,6 +11,7 @@
 //! and the doctor warns on the host. Windows are data, never guesses:
 //! a row without a documented validation carries the window its cited
 //! record carries, nothing wider.
+// sdk-stamp: 26.2
 
 /// One behavior's validated Xcode window: the closed range
 /// `[min, max]` of `(major, minor)` Xcode versions the behavior is
