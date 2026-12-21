@@ -31,6 +31,12 @@ hbr-swiftpm = { path = "../crates/hbr-swiftpm" }
 # product dependency graph (the A.5 edges govern product crates).
 hbr-compile = { path = "../crates/hbr-compile" }
 hbr-pbxproj = { path = "../crates/hbr-pbxproj" }
+# HM-127 Xcode beta canary: the version-gating table and its verdict come
+# from the real `hbr-toolchain` module (`version_gate::VALIDATED_BEHAVIORS`
+# + `parse_xcode_version`) — the same source of truth the doctor's
+# `xcode_version` check decides from. Repo automation sits outside the
+# product dependency graph (the A.5 edges govern product crates).
+hbr-toolchain = { path = "../crates/hbr-toolchain" }
 # HM-117 docs site: the reference pages are generated from the real
 # crates — `hbr-cli`'s `command_tree()` (the parsed CLI surface),
 # `hbr-events`' journal schema (`Event::known_kinds`, `JOURNAL_SCHEMA`).
