@@ -12,6 +12,7 @@ use hbr_diag::codes::{
     REMOTE_REMOTE_EXEC_FAILED, REMOTE_REMOTE_FALLBACK_LOCAL, REMOTE_REMOTE_METADATA_AUDIT_FAILED,
     REMOTE_REMOTE_RESPONSE_INVALID, REMOTE_REMOTE_STORE_FAILED, REMOTE_REMOTE_WORKER_UNAVAILABLE,
     REMOTE_REMOTE_WRITER_SIGNATURE_INVALID, REMOTE_WORKER_FINGERPRINT_MISMATCH,
+    REMOTE_WORKER_IMAGE_FINGERPRINT_MISMATCH, REMOTE_WORKER_IMAGE_RECIPE_INVALID,
     REMOTE_WORKER_PROBE_FAILED, REMOTE_WORKER_SANDBOX_ESCAPE, REMOTE_WORKER_SANDBOX_FAILED,
 };
 use hbr_diag::{Code, Diagnostic};
@@ -160,6 +161,25 @@ pub enum RemoteError {
     WorkerSandbox {
         /// What exactly failed (create, remove or read, with the path
         /// class and the OS reason).
+        detail: String,
+    },
+    /// The worker image's declared fingerprint manifest is invalid
+    /// (`HBR-1920`, HM-129 A4): the manifest is the image's identity
+    /// contract and is parsed fail-closed — a wrong schema stamp, an
+    /// unknown property name, an unsorted property list, a missing
+    /// toolchain fingerprint or a recorded value that is not 64-hex all
+    /// refuse before any comparison.
+    #[error("the worker image's declared fingerprint manifest is invalid: {detail}")]
+    WorkerImageInvalid {
+        /// Which rule the manifest broke.
+        detail: String,
+    },
+    /// The image's probe fingerprint does not equal the declared one
+    /// (`HBR-1921`, HM-129 A4): a worker image never joins the pool on
+    /// an undeclared fingerprint.
+    #[error("the worker image's probe fingerprint does not equal the declared one: {detail}")]
+    WorkerImageMismatch {
+        /// The declared and advertised digests that disagreed.
         detail: String,
     },
 }
@@ -323,6 +343,28 @@ impl RemoteError {
             )
             .with_context("origin", "hbr-remote")
             .with_context("detail", detail.as_str()),
+            Self::WorkerImageInvalid { detail } => Diagnostic::new(
+                Code::new(REMOTE_WORKER_IMAGE_RECIPE_INVALID),
+                format!("the worker image's declared fingerprint manifest is invalid: {detail}"),
+                "the manifest is the image's identity contract and is parsed fail-closed; \
+                 fix the schema stamp, sort the properties, or record a 64-hex digest, \
+                 then re-run the image lane",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
+            Self::WorkerImageMismatch { detail } => Diagnostic::new(
+                Code::new(REMOTE_WORKER_IMAGE_FINGERPRINT_MISMATCH),
+                format!(
+                    "the worker image's probe fingerprint does not equal the declared \
+                     one: {detail}"
+                ),
+                "a worker image never joins the pool on an undeclared fingerprint; \
+                 rebuild the image from the reference recipe under the \
+                 tools/worker-image directory, or update the declared manifest only \
+                 when the pinned base or toolchain intentionally moved",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
         }
     }
 }
@@ -394,6 +436,14 @@ mod tests {
             (
                 RemoteError::WorkerUnavailable { detail: "x".into() },
                 REMOTE_REMOTE_WORKER_UNAVAILABLE,
+            ),
+            (
+                RemoteError::WorkerImageInvalid { detail: "x".into() },
+                REMOTE_WORKER_IMAGE_RECIPE_INVALID,
+            ),
+            (
+                RemoteError::WorkerImageMismatch { detail: "x".into() },
+                REMOTE_WORKER_IMAGE_FINGERPRINT_MISMATCH,
             ),
         ];
         for (error, code) in cases {
