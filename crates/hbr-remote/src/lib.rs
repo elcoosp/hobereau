@@ -65,6 +65,7 @@ pub mod policy;
 pub mod reapi;
 pub mod runner;
 pub mod trust;
+pub mod worker;
 
 pub use action::ActionSpec;
 pub use audit::MetadataAudit;
