@@ -52,6 +52,11 @@
 //!   untrusted-input entry point existence-resolved to a test or fuzz
 //!   target), the supply-chain coverage check (`supply-chain/vet.toml`)
 //!   and the release-artifact supply check.
+//! - [`wwdc`]: the HM-128 annual platform-adoption harness — the
+//!   playbook's `cycle-files` inventory (`docs/playbooks/annual-cycle.md`),
+//!   the per-file `sdk-stamp` extraction, the SDK-version probe through
+//!   the `hbr-exec` driver seam, the one-PR cycle report and the
+//!   staleness gate.
 
 pub mod api;
 pub mod argv_oracle;
@@ -70,3 +75,4 @@ pub mod oracle;
 pub mod release;
 pub mod scoreboard;
 pub mod security;
+pub mod wwdc;
