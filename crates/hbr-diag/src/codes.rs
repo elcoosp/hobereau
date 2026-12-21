@@ -2499,6 +2499,18 @@ pub const REMOTE_WORKER_SANDBOX_FAILED: u16 = 1919;
 pub const REMOTE_WORKER_SANDBOX_FAILED_MESSAGE: &str =
     "the ephemeral sandbox could not be created or removed: {detail}";
 
+/// `HBR-1920` message template.
+pub const REMOTE_WORKER_IMAGE_RECIPE_INVALID: u16 = 1920;
+/// The message template of `HBR-1920` from the registry.
+pub const REMOTE_WORKER_IMAGE_RECIPE_INVALID_MESSAGE: &str =
+    "the worker image's declared fingerprint manifest is invalid: {detail}";
+
+/// `HBR-1921` message template.
+pub const REMOTE_WORKER_IMAGE_FINGERPRINT_MISMATCH: u16 = 1921;
+/// The message template of `HBR-1921` from the registry.
+pub const REMOTE_WORKER_IMAGE_FINGERPRINT_MISMATCH_MESSAGE: &str =
+    "the worker image's probe fingerprint does not equal the declared one: {detail}";
+
 /// `HBR-2001` message template.
 pub const CASPROXY_CASPROXY_VERSION_UNKNOWN: u16 = 2001;
 /// The message template of `HBR-2001` from the registry.
