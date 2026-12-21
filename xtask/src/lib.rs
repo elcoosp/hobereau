@@ -56,6 +56,7 @@
 pub mod api;
 pub mod argv_oracle;
 pub mod bench;
+pub mod canary;
 pub mod corpus;
 pub mod docs_check;
 pub mod docs_site;
