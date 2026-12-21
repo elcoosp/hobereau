@@ -335,6 +335,12 @@ pub const TOOLCHAIN_LINUX_SDK_LANE_INCOMPLETE: u16 = 318;
 pub const TOOLCHAIN_LINUX_SDK_LANE_INCOMPLETE_MESSAGE: &str =
     "the Linux host lane is incomplete: {detail}";
 
+/// `HBR-0319` message template.
+pub const TOOLCHAIN_XCODE_VERSION_OUTSIDE_RANGE: u16 = 319;
+/// The message template of `HBR-0319` from the registry.
+pub const TOOLCHAIN_XCODE_VERSION_OUTSIDE_RANGE_MESSAGE: &str =
+    "the Xcode version is outside the validated range: {detail}";
+
 /// `HBR-0401` message template.
 pub const MODEL_MANIFEST_INVALID: u16 = 401;
 /// The message template of `HBR-0401` from the registry.
