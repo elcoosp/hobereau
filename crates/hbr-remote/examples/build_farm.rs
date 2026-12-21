@@ -1,4 +1,4 @@
-//! The HM-129 build-farm demo (slices a+b+c, runnable on Linux): a real
+//! The HM-129 build-farm demo (slices a+b+c+d, runnable on Linux): a real
 //! toolchain layout is built on disk (tools and an SDK tree under a temp
 //! developer dir — the host stand-in), enrolled through the REAL
 //! `hbr-toolchain` probe + fingerprint seams, and the agent's
@@ -10,7 +10,10 @@
 //! materializes it into an ephemeral sandbox and spawns a real child
 //! process (clean environment, fresh working directory, removed
 //! afterwards). Slice c prints the autoscaler's decisions over the
-//! enrolled pool and a simulated queue.
+//! enrolled pool and a simulated queue. Slice d parses the REAL
+//! checked-in image manifest and prints the honest declared-fingerprint
+//! verdicts (the shipped manifest is unrecorded until the T4 lane
+//! records the digests; the recorded mismatch refuses typed).
 //!
 //! Run it from the repository root:
 //!
@@ -223,5 +226,45 @@ fn main() {
             decision.waiting,
             decision.workers
         );
+    }
+
+    // Slice d: the reference image recipe's declared-fingerprint
+    // contract — the REAL checked-in manifest parses fail-closed and
+    // the honest verdict prints. The manifest ships UNRECORDED (the T4
+    // lane records the digests), so the shipped verdict is
+    // Unrecorded — never a vacuous "equal"; a replay agent whose
+    // fingerprints disagree with a recorded declaration shows the
+    // typed mismatch the pool would refuse (HBR-1921).
+    let manifest_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tools/worker-image/declared-fingerprint.json");
+    let manifest = fs::read_to_string(&manifest_path).expect("the declared manifest ships");
+    let declared = hbr_remote::image::DeclaredFingerprint::parse(&manifest)
+        .expect("the checked-in manifest parses");
+    println!(
+        "worker image: {} (base {}) toolchain {}",
+        declared.image(),
+        declared.base_image(),
+        declared.toolchain_stamp()
+    );
+    let shipped_verdict = hbr_remote::image::recipe_verdict(&replay, &declared);
+    println!("declared verdict (shipped manifest): {shipped_verdict:?}");
+
+    // The recorded-declaration refusals, over scratch manifests: the
+    // equality engine's two refusal shapes (mismatch, and the extra
+    // advertisement the manifest never declared).
+    let recorded = format!(
+        r#"{{"schema":"worker-image-declared-v1","image":"hobereau-worker-macos","base_image":"ghcr.io/cirruslabs/macos-sonoma-xcode:latest","toolchain":"the Xcode toolchain of the pinned base image","properties":[{{"name":"{PROPERTY_TOOLCHAIN_FINGERPRINT}","value":"{}"}}]}}"#,
+        agent.fingerprints().toolchain
+    );
+    let declared = hbr_remote::image::DeclaredFingerprint::parse(&recorded).expect("parses");
+    let stranger = WorkerAgent::from_fingerprints(Fingerprints {
+        toolchain: String::from("another-tools-fingerprint-64-hex-not-the-declared-one"),
+        sdk: None,
+    });
+    match hbr_remote::image::recipe_verdict(&stranger, &declared) {
+        hbr_remote::image::ImageVerdict::Mismatch { detail } => {
+            println!("mismatch refused: {detail}");
+        }
+        other => panic!("a recorded disagreement never passes: {other:?}"),
     }
 }
