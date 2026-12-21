@@ -468,6 +468,20 @@ crate = "hbr-toolchain"
 message = "the Linux host lane is incomplete: {detail}"
 remediation = "install the missing tool (swift, clang, lld or pgr) or import an SDK archive with `hobereau sdk import`, then rerun hobereau doctor; the lane never guesses a version it cannot read"
 
+# Note (HM-127): the doctor `xcode_version` check (the version-gating
+# table's A3 pin) — an Xcode version outside the validated window (the
+# behavior rows plus the support policy N and N-1) is a WARN: report
+# only, human triage, the canary lane never fails the main pipeline.
+# An unreadable version line warns with the same code (the lane never
+# guesses a version it cannot read). Append-only: nothing renumbered
+# or reused.
+[[diag]]
+code = "HBR-0319"
+name = "xcode_version_outside_range"
+crate = "hbr-toolchain"
+message = "the Xcode version is outside the validated range: {detail}"
+remediation = "select a validated Xcode with DEVELOPER_DIR or xcode-select (support policy N and N-1), or review the canary drift report for the behaviors the version excludes, then rerun hobereau doctor"
+
 [[diag]]
 code = "HBR-0401"
 name = "manifest_invalid"
