@@ -2487,6 +2487,18 @@ pub const REMOTE_WORKER_PROBE_FAILED: u16 = 1917;
 pub const REMOTE_WORKER_PROBE_FAILED_MESSAGE: &str =
     "the worker agent could not fingerprint its host: {detail}";
 
+/// `HBR-1918` message template.
+pub const REMOTE_WORKER_SANDBOX_ESCAPE: u16 = 1918;
+/// The message template of `HBR-1918` from the registry.
+pub const REMOTE_WORKER_SANDBOX_ESCAPE_MESSAGE: &str =
+    "the action names a path outside the worker sandbox: {detail}";
+
+/// `HBR-1919` message template.
+pub const REMOTE_WORKER_SANDBOX_FAILED: u16 = 1919;
+/// The message template of `HBR-1919` from the registry.
+pub const REMOTE_WORKER_SANDBOX_FAILED_MESSAGE: &str =
+    "the ephemeral sandbox could not be created or removed: {detail}";
+
 /// `HBR-2001` message template.
 pub const CASPROXY_CASPROXY_VERSION_UNKNOWN: u16 = 2001;
 /// The message template of `HBR-2001` from the registry.
