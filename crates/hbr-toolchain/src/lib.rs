@@ -22,6 +22,7 @@ pub mod linux;
 pub mod plist;
 pub mod probe;
 pub mod sdk;
+pub mod version_gate;
 
 pub use error::{ToolchainError, ToolchainResult};
 pub use fingerprint::{Fingerprints, ProbeCache, fingerprint, fingerprint_cached};
@@ -33,6 +34,9 @@ pub use probe::{REQUIRED_TOOLS, ToolchainLayout, probe};
 pub use sdk::{
     Sdk, SdkFingerprintDepth, SdkSettings, SdkValue, discover_sdks, resolve_sdk_auto,
     sdk_fingerprint,
+};
+pub use version_gate::{
+    SUPPORTED_MAX_MAJOR, SUPPORTED_MIN_MAJOR, VALIDATED_BEHAVIORS, parse_xcode_version,
 };
 
 // The A.6 seam types live in hbr-exec (HM-07); the probe and doctor
