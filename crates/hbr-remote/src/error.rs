@@ -12,7 +12,7 @@ use hbr_diag::codes::{
     REMOTE_REMOTE_EXEC_FAILED, REMOTE_REMOTE_FALLBACK_LOCAL, REMOTE_REMOTE_METADATA_AUDIT_FAILED,
     REMOTE_REMOTE_RESPONSE_INVALID, REMOTE_REMOTE_STORE_FAILED, REMOTE_REMOTE_WORKER_UNAVAILABLE,
     REMOTE_REMOTE_WRITER_SIGNATURE_INVALID, REMOTE_WORKER_FINGERPRINT_MISMATCH,
-    REMOTE_WORKER_PROBE_FAILED,
+    REMOTE_WORKER_PROBE_FAILED, REMOTE_WORKER_SANDBOX_ESCAPE, REMOTE_WORKER_SANDBOX_FAILED,
 };
 use hbr_diag::{Code, Diagnostic};
 
@@ -141,6 +141,25 @@ pub enum RemoteError {
     #[error("the worker agent could not fingerprint its host: {detail}")]
     WorkerProbe {
         /// The underlying fingerprint diagnostic detail.
+        detail: String,
+    },
+    /// The action names a path outside the worker sandbox (`HBR-1918`,
+    /// HM-129 A2): a working directory or output path that escapes the
+    /// ephemeral sandbox is an invalid action, refused before any
+    /// sandbox exists — never a partial execution.
+    #[error("the action names a path outside the worker sandbox: {detail}")]
+    WorkerSandboxEscape {
+        /// The offending path and which field named it.
+        detail: String,
+    },
+    /// The ephemeral sandbox could not be created or removed
+    /// (`HBR-1919`, HM-129 A2): the sandbox contract ("cleaned up
+    /// afterwards") is broken, so the failure is typed — never a silent
+    /// leak.
+    #[error("the ephemeral sandbox could not be created or removed: {detail}")]
+    WorkerSandbox {
+        /// What exactly failed (create, remove or read, with the path
+        /// class and the OS reason).
         detail: String,
     },
 }
@@ -282,6 +301,25 @@ impl RemoteError {
                 "the agent never enrolls with a guessed fingerprint; repair the \
                  toolchain or sdk tree the probe walks (permissions, missing files), \
                  then re-enroll the worker",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
+            Self::WorkerSandboxEscape { detail } => Diagnostic::new(
+                Code::new(REMOTE_WORKER_SANDBOX_ESCAPE),
+                format!("the action names a path outside the worker sandbox: {detail}"),
+                "the action was refused before any sandbox existed and nothing \
+                 executed; fix the action's working directory and output paths to \
+                 be relative paths inside the input root, then re-issue the action",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
+            Self::WorkerSandbox { detail } => Diagnostic::new(
+                Code::new(REMOTE_WORKER_SANDBOX_FAILED),
+                format!("the ephemeral sandbox could not be created or removed: {detail}"),
+                "the worker's ephemeral-sandbox contract is broken (the leak gate \
+                 would fail); check the sandbox root's permissions and free space, \
+                 remove any leftover hbr-sandbox-* directory, then re-enroll the \
+                 worker",
             )
             .with_context("origin", "hbr-remote")
             .with_context("detail", detail.as_str()),
