@@ -95,6 +95,14 @@
       "note": "",
       "remediation": "install the missing tool (swift, clang, lld or pgr) or import an SDK archive with `hobereau sdk import`, then rerun hobereau doctor; the lane never guesses a version it cannot read",
       "status": "warn"
+    },
+    {
+      "code": null,
+      "message": null,
+      "name": "xcode_version",
+      "note": "Xcode 26.2 is inside the validated range (support policy 26 and 25)",
+      "remediation": null,
+      "status": "ok"
     }
   ],
   "healthy": true,
