@@ -1,6 +1,103 @@
-# STATUS.md — hobereau handoff (session of 2026-12-21, one-hundred-ninth session)
+# STATUS.md — hobereau handoff (session of 2026-12-21, one-hundred-tenth session)
 
-## Session one hundred nine (2026-12-21) — current handoff
+## Session one hundred ten (2026-12-21) — current handoff
+
+> Session one hundred ten summary: **no eligible row — the session is
+> the C.9 stop with the full gate suite re-verified, one gate-blocking
+> flake fixed at its root, and delivery.** Recon re-established the
+> Phase-0 premise stale: `grep "^status: todo" milestones/*.md` finds
+> ZERO (113 `done`, 16 `partial`) — the ~24-row ratchet named by the
+> task template was completed by earlier sessions (each partial's log
+> carries its ratchet line, e.g. `milestones/HM-39.md` 2026-12-09), so
+> zero status flips and zero plan-prose edits happened here (C.8). The
+> eligibility audit then verified all 16 partials blocked-external from
+> each milestone's own Progress log + Status row (HM-39/40/42/55/61/62/
+> 80/82/85/86/101/102/106/110/127/129): the open halves are the T3
+> real-tool captures, the codesign/notary/pkgutil/hdiutil oracles, the
+> sourcekit-lsp corpus lane, the T4 cross-host/Tart lanes — each with
+> its CI wired (`macos.yml`, `canary.yml`, `linux-ship-t4.yml`). The
+> frontier row HM-129 keeps only slice d (A4 image recipes, T4) open.
+> deps re-verified in code: HM-126 (`xtask/src/release.rs::
+> build_artifact`/`rebuild_check`), HM-99 (`crates/hbr-remote/src/
+> runner.rs::RemoteRunner`, `crates/hbr-remote/src/worker.rs::
+> WorkerAgent::probe/accept`); done-row spot-checks HM-28
+> (`crates/hbr-link/src/archive.rs::write_archive`/`read_archive`) and
+> HM-29 (`crates/hbr-bundle/src/assemble.rs::assemble`,
+> `bundle_digest`). The real noun the session touched is the HM-66 pin
+> suite's fixture hygiene: its first G2 pass FAILED
+> `t2_sdkroot_auto_resolves_the_newest_sdk_of_the_platform` — the fake
+> developer dir was named with a fresh `Instant`'s elapsed (~50-300 ns),
+> so the two concurrent tests could share one temp root and the broken
+> `WatchOS11.0.sdk` of one test bled into the other's `SdkUnresolved`
+> assertion; fixed in `crates/hbr-toolchain/tests/hm66_pins.rs` with the
+> repo's pid+serial pattern (`hbr-remote/src/sandbox.rs`
+> `SANDBOX_SERIAL`) — 20/20 consecutive binary runs green after, and
+> the chunked G2 re-ran fully green. Micro-debt: the stale tracked root
+> `pr-body.md` (session-ninety HM-110 content, last touched by `feat:
+> docs site engine`, referenced nowhere) removed per the gitignored
+> `.github/pr-body.md` contract. Roadmap state: unchanged — every row
+> done or blocked-external.**
+
+## Gate state (verified this session)
+
+Fresh sandbox (rustup installed 1.99.1 active + 1.90.0 for G7; ship
+0.2.1 and cargo-deny 0.22.3 installed). G0 `cargo fmt --all --check`
+exit 0. G1 clippy `--workspace --all-targets --all-features -D warnings
+-W clippy::pedantic` exit 0, zero findings. G2 `cargo test --workspace
+--all-features` GREEN the chunked way (the 9.9G disk ceiling; four
+crate groups, test executables pruned between groups): 64+64+82+117 =
+327 `test result: ok` lines, zero FAILED, every group exit 0, all 35
+members covered exactly once — the first pass caught the hm66 fixture
+race above, fixed, re-run green. G3 `cargo test --workspace --benches`
+exit 0 (43 ok lines). G4 `cargo deny check licenses bans` exit 0 (first
+green deny since session 106's NOT-RUNs; lockfile untouched). G5
+`cargo test --workspace --all-features r0` GREEN the chunked way
+(57+59+72+104 = 292 ok lines, zero FAILED; the single-shot attempt died
+at os error 28 on hbr-compile). G6 `RUSTDOCFLAGS="-D warnings" cargo
+doc --workspace --no-deps` exit 0. G7 `cargo +1.90 check --workspace
+--all-features` exit 0. G8 api-gate NOT-RUN (nightly +
+cargo-public-api do not fit the disk beside the 1.99 artifacts; the
+committed snapshots are untouched — the only source change is a test
+file no snapshot covers). allow/expect grep over crates/ xtask/
+examples/ bench/ fuzz/ = 0 (no suppressions; the repo has no
+top-level src/, tests/, benches/ or build.rs). `cargo xtask docs-check`
+129/129 exit 0; `cargo xtask ga-check` exit 0 (9 gates, 0 unmet, 30
+matrix rows, 8 claims rows, 6 frozen schemas, 23 audit entries, 90
+links, 7 known gaps, 2 release checks; the HM-126 install/upgrade half
+stays blocked on two tagged prior minors). Build env
+`CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, target pruned between
+gates. Conflict features: none — G1/G2/G3/G5/G7 all ran
+`--all-features`.
+
+## Explicitly left undone (next milestones)
+
+- **No eligible row remains** (unchanged from session 109): HM-129's
+  only open slice is d (A4, T4 Tart/Packer); the fifteen other partials
+  are each blocked-external on T3/T4 halves with CI wired — re-verified
+  this session from their progress logs with the CI filenames named in
+  the PR body.
+- HM-126's install/upgrade half still rides two tagged minors (CI, per
+  session 106).
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. Unshallow the clone if shallow. Read this
+block. There is still NO in-sandbox row: pick work only if a T3/T4
+macOS host (or beta/Tart host) is available or a new roadmap lands —
+the blocked-external list in `.github/pr-body.md` section (a) names
+each row's lane.
+2. If hardware exists: HM-129 slice d (A4 image recipes) first, then
+the HM-127 canary (beta host), then the HM-39/40 xcodebuild captures —
+everything rides existing workflows.
+3. Session hygiene: the tree is dirty (the hm66 fix, the pr-body.md
+removal, this file, `.github/pr-body.md`); refresh `ship.toml`
+(base_commit = `git rev-parse HEAD`), `.github/pr-body.md`, and this
+file. Zip = full tracked tree + explicit untracked enumeration (never
+`git ls-files --others --exclude-standard` alone). G2/G5 chunked where
+the disk is under ~4G free; G4/G8 standalone where the tools fit.
+
+## Session one hundred nine (2026-12-21)
 
 > Session one hundred nine summary: **HM-129 (`build_farm`, stays
 > `partial` with only the T4 slice open) — slices b+c landed in one
