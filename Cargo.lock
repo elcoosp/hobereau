@@ -3815,6 +3815,7 @@ dependencies = [
  "hbr-resources",
  "hbr-sign",
  "hbr-swiftpm",
+ "hbr-toolchain",
  "hbr-xcconfig",
  "serde",
  "serde_json",
