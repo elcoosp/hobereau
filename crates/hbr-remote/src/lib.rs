@@ -58,6 +58,7 @@ pub mod exec;
 pub mod facade;
 pub mod grpc;
 pub mod http;
+pub mod image;
 pub mod mapping;
 pub mod merkle;
 pub mod mock_cas;
@@ -88,6 +89,7 @@ pub use facade::{
 };
 pub use grpc::{GrpcCasBackend, UploadReport};
 pub use http::HttpCasBackend;
+pub use image::{DeclaredFingerprint, ImageVerdict, recipe_verdict};
 pub use mapping::DigestMap;
 pub use merkle::MerkleTree;
 pub use mock_cas::MockHttpCas;
