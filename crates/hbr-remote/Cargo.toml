@@ -71,6 +71,13 @@ zstd = { workspace = true }
 # body plumbing of the streaming calls).
 tokio = { workspace = true, features = ["net", "time", "io-util"] }
 
+[features]
+# The T4 real-tool tier (A.12): the ignored A4 pin that needs the built
+# worker image and its posted enrollment record; never a session gate —
+# CI with hardware runs `--features worker-image-t4 -- --ignored` on the
+# macOS worker-image lane.
+worker-image-t4 = []
+
 [dev-dependencies]
 tempfile = "3"
 
