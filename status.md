@@ -1,6 +1,126 @@
-# STATUS.md — hobereau handoff (session of 2026-12-21, one-hundred-eighth session)
+# STATUS.md — hobereau handoff (session of 2026-12-21, one-hundred-ninth session)
 
-## Session one hundred eight (2026-12-21) — current handoff
+## Session one hundred nine (2026-12-21) — current handoff
+
+> Session one hundred nine summary: **HM-129 (`build_farm`, stays
+> `partial` with only the T4 slice open) — slices b+c landed in one
+> session. Slice b is the worker execution edge (`crates/hbr-remote/src/
+> sandbox.rs`: `WorkerSandbox::run` fetches the `Action`/`Command`
+> through the REAL `BlobBackend` gRPC lane, refuses mismatches and
+> escapes BEFORE any directory exists (`WorkerAgent::accept` rides
+> `HBR-1916`; `is_inside_sandbox` is the new typed `HBR-1918`
+> containment gate), materializes the input tree by recursive
+> `Directory` fetch, spawns the command through the REAL
+> `hbr-exec::RealDriver` seam (`.env_clear` + exactly the declared
+> variables is the clean environment; `fresh_dir`'s pid+serial
+> `hbr-sandbox-<pid>-<n>` is the ephemeral directory), uploads the
+> declared outputs into the CAS and removes the sandbox on EVERY exit
+> path — a failed removal is the typed `HBR-1919`, never a silent
+> leak), with the registry block's next codes appended (`HBR-1918`
+> `worker_sandbox_escape`, `HBR-1919` `worker_sandbox_failed`; `cargo
+> xtask codegen` wrote 563 constants) and the typed
+> `RemoteError::WorkerSandboxEscape`/`WorkerSandbox` variants mapped.
+> Slice c is the autoscaler (`crates/hbr-remote/src/autoscaler.rs`: the
+> pure `decide` over `QueueDepth`/`PoolState`/`ScalePolicy` —
+> `ceil(waiting/capacity)` raised to the warm floor, capped at the
+> ceiling, the signed delta; `QueueDepth::of_platform_properties`
+> counts the client-lowered platform lists and
+> `PoolState::of_advertisements` counts the enrolled `WorkerAgent`s, so
+> the policy speaks one fingerprint vocabulary by construction;
+> `ScalePolicy::new` refuses a zero capacity or an inverted range).
+> Pins 2/4 and 3/4 (`crates/hbr-remote/tests/hm129_slice_b.rs` 3 tests
+> with A2 quoted verbatim — the e2e over the mock REAPI transport with a
+> REAL child process: the clean-env proof (`HBR_DECLARED` present,
+> `HOME=`/`PATH=` absent), distinct `hbr-sandbox-` dirs per run, the
+> outputs fetched back through their digests, the leak test empty root
+> after success, exit-3 result, missing-output refusal, spawn failure,
+> fingerprint refusal and both escape shapes; `sandbox.rs` 4 T1 unit
+> tests; `crates/hbr-remote/tests/hm129_slice_c.rs` 3 tests with A3
+> verbatim — the 8-row golden decision table, the purity double-decide,
+> per-fingerprint independence through the real advertisements, the
+> edge shapes; `autoscaler.rs` 2 T1 unit tests). Evidence: example
+> `crates/hbr-remote/examples/build_farm.rs` runs all three slices —
+> enrollment, accept + two refusals, the e2e execution (exit 0, input
+> echoed, `sandbox cleaned up: yes (no leak)`) and the autoscaler
+> verdicts (IN 2 over three enrolled, OUT 1 for the cold fingerprint).
+> Micro-debt: G6 caught slice a's broken intra-doc link
+> (`hbr_toolchain::fingerprint::fingerprint` — the crate-root
+> re-export beside the module mis-resolves), fixed as plain code text;
+> the `docs/site/src/reference/diagnostics.md` staleness was regenerated
+> for the two new codes (the G2 staleness tests caught it as designed);
+> HM-129's body-table `| Status | todo` now mirrors the front matter.
+> Roadmap state: with slices b+c, every one of the 129 rows is done or
+> blocked-external — the fifteen other partials' open halves were
+> re-audited this session and are all hardware-gated with CI wired
+> (HM-39/40/42/55/61/62/80/82/85/86/101/102/106/110/127).**
+
+## Gate state (verified this session)
+
+Fresh sandbox (rustup 1.99.1 + 1.90.0 installed; rustfmt/clippy via
+1.99.1). G0 `cargo fmt --all --check` exit 0. G1 clippy `--workspace
+--all-targets --all-features -D warnings -W clippy::pedantic` exit 0
+(ten pedantic findings fixed at their roots en route — the six sandbox/
+autoscaler casts and map_or shapes, one test cast, three example
+shapes; no allow attributes). G2 `cargo test --workspace
+--all-features` GREEN the chunked way — the 9.9G sandbox disk cannot
+hold the full workspace's test binaries plus their run-time temp stores
+at once (the first two whole-suite attempts died on `os error 28`
+mid-execution with no code failures), so the gate ran as four crate
+groups with the freshly built test executables pruned between groups
+(`scripts/g2_chunks.sh` — the session-108 discipline made scripted):
+327 `test result: ok` lines, zero `test result: FAILED`, every group
+exit 0. G3 `cargo test --workspace --benches` exit 0 (43 ok lines).
+G4 deny NOT-RUN (`cargo-deny` is not installed; no dependency additions
+this session — nothing new to deny; run standalone where the tool
+exists). G5 `cargo test --workspace --all-features r0` GREEN the same
+chunked way (292 ok lines, zero FAILED). G6 `RUSTDOCFLAGS="-D warnings"
+cargo doc --workspace --no-deps` exit 0 (one fix en route: slice a's
+broken intra-doc link). G7 `cargo +1.90 check --workspace
+--all-features` exit 0 — the 1.90.0 toolchain installed this session,
+so the MSRV half is GREEN for the first time since session 107.
+G8 api-gate NOT-RUN (nightly/cargo-public-api do not fit the disk; the
+committed snapshots are untouched — hbr-remote gains additive exports
+only). `cargo xtask docs-check` 129/129; `cargo xtask ga-check` exit 0
+(9 gates, 0 unmet, 30 matrix rows, 8 claims rows, 6 frozen schemas, 23
+audit entries, 90 links, 7 known gaps, 2 release checks). Build env:
+`CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0` with target pruning
+between gates (the 9.9G ceiling). allow/expect grep over src/ crates/
+tests/ benches/ examples/ build.rs = 0 (no new allows). Conflict
+features: none — G1/G2/G3/G5/G7 all ran `--all-features`.
+
+## Explicitly left undone (next milestones)
+
+- **No eligible row remains**: HM-129's T2-provable slices are done;
+  slice d (A4, golden VM image recipes Tart/Packer validated by probe
+  fingerprint) is T4 hardware-gated — a macOS host with Tart/Packer
+  must run the recipe and the probe; the row stays `partial` per C.7.
+  The fifteen other partials (HM-39/40/42/55/61/62/80/82/85/86/101/
+  102/106/110/127) are each blocked-external on their T3/T4 halves with
+  the CI lanes already wired (re-audited this session from their
+  progress logs, not assumed).
+- HM-126's install/upgrade half still rides two tagged minors (CI, per
+  session 106).
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. Unshallow the clone if shallow. Read this
+block. There is NO in-sandbox row left: pick work only if a T3/T4
+macOS host is available (the blocked-external list above) or a new
+roadmap lands.
+2. If hardware exists: HM-129 slice d (A4 image recipes) is the
+lowest-open row half; then the HM-127 canary (beta host), then the
+HM-39/40 xcodebuild captures. Everything rides existing workflows
+(`.github/workflows/macos.yml`, `canary.yml`, `linux-ship-t4.yml`).
+3. Session hygiene: the tree is dirty; refresh `ship.toml` (one
+[[commit]] per dirty file, `base_commit` = `git rev-parse HEAD` —
+12 files this time), `.github/pr-body.md`, and this file. Zip = full
+tracked tree + explicit untracked enumeration (never `git ls-files
+--others --exclude-standard` alone). G4/G8 standalone where the tools
+fit; G2 chunked (`scripts/g2_chunks.sh` pattern) wherever the disk is
+under ~4G free.
+
+## Session one hundred eight (2026-12-21)
 
 > Session one hundred eight summary: **HM-128 (`wwdc_cycle`, `todo` →
 > `done`) — slices a+b+c landed in one session: the playbook
