@@ -50,6 +50,7 @@
 pub mod action;
 pub mod audit;
 pub mod auth;
+pub mod autoscaler;
 pub mod backend;
 pub mod digest;
 pub mod error;
@@ -64,6 +65,7 @@ pub mod mock_reapi;
 pub mod policy;
 pub mod reapi;
 pub mod runner;
+pub mod sandbox;
 pub mod trust;
 pub mod worker;
 
@@ -73,6 +75,7 @@ pub use auth::{
     AuthScheme, CredentialProvider, HttpTokenTransport, MtlsIdentity, OidcClient, OidcConfig,
     TokenResponse, TokenTransport,
 };
+pub use autoscaler::{PoolState, QueueDepth, Scale, ScaleDecision, ScalePolicy, decide};
 pub use backend::BlobBackend;
 pub use digest::{DigestFunction, RemoteDigest};
 pub use error::{RemoteError, RemoteResult};
@@ -90,4 +93,5 @@ pub use merkle::MerkleTree;
 pub use mock_cas::MockHttpCas;
 pub use mock_reapi::MockReapiServer;
 pub use policy::{CacheMode, WriteGate};
+pub use sandbox::WorkerSandbox;
 pub use trust::{Enforcement, PoisonGuard, SignedEntry, TrustVerdict, TrustedWriters, WriterKey};
