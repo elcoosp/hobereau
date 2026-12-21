@@ -446,6 +446,13 @@ HBR-xxxx` renders one entry.
 - message: the Linux host lane is incomplete: {detail}
 - remediation: install the missing tool (swift, clang, lld or pgr) or import an SDK archive with `hobereau sdk import`, then rerun hobereau doctor; the lane never guesses a version it cannot read
 
+### HBR-0319
+
+- crate: `hbr-toolchain`
+- name: `xcode_version_outside_range`
+- message: the Xcode version is outside the validated range: {detail}
+- remediation: select a validated Xcode with DEVELOPER_DIR or xcode-select (support policy N and N-1), or review the canary drift report for the behaviors the version excludes, then rerun hobereau doctor
+
 ### HBR-0401
 
 - crate: `hbr-model`
@@ -3126,6 +3133,20 @@ HBR-xxxx` renders one entry.
 - name: `remote_worker_unavailable`
 - message: no remote worker advertises the fingerprints the action requires: {detail}
 - remediation: a mismatching worker never selects the action; enroll a worker whose toolchain and SDK fingerprints match the action's platform properties, then re-issue the action
+
+### HBR-1916
+
+- crate: `hbr-remote`
+- name: `worker_fingerprint_mismatch`
+- message: the worker agent rejected the action: {detail}
+- remediation: the worker agent never executes an action whose required platform properties disagree with its own advertised toolchain or SDK fingerprint; dispatch the action to a worker whose fingerprints match, or re-probe the pool after the toolchain moved
+
+### HBR-1917
+
+- crate: `hbr-remote`
+- name: `worker_probe_failed`
+- message: the worker agent could not fingerprint its host: {detail}
+- remediation: the agent never enrolls with a guessed fingerprint; repair the toolchain or SDK tree the probe walks (permissions, missing files), then re-enroll the worker
 
 ### HBR-2001
 
