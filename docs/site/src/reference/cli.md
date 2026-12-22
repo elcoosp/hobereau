@@ -710,6 +710,25 @@ Arguments:
 - `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
 - `--help` — Print help
 
+### `hobereau cas serve`
+
+Serve the LLVM `RemoteCacheProto` daemon (ADR-0024 §"Decision" 3: "The proxy is a local Unix-socket gRPC server, the shape Tuist and Bitrise both use"): binds the real tonic server over the socket, prints the `casproxy-serve-v1` startup document as the one JSON line and serves until terminated. xcodebuild points at the socket through `xcode-env`'s `COMPILATION_CACHE_REMOTE_SERVICE_PATH` (the FENCE holds — no Xcode project modification)
+
+Arguments:
+
+- `--socket <PATH>` — The Unix socket path the daemon binds (an existing path fails the bind — the daemon never unlinks another process's socket)
+- `--repo <PATH>` — The worktree root (A.11 global flags)
+- `--json <JSON>` — One final JSON object per command on stdout (A.11)
+- `--dry-run <DRY_RUN>` — Emit the plan instead of building (`build --dry-run`)
+- `--verbose <VERBOSE>` — Print every tool invocation's deterministic record (the `RecordingDriver` log) to stderr after the command runs
+- `--ci <CI>` — CI mode (HM-103): no interactive output, workflow-command annotations, a Markdown step summary when `GITHUB_STEP_SUMMARY` is set; deterministic bytes, never ANSI-painted
+- `--jobs <N>` — Bounded scheduler concurrency; 0 means `num_cpus` (A.11)
+- `--linker <BACKEND>` — The §5.5 backend policy: auto | peregrine | ld64 (A.11)
+- `--verify-cas <VERIFY_CAS>` — Re-execute cache-hit actions and compare digests (§5.2)
+- `--chaos <SEED>` — Run the build under the HM-119 chaos fault schedule (optional seed; development aid — the faults land through the real driver, cache and store seams and the cache integrity is swept after the run)
+- `--unstable <FEATURE>` — HM-125: enable an experimental feature for this run (repeatable; `hobereau unstable list` names the registry). The `[unstable] features` table enables the same features repo-wide
+- `--help` — Print help
+
 ### `hobereau cas help`
 
 Print this message or the help of the given subcommand(s)
