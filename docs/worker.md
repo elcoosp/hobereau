@@ -45,6 +45,27 @@ the declared outputs upload to the CAS, and the
 output digests. The sandbox is removed on every exit path — the pool
 root is empty afterwards, success or refusal.
 
+## The pool manager
+
+The pool is the actuator behind the autoscaler (`hbr-remote::pool`):
+each `reconcile` tick observes the workers it started through their own
+advertisements, computes the autoscaler's decisions over the queue
+depth, and acts. Growing a fingerprint starts the REAL `hobereau-worker`
+serve process from its `worker-enrollment-record-v1` record — the
+`PoolSpec` carries one record per fingerprint the pool may host (the
+nightly probe posts them, `examples/worker_enroll.rs` prints them); a
+fingerprint no record provisions refuses typed (`HBR-1922`) before any
+process exists, and the worker's reported advertisement is parsed
+fail-closed and verified against the decision before the pool counts
+it. Shrinking retires the newest idle workers of the fingerprint: the
+process group is terminated (the HM-56 discipline), the process is
+reaped and its readiness document removed — a broken contract refuses
+typed (`HBR-1923`), never a silent orphan. `drain` (and dropping the
+manager) reaps everything the pool started, so the pool root and the
+process table hold nothing of the pool's afterwards. The pool root
+itself stays operator provisioning (`HBR-1919`): the manager refuses a
+root that does not exist rather than creating it.
+
 ## The pool root and the image
 
 The pool root is operator provisioning: it must exist before the
