@@ -381,3 +381,184 @@ impl hbr_exec::ToolDriver for FakeDriver {
         Ok(hbr_exec::ToolResponse::plain(0, "", ""))
     }
 }
+
+/// **A2** (T3): the real `pkgutil --check-signature` accepts the
+/// Rust-built signed pkg and the real `installer` installs it into the
+/// user home — Apple's own tooling over the pure-Rust container.
+///
+/// Pin, quoted verbatim from `milestones/HM-86.md`:
+///
+/// > **A2** "A flat .pkg built in Rust is accepted by pkgutil
+/// > --check-signature and installer (T3)."
+///
+/// macOS CI `corpus` lane only; never a merge gate (A.12). Skips
+/// honestly when the host carries no pkgutil — the skip is the lane's
+/// own record, never a faked pass (C.7). The pkg is the same build the
+/// T2 half pins (the deterministic bytes, the signed xar), signed with
+/// the openssl-produced test-CA identity — the acceptance is the
+/// container's, not the identity's trust.
+#[test]
+#[cfg(feature = "corpus")]
+#[ignore = "T3 real toolchain: needs host pkgutil/installer; run with --ignored on macOS"]
+fn a2_t3_pkgutil_check_signature_and_installer_accept_the_rust_pkg() {
+    use hbr_exec::ToolDriver as _;
+
+    let root = tempfile_root("hm86_a2_t3");
+    let driver = hbr_exec::RealDriver::new();
+    // The probe: pkgutil spawns on macOS (a bare check-signature call
+    // exits non-zero with usage — the tool is present); a spawn failure
+    // is the absent-tool skip.
+    let probe = driver.run(&hbr_exec::ToolRequest::new(
+        &["pkgutil", "--check-signature"],
+        &root,
+        "hm86-a2-t3-probe",
+    ));
+    if probe.is_err() {
+        eprintln!("SKIP: no host pkgutil — the macOS CI corpus lane runs the acceptance");
+        let _ = std::fs::remove_dir_all(&root);
+        return;
+    }
+    let payload = build_tree(&root, "payload");
+    let pkg = root.join("signed.pkg");
+    hbr_dist::build_pkg(&demo_spec(), &payload, &pkg).expect("the pkg builds");
+    let container = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../hbr-sign/tests/fixtures/hm80/identity.p12"
+    ))
+    .expect("the openssl-produced PKCS#12 fixture is present");
+    let identity = hbr_sign::CodeSignIdentity::from_pkcs12(&container, "hbr-test-pass")
+        .expect("the file identity loads");
+    hbr_dist::sign_pkg(&pkg, &identity, 1_767_225_600).expect("the pkg signs");
+    let verdict = driver
+        .run(&hbr_exec::ToolRequest::new(
+            &[
+                "pkgutil",
+                "--check-signature",
+                pkg.to_string_lossy().as_ref(),
+            ],
+            &root,
+            "hm86-a2-t3-check",
+        ))
+        .expect("pkgutil spawns on the macOS lane");
+    assert_eq!(
+        verdict.exit,
+        0,
+        "pkgutil --check-signature accepts the Rust-built signed pkg \
+         (stdout: {} / stderr: {})",
+        String::from_utf8_lossy(&verdict.stdout),
+        String::from_utf8_lossy(&verdict.stderr)
+    );
+    // The installer half: a user-home install needs no root on the
+    // runner.
+    let installed = driver
+        .run(&hbr_exec::ToolRequest::new(
+            &[
+                "installer",
+                "-pkg",
+                pkg.to_string_lossy().as_ref(),
+                "-target",
+                "CurrentUserHomeDirectory",
+            ],
+            &root,
+            "hm86-a2-t3-install",
+        ))
+        .expect("installer spawns on the macOS lane");
+    assert_eq!(
+        installed.exit,
+        0,
+        "installer accepts the Rust-built signed pkg (stdout: {} / \
+         stderr: {})",
+        String::from_utf8_lossy(&installed.stdout),
+        String::from_utf8_lossy(&installed.stderr)
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// **A3** (T3): the real `hdiutil` creates the image from the payload
+/// tree, the content-tree digest is recorded over the source, the image
+/// mounts, and the verify compares the mounted image's tree digest —
+/// the creation-to-mount round Apple's tooling owns, the digests the
+/// crate computes.
+///
+/// Pin, quoted verbatim from `milestones/HM-86.md`:
+///
+/// > **A3** "DMG creation records a content-tree digest of the mounted
+/// > image and verify compares tree digests."
+///
+/// macOS CI `corpus` lane only; never a merge gate (A.12). Skips
+/// honestly when the host carries no hdiutil (C.7).
+#[test]
+#[cfg(feature = "corpus")]
+#[ignore = "T3 real toolchain: needs host hdiutil; run with --ignored on macOS"]
+fn a3_t3_hdiutil_mounted_image_tree_digest_verifies() {
+    use hbr_exec::ToolDriver as _;
+
+    let root = tempfile_root("hm86_a3_t3");
+    let driver = hbr_exec::RealDriver::new();
+    // The probe: `hdiutil info` is the benign real verb (exit 0 on any
+    // macOS host); a spawn failure is the absent-tool skip.
+    let probe = driver.run(&hbr_exec::ToolRequest::new(
+        &["hdiutil", "info"],
+        &root,
+        "hm86-a3-t3-probe",
+    ));
+    if !probe.is_ok_and(|response| response.exit == 0) {
+        eprintln!("SKIP: no host hdiutil — the macOS CI corpus lane runs the round");
+        let _ = std::fs::remove_dir_all(&root);
+        return;
+    }
+    let tree = build_tree(&root, "Payload");
+    let dmg = root.join("HobereauT3.dmg");
+    let delegate = hbr_dist::DmgDelegate::new(hbr_exec::RealDriver::new());
+    delegate
+        .create(&dmg, &tree)
+        .expect("the real hdiutil create runs");
+    hbr_dist::record_dmg_digest(&dmg, &tree).expect("the content-tree digest records");
+    let mount = root.join("mnt");
+    std::fs::create_dir_all(&mount).expect("the mountpoint creates");
+    let attached = driver
+        .run(&hbr_exec::ToolRequest::new(
+            &[
+                "hdiutil",
+                "attach",
+                "-nobrowse",
+                "-readonly",
+                "-mountpoint",
+                mount.to_string_lossy().as_ref(),
+                dmg.to_string_lossy().as_ref(),
+            ],
+            &root,
+            "hm86-a3-t3-attach",
+        ))
+        .expect("hdiutil spawns on the macOS lane");
+    assert_eq!(
+        attached.exit,
+        0,
+        "hdiutil attach mounts the created image (stderr: {})",
+        String::from_utf8_lossy(&attached.stderr)
+    );
+    let verification = hbr_dist::verify_dmg_digest(&dmg, &mount)
+        .expect("the mounted image verifies against the recorded digest");
+    assert!(
+        verification.matched,
+        "the mounted image's tree digest matches the recorded one"
+    );
+    assert_eq!(
+        verification.recorded, verification.computed,
+        "the recorded and mounted digests are the same string"
+    );
+    let detached = driver
+        .run(&hbr_exec::ToolRequest::new(
+            &["hdiutil", "detach", mount.to_string_lossy().as_ref()],
+            &root,
+            "hm86-a3-t3-detach",
+        ))
+        .expect("hdiutil detach spawns on the macOS lane");
+    assert_eq!(
+        detached.exit,
+        0,
+        "hdiutil detach releases the mount (stderr: {})",
+        String::from_utf8_lossy(&detached.stderr)
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
