@@ -69,6 +69,7 @@ pub mod runner;
 pub mod sandbox;
 pub mod trust;
 pub mod worker;
+pub mod worker_serve;
 
 pub use action::ActionSpec;
 pub use audit::MetadataAudit;
@@ -97,3 +98,4 @@ pub use mock_reapi::MockReapiServer;
 pub use policy::{CacheMode, WriteGate};
 pub use sandbox::WorkerSandbox;
 pub use trust::{Enforcement, PoisonGuard, SignedEntry, TrustVerdict, TrustedWriters, WriterKey};
+pub use worker_serve::{ENROLLMENT_RECORD_SCHEMA, EXECUTION_SCHEMA, STARTUP_SCHEMA};
