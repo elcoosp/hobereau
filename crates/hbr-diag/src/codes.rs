@@ -2511,6 +2511,18 @@ pub const REMOTE_WORKER_IMAGE_FINGERPRINT_MISMATCH: u16 = 1921;
 pub const REMOTE_WORKER_IMAGE_FINGERPRINT_MISMATCH_MESSAGE: &str =
     "the worker image's probe fingerprint does not equal the declared one: {detail}";
 
+/// `HBR-1922` message template.
+pub const REMOTE_POOL_WORKER_START_FAILED: u16 = 1922;
+/// The message template of `HBR-1922` from the registry.
+pub const REMOTE_POOL_WORKER_START_FAILED_MESSAGE: &str =
+    "the pool could not start a worker for the decided fingerprint: {detail}";
+
+/// `HBR-1923` message template.
+pub const REMOTE_POOL_WORKER_RETIRE_FAILED: u16 = 1923;
+/// The message template of `HBR-1923` from the registry.
+pub const REMOTE_POOL_WORKER_RETIRE_FAILED_MESSAGE: &str =
+    "the pool could not retire a serving worker: {detail}";
+
 /// `HBR-2001` message template.
 pub const CASPROXY_CASPROXY_VERSION_UNKNOWN: u16 = 2001;
 /// The message template of `HBR-2001` from the registry.
