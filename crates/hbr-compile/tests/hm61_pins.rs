@@ -697,3 +697,162 @@ fn a2_mismatch_event_carries_the_llvm_cas_backend_and_reason() {
         other => panic!("expected Fallback, got {other:?}"),
     }
 }
+
+// ===========================================================================
+// A4 — the real-toolchain tier (T3)
+// ===========================================================================
+
+/// The single-file source both checkout roots compile: no imports, so the
+/// real frontend needs no SDK and the compile job is exactly the unit the
+/// compile-cache path keys.
+const A4_SOURCE: &str = "let shared = 1\n";
+
+/// A4, quoted verbatim from `milestones/HM-61.md`:
+///
+/// > "Two checkout roots share cache hits for the same sources (T3)."
+///
+/// Real toolchain tier (`#[cfg(feature = "corpus")] #[ignore]` per
+/// ARCHITECTURE A.12, never a session gate): the REAL `swift-frontend`
+/// (through the REAL `hbr_exec::RealDriver`, the `ToolDriver` seam) compiles
+/// the identical source twice — once from checkout root A, once from
+/// checkout root B — with the flags ADR-0023 settles for the compile-cache
+/// tier (`-cache-compile-job`, `-cas-path`, the `-Rcache-compile-job` remark
+/// stream) over ONE shared CAS directory, each root mapped to the `@repo`
+/// anchor (`-file-prefix-map`/`-debug-prefix-map`, ADR-0019) so the per-file
+/// cache key cannot embed the checkout path. The compiler's own remarks are
+/// the oracle: run A records a MISS for the source (a fresh CAS holds
+/// nothing), run B records a HIT for the same source compiled from the other
+/// checkout root — the cross-root share the pin demands, grounded in the
+/// non-empty CAS the run materialized. A toolchain without the CAS flags
+/// fails loudly (unknown argument / no remarks), which is the honest T3
+/// signal spike S1 deferred to this seam — never a skip, never a fake.
+///
+/// The ADR-0023 explicit-modules requirement: the source imports nothing,
+/// so no implicit module graph exists to share and the requirement is
+/// satisfied vacuously — the CAS flags ride the argv exactly as the
+/// explicit-module planner emits them, and the per-file key derives from
+/// the source content plus the `@repo`-anchored paths, never the checkout
+/// root.
+///
+/// NOT-RUN on Linux: `swift-frontend` with the LLVM CAS flags is the
+/// macOS/Xcode tier (C.7); the pinned macOS corpus job
+/// (`.github/workflows/macos.yml` T3 tier) enables `hbr-compile/corpus`,
+/// so the lane reaches this test.
+#[test]
+#[cfg(feature = "corpus")]
+#[ignore = "T3 real toolchain: needs a host swift-frontend with the LLVM CAS flags; run with --ignored"]
+fn a4_real_two_checkout_roots_share_cas_cache_hits() {
+    // The trait must be in scope for `driver.run` inside this cfg-gated
+    // function (a file-level import would be dead on the Linux T2 build).
+    use hbr_exec::ToolDriver as _;
+
+    // The tool the lane's macOS tier provides; `HBR_SWIFT_FRONTEND`
+    // overrides for a host with a non-Xcode toolchain (the canary pattern).
+    let tool = std::env::var("HBR_SWIFT_FRONTEND").unwrap_or_else(|_| "swift-frontend".to_owned());
+
+    let root_a = common::scratch("hm61-a4-root-a");
+    let root_b = common::scratch("hm61-a4-root-b");
+    exec::put(&root_a, "Sources/app/main.swift", A4_SOURCE);
+    exec::put(&root_b, "Sources/app/main.swift", A4_SOURCE);
+
+    // ONE shared CAS across the two checkout roots: `cas_path` is the
+    // fingerprint-scoped directory the compiler consults, so only the
+    // toolchain identity separates the roots, never the checkout path.
+    let cache_root = common::scratch("hm61-a4-cas");
+    let cas = hbr_compile::cas_path(&cache_root, "compile-test-toolchain");
+    std::fs::create_dir_all(&cas).expect("the shared CAS dir is creatable");
+    let cas_str = cas.to_str().expect("the CAS path is UTF-8").to_owned();
+
+    let driver = Arc::new(hbr_exec::RealDriver::new());
+    // The §6-scrubbed whitelist (the same policy the compile actions use):
+    // the child sees PATH/DEVELOPER_DIR/TMPDIR, never the session's env.
+    let raw: BTreeMap<String, String> = std::env::vars().collect();
+    let env = hbr_exec::EnvPolicy::from_env(&raw, &cache_root).scrub();
+
+    // One real compile per checkout root; returns the per-file cache
+    // remarks the compiler emitted for the job.
+    let compile = |root: &Path| -> Vec<CacheRemark> {
+        let obj_dir = root.join("build");
+        std::fs::create_dir_all(&obj_dir).expect("the object dir is creatable");
+        let source = root.join("Sources/app/main.swift");
+        let obj = obj_dir.join("main.o");
+        let source_str = source.to_str().expect("the source path is UTF-8");
+        let obj_str = obj.to_str().expect("the object path is UTF-8");
+        let prefix_map = format!("-file-prefix-map={}=​@repo", root.display());
+        let debug_map = format!("-debug-prefix-map={0}=@repo", root.display());
+        let req = hbr_exec::ToolRequest::new(
+            &[
+                tool.as_str(),
+                "-cache-compile-job",
+                "-cas-path",
+                cas_str.as_str(),
+                "-Rcache-compile-job",
+                prefix_map.as_str(),
+                debug_map.as_str(),
+                "-emit-object",
+                source_str,
+                "-o",
+                obj_str,
+            ],
+            root,
+            "compile",
+        )
+        .with_env(env.clone())
+        .with_timeout(std::time::Duration::from_secs(300));
+        let resp = driver
+            .run(&req)
+            .expect("the real swift-frontend invocation spawns");
+        assert_eq!(
+            resp.exit,
+            0,
+            "the real swift-frontend compile succeeds (the T3 toolchain \
+             carries the ADR-0023 CAS flags): exit {}, stderr:\n{}",
+            resp.exit,
+            String::from_utf8_lossy(&resp.stderr)
+        );
+        let stderr = String::from_utf8_lossy(&resp.stderr).into_owned();
+        parse_compile_cache_remarks(&stderr)
+            .expect("the -Rcache-compile-job remark stream parses (HBR-0630 fail-closed)")
+    };
+
+    let first = compile(&root_a);
+    let source_remarks = |remarks: &[CacheRemark]| {
+        remarks
+            .iter()
+            .filter(|remark| remark.file.ends_with("main.swift"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let run_a = source_remarks(&first);
+    assert!(
+        !run_a.is_empty(),
+        "run A (checkout root A) records a compile-cache remark for the \
+         source — no remarks at all means the toolchain did not run the \
+         cache-compile-job pass"
+    );
+    assert!(
+        run_a
+            .iter()
+            .any(|remark| remark.kind == CacheRemarkKind::Miss),
+        "run A records a MISS for the source (a fresh CAS holds nothing): \
+         {run_a:?}"
+    );
+    let cas_entries = std::fs::read_dir(&cas)
+        .expect("the shared CAS dir exists")
+        .count();
+    assert!(
+        cas_entries > 0,
+        "the compile job materialized entries in the shared CAS"
+    );
+
+    let second = compile(&root_b);
+    let run_b = source_remarks(&second);
+    assert!(
+        run_b
+            .iter()
+            .any(|remark| remark.kind == CacheRemarkKind::Hit),
+        "run B (checkout root B) records a HIT for the same sources — the \
+         cross-root share A4 demands, with only the prefix map separating \
+         the roots: {run_b:?}"
+    );
+}
