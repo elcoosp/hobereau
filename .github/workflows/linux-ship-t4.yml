@@ -61,12 +61,20 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: The reference pre-signature digest (a1_t4_the_macos_reference_digest)
         shell: bash
-        env:
-          HBR_SDK_ROOT: $(xcrun --sdk iphoneos --show-sdk-path)
-          HBR_REFERENCE_DIGEST: ${{ runner.temp }}/macos-reference.digest
+        # The env the test reads in-process must be exported by THIS
+        # step's own script: a step-level `env:` is never shell-expanded
+        # (the literal `$(xcrun …)` string reached the test verbatim and
+        # the typed SDK refusal killed the job exit 101 — the 0/5 lane's
+        # root cause), and `$GITHUB_ENV` exports apply only to SUBSEQUENT
+        # steps. The SDK root is computed through real command
+        # substitution here; the digest path rides the Actions template.
         run: |
-          echo "HBR_SDK_ROOT=$(xcrun --sdk iphoneos --show-sdk-path)" >> "$GITHUB_ENV"
-          echo "HBR_REFERENCE_DIGEST=${{ runner.temp }}/macos-reference.digest" >> "$GITHUB_ENV"
+          HBR_SDK_ROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+          export HBR_SDK_ROOT
+          HBR_REFERENCE_DIGEST="${{ runner.temp }}/macos-reference.digest"
+          export HBR_REFERENCE_DIGEST
+          echo "HBR_SDK_ROOT=$HBR_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "HBR_REFERENCE_DIGEST=$HBR_REFERENCE_DIGEST" >> "$GITHUB_ENV"
           cargo test -p hbr-cli --features ship-t4 --test hm102_pins -- --ignored a1_t4_the_macos \
             2>&1 | tee "$RUNNER_TEMP/hbr-lane-reference-digest.log"
           cat "$HBR_REFERENCE_DIGEST"
