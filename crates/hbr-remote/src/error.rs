@@ -6,11 +6,12 @@
 
 use hbr_cas::CasError;
 use hbr_diag::codes::{
-    REMOTE_REMOTE_AUTH_INVALID, REMOTE_REMOTE_BACKEND_UNREACHABLE,
-    REMOTE_REMOTE_DIGEST_MAP_INVALID, REMOTE_REMOTE_DIGEST_MISMATCH,
-    REMOTE_REMOTE_DIGEST_NEGOTIATION_EMPTY, REMOTE_REMOTE_ENTRY_FOREIGN_NAMESPACE,
-    REMOTE_REMOTE_EXEC_FAILED, REMOTE_REMOTE_FALLBACK_LOCAL, REMOTE_REMOTE_METADATA_AUDIT_FAILED,
-    REMOTE_REMOTE_RESPONSE_INVALID, REMOTE_REMOTE_STORE_FAILED, REMOTE_REMOTE_WORKER_UNAVAILABLE,
+    REMOTE_POOL_WORKER_RETIRE_FAILED, REMOTE_POOL_WORKER_START_FAILED, REMOTE_REMOTE_AUTH_INVALID,
+    REMOTE_REMOTE_BACKEND_UNREACHABLE, REMOTE_REMOTE_DIGEST_MAP_INVALID,
+    REMOTE_REMOTE_DIGEST_MISMATCH, REMOTE_REMOTE_DIGEST_NEGOTIATION_EMPTY,
+    REMOTE_REMOTE_ENTRY_FOREIGN_NAMESPACE, REMOTE_REMOTE_EXEC_FAILED, REMOTE_REMOTE_FALLBACK_LOCAL,
+    REMOTE_REMOTE_METADATA_AUDIT_FAILED, REMOTE_REMOTE_RESPONSE_INVALID,
+    REMOTE_REMOTE_STORE_FAILED, REMOTE_REMOTE_WORKER_UNAVAILABLE,
     REMOTE_REMOTE_WRITER_SIGNATURE_INVALID, REMOTE_WORKER_FINGERPRINT_MISMATCH,
     REMOTE_WORKER_IMAGE_FINGERPRINT_MISMATCH, REMOTE_WORKER_IMAGE_RECIPE_INVALID,
     REMOTE_WORKER_PROBE_FAILED, REMOTE_WORKER_SANDBOX_ESCAPE, REMOTE_WORKER_SANDBOX_FAILED,
@@ -180,6 +181,28 @@ pub enum RemoteError {
     #[error("the worker image's probe fingerprint does not equal the declared one: {detail}")]
     WorkerImageMismatch {
         /// The declared and advertised digests that disagreed.
+        detail: String,
+    },
+    /// The pool could not start a worker for a decided fingerprint
+    /// (`HBR-1922`, HM-129 slice f): the autoscaler's decision is only
+    /// as good as its actuation — a fingerprint no record provisions, a
+    /// launch failure, a worker that dies before its readiness document
+    /// or an advertisement that disagrees with the decision all refuse
+    /// typed, and no half-started process is left behind.
+    #[error("the pool could not start a worker for the decided fingerprint: {detail}")]
+    PoolStart {
+        /// Why the start failed (the missing record, the launch error,
+        /// the pre-readiness exit or the advertisement mismatch).
+        detail: String,
+    },
+    /// The pool could not retire a serving worker (`HBR-1923`, HM-129
+    /// slice f): the leak contract ("the pool terminates idle workers")
+    /// is broken, so the failure is typed — never a silent orphan
+    /// process.
+    #[error("the pool could not retire a serving worker: {detail}")]
+    PoolRetire {
+        /// Which worker (serial, pid) failed to terminate or reap, and
+        /// the OS reason.
         detail: String,
     },
 }
@@ -365,6 +388,26 @@ impl RemoteError {
             )
             .with_context("origin", "hbr-remote")
             .with_context("detail", detail.as_str()),
+            Self::PoolStart { detail } => Diagnostic::new(
+                Code::new(REMOTE_POOL_WORKER_START_FAILED),
+                format!("the pool could not start a worker for the decided fingerprint: {detail}"),
+                "the pool never enrolls a worker with a guessed fingerprint and never \
+                 leaves a half-started process behind; provision the fingerprint's \
+                 worker-enrollment-record-v1 record in the pool spec (the nightly \
+                 probe posts the records), or repair the worker binary's launch \
+                 environment, then re-reconcile",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
+            Self::PoolRetire { detail } => Diagnostic::new(
+                Code::new(REMOTE_POOL_WORKER_RETIRE_FAILED),
+                format!("the pool could not retire a serving worker: {detail}"),
+                "the pool's leak contract requires every retired worker reaped; inspect \
+                 the stuck process the diagnostic names, terminate it if needed, then \
+                 re-reconcile so the pool state matches the autoscaler's target",
+            )
+            .with_context("origin", "hbr-remote")
+            .with_context("detail", detail.as_str()),
         }
     }
 }
@@ -444,6 +487,14 @@ mod tests {
             (
                 RemoteError::WorkerImageMismatch { detail: "x".into() },
                 REMOTE_WORKER_IMAGE_FINGERPRINT_MISMATCH,
+            ),
+            (
+                RemoteError::PoolStart { detail: "x".into() },
+                REMOTE_POOL_WORKER_START_FAILED,
+            ),
+            (
+                RemoteError::PoolRetire { detail: "x".into() },
+                REMOTE_POOL_WORKER_RETIRE_FAILED,
             ),
         ];
         for (error, code) in cases {
