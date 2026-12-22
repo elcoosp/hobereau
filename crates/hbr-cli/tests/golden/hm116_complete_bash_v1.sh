@@ -175,6 +175,9 @@ _hobereau() {
             hobereau__subcmd__cas,proxy)
                 cmd="hobereau__subcmd__cas__subcmd__proxy"
                 ;;
+            hobereau__subcmd__cas,serve)
+                cmd="hobereau__subcmd__cas__subcmd__serve"
+                ;;
             hobereau__subcmd__cas__subcmd__help,gc)
                 cmd="hobereau__subcmd__cas__subcmd__help__subcmd__gc"
                 ;;
@@ -183,6 +186,9 @@ _hobereau() {
                 ;;
             hobereau__subcmd__cas__subcmd__help,proxy)
                 cmd="hobereau__subcmd__cas__subcmd__help__subcmd__proxy"
+                ;;
+            hobereau__subcmd__cas__subcmd__help,serve)
+                cmd="hobereau__subcmd__cas__subcmd__help__subcmd__serve"
                 ;;
             hobereau__subcmd__ci,help)
                 cmd="hobereau__subcmd__ci__subcmd__help"
@@ -402,6 +408,9 @@ _hobereau() {
                 ;;
             hobereau__subcmd__help__subcmd__cas,proxy)
                 cmd="hobereau__subcmd__help__subcmd__cas__subcmd__proxy"
+                ;;
+            hobereau__subcmd__help__subcmd__cas,serve)
+                cmd="hobereau__subcmd__help__subcmd__cas__subcmd__serve"
                 ;;
             hobereau__subcmd__help__subcmd__ci,init)
                 cmd="hobereau__subcmd__help__subcmd__ci__subcmd__init"
@@ -986,7 +995,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__cas)
-            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help proxy gc help"
+            opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help proxy gc serve help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1062,7 +1071,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__cas__subcmd__help)
-            opts="proxy gc help"
+            opts="proxy gc serve help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1117,6 +1126,20 @@ _hobereau() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        hobereau__subcmd__cas__subcmd__help__subcmd__serve)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         hobereau__subcmd__cas__subcmd__proxy)
             opts="-h --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -1124,6 +1147,48 @@ _hobereau() {
                 return 0
             fi
             case "${prev}" in
+                --repo)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --jobs)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --linker)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --verify-cas)
+                    COMPREPLY=($(compgen -W "true false" -- "${cur}"))
+                    return 0
+                    ;;
+                --chaos)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --unstable)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        hobereau__subcmd__cas__subcmd__serve)
+            opts="-h --socket --repo --json --dry-run --verbose --ci --jobs --linker --verify-cas --chaos --unstable --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --socket)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --repo)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -2520,7 +2585,7 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__help__subcmd__cas)
-            opts="proxy gc"
+            opts="proxy gc serve"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2548,6 +2613,20 @@ _hobereau() {
             return 0
             ;;
         hobereau__subcmd__help__subcmd__cas__subcmd__proxy)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        hobereau__subcmd__help__subcmd__cas__subcmd__serve)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
