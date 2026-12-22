@@ -230,3 +230,114 @@ fn a4_cli_parse_quota_scales_and_rejects_bad_values() {
     );
     assert!(parse_quota("16TB").is_err(), "an unknown suffix is refused");
 }
+
+/// ADR-0024 §"Decision" 3 (quoted verbatim from
+/// `docs/adr/0024-casproxy-remote-protocol.md`):
+///
+/// > "The proxy is a local Unix-socket gRPC server, the shape Tuist and
+/// > Bitrise both use."
+///
+/// The CLI daemon surface: `hobereau cas serve --socket PATH` binds the
+/// LLVM `RemoteCacheProto` daemon over the real store, prints the
+/// `casproxy-serve-v1` startup document as its one JSON line and serves
+/// until killed. The child is spawned through the workspace's sanctioned
+/// `hbr_exec::RealDriver` seam (HM-07 A1: no direct spawns outside
+/// `hbr-exec`); a REAL `LlvmCacheClient` connects over the socket the
+/// spawned daemon bound and round-trips a blob through the real wire.
+#[test]
+fn a2_cli_serve_binds_the_daemon_socket_and_serves_the_real_wire() {
+    let sandbox = std::env::temp_dir().join(format!(
+        "hbr-cli-hm62-serve-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or_default()
+    ));
+    let _ = std::fs::remove_dir_all(&sandbox);
+    std::fs::create_dir_all(&sandbox).expect("the sandbox is created");
+    let socket = sandbox.join("hobereau.sock");
+    let bin = std::env::var("CARGO_BIN_EXE_hobereau").expect("the binary target is built");
+
+    let driver = hbr_exec::RealDriver::new();
+    let request = hbr_exec::ToolRequest {
+        argv: vec![
+            bin,
+            "cas".to_owned(),
+            "serve".to_owned(),
+            "--socket".to_owned(),
+            socket.display().to_string(),
+            "--json".to_owned(),
+        ],
+        env: BTreeMap::from([("HOME".to_owned(), sandbox.display().to_string())]),
+        cwd: sandbox.clone(),
+        stdin: None,
+        timeout: None,
+        limits: hbr_exec::Limits::default(),
+        tag: "cas-serve".to_owned(),
+    };
+    let child = hbr_exec::spawn_streaming(&driver, &request).expect("the daemon spawns");
+
+    // The socket the daemon bound appears (bounded poll — a retry bound,
+    // never a wall-clock measurement, C.3); the startup document itself is
+    // asserted after the reap below.
+    let mut bound = false;
+    for _ in 0..400 {
+        if socket.exists() {
+            bound = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert!(bound, "the daemon binds its socket");
+
+    // A REAL client over the REAL socket the spawned daemon bound: a blob
+    // saved through the wire loads back byte-identical.
+    let client = hbr_casproxy::LlvmCacheClient::connect(&socket)
+        .expect("the client connects over the spawned daemon's socket");
+    let blob = b"cli-serve-blob-v1".to_vec();
+    let saved = client.save_blob(blob.clone()).expect("the Save acks");
+    let Some(hbr_casproxy::cas::cas_save_response::Contents::CasId(ref id)) = saved.contents else {
+        panic!("Save assigns the content id");
+    };
+    let loaded = client.load(id.id.clone(), false).expect("the Load answers");
+    assert_eq!(
+        loaded.outcome,
+        hbr_casproxy::cas::cas_load_response::Outcome::Success as i32
+    );
+    match loaded.contents {
+        Some(hbr_casproxy::cas::cas_load_response::Contents::Data(ref blob_data)) => {
+            match blob_data.blob.as_ref() {
+                Some(hbr_casproxy::cas::CasBytes {
+                    contents: Some(hbr_casproxy::cas::cas_bytes::Contents::Data(bytes)),
+                }) => assert_eq!(
+                    bytes, &blob,
+                    "the blob is byte-identical through the CLI daemon"
+                ),
+                other => panic!("the blob is served as bytes, got {other:?}"),
+            }
+        }
+        other => panic!("the Load serves the blob, got {other:?}"),
+    }
+    drop(client);
+
+    // The daemon dies with the test (the whole group, HM-56's discipline),
+    // and the captured stdout carries the `casproxy-serve-v1` startup
+    // document (the one-final-JSON contract).
+    hbr_exec::kill_process_group(child.pid()).expect("the daemon is killed");
+    let response = child.wait().expect("the daemon is reaped");
+    let stdout = String::from_utf8_lossy(&response.stdout).to_string();
+    let doc_line = stdout
+        .lines()
+        .find(|line| line.contains("casproxy-serve-v1"))
+        .expect("the startup document rides stdout");
+    let value: serde_json::Value =
+        serde_json::from_str(doc_line).expect("the startup document is one JSON line");
+    assert_eq!(value["schema"], "casproxy-serve-v1");
+    assert_eq!(
+        value["cache_dir"],
+        sandbox.join(".cache/hobereau").display().to_string(),
+        "the daemon fronts the cache the env names"
+    );
+    let _ = std::fs::remove_dir_all(&sandbox);
+}
