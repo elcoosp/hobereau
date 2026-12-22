@@ -48,13 +48,24 @@ thiserror = { workspace = true }
 [dev-dependencies]
 hbr-fixtures = { path = "../hbr-fixtures" }
 hbr-events = { path = "../hbr-events" }
+# The T3 bodies (HM-62 A2/A3) drive the real compiler through the
+# workspace's ONLY sanctioned spawn seam — `hbr_exec::ToolDriver` (HM-07
+# A1 forbids direct spawns outside hbr-exec; the HM-61 A4 pattern).
+hbr-exec = { path = "../hbr-exec" }
 tempfile = "3"
 
 [features]
-# The real-toolchain (T3) tier: feature-gated, `#[ignore]`d tests that run
-# a real xcodebuild against the proxy over a Unix socket
-# (docs/ARCHITECTURE.md A.12; HM-62 A2/A3; never a session gate — the
-# sandbox has no macOS toolchain, the tests ride .github/workflows/macos.yml).
+# The real-toolchain (T3) tier: feature-gated, `#[ignore]`d tests that
+# drive the REAL compiler per ADR-0023 (swift-frontend over two checkout
+# roots, `-cache-compile-job`/`-cas-path`, the `@repo` prefix maps) through
+# the REAL LLVM-protocol handler (`Casproxy::handle`) over the real
+# `hbr-cas` store — HM-62 A2/A3 (`tests/hm62_t3.rs`;
+# docs/ARCHITECTURE.md A.12; never a session gate — the sandbox has no
+# macOS toolchain, the tests ride .github/workflows/macos.yml, whose T3
+# tier enables `hbr-casproxy/corpus` so the bodies compile in and run).
+# The remaining T3 noun — the real `xcodebuild` exchange over the LLVM
+# gRPC Unix socket (ADR-0024 §"Decision" 3) — waits on the daemon slice;
+# the bodies name it and never fake it (C.7).
 corpus = []
 
 [[example]]
