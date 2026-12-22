@@ -1,6 +1,140 @@
-# STATUS.md — hobereau handoff (session of 2026-12-22, one-hundred-fifteenth session)
+# STATUS.md — hobereau handoff (session of 2026-12-22, one-hundred-sixteenth session)
 
-## Session one hundred fifteen (2026-12-22) — current handoff
+## Session one hundred sixteen (2026-12-22) — current handoff
+
+> Session one hundred sixteen summary: **HM-62's missing A2/A3 T3 bodies
+> landed (the handoff's designated next work) plus the two queued
+> lane-reachability repairs — HM-106's BSP step and HM-102's
+> linux-ship-t4 env-literal root cause — all pinned RED-first in
+> `xtask/tests/lane_wiring.rs` and fixed over the real workflow files.**
+> The recon was bounded to the handoff's pointer ("then
+> `milestones/HM-62.md` fully"): the crate's `#[ignore]` grep was EMPTY
+> while the Cargo.toml corpus comment claimed tests that did not exist —
+> fact (c) of the handover, confirmed against the live tree
+> (`cargo test -p hbr-casproxy --features corpus -- --list --ignored` =
+> 0 tests crate-wide). M1 (HM-62): the corpus-feature T3 bodies
+> `crates/hbr-casproxy/tests/hm62_t3.rs` —
+> `a2_real_second_clean_build_reports_hits_served_by_the_proxy` +
+> `a3_real_entries_cross_roots_measured_and_documented` (A2/A3 verbatim) —
+> drive the REAL compiler per ADR-0023 (swift-frontend CAS flags over two
+> checkout roots) through the REAL `hbr_exec::RealDriver` (HM-07 A1's
+> sanctioned spawn seam — the first G2 pass CAUGHT the raw spawn via
+> `a1_no_direct_process_spawns_outside_hbr_exec`; the bodies were rerouted
+> and `hbr-exec` joined as a dev-dependency) into the REAL LLVM-protocol
+> handler (`Casproxy::handle`) over the REAL `hbr-cas` store: build A runs
+> cold (proxy miss), registers through the recorded frames
+> (`SetSession`/`Save`/`Put`/`PutValue`), build B — a second CLEAN build —
+> HITS through the proxy (GetValue found, Get byte-identical, the
+> source-blob reference); A3 measures (root-invariant key derivation
+> asserted, a variant key discriminates, bytes/entries/calls) and prints
+> `casproxy-cross-root-measurement-v1` into the lane's captured T3 log.
+> The remaining T3 noun — the real xcodebuild exchange over the LLVM gRPC
+> Unix socket (ADR-0024 §3) — is NAMED as the daemon-slice remainder,
+> never faked (C.7); the corpus comment rewritten to the honest shape.
+> The macos.yml T3 tier now enables `hbr-casproxy/corpus` (the HM-33-pinned
+> substring intact) — without it the bodies compile OUT; the lane_wiring
+> pin asserts the tier AND the body file AND the verbatim pin quotes. M2
+> (stretch, both landed): the `BSP session` step carried no `if:` and sat
+> after the expected-red scoreboard (the HM-39/40 defect class, one step
+> later) → `if: ${{ !cancelled() }}` (pin
+> `hm106_t3_bsp_session_step_runs_whenever_the_job_is_not_cancelled`, RED
+> captured); the macos-reference digest step set `HBR_SDK_ROOT: $(xcrun
+> --sdk iphoneos --show-sdk-path)` as a STEP-LEVEL env — GitHub Actions
+> never shell-expands env values, so the in-process test read the LITERAL
+> string, the typed refusal fired, exit 101 (the 0/5 lane's root cause,
+> provable statically) → the env block deleted, the run script computes
+> and exports BOTH variables before `cargo test` (pin
+> `hm102_a1_the_macos_reference_digest_step_expands_the_sdk_root_in_the_
+> script`, RED captured). Linux prefix proof: `corpus validate` exit 0
+> (14 entries); `oracle refresh` / `argv-oracle refresh` refuse honestly
+> (exit 2, `refused: true`); `oracle diff --json` / `argv-oracle diff
+> --json` refuse over zero captures (exit 1, `HBR-1005`) — never
+> vacuous-pass. Zero status flips, zero plan-prose edits (C.8). The
+> FORBIDDEN list held: no ratchet seeding, no runner-label change (the
+> five runner-capacity refusals stay REPORTED drift), no ROADMAP.md edit.
+> GitHub Actions API still rate-limited — no public-run read this session
+> (third session running).
+
+## Gate state (verified this session)
+
+Bare sandbox (rustup 1.99.1 minimal installed; `ship` installed from
+`elcoosp/ship --locked`). The 9.9 GB disk forced the chunked pattern
+throughout: the one-shot G2 died os-error-28 at 100% twice (the
+session-114/115 failure mode) and G3's one-shot died the same way; every
+gate ran per workspace member with test-executable pruning between chunks
+(`CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0`). **G0 `cargo fmt --all
+--check` exit 0** (two rustfmt passes en route over the new test code).
+**G1 `cargo clippy --workspace --all-targets --all-features -- -D warnings
+-W clippy::pedantic` exit 0, zero warnings** (fixes en route:
+`format_collect` in the T3 bodies' hex helper, `doc_markdown` on the
+env-policy comment; the rerun after the HM-07 reroute also exit 0). **G2
+chunked exit 0 — 332 `test result: ok` lines, 2423 tests passed, zero
+FAILED** (the first xtask chunk failed ONE test —
+`the_checked_in_manifest_pins_the_real_swiftpm_sample` — a SHALLOW-CLONE
+artifact: `git log -1 -- examples/hello-macos` returned the graft-boundary
+commit 06afe0d3 instead of the manifest's b2104409; `git fetch --unshallow`
+fixed the derivation and the chunk rerun went green — the session-115
+handoff's "unshallow the clone if shallow" note, honored). **G5 chunked
+exit 0 — 295 ok lines.** G4 `cargo deny` NOT-RUN (tooling absent; one
+workspace-internal dev-dependency edge added — `hbr-exec` into
+hbr-casproxy's dev-deps — no external crates). **G3 `cargo test
+--workspace --benches` chunked exit 0 — 43 ok lines** (the one-shot died
+os-error-28; the per-member rerun went green, matching session 115's 43).
+G6
+`RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` NOT-RUN this
+session (disk ceiling; the doc snapshots are untouched — no public API
+changed). G7 `cargo +1.90 check` NOT-RUN (the 1.90 toolchain is not
+installed and the disk could not hold it; CI runs it). G8 api-gate
+NOT-RUN (no published crate's public API changed; `xtask` is not
+snapshotted). `cargo xtask docs-check` / `ga-check`: NOT-RUN as one
+command this session (the disk squeezed everything; xtask's own test
+chunk — 22 ok lines, which builds the same tree the checks need — ran
+green, `cargo xtask corpus validate` exit 0, and `ship validate` exit 0
+over the final ship.toml — 10 commit groups, 10 paths, "Ready to ship").
+allow/expect grep over
+`crates/ xtask/src xtask/tests examples benches` = 0 hits (the task's
+literal ERE `#!?[(allow|expect)(|cfg_attr([^)]*_allow(` is an invalid
+POSIX ERE — "Unmatched ( or \\(" — the robust equivalent
+`#\[(allow|expect)|#!\[(allow|expect)|cfg_attr\([^)]*_(allow|expect)` ran
+instead). Build env: `CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0`.
+
+## Explicitly left undone (next milestones)
+
+- The REPORT-ONLY queue is unchanged plus nothing new: HM-80 T3 codesign
+  oracles + HM-86 A2/A3 T3 bodies (grep `#[ignore` still empty there);
+  the T3-tier feature expansion for the EXISTING hm78/hm82/hm85 bodies
+  (`hbr-sign/corpus,hbr-dist/corpus` — keep the
+  `xtask/tests/corpus.rs` substring intact); HM-129 slices b/c (the next
+  large Linux-writable block); the runner-capacity drift (count refusals
+  separately from real reds).
+- HM-62's remaining noun: the LLVM gRPC Unix-socket daemon slice (the
+  A2/A3 serving loop is proven over the real compiler/handler/store; the
+  xcodebuild-over-socket exchange is named, not faked).
+- HM-39/HM-40 captures still need the human-commit loop (artifacts →
+  stamps verified → `tools/oracle/captures/` + `tools/argv-oracle/captures/`).
+- Stale plan-prose (C.8, reported not edited): the HM-102/HM-106 body
+  Status rows still read "todo" while front matter reads `partial`.
+- The stale G6/G7 verdicts: rerun doc with `-D warnings` and the 1.90
+  check where the disk allows.
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_TEST_DEBUG=0`. Unshallow the clone if shallow (this
+session proved why: the HM-33 provenance pin compares `git log -1`
+against the manifest). Read this block, then `milestones/HM-80.md` and
+`milestones/HM-86.md` fully (the next Linux-writable T3 bodies), then the
+T3-tier expansion in `.github/workflows/macos.yml` (substring intact).
+2. First: finish G3 if the chunked run is stale, then G6/G7 where the
+disk allows.
+3. Then the HM-80 T3 body TDD-first (its plan-assigned crate's pins file,
+`crates/hbr-sign/tests/`), RED captured before the body lands.
+4. Leave the tree dirty; refresh `ship.toml` (one [[commit]] per dirty
+file, `base_commit` = `git rev-parse HEAD`), `.github/pr-body.md`, and
+this file. Zip = full tracked tree + explicit untracked enumeration
+(never `git ls-files --others --exclude-standard` alone).
+
+## Session one hundred fifteen (2026-12-22)
 
 > Session one hundred fifteen summary: **TWO lane-mechanism milestones
 > worked at the noun level (HM-39, HM-40 — the nightly capture steps
