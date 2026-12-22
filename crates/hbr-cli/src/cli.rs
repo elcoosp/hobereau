@@ -678,8 +678,10 @@ enum DaemonCommand {
 /// The HM-62 compilation-cache proxy operations (A.11 v0.3 surface,
 /// additive). Slice a lands `proxy` (status): the backing-store status over
 /// the real `hbr-cas` store. Slice b (A4) lands `gc`: the mark-sweep GC
-/// over that store ("GC ... apply"). The real gRPC server over a Unix
-/// socket is the T3 macOS-only seam (ADR-0024 §"Consequences").
+/// over that store ("GC ... apply"). The daemon slice lands `serve`: the
+/// LLVM `RemoteCacheProto` gRPC server over the real Unix domain socket
+/// (ADR-0024 §"Decision" 3), serving until terminated; the real
+/// `xcodebuild` exchange over that socket stays the T3 macOS seam.
 #[derive(Subcommand)]
 enum CasCommand {
     /// Print the proxy's backing-store status (the real `hbr-cas` action
@@ -691,6 +693,19 @@ enum CasCommand {
     /// manifest, sweeps the rest through the real `CasStore::
     /// mark_sweep_content` (HM-10).
     Gc,
+    /// Serve the LLVM `RemoteCacheProto` daemon (ADR-0024 §"Decision" 3:
+    /// "The proxy is a local Unix-socket gRPC server, the shape Tuist and
+    /// Bitrise both use"): binds the real tonic server over the socket,
+    /// prints the `casproxy-serve-v1` startup document as the one JSON
+    /// line and serves until terminated. xcodebuild points at the socket
+    /// through `xcode-env`'s `COMPILATION_CACHE_REMOTE_SERVICE_PATH` (the
+    /// FENCE holds — no Xcode project modification).
+    Serve {
+        /// The Unix socket path the daemon binds (an existing path fails
+        /// the bind — the daemon never unlinks another process's socket).
+        #[arg(long, value_name = "PATH")]
+        socket: PathBuf,
+    },
 }
 
 /// The v0.2 project selection flags (HM-55): the `xcodebuild` shape
@@ -2233,6 +2248,22 @@ fn cas_command_exit(
         },
         CasCommand::Gc => match crate::casproxy::proxy_gc(env) {
             Ok(value) => finish_value(cli, out, err, &value),
+            Err(error) => {
+                let _ = writeln!(err, "{}", error.diagnostic().message());
+                error.exit_code()
+            }
+        },
+        // The daemon: the startup document rides the one-final-JSON
+        // contract and is flushed BEFORE the park (the process serves
+        // until terminated — a signal death never flushes), then the
+        // process parks holding the server (Drop would shut it down).
+        CasCommand::Serve { socket } => match crate::casproxy::proxy_serve(env, socket) {
+            Ok((value, server)) => {
+                finish_value(cli, out, err, &value);
+                let _ = out.flush();
+                let _ = err.flush();
+                crate::casproxy::serve_park(server);
+            }
             Err(error) => {
                 let _ = writeln!(err, "{}", error.diagnostic().message());
                 error.exit_code()
