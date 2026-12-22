@@ -152,19 +152,59 @@ fn quota_demo(dir: &Path) {
     }
 }
 
+/// The daemon slice — ADR-0024 §"Decision" 3: "The proxy is a local
+/// Unix-socket gRPC server, the shape Tuist and Bitrise both use." Binds
+/// the real tonic server over a real Unix domain socket and drives it
+/// with the real tonic client: a blob saved through the wire loads back
+/// byte-identical (the real `xcodebuild` exchange itself is the T3 macOS
+/// lane, C.7).
+fn daemon_demo(dir: &Path) {
+    let socket = dir.join("demo.sock");
+    let server = hbr_casproxy::LlvmCacheServer::bind(&socket, dir).expect("bind the daemon");
+    let client = hbr_casproxy::LlvmCacheClient::connect(&socket).expect("connect over the socket");
+    let blob = b"daemon-demo-blob-v1".to_vec();
+    let saved = client.save_blob(blob.clone()).expect("Save over the wire");
+    let hbr_casproxy::cas::cas_save_response::Contents::CasId(id) =
+        saved.contents.expect("Save assigns the id")
+    else {
+        unreachable!("the save contents are the assigned id");
+    };
+    let loaded = client
+        .load(id.id.clone(), false)
+        .expect("Load over the wire");
+    let served_bytes = match loaded.contents {
+        Some(hbr_casproxy::cas::cas_load_response::Contents::Data(data)) => {
+            match data.blob.map(|blob| blob.contents) {
+                Some(Some(hbr_casproxy::cas::cas_bytes::Contents::Data(bytes))) => Some(bytes),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    println!(
+        "- daemon round-trip over {}: saved {} bytes, loaded byte-identical: {}",
+        socket.display(),
+        blob.len(),
+        served_bytes.as_deref() == Some(blob.as_slice()),
+    );
+    drop(client);
+    drop(server);
+}
+
 fn main() {
     let dir = cache_dir();
     let proxy = Casproxy::open(&dir).expect("open proxy over real hbr-cas store");
     println!(
-        "hbr-casproxy slice a + b (A4) demo — the protocol seam, GC and quota over the real hbr-cas store\n"
+        "hbr-casproxy slice a + b (A4) + daemon demo — the protocol seam, GC, quota and the Unix-socket gRPC daemon over the real hbr-cas store\n"
     );
     for (label, request) in recorded_scenario() {
         print_response(label, proxy.handle(&request));
     }
     gc_demo(&proxy);
     quota_demo(&dir);
+    daemon_demo(&dir);
     let _ = std::fs::remove_dir_all(&dir);
     println!(
-        "\ndemo complete: the proxy answered every recorded frame shape, rejected the unknown version, ran GC over the real store, and refused the over-quota Save with a typed diagnostic."
+        "\ndemo complete: the proxy answered every recorded frame shape, rejected the unknown version, ran GC over the real store, refused the over-quota Save with a typed diagnostic, and served the blob round-trip through the real Unix-socket gRPC daemon."
     );
 }
