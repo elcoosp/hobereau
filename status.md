@@ -1,6 +1,133 @@
-# STATUS.md — hobereau handoff (session of 2026-12-22, one-hundred-nineteenth session)
+# STATUS.md — hobereau handoff (session of 2026-12-22, one-hundred-twentieth session)
 
-## Session one hundred nineteen (2026-12-22) — current handoff
+## Session one hundred twenty (2026-12-22) — current handoff
+
+> Session one hundred twenty summary: **HM-129's pool management — the
+> row's Scope noun ("Reference worker agent and pool management for
+> macOS builds at scale"), proven ABSENT before the pick (`decide` had
+> no production consumer: the autoscaler decided, nothing acted) —
+> landed RED-first.** `crates/hbr-remote/src/pool.rs`:
+> `PoolManager::reconcile` (one tick: reap dead workers via the bounded
+> `try_wait`, compute the REAL autoscaler's `decide` over the observed
+> pool state, act) — grow starts the REAL `hobereau-worker` serve
+> process through the sanctioned `hbr_exec::spawn_streaming` seam from
+> the provisioned `worker-enrollment-record-v1` record (the bounded
+> readiness-or-death poll), the readiness advertisement parsed
+> fail-closed and VERIFIED against the decision (the pool counts what
+> the worker reports, never what the record promised); shrink retires
+> the newest idle workers of the fingerprint (the pure
+> `retirement_victims` selection) through
+> `hbr_exec::kill_process_group` + wait (HM-56); `drain`/Drop reap
+> everything (the leak contract at the pool level).
+> `HBR-1922`/`HBR-1923` appended (codegen 567 constants), typed
+> `RemoteError::PoolStart`/`PoolRetire`; the missing-root refusal
+> rides `HBR-1919`. Pins 4/4 (`crates/hbr-remote/tests/hm129_pool.rs`,
+> the Scope line verbatim) + 2 T1 units; RED captured (E0432
+> unresolved `hbr_remote::pool`, exit 101). Example + `docs/worker.md`
+> extended in the same vertical slice. Status stays `partial` (C.7):
+> A4's T4 image execution is the hardware lane's.
+>
+> Frontier drift: the inherited session-114-era instructions pinned
+> M1/M2/M3 = HM-39/HM-40 capture-lane reachability + HM-61 A4 —
+> sessions 115-119 landed exactly those (verified in the files: the
+> macos.yml oracle/argv/BSP steps carry `if: ${{ !cancelled() }}` +
+> tee'd `hbr-lane-*.log` diagnostics + `if: always()` uploads; the T3
+> tier carries the hbr-casproxy/hbr-sign/hbr-dist corpus features; the
+> HM-61/62/80/86 `#[ignore]` bodies exist; the linux-ship-t4 digest
+> step computes `HBR_SDK_ROOT` by command substitution). The pick
+> moved to the handoff's next row (HM-129's remaining Scope noun) per
+> C.2.
+
+## Gate state (verified this session)
+
+Fresh sandbox (rustup 1.99.1 pinned; `ship` 0.2.1 installed from
+`elcoosp/ship`). G0 `cargo fmt --all --check` exit 0. G1 clippy
+`--workspace --all-targets --all-features -- -D warnings -W
+clippy::pedantic` exit 0 (via `cargo xtask gates`; en-route fixes: the
+build_farm example's `too_many_lines` — the sandbox and pool demos
+extracted into `run_sandbox_demo`/`run_pool_demo` — one `useless_vec`,
+one `manual_let_else` in the new pin file). G2
+`cargo test --workspace --all-features --no-fail-fast`: 332 `test
+result: ok` lines and exactly TWO failed binaries, both diagnosed: (1)
+`xtask --test corpus::the_checked_in_manifest_pins_the_real_swiftpm_sample`
+(5 passed, 1 failed) — an UPSTREAM-OWNED drift this session did not
+touch: the sample's real last-touching commit is
+`b2104409ff00e7404640c937a18e92a18e7d3f62` (2026-12-19, verified with
+`git show b2104409 --name-only`; it touched the sample's four files),
+while upstream's bump `c033f823` pinned
+`646668d1b8f38e9644474ffeff048c99c59efb34` ("docs(remote): the
+worker-image README" — which touched only
+`tools/worker-image/README.md`) AFTER session 119's green G2 rerun.
+The one-line human fix: re-pin `corpus/manifest.toml`'s hello-macos
+entry to `b2104409…` (or re-verify the bump's computation). Reported
+per C.8 — never silently reconciled; entries enter by human edit. (2)
+`xtask --test docs_site` (5 passed, 2 failed) — the committed
+diagnostics page went stale with this session's `HBR-1922`/`HBR-1923`
+(this session's own debt): fixed by `cargo xtask docs-site generate`
+(5 pages regenerated, both codes present) and the rerun is green
+(7 passed, 0 failed). G3 `cargo test --workspace --benches` exit 0
+(44 `test result: ok` lines). G5 `cargo test --workspace
+--all-features r0` exit 0 (299 `test result: ok` lines). G6
+`RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` exit 0
+(zero warnings). G4 deny NOT-RUN (cargo-deny is not installed in this
+sandbox; no dependency additions this session — the lock is
+untouched). G7 NOT-RUN (the 1.90 toolchain is not installed; CI runs
+it). G8 api-gate NOT-RUN (nightly/cargo-public-api do not fit the
+sandbox disk; the committed snapshots are untouched — `hbr-remote`
+gained a module and two additive error variants behind the existing
+crate). allow/expect grep over crates/ xtask/ xtask/tests = 0 (no new
+allows). `cargo xtask docs-check` 129/129 (architecture v2, claims 8);
+`cargo xtask ga-check` exit 0 (9 gates, 0 unmet, 30 matrix rows, 8
+claims rows, 6 frozen schemas, 23 audit entries, 90 links, 7 known
+gaps, 2 release checks); the diag drift tests are green (`cargo test
+-p hbr-diag` 5/5, codegen 567 constants idempotent). Linux prefix
+proofs: `cargo xtask corpus validate` ok (14 entries, exit 0);
+`cargo xtask oracle refresh` refuses honestly (exit 2, JSON body,
+`captures_written: []` — no vacuous capture without xcodebuild);
+`cargo xtask oracle diff --json` refuses over zero captures (exit 1,
+typed `HBR-1005` naming the missing captures directory). Disk
+ceiling: the session-108/109/119 mitigation applied (pruned
+`target/debug/incremental`, example binaries, the large test
+executables between gate phases, the unused `stable` toolchain; the
+ceiling was hit four times and recovered every time).
+
+## Explicitly left undone (next milestones)
+
+- HM-129 stays `partial` on A4's T4 execution only (the Tart/Packer
+  image build + probe equality on the `worker-image.yml` lane).
+  Everything T2-provable is green; slices a-f are logged.
+- The corpus-pin drift above is the FIRST queue item: one human commit
+  re-pins `corpus/manifest.toml` (hello-macos → `b2104409…` or the
+  re-verified bump), then G2 is fully green again.
+- The worker program's real-pool DISPATCH loop (handing queued actions
+  to idle workers — session 119's "bot management") remains future
+  work; slice f landed the SCALING actuator (spawn/retire per the
+  autoscaler), a different noun.
+- The hardware-gated partials stay blocked-external (fifteen rows,
+  unchanged); the HM-39/40 captures still need the runner-side refresh
+  + the human commit of the captured directories.
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. Unshallow the clone if shallow. Read this
+block, then `milestones/HM-129.md` (slice f's entry), then
+`crates/hbr-remote/src/pool.rs` (the fail-closed readiness parse is
+the T4 lane's contract).
+2. First: fix the corpus-pin drift (one human commit), then rerun
+`cargo xtask gates` — G0/G1 are green as of this session, G2 is green
+modulo that one test; G4/G7/G8 need their tools where the disk
+allows.
+3. Then the lowest-ID open noun: the board has no `todo` row; every
+partial's remainder is hardware/lane except the pool's natural
+follow-ups (push-based liveness/heartbeat; the dispatch loop only if
+an ADR names it).
+4. Leave the tree dirty; refresh `ship.toml` (one [[commit]] per dirty
+file, `base_commit` = `git rev-parse HEAD`), `.github/pr-body.md`,
+and this file. Zip = full tracked tree + explicit untracked
+enumeration (never `git ls-files --others --exclude-standard` alone).
+
+## Session one hundred nineteen (2026-12-22)
 
 > Session one hundred nineteen summary: **HM-129's worker PROGRAM — the
 > row's Scope noun `hobereau-worker`, proven ABSENT before the pick
