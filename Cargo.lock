@@ -1154,6 +1154,7 @@ dependencies = [
  "hbr-cas",
  "hbr-diag",
  "hbr-events",
+ "hbr-exec",
  "hbr-fixtures",
  "hbr-fs",
  "hbr-model",
