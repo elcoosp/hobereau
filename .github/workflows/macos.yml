@@ -103,14 +103,32 @@ jobs:
         # -json` capture per tuple with the recorded stamps; a Linux
         # host cannot run it, so this macOS job is where the captures
         # and the parity enforcement live.
-        run: cargo xtask oracle refresh
+        # The step sits AFTER the compatibility scoreboard whose first
+        # run over the expanded corpus is expected to red — without the
+        # condition GitHub Actions skips every capture step behind it
+        # and the captures are unreachable on exactly the nights they
+        # matter. `!cancelled()` (not always()) keeps the ratchet's
+        # bite: a failing refresh still fails the job, and `shell: bash`
+        # carries -o pipefail so the tee cannot mask it.
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cargo xtask oracle refresh 2>&1 \
+            | tee "$RUNNER_TEMP/hbr-lane-oracle-refresh.log"
       - name: Settings oracle — enforce the parity diff (HM-39 A1/A2)
         # A1: every captured tuple's non-allowlisted keys equal the
         # oracle or sit in the ratchet; A2: the ratchet can only shrink —
         # a previously matching key regressing fails the job. The fresh
         # captures and the shrunk ratchet upload as artifacts for the
         # checked-in-fixture update.
-        run: cargo xtask oracle diff --json
+        # Same reachability condition as the refresh step above; a
+        # failing diff fails the job (the ratchet keeps its bite) while
+        # its output lands in the public failure diagnostics.
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cargo xtask oracle diff --json 2>&1 \
+            | tee "$RUNNER_TEMP/hbr-lane-oracle-diff.log"
       - name: Upload the settings-oracle captures and the report
         if: always()
         uses: actions/upload-artifact@v4
@@ -128,14 +146,28 @@ jobs:
         # the ingest records the per-TU argv with the recorded stamps;
         # a Linux host cannot run it, so this macOS job is where the
         # captures and the conformance enforcement live.
-        run: cargo xtask argv-oracle refresh
+        # Same reachability condition as the settings-oracle steps:
+        # without it GitHub Actions skips this step behind the
+        # expected-red scoreboard and the argv captures never happen.
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cargo xtask argv-oracle refresh 2>&1 \
+            | tee "$RUNNER_TEMP/hbr-lane-argv-oracle-refresh.log"
       - name: Argv oracle — enforce the conformance diff (HM-40 A2/A3)
         # A2: the report lists oracle-only and hobereau-only flags per
         # TU outside the hermeticity allowlist; A3: unexplained
         # oracle-only flags can only decrease — a fresh unexplained flag
         # fails the job. The fresh captures and the shrunk ratchet
         # upload as artifacts for the checked-in-fixture update.
-        run: cargo xtask argv-oracle diff --json
+        # Same reachability condition; a failing diff fails the job
+        # (the ratchet keeps its bite) while its output lands in the
+        # public failure diagnostics.
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cargo xtask argv-oracle diff --json 2>&1 \
+            | tee "$RUNNER_TEMP/hbr-lane-argv-oracle-diff.log"
       - name: Upload the argv-oracle captures and the report
         if: always()
         uses: actions/upload-artifact@v4
