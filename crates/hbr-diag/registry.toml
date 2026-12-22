@@ -3428,6 +3428,20 @@ message = "the worker image's probe fingerprint does not equal the declared one:
 remediation = "a worker image never joins the pool on an undeclared fingerprint; rebuild the image from the reference recipe under the tools/worker-image directory, or update the declared manifest only when the pinned base or toolchain intentionally moved"
 
 [[diag]]
+code = "HBR-1922"
+name = "pool_worker_start_failed"
+crate = "hbr-remote"
+message = "the pool could not start a worker for the decided fingerprint: {detail}"
+remediation = "the pool never enrolls a worker with a guessed fingerprint and never leaves a half-started process behind; provision the fingerprint's worker-enrollment-record-v1 record in the pool spec (the nightly probe posts the records), or repair the worker binary's launch environment, then re-reconcile"
+
+[[diag]]
+code = "HBR-1923"
+name = "pool_worker_retire_failed"
+crate = "hbr-remote"
+message = "the pool could not retire a serving worker: {detail}"
+remediation = "the pool's leak contract requires every retired worker reaped; inspect the stuck process the diagnostic names, terminate it if needed, then re-reconcile so the pool state matches the autoscaler's target"
+
+[[diag]]
 code = "HBR-2001"
 name = "casproxy_version_unknown"
 crate = "hbr-casproxy"
