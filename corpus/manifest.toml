@@ -73,12 +73,18 @@ schema = "corpus-manifest-v1"
 # built on): a minimal macOS SwiftPM app the CLI builds end to end. Its
 # reference build is the documented xcodebuild SwiftPM invocation over the
 # generated package project.
+#
+# Provenance bump 2026-12-22 (renovate-style, per the bump policy above):
+# 646668d1 → b2104409 (the workspace commit that last touched the
+# fixture's four files — Package.swift, Hello.swift, carrot.txt,
+# hobereau.toml — verified with `git show b2104409 --name-status --
+# examples/hello-macos`; `cargo xtask corpus report --check` re-pins it).
 [[entry]]
 id = "hello-macos"
 kind = "swiftpm-app"
 source = "workspace"
 repo = "examples/hello-macos"
-commit = "646668d1b8f38e9644474ffeff048c99c59efb34"
+commit = "b2104409ff00e7404640c937a18e92a18e7d3f62"
 license = "MIT OR Apache-2.0"
 tool_expectation = "swift >= 5.9 (swift-tools-version:5.9), Xcode with the macOS 13.0 SDK"
 category = "SwiftPM sample"
