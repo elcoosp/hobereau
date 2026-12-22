@@ -1,4 +1,4 @@
-//! The HM-129 build-farm demo (slices a+b+c+d+e, runnable on Linux): a real
+//! The HM-129 build-farm demo (slices a+b+c+d+e+f, runnable on Linux): a real
 //! toolchain layout is built on disk (tools and an SDK tree under a temp
 //! developer dir — the host stand-in), enrolled through the REAL
 //! `hbr-toolchain` probe + fingerprint seams, and the agent's
@@ -15,7 +15,12 @@
 //! verdicts (the shipped manifest is unrecorded until the T4 lane
 //! records the digests; the recorded mismatch refuses typed). Slice e
 //! prints the worker program's `worker-serve-v1` startup document —
-//! the exact document the `hobereau-worker` binary parks behind.
+//! the exact document the `hobereau-worker` binary parks behind. Slice
+//! f runs the POOL: the manager reconciles the autoscaler's decisions
+//! against the workers it started — the REAL `hobereau-worker` serve
+//! process starts from the record this demo prints (the replay path),
+//! its advertisement is observed, and the idle worker is retired and
+//! reaped (the leak contract at the pool level).
 //!
 //! Run it from the repository root:
 //!
@@ -52,77 +57,13 @@ impl hbr_exec::ToolDriver for NoTools {
     }
 }
 
-fn main() {
-    // The probed host stand-in: a real tree on disk (the fingerprint
-    // walk hashes these files; nothing about the enrollment is faked
-    // beyond which files a beta host would carry).
-    let developer_dir = tempfile::tempdir().expect("developer dir created");
-    let root = developer_dir.path().to_path_buf();
-    let bin = root.join("Toolchains/XcodeDefault.xctoolchain/usr/bin");
-    fs::create_dir_all(&bin).expect("bin dir created");
-    for tool in ["swiftc", "clang", "ld"] {
-        fs::write(bin.join(tool), format!("#!/bin/sh\necho {tool}\n")).expect("tool written");
-    }
-    let sdk = root.join("Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.2.sdk");
-    fs::create_dir_all(sdk.join("System/Library/CoreServices")).expect("sdk tree created");
-    fs::write(
-        sdk.join("System/Library/CoreServices/SystemVersion.plist"),
-        b"<plist><string>macOS 26.2</string></plist>",
-    )
-    .expect("sdk version written");
-
-    // The enrollment: one real probe + one real sorted-digest walk.
-    let mut env = BTreeMap::new();
-    env.insert("DEVELOPER_DIR".to_owned(), root.display().to_string());
-    let layout = probe::probe(&env, &NoTools).expect("the host probes");
-    let agent = WorkerAgent::probe(&layout).expect("the worker enrolls");
-    println!("worker enrolled; advertised platform properties:");
-    for (name, value) in agent.advertises() {
-        println!("  {name} = {}...", &value[..12.min(value.len())]);
-    }
-
-    // The matching action: the pool dispatches it and the agent accepts.
-    let matching = agent.advertises();
-    agent
-        .accept(&matching)
-        .expect("the matching action executes on this worker");
-    println!("action requiring the enrolled fingerprints: accepted");
-
-    // The moved toolchain: the farm's images rebuilt, this worker not
-    // re-enrolled yet — the action is refused typed (HBR-1916).
-    let moved = vec![(
-        PROPERTY_TOOLCHAIN_FINGERPRINT.to_owned(),
-        String::from("0000moved-toolchain"),
-    )];
-    let moved_sdk = vec![(
-        PROPERTY_SDK_FINGERPRINT.to_owned(),
-        String::from("0000moved-sdk"),
-    )];
-    for (label, required) in [("moved toolchain", moved), ("moved SDK", moved_sdk)] {
-        match agent.accept(&required) {
-            Ok(()) => println!("action requiring the {label} digest: accepted"),
-            Err(error) => println!(
-                "action requiring the {label} digest: refused — {error} \
-                 (the pool re-dispatches to a matching worker)"
-            ),
-        }
-    }
-
-    // The replay path: the nightly probe posts the digests, the agent
-    // restarts from them without re-walking the trees.
-    let replay = WorkerAgent::from_fingerprints(Fingerprints {
-        toolchain: agent.fingerprints().toolchain.clone(),
-        sdk: agent.fingerprints().sdk.clone(),
-    });
-    assert_eq!(replay.advertises(), agent.advertises());
-    println!("replay enrollment carries the same advertisement");
-
-    // Slice b: one accepted action executes end-to-end — the vocabulary
-    // uploads through the REAL missing-only lane over the reference
-    // transport, the worker fetches it, materializes the input tree into
-    // an ephemeral sandbox and spawns a REAL child process there (the
-    // environment is exactly the declared variables; the parent's never
-    // reaches the child), and the sandbox is removed afterwards.
+/// Slice b: one accepted action executes end-to-end — the vocabulary
+/// uploads through the REAL missing-only lane over the reference
+/// transport, the worker fetches it, materializes the input tree into
+/// an ephemeral sandbox and spawns a REAL child process there (the
+/// environment is exactly the declared variables; the parent's never
+/// reaches the child), and the sandbox is removed afterwards.
+fn run_sandbox_demo(agent: &WorkerAgent) {
     let server = MockReapiServer::spawn().expect("reference server spawns");
     let backend = Arc::new(GrpcCasBackend::connect(server.addr(), "").expect("backend connects"));
     let mut inputs = BTreeMap::new();
@@ -193,6 +134,74 @@ fn main() {
         }
         Err(error) => println!("action refused: {error}"),
     }
+}
+
+fn main() {
+    // The probed host stand-in: a real tree on disk (the fingerprint
+    // walk hashes these files; nothing about the enrollment is faked
+    // beyond which files a beta host would carry).
+    let developer_dir = tempfile::tempdir().expect("developer dir created");
+    let root = developer_dir.path().to_path_buf();
+    let bin = root.join("Toolchains/XcodeDefault.xctoolchain/usr/bin");
+    fs::create_dir_all(&bin).expect("bin dir created");
+    for tool in ["swiftc", "clang", "ld"] {
+        fs::write(bin.join(tool), format!("#!/bin/sh\necho {tool}\n")).expect("tool written");
+    }
+    let sdk = root.join("Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.2.sdk");
+    fs::create_dir_all(sdk.join("System/Library/CoreServices")).expect("sdk tree created");
+    fs::write(
+        sdk.join("System/Library/CoreServices/SystemVersion.plist"),
+        b"<plist><string>macOS 26.2</string></plist>",
+    )
+    .expect("sdk version written");
+
+    // The enrollment: one real probe + one real sorted-digest walk.
+    let mut env = BTreeMap::new();
+    env.insert("DEVELOPER_DIR".to_owned(), root.display().to_string());
+    let layout = probe::probe(&env, &NoTools).expect("the host probes");
+    let agent = WorkerAgent::probe(&layout).expect("the worker enrolls");
+    println!("worker enrolled; advertised platform properties:");
+    for (name, value) in agent.advertises() {
+        println!("  {name} = {}...", &value[..12.min(value.len())]);
+    }
+
+    // The matching action: the pool dispatches it and the agent accepts.
+    let matching = agent.advertises();
+    agent
+        .accept(&matching)
+        .expect("the matching action executes on this worker");
+    println!("action requiring the enrolled fingerprints: accepted");
+
+    // The moved toolchain: the farm's images rebuilt, this worker not
+    // re-enrolled yet — the action is refused typed (HBR-1916).
+    let moved = vec![(
+        PROPERTY_TOOLCHAIN_FINGERPRINT.to_owned(),
+        String::from("0000moved-toolchain"),
+    )];
+    let moved_sdk = vec![(
+        PROPERTY_SDK_FINGERPRINT.to_owned(),
+        String::from("0000moved-sdk"),
+    )];
+    for (label, required) in [("moved toolchain", moved), ("moved SDK", moved_sdk)] {
+        match agent.accept(&required) {
+            Ok(()) => println!("action requiring the {label} digest: accepted"),
+            Err(error) => println!(
+                "action requiring the {label} digest: refused — {error} \
+                 (the pool re-dispatches to a matching worker)"
+            ),
+        }
+    }
+
+    // The replay path: the nightly probe posts the digests, the agent
+    // restarts from them without re-walking the trees.
+    let replay = WorkerAgent::from_fingerprints(Fingerprints {
+        toolchain: agent.fingerprints().toolchain.clone(),
+        sdk: agent.fingerprints().sdk.clone(),
+    });
+    assert_eq!(replay.advertises(), agent.advertises());
+    println!("replay enrollment carries the same advertisement");
+
+    run_sandbox_demo(&agent);
 
     // Slice c: the autoscaler's decisions over the enrolled pool and a
     // simulated queue — three workers of this fingerprint enrolled, two
@@ -286,4 +295,102 @@ fn main() {
         "worker program startup document: {}",
         serde_json::to_string(&startup).expect("the document serializes")
     );
+
+    run_pool_demo(&agent, developer_dir.path());
+}
+
+/// Slice f: the pool — the actuator that makes the autoscaler's
+/// decisions real. The demo prints the enrollment record the REAL
+/// `hobereau-worker` replays (the nightly probe posts the records),
+/// the pool starts one serving worker for the enrolled fingerprint
+/// (a queue of one waiting action, policy floor zero so the idle
+/// shrink shows), observes the advertisement the worker REPORTS
+/// (never what the spec promised), and retires it on the way out —
+/// the leak contract: nothing of the pool's survives.
+fn run_pool_demo(agent: &WorkerAgent, developer_dir: &std::path::Path) {
+    let record_path = developer_dir.join("enrollment-record.json");
+    let record = serde_json::json!({
+        "schema": "worker-enrollment-record-v1",
+        "properties": agent
+            .advertises()
+            .into_iter()
+            .map(|(name, value)| serde_json::json!({ "name": name, "value": value }))
+            .collect::<Vec<_>>(),
+    });
+    fs::write(
+        &record_path,
+        serde_json::to_vec_pretty(&record).expect("the record serializes"),
+    )
+    .expect("the record is written");
+    let worker_bin = std::env::var("CARGO_BIN_EXE_hobereau-worker")
+        .ok()
+        .map_or_else(
+            || {
+                std::env::current_exe()
+                    .expect("the example resolves its own path")
+                    .parent()
+                    .and_then(std::path::Path::parent)
+                    .map(|dir| dir.join("hobereau-worker"))
+                    .expect("the example binary sits in the target tree")
+            },
+            std::path::PathBuf::from,
+        );
+    let pool_root = tempfile::tempdir().expect("pool root created");
+    let pool_state = tempfile::tempdir().expect("pool state dir created");
+    let server = MockReapiServer::spawn().expect("reference server spawns");
+    let spec = hbr_remote::pool::PoolSpec {
+        worker_bin,
+        cas: server.addr().to_string(),
+        pool_root: pool_root.path().to_path_buf(),
+        state_dir: pool_state.path().to_path_buf(),
+        policy: ScalePolicy::new(1, 0, 4).expect("the demo policy is valid"),
+        records: BTreeMap::from([(agent.fingerprints().toolchain.clone(), record_path)]),
+    };
+    let mut pool = hbr_remote::pool::PoolManager::new(spec).expect("the pool starts");
+
+    let waiting = [agent.advertises()];
+    let queue = QueueDepth::of_platform_properties(waiting.iter().map(Vec::as_slice));
+    let decisions = pool.reconcile(&queue).expect("the pool reconciles");
+    for decision in &decisions {
+        println!(
+            "pool reconcile (busy): fingerprint {}... waiting {} workers {} -> {:?}",
+            &decision.fingerprint[..12.min(decision.fingerprint.len())],
+            decision.waiting,
+            decision.workers,
+            decision.scale
+        );
+    }
+    let serving = pool.workers();
+    println!(
+        "pool workers serving: {} (pid {}, readiness {})",
+        serving.len(),
+        serving[0].pid,
+        serving[0].readiness.display()
+    );
+    let readiness = fs::read_to_string(&serving[0].readiness).expect("the readiness reads");
+    println!("worker readiness document: {}", readiness.trim());
+    assert_eq!(
+        pool.pool_state()
+            .workers
+            .get(agent.fingerprints().toolchain.as_str())
+            .copied(),
+        Some(1),
+        "the observed pool counts the worker it started"
+    );
+
+    let decisions = pool
+        .reconcile(&QueueDepth::default())
+        .expect("the pool reconciles");
+    println!(
+        "pool reconcile (idle): -> {:?} (the newest worker retires)",
+        decisions.first().map(|decision| decision.scale)
+    );
+    assert!(
+        pool.workers().is_empty(),
+        "the retired worker is reaped, not orphaned"
+    );
+    pool.drain().expect("the pool drains");
+    let leaked = fs::read_dir(pool_root.path()).map_or(usize::MAX, std::iter::Iterator::count);
+    println!("pool root holds {leaked} entries after the drain (0 = no leak)");
+    assert_eq!(leaked, 0, "the pool's leak contract holds");
 }
