@@ -93,8 +93,15 @@ hbr-model = { path = "../hbr-model" }
 p256 = { version = "0.13.2", features = ["ecdsa"] }
 serde_json = { workspace = true }
 
-# The corpus feature gates the T3 stapler lane (the macOS-only
-# `#[ignore]`d pins), the same tiering hbr-sign's corpus lane rides.
+# The corpus feature gates the per-crate T3 tier (ARCHITECTURE A.12:
+# the `#[ignore]`d bodies run in the nightly macOS job only). The tier's
+# real T3 shape: `tests/hm85_pins.rs::a4_t3_stapler_validate_accepts_the_
+# stapled_bundle` (the real `xcrun stapler validate` over the
+# operator-provided bundle) and `tests/hm86_pins.rs::a2_t3_pkgutil_check_
+# signature_and_installer_accept_the_rust_pkg` + `::a3_t3_hdiutil_
+# mounted_image_tree_digest_verifies` (the HM-86 A2/A3 acceptance: the
+# real pkgutil/installer over the Rust-built signed pkg, the real
+# hdiutil create/attach/detach round with the content-tree digest).
 [features]
 corpus = []
 
