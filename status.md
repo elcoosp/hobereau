@@ -1,6 +1,131 @@
-# STATUS.md — hobereau handoff (session of 2026-12-22, one-hundred-sixteenth session)
+# STATUS.md — hobereau handoff (session of 2026-12-22, one-hundred-seventeenth session)
 
-## Session one hundred sixteen (2026-12-22) — current handoff
+## Session one hundred seventeen (2026-12-22) — current handoff
+
+> Session one hundred seventeen summary: **the last two missing-T3-body
+> drifts closed — HM-80's codesign-oracle bodies and HM-86's pkg/dmg
+> bodies — both pinned RED-first (absent-body proof `--list --ignored`
+> = 0 tests BEFORE anything landed, plus lane pins captured RED on the
+> pre-repair YAML), and the T3-tier feature expansion (session-115
+> fact (d)) delivered by the same join.** The recon was bounded to the
+> handoff's pointer: the frontier had ADVANCED past the session-115
+> brief (sessions 115/116 landed HM-39/HM-40 lane reachability, the
+> HM-61 A4 body, HM-62's A2/A3 bodies and the HM-102/HM-106 repairs),
+> so the pick moved to the session-116 "next milestones" queue —
+> `milestones/HM-80.md` and `milestones/HM-86.md` fully. M1 (HM-80):
+> three `#[cfg(feature = "corpus")] #[ignore]` bodies in
+> `crates/hbr-sign/tests/hm80_pins.rs` — `a1_t3_codesign_verify_strict_
+> accepts_the_pkcs12_identity_seal` (A1 T3: the openssl-produced PKCS#12
+> identity seals the real fixture image, the REAL `codesign --verify
+> --strict` accepts through the sanctioned `hbr_exec::RealDriver` seam,
+> honest SKIP without host codesign), `a3_t3_recorded_codesign_
+> designated_requirement_parity` (A3 T3: the REAL `csreq -b` records
+> the requirement blob live and it compares byte-for-byte against the
+> compiled `RequirementExpression::blob()`'s requirement bytes for BOTH
+> standard templates — Developer ID `…1.13`, Apple Distribution `…1.4.1`;
+> probe distinguishes "csreq absent" from "refused a valid requirement"),
+> `t3_real_tsa_network_lane_stamps_the_cms` (the RFC 3161 edge over REAL
+> network `curl` inside the `TimestampTransport` closure — the
+> caller-owned transport type — the signer validating PKIStatus +
+> imprint before the token rides; honest SKIP without the
+> operator-provided `HBR_TSA_URL`, never faked). M2 (HM-86): two
+> `#[cfg(feature = "corpus")] #[ignore]` bodies in
+> `crates/hbr-dist/tests/hm86_pins.rs` — `a2_t3_pkgutil_check_signature_
+> and_installer_accept_the_rust_pkg` (the T2-pinned build+sign path
+> feeds the REAL `pkgutil --check-signature` and REAL `installer
+> -target CurrentUserHomeDirectory`, stdout/stderr in every assertion
+> message) and `a3_t3_hdiutil_mounted_image_tree_digest_verifies` (real
+> `DmgDelegate`/`hdiutil create` → `record_dmg_digest` → `hdiutil
+> attach -nobrowse -readonly -mountpoint` → `verify_dmg_digest` over the
+> MOUNTED tree → `hdiutil detach`). The lane half for both: `xtask/
+> tests/lane_wiring.rs` pins `hm80_t3_codesign_oracle_bodies_ride_the_
+> macos_corpus_lane` + `hm86_a2_a3_t3_pkg_and_dmg_bodies_ride_the_macos_
+> corpus_lane` (tier feature + verbatim pin quotes + body functions;
+> both RED captured) → `.github/workflows/macos.yml`'s T3 tier now
+> carries `hbr-sign/corpus,hbr-dist/corpus` (the HM-33-pinned substring
+> intact) — which also reaches the EXISTING hm78/hm82/hm85 corpus
+> bodies for the first time (M3, the queued expansion). The per-crate
+> corpus comments state the tier's real T3 shape (the session-116 doc
+> rule). Linux prefix proof: `corpus validate` exit 0 (14 entries);
+> `oracle refresh` / `argv-oracle refresh` refuse honestly (exit 2,
+> `refused: true`); `oracle diff --json` / `argv-oracle diff --json`
+> refuse over zero captures (exit 1, `HBR-1005`) — never vacuous-pass;
+> examples `settings_oracle` / `argv_oracle` run green. Zero status
+> flips (C.7), zero plan-prose edits (C.8: HM-86's "no macOS host here"
+> Status row stays — the progress-log line supersedes it). FORBIDDEN
+> list held: no ratchet seeding, no runner-label change (the runner-
+> capacity refusals stay REPORTED drift), no ROADMAP.md edit. The
+> GitHub Actions API stayed rate-limited (third session) — no public-
+> run read; the static evidence stands alone.
+
+## Gate state (verified this session)
+
+Build env `CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0`, chunked per
+workspace member with test-executable pruning between chunks (the
+9.9 GB disk again: the first G3 pass died os-error-28 at `hbr-fs` —
+the session-114/115/116 failure mode — and the resumed pass went
+green after the aggressive prune). **G0 `cargo fmt --all --check` exit
+0** (rustfmt normalized the new test code first). **G1 `cargo clippy
+--workspace --all-targets --all-features -- -D warnings -W
+clippy::pedantic` chunked exit 0, zero warnings** (first pass aborted
+at `hbr-sign` on three `doc_markdown` errors in the new bodies —
+`RustCrypto`/`CodeDirectory`/`PKIStatus` backticks — fixed at the root
+and every member re-checked green). **G2 `cargo test --workspace
+--all-features` chunked exit 0 — 331 `test result: ok` lines, zero
+FAILED.** **G3 `cargo test --workspace --benches` chunked exit 0**
+(the resumed pass covered every member). allow/expect grep over
+`crates/ xtask/src xtask/tests examples bench` (the robust ERE
+`#\[(allow|expect)|#!\[(allow|expect)|cfg_attr\([^)]*_(allow|expect)`)
+= 0 hits. `cargo xtask docs-check` exit 0 (129 milestones, 129 index
+rows). `cargo xtask corpus validate` exit 0 (14 entries). G4 `cargo
+deny` NOT-RUN (tooling absent; no external crates touched — the graph
+is unchanged). G6 `RUSTDOCFLAGS="-D warnings" cargo doc` NOT-RUN (disk
+ceiling; no public API changed). G7 `cargo +1.90 check` NOT-RUN (the
+1.90 toolchain not installed; CI runs it). `ship validate` exit 0 over
+the final ship.toml (9 commit groups, 9 paths). The GitHub Actions API
+stayed rate-limited — no public-run read (third session running).
+
+## Explicitly left undone (next milestones)
+
+- HM-129 slices b/c — the next large Linux-writable block (unchanged
+  from the session-116 queue).
+- The REPORT-ONLY queue is otherwise unchanged: the runner-capacity
+  drift (count refusals separately from real reds), the LLVM gRPC
+  Unix-socket daemon slice (HM-62's remaining noun), the stale
+  HM-102/HM-106 body Status rows ("todo" vs front matter `partial`).
+- NEW stale-prose row (C.8, reported not edited): HM-86's body Status
+  row still reads "no macOS host here" for the T3 halves — the
+  session-117 progress-log line above supersedes it; the row's front
+  matter stays `partial` because the first REAL acceptance run is the
+  lane's.
+- The first-night lane diagnostics to fold in: the csreq DR parity may
+  red if Apple's framing differs from the compiled blob (both byte
+  strings print); pkgutil's exit semantics over the self-signed chain
+  and the home-dir install policy may need one assertion correction
+  against the tool's real output; the real-TSA lane waits for an
+  operator `HBR_TSA_URL`.
+- The GitHub Actions API read (fact (e)) — fold the first public
+  `$GITHUB_STEP_SUMMARY` diagnostics of the repaired lane into the
+  board next session.
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_TEST_DEBUG=0`. Unshallow the clone if shallow. Read this
+block, then `milestones/HM-129.md` fully (slices b/c), and fold the
+latest nightly macos-corpus run's public summary into the scoreboard
+if the API allows.
+2. First: finish G6/G7 where the disk allows (the stale verdicts from
+   sessions 116/117).
+3. Then HM-129 slices b/c TDD-first at their plan-assigned seams, RED
+   captured before anything lands.
+4. Leave the tree dirty; refresh `ship.toml` (one [[commit]] per dirty
+   file, `base_commit` = `git rev-parse HEAD`), `.github/pr-body.md`,
+   and this file. Zip = full tracked tree + explicit untracked
+   enumeration (never `git ls-files --others --exclude-standard`
+   alone).
+
+## Session one hundred sixteen (2026-12-22)
 
 > Session one hundred sixteen summary: **HM-62's missing A2/A3 T3 bodies
 > landed (the handoff's designated next work) plus the two queued
