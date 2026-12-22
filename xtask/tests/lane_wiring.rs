@@ -238,6 +238,75 @@ fn hm39_a3_settings_oracle_steps_run_whenever_the_job_is_not_cancelled() {
     );
 }
 
+/// HM-62 A2, quoted verbatim from `milestones/HM-62.md`:
+///
+/// > "With xcodebuild configured for the proxy (T3), a second clean build
+/// > reports compile-cache hits served by the proxy."
+///
+/// and HM-62 A3: "Entries written by one checkout root are served to
+/// another as far as the compiler's keys allow, measured and documented."
+///
+/// The A2/A3 T3 bodies live in `crates/hbr-casproxy/tests/hm62_t3.rs` as
+/// `#[cfg(feature = "corpus")] #[ignore]` tests (ARCHITECTURE A.12: the
+/// per-crate `corpus`-feature tier runs in the nightly macOS job only).
+/// But `cargo test --workspace --features …` COMPILES the gated bodies out
+/// unless the tier's feature list enables `hbr-casproxy/corpus` — the
+/// same reachability defect the HM-39/HM-40 pins fixed for the capture
+/// steps, one layer down: bodies the lane never compiles are bodies the
+/// lane never runs, and a progress log calling them "wired" would be
+/// drift. The pin: the T3 tier's `--features` list carries
+/// `hbr-casproxy/corpus` (the HM-33-pinned prefix substring stays
+/// intact — `xtask/tests/corpus.rs` pins it), the tier runs `--ignored`,
+/// and the body file exists with both pin quotes verbatim — the
+/// missing-body drift (c) can never re-land silently.
+#[test]
+fn hm62_a2_a3_t3_tier_enables_the_casproxy_corpus_feature() {
+    let workflow = workflow("macos.yml");
+    let tier = step_after(&workflow, "T3 tier");
+    assert!(
+        tier.contains("-- --ignored"),
+        "the T3 tier runs the ignored corpus-feature tests: {tier}"
+    );
+    assert!(
+        tier.contains("--features xtask/corpus,hbr-link/corpus,hbr-compile/corpus"),
+        "the HM-33-pinned prefix substring stays intact (xtask/tests/\
+         corpus.rs pins it): {tier}"
+    );
+    assert!(
+        tier.contains("hbr-casproxy/corpus"),
+        "the T3 tier enables hbr-casproxy/corpus — without it the HM-62 \
+         A2/A3 bodies compile out and the tier never runs them: {tier}"
+    );
+    let body = std::fs::read_to_string(repo_root().join("crates/hbr-casproxy/tests/hm62_t3.rs"))
+        .unwrap_or_else(|error| panic!("the HM-62 A2/A3 T3 bodies exist: {error}"));
+    // The pins verbatim, compared whitespace-normalized after stripping
+    // the doc-comment markers: the doc comments wrap the quotes across
+    // lines (the house doc-comment style), the wording may not drift.
+    let stripped = body
+        .replace("//! ", " ")
+        .replace("//!", "")
+        .replace("/// ", " ")
+        .replace("///", "");
+    let body_flat = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
+    for quoted in [
+        "With xcodebuild configured for the proxy (T3), a second clean build",
+        "Entries written by one checkout root are served to another",
+    ] {
+        let flat = quoted.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            body_flat.contains(&flat),
+            "the HM-62 T3 body file quotes the pin verbatim: {quoted:?}"
+        );
+    }
+    for marker in ["#[cfg(feature = \"corpus\")]", "#[ignore"] {
+        assert!(
+            body.contains(marker),
+            "the HM-62 T3 body file carries {marker} (the corpus gate and \
+             the ignore)"
+        );
+    }
+}
+
 /// HM-40 A1, quoted verbatim from `milestones/HM-40.md`:
 ///
 /// > "A recorded oracle for the SwiftPM sample and one pbxproj sample
@@ -303,4 +372,99 @@ fn hm40_a1_argv_oracle_steps_run_whenever_the_job_is_not_cancelled() {
         "the argv-oracle upload keeps if: always() so the captures land \
          as artifacts even on a red night"
     );
+}
+
+/// HM-106 A5, quoted verbatim from `milestones/HM-106.md`:
+///
+/// > "T3: sourcekit-lsp opened on the corpus sample serves diagnostics
+/// > and go-to-definition across modules with hobereau as the build
+/// > server."
+///
+/// The live half rides the `BSP session` step — which sits AFTER the
+/// compatibility scoreboard step whose first run over the expanded corpus
+/// is EXPECTED to red (the step's own comment) and carries no `if:`
+/// condition, so GitHub Actions skips it on every expected-red night: the
+/// same reachability defect the HM-39/HM-40 pins fixed for the oracle
+/// captures, one step later in the lane. The pin: the BSP session step
+/// carries `if: ${{ !cancelled() }}` (a failing BSP half still fails the
+/// job — the ratchet keeps its bite) and every command it runs is teed
+/// into the `$RUNNER_TEMP/hbr-lane-*.log` files the failure-diagnostics
+/// step tails.
+#[test]
+fn hm106_t3_bsp_session_step_runs_whenever_the_job_is_not_cancelled() {
+    let workflow = workflow("macos.yml");
+    let step = step_after(&workflow, "BSP session");
+    assert!(
+        step.contains("if: ${{ !cancelled() }}"),
+        "the BSP session step runs whenever the job is not cancelled — \
+         without the condition GitHub Actions skips it behind the \
+         expected-red scoreboard step and the HM-106 live half is \
+         unreachable: {step}"
+    );
+    for log in [
+        "hbr-lane-bsp-build.log",
+        "hbr-lane-bsp-harness.log",
+        "hbr-lane-bsp-live.log",
+    ] {
+        assert!(
+            step.contains(&format!("tee \"$RUNNER_TEMP/{log}\"")),
+            "the BSP session step tees {log} into the log the \
+             failure-diagnostics step tails"
+        );
+    }
+}
+
+/// HM-102 A1, quoted verbatim from `milestones/HM-102.md`:
+///
+/// > "For the fixture app the pre-signature binary digest from a Linux
+/// > host equals the macOS host's (T4 comparison job)."
+///
+/// The macos-reference digest step set `HBR_SDK_ROOT` as a STEP-LEVEL
+/// `env:` with the LITERAL string `$(xcrun --sdk iphoneos
+/// --show-sdk-path)` — GitHub Actions never shell-expands env values, so
+/// the in-process test read the literal `$(xcrun …)` string, the typed
+/// SDK-root refusal fired and the job died exit 101 (the linux-ship-t4
+/// 0/5 lane's root cause, provable without runner logs; the in-step
+/// `$GITHUB_ENV` exports apply only to SUBSEQUENT steps). The pin: the
+/// digest step carries no step-level env block, and the run script itself
+/// computes and exports BOTH variables — the SDK root through real
+/// command substitution, the digest path through the Actions template —
+/// BEFORE the `cargo test` invocation reads them in-process.
+#[test]
+fn hm102_a1_the_macos_reference_digest_step_expands_the_sdk_root_in_the_script() {
+    let workflow = workflow("linux-ship-t4.yml");
+    let step = step_after(&workflow, "The reference pre-signature digest");
+    assert!(
+        !step.contains("HBR_SDK_ROOT: $(xcrun"),
+        "the digest step carries no step-level env literal — GitHub \
+         Actions never shell-expands env values and the in-process test \
+         would read the literal $(xcrun …) string (the 0/5 lane's root \
+         cause): {step}"
+    );
+    assert!(
+        step.contains("HBR_SDK_ROOT=\"$(xcrun --sdk iphoneos --show-sdk-path)\""),
+        "the run script computes the SDK root through real command \
+         substitution: {step}"
+    );
+    assert!(
+        step.contains("HBR_REFERENCE_DIGEST=\"${{ runner.temp }}/macos-reference.digest\""),
+        "the run script computes the digest path through the Actions \
+         template: {step}"
+    );
+    let script = step
+        .split("run: |")
+        .nth(1)
+        .expect("the digest step runs a script");
+    let test_at = script
+        .find("cargo test")
+        .expect("the digest step runs the digest test");
+    let (prep, _) = script.split_at(test_at);
+    for exported in ["export HBR_SDK_ROOT", "export HBR_REFERENCE_DIGEST"] {
+        assert!(
+            prep.contains(exported),
+            "{exported} happens BEFORE the cargo test invocation — the \
+             in-process test reads the process env, and the $GITHUB_ENV \
+             exports apply only to subsequent steps: {prep}"
+        );
+    }
 }
