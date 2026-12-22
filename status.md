@@ -1,6 +1,126 @@
-# STATUS.md — hobereau handoff (session of 2026-12-22, one-hundred-seventeenth session)
+# STATUS.md — hobereau handoff (session of 2026-12-22, one-hundred-eighteenth session)
 
-## Session one hundred seventeen (2026-12-22) — current handoff
+## Session one hundred eighteen (2026-12-22) — current handoff
+
+> Session one hundred eighteen summary: **HM-62's daemon slice — the LLVM
+> `RemoteCacheProto` gRPC daemon over a REAL Unix domain socket — landed,
+> RED-first at both seams, after the handoff's "next milestone" pointer
+> was proven stale.** The recon was bounded: the session-116/117
+> "next milestones" queue named "HM-129 slices b/c" as the next
+> Linux-writable block, but the HM-129 progress log + the tree prove
+> slices b/c LANDED in session 109 (`crates/hbr-remote/src/{sandbox,
+> autoscaler}.rs`, `tests/hm129_slice_{b,c}.rs` exist; A1–A4 all have
+> their T2 halves; the row's remainder is A4's T4 execution — Tart/
+> Packer macOS host only). The pointer had been copied forward between
+> handoffs — drift, reported not edited (C.8). The pick moved to the
+> queue's other named remainder: "the LLVM gRPC Unix-socket daemon slice
+> (HM-62's remaining noun)". M1: `crates/hbr-casproxy/src/
+> remote_cache.rs` — the REAL tonic server over a REAL Unix socket
+> speaking the REAL protos' wire schema (fetched this session from the
+> `Timing-GmbH/CASBuildCache` mirror of LLVM's `compilation_caching_
+> {kv,cas}.proto` — package `compilation_cache_service.{keyvalue,cas}.
+> v1`, field numbers included, LLVM license header attributed; the
+> GitHub API stayed rate-limited, the raw fetches did not), every route
+> lowering into the SAME real `Casproxy::handle` over the SAME real
+> store; the real tonic client (`tower service_fn` UDS connector +
+> `TokioIo`) drives it — 3 pins green in `crates/hbr-casproxy/tests/
+> hm62_daemon.rs` (A2 verbatim + ADR-0024 §"Decision" 3 verbatim), RED
+> captured (`E0432 unresolved import hbr_casproxy::remote_cache`). M2:
+> `hobereau cas serve --socket` (`casproxy-serve-v1` startup doc,
+> flushed before the park) — pinned RED-first in `crates/hbr-cli/tests/
+> hm62_pins.rs` (the REAL binary through the sanctioned `hbr_exec`
+> `spawn_streaming` seam: socket poll, wire round-trip, group kill, doc
+> asserted post-reap; RED: "the daemon binds its socket"). The example
+> extended; status `partial` (C.7 — A2/A3's first REAL acceptance run is
+> the lane's); zero plan-prose edits; no ratchet seeding; no runner-
+> label change; ROADMAP.md untouched. Honesty boundaries documented in
+> the module docs: the xcodebuild exchange stays T3 macOS; the served
+> protos carry no version field (A1's version clause stays the
+> recorded-frame contract); `SetSession` is not in the served protos.
+> The GitHub Actions API read (fact (e)) stayed rate-limited — no
+> public-run fold-in (fourth session).
+
+## Gate state (verified this session)
+
+Bare sandbox (rustup 1.99.1 minimal reinstalled; `ship` installed from
+`elcoosp/ship --locked`). **G0 `cargo fmt --all --check` exit 0** (the
+new daemon code rustfmt-normalized en route). **G1 `cargo clippy
+--workspace --all-targets --all-features -- -D warnings -W
+clippy::pedantic` exit 0, zero warnings** (fixes en route:
+`format_collect` → fold in the hex helper, `needless_pass_by_value` on
+the route handlers, `needless_borrow`, `unnecessary_wraps`,
+`match_bool`, a `similar_names` in the example). allow/expect grep over
+`crates/ xtask/src xtask/tests examples benches` = 0 hits. G2/G3 ran
+chunked per workspace member with test-executable pruning between
+chunks (the 9.9 GB disk at 78% after the clippy build — the
+session-114..117 os-error-28 discipline, see
+`/home/z/my-project/scripts/gate_chunks.sh`; per-member logs under
+`/tmp/g2-*.log`, `/tmp/g3-*.log`). The docs-check, corpus validate and
+the oracle refusals ran after the chunked gates landed. **G2 chunked
+exit 0 across ALL 35 members — 331 `test result: ok` lines, zero
+FAILED** (the 9.9 GB disk hit 100% twice en route — the documented
+os-error-28 / `ld signal 7` mode; hbr-mcp +5, xtask +22, hbr-cli +26 ok
+lines on the pruned reruns; per-member logs `/tmp/g2-*.log`, rerun logs
+`/tmp/g2-*-rerun.log` / `/tmp/g2-*-final*.log`). Two REAL staleness
+failures surfaced en route and were regenerated (the `cas serve`
+surface churned them; the pins caught it exactly as designed): the
+HM-116 bash-completion golden and the docs-site `cli.md` page. **G3
+`cargo test --workspace --benches` chunked exit 0 — 35/35 members, 43
+ok lines.** `cargo xtask docs-check` exit 0 (129 milestones, 129 index
+rows). `cargo xtask corpus validate` exit 0 (14 entries). The oracle
+refusals stay honest: `oracle refresh` / `argv-oracle refresh` exit 2
+(`refused: true`), `oracle diff --json` / `argv-oracle diff --json`
+exit 1 (`HBR-1005` over zero captures) — never vacuous-pass. G4 `cargo deny` NOT-RUN (tooling absent; two workspace-internal
+dep edges added — `tower`/`hyper-util` into hbr-casproxy — both ALREADY
+in the lock as tonic's direct dependencies, no version churn). G6/G7
+stale verdicts from session 117: rerun where the disk allows — NOT-RUN
+this session (the disk could not hold the doc tree + the 1.90
+toolchain; no published crate's public API changed).
+
+## Explicitly left undone (next milestones)
+
+- The REPORT-ONLY queue is unchanged: the runner-capacity drift (count
+  refusals separately from real reds), the stale HM-102/HM-106 body
+  Status rows ("todo" vs front matter `partial`), HM-86's stale body
+  Status row, the session-116/117 "HM-129 slices b/c" pointer drift
+  (this file's own stale line — the block above supersedes it).
+- HM-62's remaining noun: the real `xcodebuild` exchange over the
+  daemon's socket (the T3 macOS corpus lane) + the `SetSession` session
+  proto confirmation (the fixtures' frame remains the recorded
+  contract) + the reference-echo `Value` keying (the daemon serves the
+  single empty-keyed entry; the T3 recording decides the real keying).
+- HM-39/HM-40 captures still need the human-commit loop (artifacts →
+  stamps verified → `tools/oracle/captures/` + `tools/argv-oracle/
+  captures/`).
+- Micro-debt cleaned (the additive CLI surface churned two generated
+  artifacts; both regenerated by their pinned mechanisms):
+  `crates/hbr-cli/tests/golden/hm116_complete_bash_v1.sh` (the HM-116
+  golden, `HBR_UPDATE_GOLDENS=1` bless) and
+  `docs/site/src/reference/cli.md` (`cargo xtask docs-site generate`).
+- The first-night lane diagnostics to fold in (unchanged from session
+  117): csreq DR parity, pkgutil exit semantics, the real-TSA lane's
+  operator `HBR_TSA_URL`.
+- The GitHub Actions API read (fact (e)) — fold the public
+  `$GITHUB_STEP_SUMMARY` diagnostics into the board next session.
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_TEST_DEBUG=0`. Unshallow the clone if shallow. Read this
+block, then `milestones/HM-62.md`'s slice-d line, then the daemon's
+honesty boundaries in `crates/hbr-casproxy/src/remote_cache.rs` (they
+are the T3 lane's contract).
+2. First: re-verify G6/G7 where the disk allows; rerun G2 before
+trusting it stale.
+3. Then the next Linux-writable block. HM-129's slices are ALL landed
+(a: session 108; b+c: session 109; d: session 111) — its remainder is
+A4's T4 execution only (hardware-gated). Candidates: the `docs/`
+user-visible entry the farm's DoD still names, or the next open row's
+T3-body/lane work per the queue.
+4. Leave the tree dirty; refresh `ship.toml` (one [[commit]] per dirty
+file, `base_commit` = `git rev-parse HEAD`), `.github/pr-body.md`,
+and this file. Zip = full tracked tree + explicit untracked
+enumeration (never `git ls-files --others --exclude-standard` alone).
 
 > Session one hundred seventeen summary: **the last two missing-T3-body
 > drifts closed — HM-80's codesign-oracle bodies and HM-86's pkg/dmg
