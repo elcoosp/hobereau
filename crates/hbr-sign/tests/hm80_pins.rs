@@ -554,3 +554,300 @@ fn a3_t2_the_designated_requirement_compiles_to_the_golden_blob() {
     )
     .expect("the designated-requirement golden matches");
 }
+
+/// The corpus-tier scratch root (the T3 lane is the sole user, so no
+/// dead code surfaces in the default build).
+#[cfg(feature = "corpus")]
+fn t3_scratch(label: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("hm80-{label}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the scratch dir is creatable");
+    dir
+}
+
+/// **A1** (T3 clause): the real `codesign --verify --strict` accepts the
+/// image the PKCS#12 identity sealed — no Keychain anywhere, the seal is
+/// the `RustCrypto` CMS over the real `CodeDirectory`, and Apple's own
+/// verifier confirms the embedded chain.
+///
+/// Pin, quoted verbatim:
+/// > **A1** "A binary signed with a PKCS#12 identity verifies against its
+/// > embedded certificate chain without Keychain access (T2 with a test
+/// > CA; T3 against codesign --verify)."
+///
+/// macOS CI `corpus` lane only; never a merge gate (A.12). Skips
+/// honestly when the host carries no codesign — the skip is the lane's
+/// own record, never a faked pass (C.7).
+#[test]
+#[cfg(feature = "corpus")]
+#[ignore = "T3 real toolchain: needs a host codesign; run with --ignored on macOS"]
+fn a1_t3_codesign_verify_strict_accepts_the_pkcs12_identity_seal() {
+    use hbr_exec::ToolDriver as _;
+
+    let probe_root = t3_scratch("a1-probe");
+    let driver = hbr_exec::RealDriver::new();
+    let probe = driver.run(&hbr_exec::ToolRequest::new(
+        &["codesign", "--version"],
+        &probe_root,
+        "hm80-a1-t3-probe",
+    ));
+    if !probe.is_ok_and(|response| response.exit == 0) {
+        eprintln!("SKIP: no host codesign — the macOS CI corpus lane runs the oracle");
+        let _ = std::fs::remove_dir_all(&probe_root);
+        return;
+    }
+    let _ = std::fs::remove_dir_all(&probe_root);
+    let root = t3_scratch("a1-t3");
+    let identity = CodeSignIdentity::from_pkcs12(&fixture_pkcs12(), FIXTURE_PASSWORD)
+        .expect("the openssl-produced fixture identity loads");
+    let executable = macho_object(b"identity-sealed t3 code").expect("fixture image");
+    let sealed = IdentitySigner::new(identity)
+        .seal(&executable, &signing_identity())
+        .expect("the PKCS#12 identity seals the real image");
+    let image_path = root.join("SealedApp");
+    std::fs::write(&image_path, &sealed.sealed).expect("the sealed image is written");
+    let verdict = driver
+        .run(&hbr_exec::ToolRequest::new(
+            &[
+                "codesign",
+                "--verify",
+                "--strict",
+                image_path.to_string_lossy().as_ref(),
+            ],
+            &root,
+            "hm80-a1-t3-verify",
+        ))
+        .expect("codesign spawns on the macOS lane");
+    assert_eq!(
+        verdict.exit,
+        0,
+        "codesign --verify --strict accepts the PKCS#12 identity seal \
+         (stderr: {})",
+        String::from_utf8_lossy(&verdict.stderr)
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// **A3** (T3 clause): the compiled designated-requirement blobs match
+/// the bytes the REAL requirement compiler emits for the standard
+/// templates — the recorded-codesign parity recorded live on the host,
+/// not a stale golden.
+///
+/// Pin, quoted verbatim:
+/// > **A3** "The designated requirement compiles to the same blob as
+/// > codesign for the standard templates (golden from recorded codesign)."
+///
+/// `csreq` is the requirement compiler `codesign` itself rides (the
+/// security framework's own grammar, the opcodes
+/// `crates/hbr-sign/src/requirements.rs` implements). The compiled blob
+/// is the `CSMAGIC_REQUIREMENTS` set (20-byte header + the single
+/// designated requirement); `csreq -b` records the requirement blob
+/// alone — the parity is the requirement bytes under both producers.
+#[test]
+#[cfg(feature = "corpus")]
+#[ignore = "T3 real toolchain: needs the host csreq compiler; run with --ignored on macOS"]
+fn a3_t3_recorded_codesign_designated_requirement_parity() {
+    use hbr_exec::ToolDriver as _;
+
+    const T3_IDENTIFIER: &str = "dev.elcoosp.hobereau.t3";
+    // The standard templates' text form: the Developer ID Application
+    // marker (`1.2.840.113635.100.6.1.13`) and the Apple Distribution
+    // marker (`…1.4.1`) — the same OIDs the compiler constants carry.
+    const DEVELOPER_ID_TEXT: &str = concat!(
+        "identifier \"dev.elcoosp.hobereau.t3\" and anchor apple generic ",
+        "and certificate 1[field.1.2.840.113635.100.6.1.13] ",
+        "and certificate leaf[field.1.2.840.113635.100.6.1.13]"
+    );
+    const APPLE_DISTRIBUTION_TEXT: &str = concat!(
+        "identifier \"dev.elcoosp.hobereau.t3\" and anchor apple generic ",
+        "and certificate 1[field.1.2.840.113635.100.6.1.4.1] ",
+        "and certificate leaf[field.1.2.840.113635.100.6.1.4.1]"
+    );
+
+    let probe_root = t3_scratch("a3-probe");
+    let driver = hbr_exec::RealDriver::new();
+    let probe_path = probe_root.join("probe.csreq");
+    // The minimal valid requirement text distinguishes "csreq absent"
+    // (skip) from "csreq refused a valid requirement" (a real failure).
+    let probe = driver.run(&hbr_exec::ToolRequest::new(
+        &[
+            "csreq",
+            "-r",
+            "identifier \"hm80-a3-probe\"",
+            "-b",
+            probe_path.to_string_lossy().as_ref(),
+        ],
+        &probe_root,
+        "hm80-a3-t3-probe",
+    ));
+    if let Ok(response) = &probe {
+        assert_eq!(
+            response.exit,
+            0,
+            "csreq refused a valid minimal requirement (stderr: {})",
+            String::from_utf8_lossy(&response.stderr)
+        );
+    } else {
+        eprintln!("SKIP: no host csreq — the macOS CI corpus lane records the parity");
+        let _ = std::fs::remove_dir_all(&probe_root);
+        return;
+    }
+    let _ = std::fs::remove_dir_all(&probe_root);
+    let root = t3_scratch("a3-t3");
+    for (template, text) in [
+        (
+            DesignatedRequirementTemplate::DeveloperIdApplication,
+            DEVELOPER_ID_TEXT,
+        ),
+        (
+            DesignatedRequirementTemplate::AppleDistribution,
+            APPLE_DISTRIBUTION_TEXT,
+        ),
+    ] {
+        let recorded_path = root.join("recorded.csreq");
+        let response = driver
+            .run(&hbr_exec::ToolRequest::new(
+                &[
+                    "csreq",
+                    "-r",
+                    text,
+                    "-b",
+                    recorded_path.to_string_lossy().as_ref(),
+                ],
+                &root,
+                "hm80-a3-t3-record",
+            ))
+            .expect("csreq spawns on the macOS lane");
+        assert_eq!(
+            response.exit,
+            0,
+            "csreq compiles the standard template text (stderr: {})",
+            String::from_utf8_lossy(&response.stderr)
+        );
+        let recorded = std::fs::read(&recorded_path).expect("the recorded blob reads");
+        let mut compiled = compiled_designated_requirement(T3_IDENTIFIER, template)
+            .expect("the template compiles")
+            .blob()
+            .expect("the compiled blob emits");
+        assert!(
+            compiled.len() > 20,
+            "the compiled requirements set carries the 20-byte header plus \
+             the requirement (got {} bytes)",
+            compiled.len()
+        );
+        let inner = compiled.split_off(20);
+        assert_eq!(
+            inner,
+            recorded,
+            "the compiled designated requirement matches the real \
+             compiler's bytes for the standard template (compiled {} \
+             bytes, recorded {} bytes)",
+            inner.len(),
+            recorded.len()
+        );
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The real-TSA network lane (the HM-80 scope's RFC 3161 timestamp over
+/// an explicit network edge — the third T3 oracle the progress log keeps
+/// out of the session gates): the seal rides a REAL timestamp authority
+/// over HTTP, `curl` through the sanctioned `hbr-exec` spawn seam (the
+/// caller owns the transport — `TimestampTransport` is exactly this
+/// closure shape), and the signer validates the response (`PKIStatus`
+/// accepted, the messageImprint bound to the CMS signature value) before
+/// the token rides the unsigned attribute.
+///
+/// The endpoint is operator-provided (`HBR_TSA_URL`): the body skips
+/// honestly when it is unset — the network edge is never faked (C.7) —
+/// and runs for real when the lane exports it.
+#[test]
+#[cfg(feature = "corpus")]
+#[ignore = "T3 real network: needs an RFC 3161 TSA endpoint (HBR_TSA_URL)"]
+fn t3_real_tsa_network_lane_stamps_the_cms() {
+    use hbr_exec::ToolDriver as _;
+
+    let Some(url) = std::env::var("HBR_TSA_URL").ok() else {
+        eprintln!(
+            "SKIP: no HBR_TSA_URL — the real-TSA network lane waits for \
+             the operator-provided endpoint (never faked)"
+        );
+        return;
+    };
+    let root = t3_scratch("tsa-t3");
+    let closure_root = root.clone();
+    let transport = Box::new(move |request: &[u8]| -> hbr_sign::SignResult<Vec<u8>> {
+        let driver = hbr_exec::RealDriver::new();
+        let request_path = closure_root.join("timestamp-req.der");
+        let response_path = closure_root.join("timestamp-resp.der");
+        std::fs::write(&request_path, request).expect("the request is written");
+        let response = driver
+            .run(&hbr_exec::ToolRequest::new(
+                &[
+                    "curl",
+                    "-sS",
+                    "--max-time",
+                    "30",
+                    "-H",
+                    "Content-Type: application/timestamp-query",
+                    "--data-binary",
+                    request_path.to_string_lossy().as_ref(),
+                    "-o",
+                    response_path.to_string_lossy().as_ref(),
+                    url.as_str(),
+                ],
+                &closure_root,
+                "hm80-tsa-post",
+            ))
+            .map_err(|diagnostic| hbr_sign::SignError::TimestampUnreachable {
+                detail: diagnostic.message().to_owned(),
+            })?;
+        if response.exit != 0 {
+            return Err(hbr_sign::SignError::TimestampUnreachable {
+                detail: format!(
+                    "curl exited {} against {url} (stderr: {})",
+                    response.exit,
+                    String::from_utf8_lossy(&response.stderr)
+                ),
+            });
+        }
+        let bytes = std::fs::read(&response_path).map_err(|error| {
+            hbr_sign::SignError::TimestampUnreachable {
+                detail: format!("the TSA response is unreadable: {error}"),
+            }
+        })?;
+        if bytes.is_empty() {
+            return Err(hbr_sign::SignError::TimestampRefused {
+                detail: format!("the TSA at {url} returned an empty body"),
+            });
+        }
+        Ok(bytes)
+    });
+    let executable = macho_object(b"timestamped t3 code").expect("fixture image");
+    let signing = signing_identity();
+    let untimed = IdentitySigner::new(
+        CodeSignIdentity::from_pkcs12(&fixture_pkcs12(), FIXTURE_PASSWORD)
+            .expect("the fixture identity loads"),
+    )
+    .seal(&executable, &signing)
+    .expect("the untimed seal");
+    let timed = IdentitySigner::with_timestamp_transport(
+        CodeSignIdentity::from_pkcs12(&fixture_pkcs12(), FIXTURE_PASSWORD)
+            .expect("the fixture identity loads"),
+        transport,
+    )
+    .seal(&executable, &signing)
+    .expect(
+        "the real TSA stamps the seal (the signer validates the \
+             response before the token rides)",
+    );
+    assert!(
+        timed.sealed.len() > untimed.sealed.len(),
+        "the timestamp token rides the unsigned attribute — the stamped \
+         CMS carries the token the authority returned (untimed {} bytes, \
+         timed {} bytes)",
+        untimed.sealed.len(),
+        timed.sealed.len()
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
