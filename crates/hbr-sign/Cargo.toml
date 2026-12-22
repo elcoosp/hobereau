@@ -51,6 +51,17 @@ thiserror = { workspace = true }
 x509-cert = "0.2.5"
 
 [features]
+# The corpus feature gates the per-crate T3 tier (ARCHITECTURE A.12:
+# the `#[ignore]`d bodies run in the nightly macOS job only). The tier's
+# real T3 shape: `tests/hm78_pins.rs::a1_t3_codesign_verify_strict_
+# accepts_the_sealed_image` (the ad-hoc seal under `codesign --verify
+# --strict`), `tests/hm80_pins.rs::a1_t3_codesign_verify_strict_accepts_
+# the_pkcs12_identity_seal` + `::a3_t3_recorded_codesign_designated_
+# requirement_parity` (the HM-80 A1/A3 oracles over the real
+# codesign/csreq) + `::t3_real_tsa_network_lane_stamps_the_cms` (the
+# RFC 3161 network edge, operator-provided `HBR_TSA_URL`), and
+# `tests/hm82_pins.rs::a4_t3...` (the hardened-runtime seal under the
+# real verifier).
 corpus = []
 
 [dev-dependencies]
