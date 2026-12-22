@@ -7,12 +7,16 @@
 //! build settings; the user wires them).
 //!
 //! Slice a lands the status surface and the build-settings printer; slice
-//! b (A4) lands the GC one-shot. The real gRPC server over a Unix socket
-//! is the T3 macOS-only seam (the `corpus`-feature-gated, `#[ignore]`d
-//! tests that ride `.github/workflows/macos.yml`).
+//! b (A4) lands the GC one-shot. The daemon slice lands `cas serve`: the
+//! LLVM `RemoteCacheProto` gRPC server over the real Unix domain socket
+//! (ADR-0024 §"Decision" 3, the shape Tuist and Bitrise both use), proven
+//! Linux-side by a real tonic client over the real socket
+//! (`hbr-casproxy`'s `hm62_daemon.rs`); the real `xcodebuild` exchange
+//! over that socket stays the T3 macOS seam (the `corpus`-feature-gated,
+//! `#[ignore]`d tests that ride `.github/workflows/macos.yml`).
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use hbr_casproxy::{Casproxy, Quota};
 use serde_json::{Value, json};
@@ -38,6 +42,45 @@ pub fn proxy_status(env: &BTreeMap<String, String>) -> CliResult<Value> {
         "cas_store_root": proxy.cas_store().root().display().to_string(),
         "protocol_version": hbr_casproxy::PROTO_VERSION,
     }))
+}
+
+/// The `cas serve` subcommand (ADR-0024 §"Decision" 3): binds the LLVM
+/// `RemoteCacheProto` gRPC daemon over the real `hbr-cas` store and
+/// returns the `casproxy-serve-v1` startup document together with the
+/// live server. The caller prints the document, flushes, then parks
+/// holding the server ([`serve_park`]) — the daemon serves until the
+/// process is terminated.
+///
+/// # Errors
+///
+/// [`CliError::Failure`] when the proxy cannot open the real store or the
+/// socket cannot be bound (an existing socket path is never unlinked).
+pub fn proxy_serve(
+    env: &BTreeMap<String, String>,
+    socket: &Path,
+) -> CliResult<(Value, hbr_casproxy::LlvmCacheServer)> {
+    let cache_dir = resolve_cache_dir(env)?;
+    let server = hbr_casproxy::LlvmCacheServer::bind(socket, &cache_dir)
+        .map_err(|error| CliError::Failure(error.diagnostic()))?;
+    Ok((
+        json!({
+            "schema": "casproxy-serve-v1",
+            "socket": socket.display().to_string(),
+            "cache_dir": cache_dir.display().to_string(),
+            "protocol_version": hbr_casproxy::PROTO_VERSION,
+        }),
+        server,
+    ))
+}
+
+/// Parks the process holding the daemon's server: serves until the
+/// process is terminated (`SIGINT`/`SIGTERM`; the spawn seam kills the
+/// whole group). Never returns — the server must not drop.
+pub fn serve_park(server: hbr_casproxy::LlvmCacheServer) -> ! {
+    let _keep_alive = server;
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(3600));
+    }
 }
 
 /// The `cas gc` subcommand (HM-62 A4: "GC ... apply"): runs the proxy's
