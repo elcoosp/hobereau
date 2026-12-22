@@ -42,6 +42,17 @@ zstd = { workspace = true }
 # tokio: the real tonic server's runtime (net for the listener, time for
 # the handler plumbing, io-util for the framed bodies).
 tokio = { workspace = true, features = ["net", "time", "io-util"] }
+# tower: the daemon client's UDS connector (`Endpoint::
+# connect_with_connector` takes a `Service<Uri>`; `service_fn` wraps the
+# UnixStream connect — tonic's own UDS lane; tower 0.5 is already in the
+# lock as tonic's direct dependency, `util` for the `service_fn`
+# constructor).
+tower = { version = "0.5", features = ["util"] }
+# hyper-util: the `TokioIo` adapter the client's UDS connector wraps the
+# UnixStream in — tonic 0.14's transport speaks hyper's `rt::Read`/`Write`
+# traits, and this is the adapter tonic's own UDS lane uses (already in
+# the lock as tonic's direct dependency).
+hyper-util = { version = "0.1", features = ["tokio"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
