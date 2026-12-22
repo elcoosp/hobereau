@@ -1,6 +1,137 @@
-# STATUS.md — hobereau handoff (session of 2026-12-21, one-hundred-fourteenth session)
+# STATUS.md — hobereau handoff (session of 2026-12-22, one-hundred-fifteenth session)
 
-## Session one hundred fourteen (2026-12-21) — current handoff
+## Session one hundred fifteen (2026-12-22) — current handoff
+
+> Session one hundred fifteen summary: **TWO lane-mechanism milestones
+> worked at the noun level (HM-39, HM-40 — the nightly capture steps
+> were UNREACHABLE, now reachable-with-ratchet-bite) plus the missing
+> HM-61 A4 T3 test body landed.** The recon was bounded (the task's
+> ratchet-handoff terms; no 129-row re-audit — sessions 111-114 did
+> that four times) and verified five facts, each against the real
+> files: (a) `macos.yml`'s settings-oracle refresh + diff, argv-oracle
+> refresh + diff and BSP-session steps carried NO `if:` condition and
+> sat AFTER the compatibility scoreboard step whose first run over the
+> expanded corpus is EXPECTED to red (the step's own comment) — so
+> GitHub Actions skipped every capture step on every expected-red
+> night and the HM-39/HM-40 T3 halves could never execute even when
+> their lanes fired (the `if: always()` uploads only ever saw no
+> files); (b) `linux-ship-t4.yml`'s macos-reference digest step sets
+> `HBR_SDK_ROOT: $(xcrun --sdk iphoneos --show-sdk-path)` as a
+> STEP-LEVEL env — GitHub Actions never shell-expands env values, so
+> the test reads the LITERAL `$(xcrun ...)` string (the in-step
+> `$GITHUB_ENV` exports apply only to SUBSEQUENT steps), the typed
+> refusal fires and the job dies exit 101 — the 0/5 lane's root cause,
+> provable without runner logs (REPORTED this session, not fixed —
+> later row); (c) the claimed-but-missing T3 bodies are really missing
+> (grep `#[ignore` over `crates/hbr-casproxy/`, hm80/hm86/hm61 pin
+> files: comments only); (d) the T3 tier's features list lacks
+> `hbr-sign/corpus,hbr-dist/corpus,hbr-casproxy/corpus`, so hm78/hm82/
+> hm85's ignored tests never execute in ANY lane (drift, not done);
+> (e) the GitHub Actions API was rate-limited again — no public-run
+> read this session; the static evidence stands alone. M1 (HM-39):
+> RED-first pin `xtask/tests/lane_wiring.rs::
+> hm39_a3_settings_oracle_steps_run_whenever_the_job_is_not_cancelled`
+> (A3 quoted verbatim, step-scoped `if:`/tee/upload assertions over
+> the REAL workflow file; the captured RED shows the bare
+> `run: cargo xtask oracle refresh` step) → repair: both settings-
+> oracle steps carry `if: ${{ !cancelled() }}` (a failing refresh/diff
+> still fails the job — the ratchet keeps its bite; captures land as
+> artifacts for the human commit), tee into
+> `$RUNNER_TEMP/hbr-lane-oracle-{refresh,diff}.log` for the public
+> failure-diagnostics step. M2 (HM-40, after M1 green end-to-end):
+> same contract, same fix, pin
+> `hm40_a1_argv_oracle_steps_run_whenever_the_job_is_not_cancelled`
+> (A1 quoted verbatim). M3 stretch (HM-61 A4): the MISSING T3 test
+> body landed — `crates/hbr-compile/tests/hm61_pins.rs::
+> a4_real_two_checkout_roots_share_cas_cache_hits`
+> (`#[cfg(feature = "corpus")] #[ignore]`): the REAL `swift-frontend`
+> over the REAL `hbr_exec::RealDriver` compiles the identical source
+> from two checkout roots with the ADR-0023 flags over ONE shared
+> `cas_path` CAS + the `@repo` prefix maps; run A asserts a MISS +
+> materialized CAS, run B asserts a HIT — absent-test RED captured
+> first (`--list --ignored` listed zero), compile-proof
+> `cargo test -p hbr-compile --features corpus --no-run` exit 0.
+> Linux prefix proof: `cargo xtask corpus validate` exit 0 (14
+> entries); `oracle refresh` / `argv-oracle refresh` refuse honestly
+> (exit 2, `refused: true`, name the macOS host); `oracle diff --json`
+> / `argv-oracle diff --json` refuse over zero captures (exit 1,
+> `HBR-1005`) — never vacuous-pass. Zero status flips, zero plan-prose
+> edits (C.8). The FORBIDDEN list held: no ratchet seeding, no runner-
+> label change (HM-33 A2 pins tool-version expectations — the five
+> runner-capacity refusals are REPORTED as drift, not guessed at), no
+> ROADMAP.md edit.
+
+## Gate state (verified this session)
+
+Build env `CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0`, chunked with
+clean-between-stages (the session-114 pattern: the one-shot G2 died
+twice with os error 28 on the 9.9 GB disk — full `target` wipe before
+G1, the check rmeta pruned after G1, test executables pruned after
+G2/G3/G5, `target/doc` pruned after G6, dev artifacts wiped before G7).
+Verdicts: **G0 `cargo fmt --all --check` exit 0** (one rustfmt pass en
+route over the new test code). **G1 `cargo clippy --workspace
+--all-targets --all-features -- -D warnings -W clippy::pedantic` exit
+0, zero warnings** (one fix en route: `items_after_statements` on the
+A4 corpus test's function-local `use`). **G2 `cargo test --workspace
+--all-features` exit 0 — 329 `test result: ok` lines, 2404 tests
+passed, zero FAILED** (session 114's 2402 + this session's 2 lane
+pins; the HM-61 A4 body is `#[ignore]`d by design). **G3 `cargo test
+--workspace --benches` exit 0** (43 ok lines). **G5 `r0` exit 0** (294
+ok lines). G4 `cargo deny` NOT-RUN (`cargo-deny` is not installed in
+this sandbox; zero dependency additions this session — run standalone
+where the tool exists). **G6 `RUSTDOCFLAGS="-D warnings" cargo doc
+--workspace --no-deps` exit 0.** **G7 `cargo +1.90 check --workspace
+--all-targets` exit 0 — RUN** (the 1.90 MSRV toolchain installed this
+session). **G8 `cargo xtask api-gate` exit 0.** `cargo xtask
+docs-check` exit 0; `cargo xtask ga-check` exit 0; `cargo xtask
+mutants-check` exit 0. allow/expect grep over `crates/ xtask/src
+xtask/tests` = 0 hits. Examples `xtask/examples/settings_oracle.rs`
+and `argv_oracle.rs` both exit 0 (the parity table with
+`parity: ok, coverage: 50%` and the per-TU normalized planned argv
+with `ours_only: 0`). `cargo xtask gates` (the single runner
+invocation) NOT-RUN as one command — it one-shots G2, which died with
+os error 28 twice on this disk; every gate the runner defines ran
+individually in the runner's order with the runner's exact args (the
+session-114 clean-between-stages pattern).
+
+## Explicitly left undone (next milestones)
+
+- All 16 partials stay `partial` (C.7): the queue is the PR body's
+  (e) table — HM-62 A2/A3 + HM-80 T3 + HM-86 A2/A3 missing T3 bodies
+  (the honest-gap class; next Linux-writable work is writing those
+  bodies TDD-first), the T3-tier feature expansion (keep the
+  `xtask/tests/corpus.rs` substring intact), the HM-102 env-literal
+  patch (exact text in the PR body), the HM-106 BSP `if:` reachability
+  (same repair as this session's M1/M2), the runner-capacity drift
+  (count refusals separately from real reds).
+- HM-39/HM-40's captures need the human-commit loop: tonight's
+  artifacts (`settings-oracle` / `argv-oracle`) → verify stamps →
+  commit into `tools/oracle/captures/` + `tools/argv-oracle/captures/`
+  → the diff verdicts then enforce for real.
+- HM-61's A4 is now exactly one open piece: the T3 execution on the
+  runner (the body landed and compiles under the lane's feature).
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` (bare sandbox:
+rustup + 1.99.1 + 1.90 need installing first; mind the 9.9 GB disk —
+the chunked gate pattern above fits). Read this block, then the PR
+body's (e) queue, then `milestones/HM-62.md` fully.
+2. If the nightly fired on a head ≥ this branch: read the public
+failure diagnostics / `settings-oracle` + `argv-oracle` artifacts from
+the run page (the capture steps now run behind expected-red steps),
+and fold the real diff verdicts into the scoreboard; commit the
+captures only after verifying the stamps (the ratchet enters by human
+edit only).
+3. Then HM-62's A2/A3 bodies (RED = absent-test, the HM-61 A4
+pattern), keeping every existing pin green.
+4. Leave the tree dirty; refresh `ship.toml` (one [[commit]] per dirty
+file, `base_commit` = `git rev-parse HEAD`), `.github/pr-body.md`, and
+this file. Zip = full tracked tree + explicit untracked enumeration
+(never `git ls-files --others --exclude-standard` alone).
+
+## Session one hundred fourteen (2026-12-21)
 
 > Session one hundred fourteen summary: **the C.9 stop verified a fourth
 > time, plus ONE real lane repair (HM-106 A5) and the first-ever
