@@ -151,3 +151,156 @@ fn the_macos_lanes_capture_failure_diagnostics_into_the_public_summary() {
         "the reference digest test tees its output to the diagnostics log"
     );
 }
+
+/// The text of the workflow step named by `marker` (from the marker's
+/// first occurrence to the next `- name:` line, or the file end): the
+/// `oracle.rs` workflow-assertion pattern scoped to ONE step, so an
+/// `if:` condition asserted here cannot be satisfied by another step's
+/// condition further down the file.
+fn step_after(workflow: &str, marker: &str) -> String {
+    let rest = workflow
+        .split(marker)
+        .nth(1)
+        .unwrap_or_else(|| panic!("the workflow carries the {marker:?} step"));
+    let end = rest.find("\n      - name:").unwrap_or(rest.len());
+    rest[..end].to_owned()
+}
+
+/// HM-39 A3, quoted verbatim from `milestones/HM-39.md`:
+///
+/// > "Captures record Xcode version, build number and SDK version and
+/// > refresh with one command."
+///
+/// The one command (`cargo xtask oracle refresh`) runs only on the
+/// nightly macOS job — a Linux host cannot run `xcodebuild` (C.7) — so
+/// the captures and the parity enforcement live there. But the oracle
+/// steps sit AFTER the compatibility scoreboard step whose first run
+/// over the expanded corpus is EXPECTED to red (the `report --check`
+/// ratchet's bite, per the step's own comment) and carry no `if:`
+/// condition, so GitHub Actions skips them on every expected-red night
+/// and the HM-39 T3 capture half is unreachable — the captures land
+/// only when a fully green night happens, which the expected-red
+/// scoreboard makes impossible. The pin: the refresh/diff steps carry
+/// `if: ${{ !cancelled() }}` (a failing diff still fails the job, so
+/// the ratchet keeps its bite), their output is teed into the
+/// `$RUNNER_TEMP/hbr-lane-*.log` files the failure-diagnostics step
+/// tails, and the upload step keeps `if: always()` so the fresh
+/// captures land as artifacts for the human commit even on a red
+/// night.
+#[test]
+fn hm39_a3_settings_oracle_steps_run_whenever_the_job_is_not_cancelled() {
+    let workflow = workflow("macos.yml");
+    for (marker, command, log) in [
+        (
+            "Settings oracle — capture the pinned tuples (HM-39)",
+            "cargo xtask oracle refresh",
+            "hbr-lane-oracle-refresh.log",
+        ),
+        (
+            "Settings oracle — enforce the parity diff (HM-39 A1/A2)",
+            "cargo xtask oracle diff --json",
+            "hbr-lane-oracle-diff.log",
+        ),
+    ] {
+        let step = step_after(&workflow, marker);
+        assert!(
+            step.contains("if: ${{ !cancelled() }}"),
+            "the {command} step runs whenever the job is not cancelled — \
+             without the condition GitHub Actions skips it behind the \
+             expected-red scoreboard step and the HM-39 captures are \
+             unreachable: {step}"
+        );
+        assert!(
+            step.contains(command),
+            "the HM-39 capture step runs the real oracle command \
+             ({command}), not a stand-in"
+        );
+        assert!(
+            step.contains(&format!("tee \"$RUNNER_TEMP/{log}\"")),
+            "the {command} step tees its output into the log the \
+             failure-diagnostics step tails: {step}"
+        );
+    }
+    let upload = step_after(&workflow, "Upload the settings-oracle captures");
+    assert!(
+        upload.contains("tools/oracle/captures/"),
+        "the settings-oracle upload lists the captures directory"
+    );
+    assert!(
+        upload.contains("tools/oracle/ratchet.json"),
+        "the settings-oracle upload lists the ratchet file (the fresh \
+         captures and the shrunk ratchet are the human-commit material)"
+    );
+    assert!(
+        upload.contains("if: always()"),
+        "the settings-oracle upload keeps if: always() so the captures \
+         land as artifacts even on a red night"
+    );
+}
+
+/// HM-40 A1, quoted verbatim from `milestones/HM-40.md`:
+///
+/// > "A recorded oracle for the SwiftPM sample and one pbxproj sample
+/// > is checked in with Xcode version stamps."
+///
+/// The recording rides the same nightly macOS job and the same
+/// one-command pattern as HM-39 (`cargo xtask argv-oracle refresh` over
+/// the real xcodebuild, the llbuild ingestion in
+/// `crates/hbr-exec/src/manifest.rs` landed) — and it sits behind the
+/// SAME expected-red scoreboard step with no `if:` condition, so the
+/// argv captures are unreachable for the identical reason. The pin is
+/// the same contract as the HM-39 one: the argv-oracle refresh/diff
+/// steps carry `if: ${{ !cancelled() }}`, tee their output into the
+/// `$RUNNER_TEMP/hbr-lane-*.log` files the failure-diagnostics step
+/// tails, and the upload step keeps `if: always()` for the
+/// human-commit material.
+#[test]
+fn hm40_a1_argv_oracle_steps_run_whenever_the_job_is_not_cancelled() {
+    let workflow = workflow("macos.yml");
+    for (marker, command, log) in [
+        (
+            "Argv oracle — capture the pinned tuples (HM-40)",
+            "cargo xtask argv-oracle refresh",
+            "hbr-lane-argv-oracle-refresh.log",
+        ),
+        (
+            "Argv oracle — enforce the conformance diff (HM-40 A2/A3)",
+            "cargo xtask argv-oracle diff --json",
+            "hbr-lane-argv-oracle-diff.log",
+        ),
+    ] {
+        let step = step_after(&workflow, marker);
+        assert!(
+            step.contains("if: ${{ !cancelled() }}"),
+            "the {command} step runs whenever the job is not cancelled — \
+             without the condition GitHub Actions skips it behind the \
+             expected-red scoreboard step and the HM-40 captures are \
+             unreachable: {step}"
+        );
+        assert!(
+            step.contains(command),
+            "the HM-40 capture step runs the real argv-oracle command \
+             ({command}), not a stand-in"
+        );
+        assert!(
+            step.contains(&format!("tee \"$RUNNER_TEMP/{log}\"")),
+            "the {command} step tees its output into the log the \
+             failure-diagnostics step tails: {step}"
+        );
+    }
+    let upload = step_after(&workflow, "Upload the argv-oracle captures");
+    assert!(
+        upload.contains("tools/argv-oracle/captures/"),
+        "the argv-oracle upload lists the captures directory"
+    );
+    assert!(
+        upload.contains("tools/argv-oracle/ratchet.json"),
+        "the argv-oracle upload lists the ratchet file (the fresh \
+         captures and the shrunk ratchet are the human-commit material)"
+    );
+    assert!(
+        upload.contains("if: always()"),
+        "the argv-oracle upload keeps if: always() so the captures land \
+         as artifacts even on a red night"
+    );
+}
