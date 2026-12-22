@@ -1,4 +1,4 @@
-//! The HM-129 build-farm demo (slices a+b+c+d, runnable on Linux): a real
+//! The HM-129 build-farm demo (slices a+b+c+d+e, runnable on Linux): a real
 //! toolchain layout is built on disk (tools and an SDK tree under a temp
 //! developer dir — the host stand-in), enrolled through the REAL
 //! `hbr-toolchain` probe + fingerprint seams, and the agent's
@@ -13,7 +13,9 @@
 //! enrolled pool and a simulated queue. Slice d parses the REAL
 //! checked-in image manifest and prints the honest declared-fingerprint
 //! verdicts (the shipped manifest is unrecorded until the T4 lane
-//! records the digests; the recorded mismatch refuses typed).
+//! records the digests; the recorded mismatch refuses typed). Slice e
+//! prints the worker program's `worker-serve-v1` startup document —
+//! the exact document the `hobereau-worker` binary parks behind.
 //!
 //! Run it from the repository root:
 //!
@@ -267,4 +269,21 @@ fn main() {
         }
         other => panic!("a recorded disagreement never passes: {other:?}"),
     }
+
+    // Slice e: the worker program's startup document — the
+    // `hobereau-worker` binary prints exactly this (`worker-serve-v1`,
+    // mirrored into the readiness file) before it parks: the enrolled
+    // advertisement, the CAS lane it fronts and the pool root its
+    // sandboxes ride.
+    let cas: std::net::SocketAddr = "127.0.0.1:50051".parse().expect("parsed");
+    let startup = hbr_remote::worker_serve::startup_document(
+        &agent,
+        std::path::Path::new("enrollment.json"),
+        &cas,
+        std::path::Path::new("/srv/hobereau/pool"),
+    );
+    println!(
+        "worker program startup document: {}",
+        serde_json::to_string(&startup).expect("the document serializes")
+    );
 }
