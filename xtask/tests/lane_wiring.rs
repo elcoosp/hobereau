@@ -468,3 +468,177 @@ fn hm102_a1_the_macos_reference_digest_step_expands_the_sdk_root_in_the_script()
         );
     }
 }
+
+/// HM-80 A1/A3, quoted verbatim from `milestones/HM-80.md`:
+///
+/// > **A1** "A binary signed with a PKCS#12 identity verifies against its
+/// > embedded certificate chain without Keychain access (T2 with a test
+/// > CA; T3 against codesign --verify)."
+///
+/// and A3: "The designated requirement compiles to the same blob as
+/// codesign for the standard templates (golden from recorded codesign)."
+///
+/// The T3 bodies (the A1 codesign-oracle seal, the A3 recorded-codesign
+/// designated-requirement parity, the real-TSA network lane the progress
+/// log names) live in `crates/hbr-sign/tests/hm80_pins.rs` as
+/// `#[cfg(feature = "corpus")] #[ignore]` tests (ARCHITECTURE A.12: the
+/// per-crate `corpus` tier runs in the nightly macOS job only). But
+/// `cargo test --workspace --features …` COMPILES the gated bodies out
+/// unless the tier's feature list enables `hbr-sign/corpus` — the same
+/// reachability defect the HM-62 pin fixed for hbr-casproxy, one layer
+/// down: bodies the lane never compiles are bodies the lane never runs,
+/// and the progress log calling the T3 halves "macOS-CI-gated" without a
+/// body to gate was drift. The pin: the T3 tier's `--features` list
+/// carries `hbr-sign/corpus` (the HM-33-pinned prefix substring stays
+/// intact — `xtask/tests/corpus.rs` pins it), the tier runs `--ignored`,
+/// and the body file exists with the T3-clause quotes verbatim, the
+/// corpus gate + ignore markers, and the three body functions the
+/// milestone's open T3 halves name.
+#[test]
+fn hm80_t3_codesign_oracle_bodies_ride_the_macos_corpus_lane() {
+    let workflow = workflow("macos.yml");
+    let tier = step_after(&workflow, "T3 tier");
+    assert!(
+        tier.contains("-- --ignored"),
+        "the T3 tier runs the ignored corpus-feature tests: {tier}"
+    );
+    assert!(
+        tier.contains("--features xtask/corpus,hbr-link/corpus,hbr-compile/corpus"),
+        "the HM-33-pinned prefix substring stays intact (xtask/tests/\
+         corpus.rs pins it): {tier}"
+    );
+    assert!(
+        tier.contains("hbr-sign/corpus"),
+        "the T3 tier enables hbr-sign/corpus — without it the HM-80 A1/A3 \
+         bodies compile out and the tier never runs them: {tier}"
+    );
+    let body = std::fs::read_to_string(repo_root().join("crates/hbr-sign/tests/hm80_pins.rs"))
+        .unwrap_or_else(|error| panic!("the HM-80 T3 bodies exist: {error}"));
+    // The pins verbatim, whitespace-normalized after stripping the
+    // doc-comment markers (the doc comments wrap the quotes across
+    // lines — the wording may not drift; the `>` continuation markers
+    // are formatting, not part of the quoted text).
+    let stripped = body
+        .replace("//! ", " ")
+        .replace("//!", "")
+        .replace("/// ", " ")
+        .replace("///", "")
+        .replace('>', " ");
+    let body_flat = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
+    for quoted in [
+        "T2 with a test CA; T3 against codesign --verify",
+        "the same blob as codesign for the standard templates",
+    ] {
+        let flat = quoted.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            body_flat.contains(&flat),
+            "the HM-80 T3 body file quotes the pin verbatim: {quoted:?}"
+        );
+    }
+    for marker in ["#[cfg(feature = \"corpus\")]", "#[ignore"] {
+        assert!(
+            body.contains(marker),
+            "the HM-80 T3 body file carries {marker} (the corpus gate and \
+             the ignore)"
+        );
+    }
+    for body_fn in [
+        "a1_t3_codesign_verify_strict_accepts_the_pkcs12_identity_seal",
+        "a3_t3_recorded_codesign_designated_requirement_parity",
+        "t3_real_tsa_network_lane_stamps_the_cms",
+    ] {
+        assert!(
+            body.contains(&format!("fn {body_fn}")),
+            "the HM-80 T3 body file carries the {body_fn} body — the \
+             missing-body drift (the progress log claimed the T3 halves \
+             were macOS-CI-gated while no body existed) can never re-\
+             land silently"
+        );
+    }
+}
+
+/// HM-86 A2/A3, quoted verbatim from `milestones/HM-86.md`:
+///
+/// > **A2** "A flat .pkg built in Rust is accepted by pkgutil
+/// > --check-signature and installer (T3)."
+///
+/// and A3: "DMG creation records a content-tree digest of the mounted
+/// image and verify compares tree digests."
+///
+/// The T3 bodies (the real `pkgutil --check-signature` + `installer`
+/// acceptance over the Rust-built signed pkg, the real `hdiutil`
+/// create/attach/detach round with the content-tree digest verified
+/// over the mounted image) live in `crates/hbr-dist/tests/hm86_pins.rs`
+/// as `#[cfg(feature = "corpus")] #[ignore]` tests (ARCHITECTURE A.12).
+/// But `cargo test --workspace --features …` COMPILES the gated bodies
+/// out unless the tier's feature list enables `hbr-dist/corpus` — the
+/// same reachability defect the HM-62/HM-80 pins fixed for their crates:
+/// bodies the lane never compiles are bodies the lane never runs, and
+/// the milestone's Status row ("A2's pkgutil/installer acceptance and
+/// A3's hdiutil/mounted-image half stay the macOS T3 lane") named a lane
+/// that carried no bodies. The pin: the T3 tier's `--features` list
+/// carries `hbr-dist/corpus` (the HM-33-pinned prefix substring stays
+/// intact — `xtask/tests/corpus.rs` pins it), the tier runs `--ignored`,
+/// and the body file exists with the pin quotes verbatim, the corpus
+/// gate + ignore markers, and the two body functions the open T3 halves
+/// name.
+#[test]
+fn hm86_a2_a3_t3_pkg_and_dmg_bodies_ride_the_macos_corpus_lane() {
+    let workflow = workflow("macos.yml");
+    let tier = step_after(&workflow, "T3 tier");
+    assert!(
+        tier.contains("-- --ignored"),
+        "the T3 tier runs the ignored corpus-feature tests: {tier}"
+    );
+    assert!(
+        tier.contains("--features xtask/corpus,hbr-link/corpus,hbr-compile/corpus"),
+        "the HM-33-pinned prefix substring stays intact (xtask/tests/\
+         corpus.rs pins it): {tier}"
+    );
+    assert!(
+        tier.contains("hbr-dist/corpus"),
+        "the T3 tier enables hbr-dist/corpus — without it the HM-86 A2/A3 \
+         bodies compile out and the tier never runs them: {tier}"
+    );
+    let body = std::fs::read_to_string(repo_root().join("crates/hbr-dist/tests/hm86_pins.rs"))
+        .unwrap_or_else(|error| panic!("the HM-86 T3 bodies exist: {error}"));
+    // The pins verbatim, whitespace-normalized after stripping the
+    // doc-comment markers (the doc comments wrap the quotes across
+    // lines — the wording may not drift; the `>` continuation markers
+    // are formatting, not part of the quoted text).
+    let stripped = body
+        .replace("//! ", " ")
+        .replace("//!", "")
+        .replace("/// ", " ")
+        .replace("///", "")
+        .replace('>', " ");
+    let body_flat = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
+    for quoted in [
+        "A flat .pkg built in Rust is accepted by pkgutil --check-signature and installer",
+        "DMG creation records a content-tree digest of the mounted image",
+    ] {
+        let flat = quoted.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            body_flat.contains(&flat),
+            "the HM-86 T3 body file quotes the pin verbatim: {quoted:?}"
+        );
+    }
+    for marker in ["#[cfg(feature = \"corpus\")]", "#[ignore"] {
+        assert!(
+            body.contains(marker),
+            "the HM-86 T3 body file carries {marker} (the corpus gate and \
+             the ignore)"
+        );
+    }
+    for body_fn in [
+        "a2_t3_pkgutil_check_signature_and_installer_accept_the_rust_pkg",
+        "a3_t3_hdiutil_mounted_image_tree_digest_verifies",
+    ] {
+        assert!(
+            body.contains(&format!("fn {body_fn}")),
+            "the HM-86 T3 body file carries the {body_fn} body — the \
+             missing-body drift (the Status row named a macOS T3 lane \
+             that carried no bodies) can never re-land silently"
+        );
+    }
+}
