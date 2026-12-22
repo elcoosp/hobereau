@@ -41,6 +41,7 @@ mod metrics;
 mod proto;
 mod quota;
 mod reapi;
+mod remote_cache;
 mod store;
 mod token;
 
@@ -57,5 +58,9 @@ pub use proto::{
 };
 pub use quota::{EvictionReport, LruIndex, PinWindow, ReapiQuota};
 pub use reapi::ReapiCasServer;
+/// The LLVM `RemoteCacheProto` gRPC daemon (HM-62, ADR-0024 §"Decision" 3):
+/// the real tonic server over the real Unix domain socket and the real
+/// tonic client that speaks the real protos' wire schema.
+pub use remote_cache::{LlvmCacheClient, LlvmCacheServer, cas, kv};
 pub use store::{Casproxy, Quota};
 pub use token::TokenGuard;
