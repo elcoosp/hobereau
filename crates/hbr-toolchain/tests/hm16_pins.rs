@@ -56,7 +56,9 @@ fn a2_fingerprint_is_stable_across_cold_and_warm_probes() {
     // last write for the persisted entries to be trustworthy.
     std::thread::sleep(Duration::from_millis(1100));
 
-    let meta_dir = root.parent().unwrap().join("toolchain-meta");
+    // Per-test, inside the test's own scratch root: a sibling test
+    // sharing the directory would rehash the cache under this one.
+    let meta_dir = root.join("toolchain-meta");
     std::fs::create_dir_all(&meta_dir).expect("meta dir");
     let layout = {
         let driver = hbr_fixtures::FakeDriver::new(Vec::new());
@@ -104,7 +106,9 @@ fn a4_warm_probe_performs_no_hashing() {
     let fake = fake_toolchain(&root, b"tool bytes").expect("fake layout");
     std::thread::sleep(Duration::from_millis(1100));
 
-    let meta_dir = root.parent().unwrap().join("toolchain-meta");
+    // Per-test, inside the test's own scratch root: a sibling test
+    // sharing the directory would rehash the cache under this one.
+    let meta_dir = root.join("toolchain-meta");
     std::fs::create_dir_all(&meta_dir).expect("meta dir");
     let layout = {
         let driver = hbr_fixtures::FakeDriver::new(Vec::new());

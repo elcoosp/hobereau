@@ -20,7 +20,9 @@ use hbr_exec::{RealDriver, ToolDriver, ToolRequest};
 
 /// A fresh scratch worktree rooted at `std::env::temp_dir()`.
 fn scratch(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("hbr-cli-{label}-{}", std::process::id()));
+    // Short: the daemon's socket path must fit SUN_LEN (104 bytes on macOS).
+    let short: String = label.chars().take(8).collect();
+    let dir = std::env::temp_dir().join(format!("h56-{short}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("scratch dir is creatable");
     dir

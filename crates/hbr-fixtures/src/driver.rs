@@ -126,7 +126,7 @@ impl FakeDriver {
                 " argv[{}]: expected '{}', actual '{}'",
                 best_len, best.pattern[best_len], argv[best_len]
             );
-        } else {
+        } else if best_len < best.pattern.len() {
             // Shared the whole argv but the pattern is longer, so the
             // invocation is missing segments the pattern requires.
             let _ = write!(
@@ -137,6 +137,13 @@ impl FakeDriver {
                 best.pattern.join(" "),
                 best.pattern.len() - best_len,
                 best.pattern[best_len]
+            );
+        } else {
+            let _ = write!(
+                diff,
+                " the invocation shares {} segments with the closest scripted pattern '{}'",
+                best_len,
+                best.pattern.join(" ")
             );
         }
         diff
@@ -175,15 +182,28 @@ fn parent_of(path: &std::path::Path) -> &std::path::Path {
     path.parent().unwrap_or(path)
 }
 
+/// The argv a scripted pattern matches: on a macOS host the sandbox
+/// wrapper (`sandbox-exec -p <profile>`) prefixes every sandboxed spawn,
+/// and the script names the wrapped command — the wrapper is transparent
+/// to the match (Linux runs the same spawn unwrapped).
+fn script_argv(argv: &[String]) -> &[String] {
+    if argv.len() >= 4 && argv[0] == "sandbox-exec" && argv[1] == "-p" {
+        &argv[3..]
+    } else {
+        argv
+    }
+}
+
 impl ToolDriver for FakeDriver {
     fn run(&self, req: &ToolRequest) -> Result<ToolResponse, Diagnostic> {
         self.lock().push(req.clone());
+        let argv = script_argv(&req.argv);
         let matched = self.steps.iter().find(|step| {
-            req.argv.len() >= step.pattern.len()
+            argv.len() >= step.pattern.len()
                 && step
                     .pattern
                     .iter()
-                    .zip(req.argv.iter())
+                    .zip(argv.iter())
                     .all(|(expected, actual)| expected == actual)
         });
         let Some(step) = matched else {

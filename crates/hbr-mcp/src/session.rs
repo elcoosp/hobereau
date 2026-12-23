@@ -814,7 +814,7 @@ impl McpSession {
                         "report": report,
                         "stderr_tail": bound_string(&String::from_utf8_lossy(&err)),
                     });
-                    redact_value_with(&mut value, &root, &redactor_for(&env));
+                    redact_value_with(&mut value, &[&root], &redactor_for(&env));
                     value
                 }
                 Err(error) => {
@@ -834,7 +834,7 @@ impl McpSession {
                         },
                         "stderr_tail": bound_string(&String::from_utf8_lossy(&err)),
                     });
-                    redact_value_with(&mut value, &root, &redactor_for(&env));
+                    redact_value_with(&mut value, &[&root], &redactor_for(&env));
                     value
                 }
             };
@@ -1082,20 +1082,36 @@ impl McpSession {
         } else {
             self.root.join(candidate)
         };
-        let root_text = self.root.display().to_string();
-        let joined_text = joined.display().to_string();
-        if !joined_text.starts_with(&root_text) || joined_text.contains("..") {
+        if joined.to_string_lossy().contains("..") {
             return Err(McpError::PathOutsideRoot {
                 detail: format!("{text:?} resolves outside the workspace root"),
             });
         }
-        Ok(joined)
+        // An argument may arrive under either spelling of the root — the
+        // canonical sandbox root, or the root as configured (macOS temp
+        // roots live under the `/var` symlink) — and resolves to the
+        // canonical form either way.
+        for base in [&self.root, &self.config.root] {
+            if let Ok(tail) = joined.strip_prefix(base) {
+                return Ok(self.root.join(tail));
+            }
+        }
+        if let Ok(canonical) = joined.canonicalize()
+            && let Ok(tail) = canonical.strip_prefix(&self.root)
+        {
+            return Ok(self.root.join(tail));
+        }
+        Err(McpError::PathOutsideRoot {
+            detail: format!("{text:?} resolves outside the workspace root"),
+        })
     }
 
     /// Walks every string of `value`: registered secrets scrub, the
     /// checkout root renders as `@repo/` (A3).
     fn redact_value(&self, value: &mut Value) {
-        redact_value_with(value, &self.root, &self.redactor);
+        // Both spellings: the canonical sandbox root and the root as
+        // configured (macOS temp roots live under the `/var` symlink).
+        redact_value_with(value, &[&self.root, &self.config.root], &self.redactor);
     }
 
     /// The resource list the tests pin against the schema (the stable
@@ -1137,24 +1153,28 @@ fn redactor_for(env: &BTreeMap<String, String>) -> Redactor {
 
 /// The A3 walk: every string in the value loses its secrets and its
 /// checkout-root prefix.
-fn redact_value_with(value: &mut Value, root: &Path, redactor: &Redactor) {
+fn redact_value_with(value: &mut Value, roots: &[&Path], redactor: &Redactor) {
     match value {
         Value::String(text) => {
-            let mut redacted = redactor.redact_text(text);
-            let root_text = root.display().to_string();
-            if redacted.contains(&root_text) {
-                redacted = redacted.replace(&root_text, "@repo");
+            // The anchor first: a secret whose letters sit inside the
+            // root path must not break the re-anchor.
+            let mut anchored = text.clone();
+            for root in roots {
+                let root_text = root.display().to_string();
+                if !root_text.is_empty() {
+                    anchored = anchored.replace(&root_text, "@repo");
+                }
             }
-            *text = redacted;
+            *text = redactor.redact_text(&anchored);
         }
         Value::Array(items) => {
             for item in items {
-                redact_value_with(item, root, redactor);
+                redact_value_with(item, roots, redactor);
             }
         }
         Value::Object(map) => {
             for item in map.values_mut() {
-                redact_value_with(item, root, redactor);
+                redact_value_with(item, roots, redactor);
             }
         }
         _ => {}
@@ -1298,7 +1318,7 @@ mod tests {
                 },
                 "list": [format!("{secret}{}", root.display()), filler],
             });
-            redact_value_with(&mut value, &root, &redactor);
+            redact_value_with(&mut value, &[root.as_path()], &redactor);
             let rendered = value.to_string();
             if registered {
                 let message = value["message"].as_str().expect("message string");
@@ -1374,16 +1394,19 @@ mod tests {
             mcp_config: Some(McpConfig::default()),
         };
         let session = McpSession::open(&config).expect("session opens");
+        // The session canonicalizes its sandbox root (macOS temp roots
+        // live under the `/var` symlink), so compare canonical paths.
+        let canonical_root = root.canonicalize().expect("the root canonicalizes");
 
         // Inside the root resolves (relative or absolute).
         let inside = session
             .resolve_in_root("shots/one.png")
             .expect("relative inside");
-        assert!(inside.starts_with(&root));
+        assert!(inside.starts_with(&canonical_root));
         let absolute = session
             .resolve_in_root(&root.join("shots/two.png").display().to_string())
             .expect("absolute inside");
-        assert!(absolute.starts_with(&root));
+        assert!(absolute.starts_with(&canonical_root));
 
         // The escapes refuse typed.
         for escape in [

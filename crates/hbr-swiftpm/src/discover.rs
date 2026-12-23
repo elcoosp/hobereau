@@ -378,9 +378,14 @@ pub(crate) fn resolve_target_path(
             });
         }
         let path = package_root.join(declared);
-        let inside = path
-            .canonicalize()
-            .is_ok_and(|canonical| canonical.starts_with(package_root));
+        // Both sides canonicalized: a temp root under macOS's `/var`
+        // (a symlink to `/private/var`) resolves to a different prefix
+        // than the root as spelled.
+        let inside = path.canonicalize().is_ok_and(|canonical| {
+            package_root
+                .canonicalize()
+                .is_ok_and(|root| canonical.starts_with(root))
+        });
         if !inside {
             return Err(SwiftpmError::SourceDiscovery {
                 detail: format!(

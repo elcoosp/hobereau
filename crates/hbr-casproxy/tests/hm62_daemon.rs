@@ -285,10 +285,10 @@ fn a2_daemon_and_t2_handler_share_one_real_store() {
 /// A fresh daemon sandbox (socket + cache dir under the temp dir, keyed by
 /// pid + label — never wall-clock, C.3).
 fn daemon_sandbox(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "hbr-casproxy-hm62-daemon-{label}-{}",
-        std::process::id()
-    ));
+    // A short name: the socket path must fit SUN_LEN (104 bytes on
+    // macOS, where the temp dir alone is ~50 bytes).
+    let short: String = label.chars().take(8).collect();
+    let dir = std::env::temp_dir().join(format!("h62-{short}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }
