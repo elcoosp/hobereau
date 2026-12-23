@@ -1,6 +1,152 @@
-# STATUS.md — hobereau handoff (session of 2026-12-23, one-hundred-twenty-fourth session)
+# STATUS.md — hobereau handoff (session of 2026-12-23, one-hundred-twenty-fifth session)
 
-## Session one hundred twenty-four (2026-12-23) — current handoff
+## Session one hundred twenty-five (2026-12-23) — current handoff
+
+> Session one hundred twenty-five summary: **the inherited session-114
+> brief was stale a FIFTH time (HEAD `6bde0c2`, ten sessions past the
+> brief's `185fb98`); the recon re-verified the brief's five facts
+> against the tree — its M1/M2/M3 and its entire report-only queue are
+> DONE upstream (the `if: ${{ !cancelled() }}` restructure `0f7c4750`,
+> the four T3 body files incl. HM-61 A4's, the T3-tier feature
+> expansion `25d73a40`, the HM-102 digest repair (linux-ship-t4.yml
+> now shell-expands `HBR_SDK_ROOT` inside the run script), the BSP
+> reachability `c65da04a` — all verified present at HEAD by
+> grep/read; HM-80's A2/A3 and the A1 verify-mismatch fix landed at
+> session 64 (its tail text was the stale session-63 entry; session
+> 117 added the three `#[ignore]` T3 bodies); HM-129's slices a-f are
+> all landed, sessions 108-120) — and C.2 moved the pick to the
+> session-124 handoff's fold list: the pending lane verdicts. FOLDED:
+> xcode-canary run #2 into HM-127 — 2026-12-23 10:54 UTC, scheduled,
+> head `9a6c0894`,
+> 29m 07s, failure — repeated run #1's acquisition refusal verbatim
+> ("The job was not acquired by Runner of type hosted even after
+> multiple attempts" plus "Internal server error. Correlation ID:
+> dbea20fb-f567-4841-8352-664d5188c915" plus the macOS-arm64 capacity
+> notice), ZERO steps, no artifacts, no `$GITHUB_STEP_SUMMARY` (the
+> panel never rendered; the logs are sign-in-only) — two attempts, two
+> acquisition refusals ~23-29 min post-schedule: the beta-host canary
+> verdict remains unproduced and the lane has never executed a single
+> workflow step. FOLDED: the first post-fix `ci` verdicts into HM-33
+> (both runs concluded inside the window): #260 (2026-12-23 11:28 UTC,
+> push, head `6bde0c2`, 21m 31s) and #259 (PR #120, the fix's own
+> branch, 23m 10s) both put the `gates` job GREEN (12m 44s / 13m 08s,
+> no error annotation) — the G2 101 class is CLOSED on the runner, the
+> first gates green in the recorded streak (#244–#258 all red); the
+> workflow-level Failure continues on the two OTHER, log-blocked jobs
+> exactly as session-124 named them (`deny` exit 255 on both runs;
+> `bench-gate` exit 2 on #260 only — the seed is main-push-only,
+> `bench/baselines/instructions.json` never committed); both run
+> pages' `$GITHUB_STEP_SUMMARY` panels failed to render and the step
+> logs are sign-in-only (C.9 — no fix guessed). macos-corpus #15,
+> linux-ship-t4 #8 and worker-image #2 not yet fired (latest
+> remain #14/#7/#1, all folded by sessions 122-124). Linux-writable
+> check (the handoff's step 3): HM-129's remainder is A4's T4 image
+> build only (runner-side); the sixteen partials' open nouns
+> re-verified hardware-gated, runner-capacity-gated, log-blocked or
+> human-gated — NO Linux-writable milestone exists on the board (C.2
+> forbids inventing one). Statuses unchanged everywhere (16 partial
+> stand per C.7); `ship.toml` + `.github/pr-body.md` gitignored.**
+
+## Gate state (verified this session)
+
+Fresh sandbox (rustup minimal; the repo's `rust-toolchain.toml` pinned
+1.99.1 auto-installed and used for every command; the `stable`
+toolchain uninstalled mid-session for the disk ceiling — the pin
+suffices; `ship` 0.2.1 installed from `elcoosp/ship --locked`).
+Build env `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`; the 9.9G
+image hit ENOSPC twice (the warm build's test binaries, then an
+incremental-dir leak from two invocations that missed the env) — the
+documented prune applied between the heavy phases (`target/debug/deps`
+and `target/debug/incremental` deleted after G2 and after G1).
+
+- **G0** `cargo fmt --all --check` exit 0.
+- **G1** clippy `--workspace --all-targets --all-features -- -D
+  warnings -W clippy::pedantic` exit 0, zero warnings.
+- **G2** `cargo test --workspace --all-features` exit 0 — 334 `test
+  result: ok` lines, 0 `test result: FAILED` (session-124's counts
+  exactly; the docs-only diff cannot move them and did not).
+- **G3** `cargo test --workspace --benches` exit 0 — 44 `test
+  result: ok`, 0 FAILED (session-124's count exactly).
+- **G4** deny NOT-RUN (`cargo-deny` is not installed in this sandbox;
+  no dependency additions this session — run standalone where the tool
+  exists).
+- **G5** `cargo test --workspace --all-features r0` exit 0 — 299 `test
+  result: ok`, 0 FAILED (session-124's count exactly).
+- **G6** NOT-RUN (a docs-only diff — no code, doc-comment or registry
+  change; session-124's zero-warning rustdoc cannot move).
+- **G7** `cargo +1.90 check` NOT-RUN (the 1.90 toolchain is not
+  installed and the disk ceiling does not fit it; CI runs it).
+- **G8** api-gate NOT-RUN (nightly/cargo-public-api do not fit the
+  disk; the committed snapshots are untouched — a docs-only diff
+  changes no public API).
+- allow/expect grep over `crates/ xtask/src xtask/tests` = 0 hits.
+- `cargo xtask docs-check` exit 0 (129 milestones, 129 index rows,
+  architecture v2 true, claims 8) — run AFTER the HM-127 fold append.
+- `cargo xtask ga-check` exit 0 (9 gates, 0 unmet, 30 matrix rows, 8
+  claims rows, 6 frozen schemas, 23 audit entries, 90 links, 7 known
+  gaps, 2 release checks).
+
+Prefix proofs (the honest refusals, session-124's codes exactly):
+`cargo xtask corpus validate` exit 0 (14 entries, corpus-manifest-v1);
+`cargo xtask oracle refresh` exit 2 (`"refused": true`,
+`captures_written: []` — no xcodebuild); `cargo xtask oracle diff
+--json` exit 1 (typed `HBR-1005` over zero captures — never a vacuous
+pass). Examples: `cargo run -p xtask --example settings_oracle` exit 0
+(`"parity": true`, "parity: ok"); `cargo run -p xtask --example
+argv_oracle` exit 0 (`"conformance": true`, "conformance: ok").
+
+## Explicitly left undone (next milestones)
+
+- The ubuntu streak's REMAINING reds are the two non-gates jobs
+  (closed the gates class this session): `deny` exit 255 (log-blocked,
+  sign-in-only, on every run incl. the two post-fix ones) and the
+  `bench-gate` seed exit 2 on main pushes
+  (`bench/baselines/instructions.json` never committed; `xtask/src/
+  bench.rs` does no git lookups) — one maintainer log read per lane
+  before ANY fix attempt (C.9); the editors npm exit 1 and the fuzz
+  nightly-build exit 1 stay log-blocked too.
+- The next folds: macos-corpus #15 (the first nightly on `6bde0c26`),
+  linux-ship-t4 #8, worker-image #2 — none fired inside the window.
+- macOS arm64 hosted-runner capacity is now the DOMINANT external
+  blocker: canary #1 AND #2 plus worker-image #1 — three acquisition
+  refusals with zero steps executed across the two lanes. GitHub-side;
+  a runner-label change is a plan-level decision (HM-33 A2); no fix
+  guessed (C.9).
+- HM-102's open precise question (a TRANSITIVE git-history lookup in
+  the digest path — the test file has no direct git usage; both
+  `linux-ship-t4.yml` checkouts are depth-1) needs one maintainer log
+  read before ANY fix attempt (C.9). The bench-gate seed exit 2
+  (`bench/baselines/instructions.json` never committed; `xtask/src/
+  bench.rs` does no git lookups) and the deny vet 255 / editors npm
+  exit 1 / fuzz nightly-build exit 1 stay log-blocked (session-124's
+  record stands).
+- HM-39/40's captures owe the first green capture step plus the human
+  commit of `tools/oracle/captures/` + `tools/argv-oracle/captures/`.
+- The pool dispatch-loop ADR waits on a human (C.8).
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. Unshallow the clone if shallow (a shallow
+clone reproduces the runner's A2-pin 101; this session's clone is
+full-history). Read this block, then the HM-127 and HM-33 session-125
+fold lines, then the session-124 fold lines (HM-33, HM-102, HM-27,
+HM-59).
+2. Fold the pending verdicts first: the post-fix `ci` runs (#259/#260
+   or their successors), macos-corpus #15, linux-ship-t4 #8,
+   worker-image #2 — one maintainer log read per sign-in-walled red
+   before ANY fix attempt (C.9).
+3. Then re-check for Linux-writable slices before any code pick (C.2
+   forbids inventing): HM-129's remainder is A4's T4 only; the other
+   fifteen partials' open nouns are hardware-gated, capacity-gated,
+   log-blocked or human-gated as of this session's re-read.
+4. Leave the tree dirty; refresh `ship.toml` (one [[commit]] per dirty
+   file, `base_commit` = `git rev-parse HEAD`), `.github/pr-body.md`,
+   and this file. Zip = full tracked tree + explicit untracked
+   enumeration (never `git ls-files --others --exclude-standard`
+   alone).
+
+## Session one hundred twenty-four (2026-12-23)
 
 > Session one hundred twenty-four summary: **the inherited session-114
 > brief was stale a FOURTH time (HEAD `9a6c089`, nine sessions past the
