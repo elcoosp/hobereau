@@ -105,9 +105,8 @@ fn a3_t2_the_bearer_token_is_an_es256_jws_that_verifies_against_the_key() {
     // The real crypto check: the ECDSA signature over the signing input
     // verifies against the key's own public half (RFC 6979 keeps the
     // signature deterministic, so the bytes are golden-stable too).
-    let signing_key =
-        p256::ecdsa::SigningKey::from_bytes(p256::FieldBytes::from_slice(&[0x42_u8; 32]))
-            .expect("the demo scalar parses");
+    let signing_key = p256::ecdsa::SigningKey::from_bytes(&p256::FieldBytes::from([0x42_u8; 32]))
+        .expect("the demo scalar parses");
     let verifying_key = p256::ecdsa::VerifyingKey::from(&signing_key);
     let signature = p256::ecdsa::Signature::from_slice(
         &hbr_dist::decode(parts[2]).expect("the signature decodes"),
