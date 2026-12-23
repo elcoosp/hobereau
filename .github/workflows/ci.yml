@@ -134,7 +134,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-        # The corpus provenance pin runs `git log -1 -- examples/hello-macos`;
+        # The manifest provenance pin runs `git log -1 -- examples/hello-macos`;
         # a depth-1 checkout resolves every pathspec to HEAD (the gates job's
         # full-history note) and the macOS runner onboards that way.
         with:
