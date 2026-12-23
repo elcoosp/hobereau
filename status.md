@@ -1,6 +1,146 @@
 # STATUS.md — hobereau handoff (session of 2026-12-23, one-hundred-twenty-eighth session)
 
-## Session one hundred twenty-eight (2026-12-23) — current handoff
+## Session one hundred twenty-nine (2026-12-23) — current handoff
+
+> Session one hundred twenty-nine summary: **the inherited session-114
+> brief was stale a NINTH time (HEAD `e5dc2c52`, fourteen sessions past
+> the brief's `185fb98`); the recon re-verified the brief's five facts
+> fresh and every noun its M1/M2/M3 named is DONE upstream — this time
+> re-proven at the current head with line numbers, not assumed: (a)
+> macos.yml's settings-oracle refresh/diff (`:110`, `:129`), argv-oracle
+> refresh/diff (`:152`, `:168`) and the BSP session (`:227`) all carry
+> `if: ${{ !cancelled() }}` with their `if: always()` uploads after the
+> T3 tier / R0 / scoreboard steps; (b) linux-ship-t4.yml's digest step
+> shell-expands `HBR_SDK_ROOT="$(xcrun --sdk iphoneos --show-sdk-path)"`
+> inside its own run script (`:72-77`, the env-literal defect gone);
+> (c) the four T3 bodies exist (`crates/hbr-casproxy/tests/hm62_t3.rs`,
+> `crates/hbr-sign/tests/hm80_pins.rs` — three bodies, `crates/hbr-dist/
+> tests/hm86_pins.rs` — two bodies, `crates/hbr-compile/tests/hm61_pins.rs`
+> `a4_real_two_checkout_roots_share_cas_cache_hits` at L747 with
+> `A4_SOURCE` cfg-gated at L711); (d) the T3-tier feature line ends
+> `…,hbr-casproxy/corpus,hbr-sign/corpus,hbr-dist/corpus` with the
+> HM-33-pinned substring intact — C.2 again forbade re-landing them, so
+> the pick moved to the session-128 handoff's eligible move (i): the
+> fold queue. FOLDED with the strongest read yet — per-STEP verdicts
+> from the public job pages' `check-step` elements (the session-123
+> method's evolution; REST API IP-rate-limited, HTML rate limit closed
+> the window later in the session): `ci` **#268** (2026-12-23 16:06:30
+> UTC, push to main, head `e5dc2c52`, run id `51377173327`) CONCLUDED
+> with its `gates` job GREEN AT ALL 13 CHECK-STEPS (setup, checkout,
+> toolchain, cache, G0 fmt, G1 clippy, G2 test, G3 benches, G5
+> reproducibility r0, Milestone docs + performance-claims check,
+> Fuzz program check, Security audit check, G6 doc) — the first
+> gates run whose full per-step list is green and the fetch-depth
+> fix's SIXTH consecutive concluded gates-green run (#259/#260/#261/
+> #262/#264/#268); `msrv`/`api-gate`/`docs-site` all-success. The
+> workflow-level Failure is ONLY the two recorded shapes, now pinned
+> at step granularity: `deny` failed at "Supply chain vet (HM-123 A3)"
+> with "G4 deny" itself `success` on the same run (the runner's G4
+> licenses+bans is green over the lockfile the fresh-DB in-session
+> full check fails on three advisories — time-dependent, drift), and
+> `bench-gate` failed at "Seed the baseline on main (first run only)"
+> with the gate steps skipped (the recorded never-committed
+> `bench/baselines/instructions.json` seed; a main push, so the
+> seed's `if:` fired). NO new failure shape; the A2 provenance pin
+> holds. `ci` **#267** (16:06:28 UTC, PR #124's pull_request re-run,
+> run id `51377165555`) was observed MID-FLIGHT (gates snapshot G0-G2
+> `success` with G3+ `null`, `deny` failed, `msrv` success); the
+> final verdict is NOT folded (C.9 — HTML rate limit blocked the
+> re-fetch). The queue's #265/#266 proper were superseded when the
+> PR head moved to `e5dc2c52` (the #263 concurrency class; their
+> pages unreachable in the window, flagged per C.9). Nightly lanes
+> NOT fired: head `e5dc2c52`'s checks page lists exactly seven runs
+> (editors ×2, linux-real-pgr ×2, fuzz ×1, ci ×2 — no scheduled
+> lane), Dec 23 sits between the Dec-22 and Dec-24 schedules, badges
+> still reflect the folded latest (#14/#7/#2/#2). Run numbers read
+> from the pages' own `#NNN` markers, run ids cited for
+> unambiguity. DISK: the 9.9 GB ceiling reached 100% after G2+G3;
+> the session-126 pruning discipline (test executables + registry
+> cache) freed 3 GB between phases; every gate ran green
+> individually.**
+
+## Gate state (verified this session)
+
+- Fresh sandbox: rustup minimal from scratch, the pinned 1.99.1
+  toolchain (`rust-toolchain.toml` untouched) plus minimal 1.90.0 for
+  G7; `cargo-deny` built from source in-session (prebuilt downloads
+  were not attempted); `ship` v0.2.1 installed from
+  `elcoosp/ship --locked`. Build env `CARGO_INCREMENTAL=0
+  CARGO_PROFILE_DEV_DEBUG=0`. Clone UNSHALLOWED FIRST (proven
+  load-bearing again — see the shallow-boundary record, session 124).
+- **G0** `cargo fmt --all --check` exit 0.
+- **G1** `cargo clippy --workspace --all-targets --all-features --
+  -D warnings -W clippy::pedantic` exit 0, ZERO warnings.
+- **G2** `cargo test --workspace --all-features` exit 0: 334
+  `test result: ok` lines, zero `test result: FAILED`, 2,423 tests
+  run (334 = session-126's count at `e50c743`; the corpus-cfg count
+  holds at `e5dc2c52`).
+- **G3** `cargo test --workspace --benches` exit 0.
+- **G4** `cargo deny check licenses bans` exit 0 ("bans ok, licenses
+  ok" — the board's recorded shape). The FULL `cargo deny check`
+  with the fresh advisory DB: same three advisories as session 128
+  (RUSTSEC-2023-0071 `rsa 0.9.10`; RUSTSEC-2026-0194/-0195
+  `quick-xml 0.38.4`) — time-dependent red, maintainer-gated fix
+  (C.8/C.9), report-only. Runner-side: #268's "G4 deny" step is
+  `success` (the runner's advisory DB lags the fresh one).
+- **G5** `cargo test --workspace --all-features r0 -- --ignored`
+  exit 0: 6 passed, 0 failed (the ci.yml:51
+  canonical filter `cargo test --workspace --all-features r0`; a first
+  hand-modified invocation with `-- --ignored` exited 101 — an
+  invocation error, recorded as such, not a product failure).
+- **G6** `RUSTDOCFLAGS="-D warnings" cargo doc --workspace
+  --no-deps` exit 0.
+- **G7** `cargo +1.90 check --workspace --all-targets` (isolated
+  target dir) exit 0 with ZERO warnings. exit 0, ZERO warnings (262 `Checking`
+  units — the full workspace including every crate test target).
+- **G8** `cargo xtask api-gate` exit 0 (graceful not-run strings for
+  the absent tools).
+- `cargo xtask docs-check` 129/129 (after the HM-33 fold append);
+  `cargo xtask ga-check` exit 0 (9 gates, 0 unmet, 30 matrix rows,
+  8 claims rows, 6 frozen schemas, 23 audit entries, 90 links,
+  7 known gaps, 2 release checks). allow/expect grep over `crates/
+  xtask/src xtask/tests` = 0 hits. Examples run: `cargo run -p xtask
+  --example settings_oracle` and `--example argv_oracle` both exit 0.
+  `cargo xtask gates` NOT-RUN as a single invocation (the runner
+  serializes G0-G7 in one cargo graph — the recorded ENOSPC shape);
+  every constituent gate ran green individually above.
+
+## Explicitly left undone (next milestones)
+
+- The fold queue: macos-corpus #15, linux-ship-t4 #8, xcode-canary
+  #3, worker-image #3 when they fire (Dec-24 schedules), plus
+  **#267's final verdict** (mid-flight at observation; the HTML rate
+  limit blocked the re-fetch).
+- The advisories red remains the only code-writable candidate on the
+  board and stays maintainer-gated (C.8/C.9): bump `rsa` to the 0.10
+  series (API migration) and `quick-xml` to the patched minor, TDD
+  the advisory-pin test first, justify any new transitive deps
+  against C.3's approved list + `deny.toml`, full `cargo deny check`
+  green.
+- The sixteen partials' open nouns are hardware-gated, runner-
+  capacity-gated, log-blocked or human-gated (the per-row table
+  lives in this session's `.github/pr-body.md` section (a)); no
+  Linux-writable roadmap noun remains (C.2).
+- Micro-debt: HM-85's progress log never recorded the session-117
+  lane join that wired its stapler T3 body (the body exists and is
+  lane-enabled — verified); the next HM-85 fold can append the line.
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. Unshallow the clone FIRST (`git fetch
+--unshallow origin`) — proven load-bearing. Prune
+`target/debug/deps` test executables + `~/.cargo/registry/cache`
+BETWEEN phases — G2+G3 peaked the disk at 100% this session.
+2. Fold the Dec-24 nightly lanes when they fire (macos-corpus #15,
+linux-ship-t4 #8, xcode-canary #3, worker-image #3) and #267's
+final verdict; the per-step `check-step` reading method from this
+session's HM-33 line is the strongest available read.
+3. If a dependency-fix session is authorized, the two RUSTSEC bumps
+are the only code-writable work on the board (TDD the advisory-pin
+test first, then the bumps, then full G4 green).
+
+## Session one hundred twenty-eight (2026-12-23)
 
 > Session one hundred twenty-eight summary: **the inherited session-114
 > brief was stale an EIGHTH time (HEAD `efcb73c`, thirteen sessions
