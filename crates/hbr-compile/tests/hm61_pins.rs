@@ -705,6 +705,9 @@ fn a2_mismatch_event_carries_the_llvm_cas_backend_and_reason() {
 /// The single-file source both checkout roots compile: no imports, so the
 /// real frontend needs no SDK and the compile job is exactly the unit the
 /// compile-cache path keys.
+// Corpus-gated with its only consumer (the A4 T3 pin): the featureless
+// G7 1.90 check would see the constant as dead.
+#[cfg(feature = "corpus")]
 const A4_SOURCE: &str = "let shared = 1\n";
 
 /// A4, quoted verbatim from `milestones/HM-61.md`:
