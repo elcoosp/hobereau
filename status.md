@@ -1,6 +1,142 @@
-# STATUS.md — hobereau handoff (session of 2026-12-23, one-hundred-twenty-second session)
+# STATUS.md — hobereau handoff (session of 2026-12-23, one-hundred-twenty-third session)
 
-## Session one hundred twenty-two (2026-12-23) — current handoff
+## Session one hundred twenty-three (2026-12-23) — current handoff
+
+> Session one hundred twenty-three summary: **the inherited session-114
+> brief was stale a THIRD time (HEAD `acba4ff2`, eight sessions past the
+> brief's `185fb98`); the recon re-verified all five facts against the
+> tree — the brief's M1/M2/M3 plus its entire report-only queue are DONE
+> upstream (PRs #113–#117) — and C.2 moved the pick to the session-121/
+> 122 handoffs' eligible move (i): the hardware lanes' next public-run
+> evidence folded.** macos-corpus run #14 (2026-12-23 08:57 UTC,
+> scheduled, head `75790a5e`, corpus job 1m 41s) is the FIRST
+> post-repair nightly — the first run on a head ≥ `25d73a40`, the first
+> exercising the session-115/119 `if: ${{ !cancelled() }}` restructure —
+> and its public annotations (read WITHOUT sign-in from the job page
+> `actions/runs/51292163176/job/158445892112`; the REST API is
+> IP-rate-limited from this sandbox, the HTML job pages are not) name
+> six failed steps, all "Process completed with exit code 101":
+> "Validate the pinned corpus manifest", both settings-oracle steps
+> (HM-39), both argv-oracle steps (HM-40), and the BSP session (HM-106).
+> The restructure is runner-PROVEN: the four oracle steps and the BSP
+> step EXECUTED where run #13's pre-repair twins were skipped, and their
+> `if: always()` uploads then warned verbatim "No files were found with
+> the provided path: tools/oracle/captures/ tools/oracle/ratchet.json"
+> (+ the argv twin + corpus/ledger.jsonl) — the ratchet's bite held (the
+> job failed) and the missing captures are honest. NEW DRIFT: the lane's
+> FRONT GATE `cargo xtask corpus validate` 101'd on macOS (Linux-green
+> in-session over the same checked-in manifest — re-run this session),
+> skipping the no-`if:` T3-tier/R0/scoreboard steps, and all six
+> failing steps are `cargo` invocations — one shared macOS-side
+> compile-or-runtime cause introduced in sessions 115-121's code is the
+> leading shape (ubuntu-only `ci.yml` cannot see it; no macos-corpus run
+> between Dec 22 09:20 and Dec 23 08:57; the step logs and the
+> `$GITHUB_STEP_SUMMARY` diagnostics are sign-in-only). The in-session
+> bounding probe (`cargo check --target aarch64-apple-darwin -p xtask`)
+> is itself blocked by blake3's C build script (no macOS cross-cc in the
+> sandbox) — inconclusive, reported as such (C.8); no fix guessed
+> without the log text. linux-ship-t4 / xcode-canary / worker-image-t4
+> have NO Dec-23 runs — their Dec-22 evidence (folded session 122)
+> stands unchanged. Four rows' progress logs gained one session-123 line
+> each (HM-33, HM-39, HM-40, HM-106); statuses unchanged everywhere (16
+> partial stand per C.7); `ship.toml` + `.github/pr-body.md` gitignored.
+
+## Gate state (verified this session)
+
+Fresh sandbox (rustup 1.99.1 minimal installed from scratch — the
+recycled image lost the previous session's tooling; `rust-toolchain.toml`
+pinned 1.99.1 untouched; `ship` 0.2.1 from `elcoosp/ship --locked`,
+`cargo-deny` installed in-session, the 1.90 MSRV minimal toolchain
+installed in-session). Build env `CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`; the gates ran phase-by-phase with the
+documented prune between the heavy phases (the single-process runner's
+G2→G3 died at the 9.9 GB ceiling in sessions 121/122) — every phase the
+EXACT runner command.
+
+- **G0** `cargo fmt --all --check` exit 0.
+- **G1** clippy `--workspace --all-targets --all-features -- -D warnings
+  -W clippy::pedantic` exit 0, zero warnings (the diff touches no Rust
+  code).
+- **G2** `cargo test --workspace --all-features` exit 0 — 334 `test
+  result: ok` lines, 0 FAILED (matches session-122's counts exactly).
+- **G3** `cargo test --workspace --benches` exit 0 — 44 `test result:
+  ok`, 0 FAILED.
+- **G4** `cargo deny check licenses bans` exit 0.
+- **G5** `cargo test --workspace --all-features r0` exit 0 — 299 `test
+  result: ok`, 0 FAILED.
+- **G6** `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`
+  exit 0, 42 crates.
+- **G7** `cargo +1.90 check --workspace --all-targets` exit 0 (2m 00s,
+  zero errors; the three 1.90-only lint warnings on pre-existing test
+  files — `hbr-test/tests/hm93_pins.rs`, `hbr-compile/tests/hm61_pins.rs`,
+  `hbr-cli/tests/hm102_pins.rs` — none from this session's docs-only
+  diff).
+- **G8** api-gate NOT-RUN (nightly + cargo-public-api do not fit beside
+  the two toolchains on this disk; the documented session-121/122
+  posture; no public-API change exists — the diff touches no Rust code;
+  snapshots untouched).
+- `cargo xtask docs-check` exit 0 (129/129).
+- allow/expect grep over `crates/ xtask/src xtask/tests xtask/examples`
+  = 0 hits (the brief's literal grep pattern is syntactically invalid —
+  unbalanced paren, exit 2 — the corrected equivalent
+  `#\[(allow|expect)\]|#\[cfg_attr\([^)]*allow` is clean).
+
+Prefix proofs (unchanged honest refusals): `cargo xtask corpus validate`
+exit 0 (14 entries, corpus-manifest-v1); `cargo xtask oracle refresh`
+exit 2 (`"refused": true`, `captures_written: []`); `cargo xtask oracle
+diff --json` exit 1 (typed `HBR-1005` over zero captures — never a
+vacuous pass). Examples run: `cargo run -p xtask --example
+settings_oracle` exit 0 (`"parity": true`, 1 tuple); `cargo run -p xtask
+--example argv_oracle` exit 0 (`"conformance": true`, 1 tuple, 1 TU).
+
+## Explicitly left undone (next milestones)
+
+- **The run-14 six-101 diagnosis is the board's top item and is
+  log-blocked**: the step logs and the `$GITHUB_STEP_SUMMARY` failure
+  diagnostics are sign-in-only from this sandbox. The next session with
+  repo read access (or a maintainer-run macOS repro) reads the six
+  panic texts and fixes the shared cause; every scheduled nightly until
+  then reproduces the shape. The leading hypothesis (one macOS-only
+  compile-or-runtime failure introduced in sessions 115-121's code,
+  invisible to ubuntu-only `ci.yml`) needs exactly one log read to
+  confirm or kill.
+- HM-39/40's captures still owe a GREEN capture step plus the human
+  commit of `tools/oracle/captures/` + `tools/argv-oracle/captures/`.
+- Runner capacity for macOS arm64 stays GitHub-side (run #14's notice is
+  informational; the not-acquired refusals on the canary and
+  worker-image lanes stand, folded session 122); a label change is a
+  plan-level decision (HM-33 A2).
+- The eligible-moves list stands: (i) fold the next nightlies' evidence
+  (macos-corpus #15+; linux-ship-t4 ≥ `cf0a5a56` when it fires),
+  (ii) the pool dispatch-loop ADR waits on a human (C.8), (iii)
+  G8/G4/G7 in-session from here on where the disk allows.
+- Micro-debt recorded in the PR body: checkout/upload-artifact v4
+  Node-20 deprecation warnings (GitHub-forced Node 24; a human bump
+  decision); `macos.yml`'s checkout lacks `fetch-depth: 0` (observation,
+  not a defect — the validate path does no git-history lookup,
+  verified in-session against `xtask/src/corpus.rs::validate_entries`).
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. Unshallow the clone if shallow. Read this
+block, then the PR body's Drift section (the run-14 fold), then the four
+session-123 progress-log lines (HM-33/39/40/106).
+2. The board has NO Linux-writable row (re-verified: the sixteen open
+   halves are all runner-side, HM-129 included — its remainder is A4's
+   T4 image build). C.2 forbids inventing one. The eligible moves:
+   (i) fold the next nightlies' public evidence — and if the six-101
+   shape persists, press for the sign-in-walled log text (a maintainer
+   step) BEFORE any fix attempt; (ii) the human ADR (C.8); (iii) the
+   gates posture above.
+3. G4/G7 tooling (cargo-deny, the 1.90 minimal toolchain) is installed
+   in this session's image; G8 stays where the disk allows.
+4. Leave the tree dirty; refresh `ship.toml` (one [[commit]] per dirty
+   file, `base_commit` = `git rev-parse HEAD`), `.github/pr-body.md`,
+   and this file. Zip = full tracked tree + explicit untracked
+   enumeration (never `git ls-files --others --exclude-standard` alone).
+
+## Session one hundred twenty-two (2026-12-23)
 
 > Session one hundred twenty-two summary: **the inherited session-114 brief
 > was stale a SECOND time (HEAD `75790a5`, six sessions past the brief's
