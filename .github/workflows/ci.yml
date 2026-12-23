@@ -127,6 +127,26 @@ jobs:
           cargo vet
           cargo xtask security-check
 
+  macos:
+    # The product targets both platforms: the workspace must build and
+    # pass its suite on macOS too (the sandbox profile, the daemon's
+    # peer-credential check and FIFO, the platform test ports).
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/index
+            target
+          key: macos-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Workspace tests on macOS
+        run: cargo test --workspace --all-features
+
   msrv:
     # G7: the workspace rust-version claim must compile (ADR-0015).
     runs-on: ubuntu-latest
