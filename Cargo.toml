@@ -91,7 +91,11 @@ sha2 = "0.10"
 # It parses the linker probe's fixture-link output (A.6 Linkers; the
 # probe lands with the v2 link milestones HM-26+) and the archive/fat
 # read-back of the HM-28 writers (members, member names, fat slices).
-object = "0.37"
+# The 0.40 floor clears RUSTSEC-2026-0344 (patched = ">= 0.9.1" — 0.37
+# and 0.39 pin ruzstd ^0.8; 0.40 is the first series requiring
+# ruzstd ^0.9, which also unifies the duplicate 0.40 row already in
+# the lock).
+object = "0.40"
 # ar_archive_writer is named by HM-28 itself ("evaluate ar_archive_writer
 # (license check) else in-house"): the deterministic BSD (Darwin) archive
 # writer behind hbr-link's `StaticArchiver` seam (HM-28 scope). License
@@ -208,8 +212,9 @@ lzma-rs = "0.3"
 # document whose <file>/<data> elements carry the heap offsets the
 # importer seeks by (HM-101 scope). Pull parser — the importer reads,
 # never writes XML. Pure Rust, no first-party unsafe. License MIT OR
-# Apache-2.0 (deny.toml approved set).
-quick-xml = "0.38"
+# Apache-2.0 (deny.toml approved set). The 0.41 floor clears
+# RUSTSEC-2026-0194 / RUSTSEC-2026-0195 (patched = ">= 0.41.0").
+quick-xml = "0.41"
 # sha1 verifies the xar TOC integrity fields: Apple's XIP table of
 # contents stamps every payload entry with an `archived-checksum` whose
 # style is SHA-1 (the 2016-and-later XIP format; the sha256 style is
