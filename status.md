@@ -1,6 +1,94 @@
-# STATUS.md — hobereau handoff (session of 2026-12-23, one-hundred-twenty-sixth session)
+# STATUS.md — hobereau handoff (session of 2026-12-23, one-hundred-twenty-seventh session)
 
-## Session one hundred twenty-six (2026-12-23) — current handoff
+## Session one hundred twenty-seven (2026-12-23) — current handoff
+
+> Session one hundred twenty-seven summary: **the inherited session-114
+> brief was stale a SEVENTH time (HEAD `e50c743`, twelve sessions past
+> the brief's `185fb98`); the recon re-verified the brief's five facts
+> fresh and every noun its M1/M2/M3 named is DONE upstream (the
+> `if: ${{ !cancelled() }}` oracle restructure, the T3 bodies, the
+> feature expansion, the HM-102 env repair, the BSP reachability), so
+> C.2 again forbade re-landing them; the pick moved to the session-126
+> handoff's own next-session item 3 — the ONLY Linux-writable code work
+> on the board: the G7 1.90-only rustc warnings. THE RED→GREEN: RED
+> captured first — `cargo +1.90 check --workspace --all-targets` (1.90
+> installed for it, isolated `CARGO_TARGET_DIR`, the sandbox method
+> session 126 established) emits SEVEN 1.90-only warnings across four
+> test files: the session-126-named two (`hm102_pins.rs:957`
+> `ship_with_the_real_toolchain` dead_code — and the "hm61:10 unused
+> import" which is ACTUALLY `hm82_pins.rs:10`'s `use
+> hbr_exec::ToolDriver as _`, the handoff misattributed the file) plus
+> five session-126's pass never surfaced (`hm93_pins.rs`: the
+> `RealDriver` import, four corpus-only `hbr_test` names,
+> `tool_sysroot`, `host_env`; `hm61_pins.rs:708` `A4_SOURCE`). GREEN:
+> every symbol gated behind the feature that owns its consumers (the
+> repo's own pattern — hm61's in-fn import comment); the 1.90 check
+> exits 0 with ZERO warnings; `cargo fmt --all --check` exit 0;
+> `cargo check --all-features --tests` over the four touched crates
+> exit 0; `cargo test -p hbr-test -p hbr-compile --all-features` exit 0
+> (zero FAILED). THE HANDOFF'S OPEN QUESTION ANSWERED (refuted): the
+> HM-102 transitive-git hypothesis is dead — the digest path's only
+> `.git` reader (`build_info::resolve_git_sha`) is fail-open by
+> construction (T1-tested) and the ship path spawns no git; rustup
+> auto-installs declared components (sandbox-simulated exit 0); the
+> corpus front gate does no git-history read — the depth-1 provenance
+> class is fully covered by the landed `fetch-depth: 0` pins (all
+> eleven workflows enumerated). PUBLIC-RUN FOLDS: NONE —
+> `api.github.com` returned empty/403-shaped responses on every attempt
+> (the session-126 rate limit persists); per C.9 nothing folded,
+> nothing guessed; macos-corpus #15, linux-ship-t4 #8, worker-image #2,
+> xcode-canary #3 stay the next session's eligible move (i). DISK: the
+> 9.9 GB ceiling killed three concurrent builds (ENOSPC) before the
+> single-build discipline held; prune `target/debug/deps` test binaries
+> between phases (the session-126 budget note stands).**
+
+## Gate state (verified this session)
+
+- G0 `cargo fmt --all --check` exit 0. G7 `cargo +1.90 check --workspace
+  --all-targets` exit 0 ZERO warnings (the session's own red→green: RED
+  = 7 warnings captured; GREEN = 0; the G7-cited micro-debt is closed).
+  Targeted G2: `cargo test -p hbr-test -p hbr-compile --all-features`
+  exit 0 (zero FAILED) + `cargo check --all-features --tests` over the
+  four touched crates exit 0. G8 `cargo xtask api-gate` exit 0 (graceful
+  not-run strings for the absent tools). `cargo xtask docs-check`
+  129/129 (after the three progress-log appends); `cargo xtask ga-check`
+  exit 0 (9 gates, 0 unmet). allow/expect grep over crates/ xtask/src
+  xtask/tests = 0 hits. NOT-RUN this session (the sandbox disk ceiling
+  — 9.9 GB, three ENOSPC kills; the tree's non-test code is UNTOUCHED
+  from session 126's full green campaign at the same HEAD): full G1
+  clippy, full G2/G3/G5 (binaries ≈ 3.3 GB), G4 deny (the tool could
+  not be installed — prebuilt downloads blocked, source build killed by
+  disk), G6 doc. Session 126's full green at `e50c743` stands as the
+  code-level evidence; this session's diff touches only four test
+  files' cfg gating (verified at T2 above).
+
+## Explicitly left undone (next milestones)
+
+- No Linux-writable roadmap noun remains on the board (C.2): the
+  sixteen partials' open nouns are hardware-gated, runner-capacity-
+  gated, log-blocked or human-gated (the per-row table lives in
+  `.github/pr-body.md` section (a)); the G7 micro-debt is CLOSED this
+  session.
+- The fold queue (next session's eligible move (i)): macos-corpus #15,
+  linux-ship-t4 #8, worker-image #2, xcode-canary #3 — unobservable
+  again this session (API rate limit); nothing folded, nothing guessed.
+- HM-129's remainder is A4's T4 image build only (worker-image.yml);
+  HM-126's install/upgrade half rides two tagged minors (CI).
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. Unshallow the clone if shallow (`git fetch
+--unshallow origin` — proven load-bearing). Build ONE cargo graph at a
+time and prune `target/debug/deps` test binaries between phases — the
+ceiling kills concurrent builds. Read this block, then the per-row
+table in `.github/pr-body.md` (a).
+2. Fold any concluded public lane runs from the queue above into their
+rows per the fold protocol (sessions 122–125's move (i)).
+3. No other Linux-writable work is claimed by this handoff; the G7
+warnings are closed — do not re-report them.
+
+## Session one hundred twenty-six (2026-12-23)
 
 > Session one hundred twenty-six summary: **the inherited session-114
 > brief was stale a SIXTH time (HEAD `68afcec`, eleven sessions past the
