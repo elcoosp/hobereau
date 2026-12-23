@@ -44,7 +44,7 @@ fn version_triple(version: &str) -> (u64, u64, u64) {
     (digit(parts[0]), digit(parts[1]), digit(parts[2]))
 }
 
-/// RUSTSEC-2023-0071: "patched = [\">= 0.10.0\"]" — the resolved `rsa`
+/// RUSTSEC-2023-0071: `patched = [">= 0.10.0"]` — the resolved `rsa`
 /// version in the workspace `Cargo.lock` is at least 0.10.0, and the
 /// consuming manifest (`hbr-sign`, the only `rsa` consumer) requires the
 /// patched series so a lockfile regeneration cannot resolve below it.
@@ -78,7 +78,7 @@ fn rsa_resolves_above_the_marvin_patched_floor() {
     );
 }
 
-/// RUSTSEC-2026-0194 and RUSTSEC-2026-0195: "patched = [\">= 0.41.0\"]" —
+/// RUSTSEC-2026-0194 and RUSTSEC-2026-0195: `patched = [">= 0.41.0"]` —
 /// the resolved `quick-xml` version in the workspace `Cargo.lock` is at
 /// least 0.41.0, and the workspace manifest requires the patched minor so
 /// a lockfile regeneration cannot resolve below it.
