@@ -192,6 +192,12 @@ impl CallgrindRunner {
             .run(&tool_request(
                 root,
                 &[
+                    // The driver spawns `argv[0]` as the program: without
+                    // the leading `cargo` the request tried to exec a
+                    // binary named `build` and refused `HBR-2707` with
+                    // "required tool failed to spawn: build" on every
+                    // `bench-gate` run (the CI seed step's exit 2).
+                    "cargo".to_owned(),
                     "build".to_owned(),
                     "--release".to_owned(),
                     "-p".to_owned(),
@@ -211,7 +217,14 @@ impl CallgrindRunner {
                 detail: format!("the hot-path binary build exited {}", build.exit),
             });
         }
-        let binary = root.join("target/release/hot-path");
+        // `CARGO_TARGET_DIR` (absolute or relative to the root the build
+        // runs in) moves the artifacts directory; the binary sits at the
+        // same `release/` depth inside it.
+        let target_dir = match std::env::var("CARGO_TARGET_DIR") {
+            Ok(dir) if !dir.trim().is_empty() => root.join(dir),
+            _ => root.join("target"),
+        };
+        let binary = target_dir.join("release/hot-path");
         if !binary.exists() {
             return Err(BenchError::RunnerUnavailable {
                 tool: "cargo".to_owned(),
