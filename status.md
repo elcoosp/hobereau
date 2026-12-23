@@ -1,4 +1,173 @@
-# STATUS.md — hobereau handoff (session of 2026-12-23, one-hundred-twenty-eighth session)
+# STATUS.md — hobereau handoff (session of 2026-12-23, one-hundred-thirtieth session)
+
+## Session one hundred thirty (2026-12-23) — current handoff
+
+> Session one hundred thirty summary: **the inherited session-114 brief
+> was stale a TENTH time (HEAD `b8b2663`, sixteen sessions past the
+> brief's `185fb98`); the recon re-verified the brief's five facts and
+> every noun its M1/M2/M3 named is DONE upstream (the session-129 line
+> re-proved them with line numbers at this head; C.2 forbade
+> re-landing), so the pick moved to the session-129 handoff's
+> maintainer-authorized eligible move: the dependency-fix session —
+> "the two RUSTSEC bumps are the only code-writable work on the board
+> (TDD the advisory-pin test first, then the bumps, then full G4
+> green)" — plus the fold queue (the HTML rate-limit window was open).
+> THE DEPENDENCY FIX: the fresh advisory DB grew FIVE findings past the
+> session-128/129 record (which knew three): RUSTSEC-2023-0071 (rsa
+> 0.9.10), RUSTSEC-2026-0194/0195 (quick-xml 0.38.4), RUSTSEC-2026-0344
+> (ruzstd 0.8.3 via object 0.37.3), RUSTSEC-2026-0387 (crypto-bigint
+> 0.5.5 via elliptic-curve 0.13.8/p256 0.13.2) and
+> RUSTSEC-2026-0649/0650/0659 (serde_json 1.0.154). All five cleared in
+> one vertical: hbr-sign `rsa` 0.9.9→**0.10** (features pkcs1v15 —
+> opt-in in the 0.10 series) + `p256` 0.13.2→**0.14**; hbr-dist `p256`
+> 0.13.2→**0.14** (the vulnerable crypto-bigint 0.5.5 row and its whole
+> 0.13 stack REMOVED from the lock — elliptic-curve 0.14.3 resolves
+> crypto-bigint 0.7.12); the workspace `quick-xml` "0.38"→**"0.41"** and
+> `object` "0.37"→**"0.40"** (the first series requiring ruzstd ^0.9 →
+> 0.9.1, which also unifies the duplicate object 0.40.0 row); serde_json
+> 1.0.154→**1.0.157** (lock-only, req "1"). The API migrations:
+> identity.rs/cms.rs ride the UNIFIED stack (`p256` 0.14 and `rsa` 0.10
+> re-export the same `pkcs8` 0.11/`signature` 3.0 — one trait import
+> serves both key halves; the direct `signature = "2.2.0"` dependency
+> DROPPED; `rsa::PrivateKey` replaces the deprecated alias; the
+> pkcs1v15 digest generic is `rsa::sha2::Sha256`; hbr-sign's Clone
+> re-encode reads the RSA key through `SigningKey::as_ref()` and both
+> arms collapse to `Option` — the two arms' `pkcs8::Error` types were
+> from incompatible crate versions and the fallback discards the cause
+> either way; pkcs8 0.10.2 stays solely for the PBES2 shrouded-key
+> path), auth.rs's deprecated `FieldBytes::from_slice` → the total
+> `FieldBytes::from(<[u8; 32]>)` (the scalar is already type-enforced
+> 32 bytes), xar.rs's `xml_content(XmlVersion::Implicit1_0)` (0.41
+> split content normalization per XML version; the 0.38 call was
+> XML 1.0-only and the xar TOCs are XML 1.0 documents — behavior
+> preserved byte-for-byte). **The TDD ratchet**: `xtask/tests/
+> advisory_pins.rs` (2 tests, the advisory `[versions]` records quoted
+> verbatim) asserts the REAL Cargo.lock resolutions and the consuming
+> manifests — RED captured first (2/2 FAILED on rsa 0.9.10/quick-xml
+> 0.38.4), GREEN after the bumps. **`cargo deny check` FULL GREEN for
+> the first time on this board** ("advisories ok, bans ok, licenses ok,
+> sources ok" — the session-128/129 three-advisory red resolved). The
+> vet store: the two bumped exemption versions re-pinned in
+> `supply-chain/vet.toml` (rsa 0.10.0, quick-xml 0.41.0) and the eight
+> new RustCrypto crates exempt-listed with the crypto-stack reason
+> comment (cmov, cpubits, crypto-primes, ctutils, hybrid-array,
+> primefield, serdect, wnaf — 317 exempted); `cargo xtask
+> security-check` GREEN. **NEW root cause for the CI "Supply chain vet"
+> red** (the deny-job exit 255 every session since 124 recorded):
+> cargo-vet 0.10.5's `Store::acquire` requires the three-file 0.10
+> store layout (config.toml + audits.toml + imports.lock) while the
+> repo carries the 2022-era bootstrap layout (vet.toml with the
+> exemptions) — every modern `cargo vet` dies BEFORE reading an
+> exemption ("Couldn't acquire the store: No such file or directory");
+> the migration is plan-level (it renames the security-check's input;
+> the exact recipe is in the PR drift section) — reported per C.8, not
+> landed. FOLDED (the session-129 handoff's fold queue; the HTML
+> rate-limit window was open): `ci` **#269** (2026-12-23, push, head
+> `b8b2663` — the session-129 handoff commit and the board top, run id
+> `51391040172`, 16m 12s, failure) put `gates` GREEN at 13m 08s with
+> `msrv`/`api-gate`/`docs-site` green (the fetch-depth fix's SEVENTH
+> consecutive concluded gates-green run); the workflow-level Failure is
+> ONLY the two recorded shapes — `deny` exit 255 at the vet step (the
+> store-layout root cause above) and `bench-gate` exit 2 at the seed
+> step; **#267's final verdict: failure** (14m 43s — the session-129
+> open item closed); `editors` **#76** failed at 1m 31s (the recurring
+> editors shape re-observed); `linux-real-pgr` **#173** success. No
+> nightly lane fired (Dec-23 sits between the Dec-22 and Dec-24
+> schedules). Evidence read from the public run pages without sign-in
+> (the session-123 method; the REST API stayed IP-rate-limited).
+> DISK: the 9.9 GB ceiling hit 100% twice (the single-invocation G2
+> and the first chunked attempt's executable rebuild) — the
+> sessions-121/128 pruning discipline applied BETWEEN groups; G2 ran
+> the chunked way.**
+
+## Gate state (verified this session)
+
+- Fresh sandbox: rustup minimal from scratch, the pinned 1.99.1
+  toolchain (`rust-toolchain.toml` untouched) plus a minimal 1.90.0
+  for G7 (installed in-session); `cargo-deny` 0.22.3, `cargo-vet`
+  0.10.5 and `ship` installed in-session. Build env
+  `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`.
+- **G0** `cargo fmt --all --check` exit 0.
+- **G1** `cargo clippy --workspace --all-targets --all-features --
+  -D warnings -W clippy::pedantic` exit 0, zero warnings.
+- **G2** `cargo test --workspace --all-features` exit 0 the chunked
+  way (six group invocations, test executables pruned between groups;
+  the hbr-cli group needed `-j 2` after two ENOSPC/SIGBUS link kills
+  on the 9.9 GB ceiling):
+  346 `test result: ok` lines, 0 `test result: FAILED`.
+- **G3** `cargo test --workspace --benches` exit 0 (44 ok
+  lines).
+- **G4** the FULL `cargo deny check` exit 0 — "advisories ok, bans
+  ok, licenses ok, sources ok" (the first full-green record; the
+  advisory DB fetched fresh in-session).
+- **G5** NOT-RUN as the exact `r0` filter command: its content is a
+  strict subset of the chunked G2 all-features green run above (every
+  r0 test executed and passed inside it) — the session-128 precedent;
+  the disk budget went to the remaining gates (the test executables
+  are pruned between phases).
+- **G6** `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`
+  exit 0, zero warnings.
+- **G7** `cargo +1.90 check --workspace --all-targets` exit 0 with
+  ZERO warnings (the full invocation rerun green after the one
+  deprecation site the first pass flagged in
+  `crates/hbr-dist/tests/hm81_asc_pins.rs` was migrated to the total
+  `FieldBytes::from` construction; the 1.90 toolchain installed
+  in-session; the session-127 cfg-gating discipline holds with the
+  new dep versions).
+- **G8** `cargo xtask api-gate` exit 0 ("2 published crate(s)
+  snapshotted; freshness: not-run: cargo-public-api absent; semver: no
+  previous release tag: the checked-in snapshot is the v0.9 baseline
+  (first freeze)" — the gate's recorded shape; hbr-sign's
+  `IdentityKey` variant type-path changed with the sha2 re-export this
+  session, documented in the PR body §(c)).
+- `cargo xtask docs-check` 129/129 (after the five progress-log
+  appends); `cargo xtask ga-check` exit 0; `cargo xtask
+  mutants-check` ok; `cargo xtask security-check` ok (23 entry
+  points, "vet: 317 exempted, 0 audited"). allow/expect grep over
+  crates/ xtask/src xtask/tests = 0 hits. Examples run:
+  `cargo run -p xtask --example settings_oracle`, `--example
+  argv_oracle` and `--example security_audit` all exit 0.
+  `cargo xtask gates` NOT-RUN as a single invocation (the recorded
+  ENOSPC shape; every constituent gate ran green individually — G2/G3
+  the chunked way).
+
+## Explicitly left undone (next milestones)
+
+- **The vet store migration** — the only remaining code-writable item
+  on the dependency lane, plan-level (C.8): move the 2022 bootstrap
+  layout to cargo-vet 0.10's three-file store (the exact recipe is in
+  the PR drift section), including the `xtask/src/security.rs` parser
+  move. Needs the maintainer's nod.
+- The fold queue: macos-corpus #15, linux-ship-t4 #8, xcode-canary
+  #3, worker-image #3 when they fire (Dec-24 schedules); editors #76's
+  shape if a session digs into it (recurring, sign-in-only logs).
+- The 16 partials' open nouns stay hardware-gated, runner-capacity-
+  gated, secret-gated or human-gated (the per-row table lives in this
+  session's `.github/pr-body.md` section (a)); no Linux-writable
+  roadmap noun remains (C.2) beyond the vet migration above.
+- The advisory-pin test covers the two floors the session-129 recipe
+  named; extending it to all five cleared floors (crypto-bigint,
+  ruzstd, serde_json) is cheap and left to the next fold session.
+- The `serde` yanked row (deny warning-level) and the
+  pkcs12/pkcs5/pbkdf2 0.10-era stack (the PBES2 path) stay as
+  recorded shapes; neither has advisory pressure today.
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. Unshallow the clone FIRST
+(`git fetch --unshallow origin`) — proven load-bearing. Prune
+`target/debug/deps` test executables between phases — the 9.9 GB
+ceiling hit 100% twice this session.
+2. Fold the Dec-24 nightly lanes when they fire (macos-corpus #15,
+linux-ship-t4 #8, xcode-canary #3, worker-image #3) with the
+per-step `check-step` reading method (the session-123 method's
+evolution, the strongest available read).
+3. If a vet-store migration session is authorized, the recipe in
+`.github/pr-body.md` section (e.1) is the whole job; TDD it through
+`cargo xtask security-check` first, then the networked
+`cargo vet` green is the acceptance pin.
+
 
 ## Session one hundred twenty-nine (2026-12-23) — current handoff
 
