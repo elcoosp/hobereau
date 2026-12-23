@@ -14,13 +14,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install lua (the Neovim parse lane)
-        run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - name: Install lua (the Neovim parse lane) and xvfb (the VS Code harness)
+        # The downloaded VS Code is an Electron app: on the headless
+        # runner it refuses without a display ("Missing X server or
+        # $DISPLAY" — the editors lane's red since #52), so the harness
+        # runs under a virtual X server.
+        run: sudo apt-get update && sudo apt-get install -y lua5.4 xvfb xauth
       - name: The extension suite (compile + T1 + headless harness)
         working-directory: editors/vscode
         run: |
           npm install --no-fund --no-audit
-          npm test
+          xvfb-run -a npm test
       - name: The Zed setup files parse (JSON with comments)
         run: |
           node -e "
