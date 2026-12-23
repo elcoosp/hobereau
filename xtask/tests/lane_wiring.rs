@@ -642,3 +642,48 @@ fn hm86_a2_a3_t3_pkg_and_dmg_bodies_ride_the_macos_corpus_lane() {
         );
     }
 }
+
+/// HM-33 A2, quoted verbatim from `milestones/HM-33.md`:
+///
+/// > "Every corpus entry pins a commit SHA and a tool-version expectation;
+/// > unpinned entries fail manifest validation."
+///
+/// The A2 pin's provenance half is proven in code by
+/// `xtask/tests/corpus.rs::the_checked_in_manifest_pins_the_real_swiftpm_sample`,
+/// which computes the sample's last-touching workspace commit with
+/// `git log -1 -- examples/hello-macos` through the `hbr-exec` seam and
+/// asserts it equals the manifest's pinned SHA. On a depth-1 checkout the
+/// shallow boundary commit has no parent to diff against, so `git log`
+/// attributes its whole tree to it and resolves EVERY pathspec to the
+/// checked-out HEAD — the pin's computed half degenerates to "whatever
+/// commit is HEAD" and the G2 gate exits 101 on the runner (`ci` #245–#256
+/// all red at "G2 test", 2026-12-22 16:32 → 2026-12-23 09:19) while
+/// full-history session clones pass. The `api-gate` job's checkout already
+/// carries `fetch-depth: 0` (its semver leg needs the same history); the
+/// `gates` job — whose G2 runs the provenance pin — must check out the
+/// full history too, or the lane the board reads as the Linux control
+/// group stays red on every push.
+#[test]
+fn ci_gates_job_checks_out_full_history_for_the_provenance_pin() {
+    let workflow = workflow("ci.yml");
+    let gates = workflow
+        .split("\n  gates:")
+        .nth(1)
+        .expect("ci.yml carries the gates job");
+    let gates = gates
+        .split("\n  bench-gate:")
+        .next()
+        .expect("the gates job block ends at the bench-gate job");
+    let checkout = gates
+        .split("- uses: actions/checkout@v4")
+        .nth(1)
+        .expect("the gates job checks out the repository");
+    let checkout = checkout.split("- name:").next().unwrap_or(checkout);
+    assert!(
+        checkout.contains("fetch-depth: 0"),
+        "the gates job's checkout carries fetch-depth: 0 — the A2 \
+         provenance pin (`git log -1 -- examples/hello-macos`) resolves \
+         every pathspec to HEAD on a depth-1 checkout and fails G2 on \
+         the runner while full-history clones pass: {checkout}"
+    );
+}
