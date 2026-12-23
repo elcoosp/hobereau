@@ -359,7 +359,11 @@ fn hex(bytes: &[u8]) -> String {
 /// Extracts a TOC text node as UTF-8 content: an invalid-UTF-8 node is a
 /// malformed document (xar TOCs are machine-generated ASCII).
 fn xml_text(text: &BytesText<'_>) -> Result<String, SdkError> {
-    text.xml_content()
+    // quick-xml 0.41 split the content normalization per XML version; the
+    // 0.38 `xml_content()` this reader was written against normalized as
+    // XML 1.0, and the xar format's TOCs are XML 1.0 documents —
+    // `Implicit1_0` preserves that behavior byte-for-byte.
+    text.xml_content(quick_xml::XmlVersion::Implicit1_0)
         .map(std::borrow::Cow::into_owned)
         .map_err(|error| SdkError::XarMalformed {
             detail: format!("the TOC carries an unreadable text node: {error}"),
