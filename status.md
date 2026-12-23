@@ -1,6 +1,168 @@
-# STATUS.md — hobereau handoff (session of 2026-12-23, one-hundred-twenty-third session)
+# STATUS.md — hobereau handoff (session of 2026-12-23, one-hundred-twenty-fourth session)
 
-## Session one hundred twenty-three (2026-12-23) — current handoff
+## Session one hundred twenty-four (2026-12-23) — current handoff
+
+> Session one hundred twenty-four summary: **the inherited session-114
+> brief was stale a FOURTH time (HEAD `9a6c089`, nine sessions past the
+> brief's `185fb98`); the recon re-verified the brief's five facts
+> against the tree — its M1/M2/M3 and its entire report-only queue are
+> DONE upstream (the `if: ${{ !cancelled() }}` restructure, the four T3
+> body files, the T3-tier feature expansion, the HM-102 digest repair,
+> the BSP reachability all verified present at HEAD by grep/read) — and
+> C.2 moved the pick to the session-123 handoff's eligible moves
+> (i)+(iii): the public-run evidence fold + the gates posture. The
+> gates posture run then REPRODUCED the runner's red in-session and
+> ROOT-CAUSED it: the `ci` gates job's G2 has exit-101'd on EVERY
+> runner push (`ci` #245–#256, 2026-12-22 16:32 → 09:19, none folded by
+> any handoff) because HM-33 A2's provenance pin
+> (`xtask/tests/corpus.rs::the_checked_in_manifest_pins_the_real_swiftpm_sample`)
+> computes the sample's last-touching commit with `git log -1 --
+> examples/hello-macos`, and on a depth-1 checkout the shallow boundary
+> commit has no parent to diff against — every pathspec resolves to
+> HEAD (the session's own `--depth 50` clone reproduced the 101
+> identically: `b2104409…` != `7ec329e3…` the boundary; a `--depth 1`
+> probe resolves the pathspec to HEAD `9a6c089…` verbatim) —
+> full-history session clones passed while shallow runner checkouts
+> failed, exactly the observed divergence. FIXED: `ci.yml`'s gates-job
+> checkout gains `fetch-depth: 0` (the fix the api-gate job's semver
+> leg already carries), RED-first via the new pin
+> `xtask/tests/lane_wiring.rs::ci_gates_job_checks_out_full_history_for_the_provenance_pin`
+> (HM-33 A2 quoted verbatim; RED exit 101 on the old YAML, GREEN after;
+> the corpus A1 pin caught the first comment draft — `ci.yml` may not
+> contain the substring `corpus` at all — proof the ratchet holds), full
+> G2 rerun exit 0 (334 ok, 0 FAILED — session-123's counts exactly).
+> FOLDS: linux-real-pgr #160/#161/#162 (head `acba4ff2`, PR head, and
+> `9a6c089` the current top) ALL SUCCESS across both jobs — the first
+> post-repair REAL cross-host tool evidence on the board, #160 unfolded
+> by any prior handoff; the ubuntu red streak folded per lane
+> (`ci` gates G2 101 + bench-gate seed exit 2 —
+> `bench/baselines/instructions.json` never committed, so the seed's
+> `if:` is true on every main push — + deny vet exit 255; `editors`
+> #52–#65 npm extension-suite exit 1; `fuzz` #18–#24 nightly fuzz-build
+> exit 1 since #17's 10:26 SUCCESS); linux-ship-t4 #7 (the FIRST run on
+> any head ≥ `cf0a5a56`) executed the repaired digest step and STILL
+> exit-101'd — HM-102's open cause is log-blocked, the `ci` shallow
+> class an open precise question (no direct git usage in
+> `hm102_pins.rs`). macos-corpus #15 and worker-image #2 fire outside
+> this window; xcode-canary #2 was still QUEUED at fold time. The
+> macOS six-101 record is unchanged (`corpus validate` does no git
+> lookup — the macOS shape stays a distinct, log-blocked cause).
+> Statuses unchanged everywhere (16 partial stand per C.7); `ship.toml`
+> + `.github/pr-body.md` gitignored.
+
+## Gate state (verified this session)
+
+Fresh sandbox (rustup 1.99.1 minimal installed from scratch; the
+recycled image lost the previous session's tooling; `rust-toolchain.toml`
+pinned 1.99.1 untouched; `ship` 0.2.1 from `elcoosp/ship --locked`,
+`cargo-deny 0.22.3`, the 1.90 MSRV minimal toolchain and the nightly
+minimal toolchain installed in-session, `cargo-public-api 0.53.0`
+installed in-session for G8). Build env `CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`; the gates ran phase-by-phase with the
+documented prune between the heavy phases (the single 9.9 GB disk died
+at 0 bytes free during the first G3 attempt — `hbr-cas --bench pack`
+linking — pruned `target/debug`, registry/src and the /tmp bench
+scratch, then re-ran); every phase the EXACT runner command.
+
+- **G0** `cargo fmt --all --check` exit 0.
+- **G1** clippy `--workspace --all-targets --all-features -- -D warnings
+  -W clippy::pedantic` exit 0, zero warnings (2m 24s).
+- **G2** `cargo test --workspace --all-features` exit 0 — 334 `test
+  result: ok` lines, 0 FAILED (session-123's counts exactly). The FIRST
+  attempt on the session's own `--depth 50` clone reproduced the
+  runner's 101 at the A2 provenance pin — that failure IS the diagnosis
+  (see the summary); after `git fetch --unshallow` (3,232 commits) and
+  the `ci.yml` fix the rerun is green.
+- **G3** `cargo test --workspace --benches` exit 0 — 44 `test result:
+  ok`, 0 FAILED (attempt 1 ENOSPC at the 0-byte ceiling; the documented
+  prune applied; rerun green).
+- **G4** `cargo deny check licenses bans` exit 0 ("bans ok, licenses
+  ok").
+- **G5** `cargo test --workspace --all-features r0` exit 0 — 299 `test
+  result: ok`, 0 FAILED.
+- **G6** `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`
+  exit 0, 42 crates (1m 32s, zero warnings).
+- **G7** `cargo +1.90 check --workspace --all-targets` exit 0 (2m 01s;
+  the 1.90-only lint warnings on the pre-existing test files
+  `hbr-cli/tests/hm102_pins.rs`, `hbr-compile/tests/hm61_pins.rs` (and
+  `hbr-test/tests/hm93_pins.rs` per session 122/123's record) — none
+  from this session's diff).
+- **G8** `cargo xtask api-gate` exit 0 — "api-gate ok: 2 published
+  crate(s) snapshotted; freshness: fresh; semver: no previous release
+  tag: the checked-in snapshot is the v0.9 baseline (first freeze)"
+  (nightly + `cargo-public-api 0.53.0` installed in-session; the
+  snapshots untouched — the diff changes no public API).
+- `cargo xtask docs-check` exit 0 (129 milestones, 129 index rows,
+  architecture v2 true, claims 8) — run AFTER the milestone
+  progress-log appends.
+- `cargo xtask ga-check` exit 0 (9 gates listed 0 unmet, 30 matrix rows,
+  8 claims rows, 6 frozen schemas, 23 audit entries, 90 links, 7 known
+  gaps, 2 release checks).
+- allow/expect grep `crates/ xtask/src xtask/tests` = 0 hits.
+
+Prefix proofs (the honest refusals): `cargo xtask corpus validate` exit
+0 (14 entries, corpus-manifest-v1); `cargo xtask oracle refresh` exit 2
+(`"refused": true`, `captures_written: []` — no xcodebuild);
+`cargo xtask oracle diff --json` exit 1 (typed `HBR-1005` over zero
+captures — never a vacuous pass). Examples: `cargo run -p xtask
+--example settings_oracle` exit 0 (`"parity": true`, "parity: ok");
+`cargo run -p xtask --example argv_oracle` exit 0 (`"conformance":
+true`, "conformance: ok").
+
+## Explicitly left undone (next milestones)
+
+- **The `ci` gates-job fix heals the NEXT push, not the runs in
+  flight**: #257/#258 (pre-fix YAML) red at `G2 test` exit 101 + vet
+  255 as predicted — the first post-fix push is the proof. The bench-gate
+  seed (exit 2) and the deny vet (exit 255) keep their jobs red until
+  read: `bench/baselines/instructions.json` has never been committed
+  (`git log --all -- bench/baselines/` empty) and `xtask/src/bench.rs`
+  does no git lookups — the seed's cause is NOT the depth artifact;
+  the vet 255 and the editors npm exit 1 (#52–#65) and the fuzz
+  nightly-build exit 1 (#18–#24 since #17's 10:26 SUCCESS) are all
+  log-blocked (sign-in-only). One maintainer log read per lane.
+- **HM-102**: linux-ship-t4 #7 (head `9a6c089`, 8m 57s) is the FIRST
+  execution of the session-116 digest repair on any head ≥ `cf0a5a56`
+  and STILL exits 101 at the digest step — the repair landed but the
+  operative cause is elsewhere; open precise question: whether the
+  digest path does a TRANSITIVE git-history lookup (the proven `ci`
+  shallow class — both `linux-ship-t4.yml` checkouts are depth-1; the
+  test file has no direct git usage). HM-39/40's captures still owe a
+  green capture step + the human commit of
+  `tools/oracle/captures/` + `tools/argv-oracle/captures/`.
+- The next folds: macos-corpus #15 (the 02:30 cron — the first nightly
+  on the current head), xcode-canary #2 (still QUEUED at fold time),
+  worker-image #2, and the first post-fix `ci` run. Runner capacity for
+  macOS arm64 (and the ubuntu queue — the ten 10:23–10:43 UTC runs sat
+  QUEUED 20+ minutes) stays GitHub-side; a label change is a
+  plan-level decision (HM-33 A2).
+- The pool dispatch-loop ADR waits on a human (C.8).
+- HM-129's slices: the board's lowest-ID partial; its remainder is A4's
+  T4 image build (runner-side) — re-check for Linux-writable slices
+  first, C.2 forbids inventing any.
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. Unshallow the clone if shallow (`git fetch
+--unshallow origin` — a shallow clone reproduces the runner's A2-pin
+101 in-session; see this session's summary). Read this block, then the
+PR body's Drift section, then the five session-124 progress-log lines
+(HM-33, HM-102, HM-27, HM-59, and the `ci.yml`/lane_wiring diff).
+2. Fold the pending verdicts (macos-corpus #15, canary #2, worker-image
+   #2, the first post-fix `ci` run, linux-ship-t4 #8) and update the
+   five open lane records; press for the sign-in-walled log texts (a
+   maintainer step) before ANY further fix attempt on the remaining
+   reds.
+3. Then HM-129's slices if any turn Linux-writable (read
+   `milestones/HM-129.md` fully first; TDD red in
+   `crates/hbr-remote/tests/` per the row's crate list).
+4. Leave the tree dirty; refresh `ship.toml` (one [[commit]] per dirty
+   file, `base_commit` = `git rev-parse HEAD`), `.github/pr-body.md`,
+   and this file. Zip = full tracked tree + explicit untracked
+   enumeration (never `git ls-files --others --exclude-standard` alone).
+
+## Session one hundred twenty-three (2026-12-23)
 
 > Session one hundred twenty-three summary: **the inherited session-114
 > brief was stale a THIRD time (HEAD `acba4ff2`, eight sessions past the
