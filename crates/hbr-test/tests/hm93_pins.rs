@@ -13,6 +13,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use hbr_compile::Sanitizer;
+// The spawn seam rides only the corpus-gated T3 pins at the bottom; a
+// file-level import would be dead on the featureless G7 1.90 check
+// (the session-126 handoff micro-debt; the hm61 in-fn-import pattern).
+#[cfg(feature = "corpus")]
 use hbr_exec::{RealDriver, ToolDriver, ToolRequest};
 use hbr_test::diff_coverage::{
     diff_coverage, git_diff_argv, parse_unified_diff, render_diff_coverage,
@@ -23,10 +27,14 @@ use hbr_test::sanitizer::{
 };
 use hbr_test::{
     CovSegment, CoverageExport, CoveragePrefixMap, CoverageSummary, FileCoverage, TestError,
-    ThresholdPolicy, coverage_profile_env, coverage_run_env, enforce_thresholds,
-    evaluate_thresholds, line_counts, llvm_cov_export_argv, map_repo_tokens, parse_llvm_cov_export,
-    profdata_merge_argv, render_cobertura, render_html_summary, render_lcov, render_mapped_json,
+    ThresholdPolicy, enforce_thresholds, evaluate_thresholds, line_counts, map_repo_tokens,
+    parse_llvm_cov_export, render_cobertura, render_html_summary, render_lcov, render_mapped_json,
 };
+// The llvm-tools argv builders and profile env pairs ride only the
+// corpus-gated T3 pins at the bottom (the featureless G7 1.90 check
+// would see them as dead imports).
+#[cfg(feature = "corpus")]
+use hbr_test::{coverage_profile_env, coverage_run_env, llvm_cov_export_argv, profdata_merge_argv};
 
 /// The recorded llvm-cov JSON export (see
 /// `fixtures/coverage/provenance.md`: a real `rustc -C
@@ -625,6 +633,9 @@ fn a4_real_git_diff_reports_the_changed_lines() {
 }
 
 /// The pinned toolchain's sysroot (the llvm-tools live under it).
+// Corpus-gated with its callers: the featureless G7 1.90 check would
+// see it as dead code.
+#[cfg(feature = "corpus")]
 fn tool_sysroot(driver: &dyn ToolDriver) -> PathBuf {
     let response = driver
         .run(
@@ -643,6 +654,8 @@ fn tool_sysroot(driver: &dyn ToolDriver) -> PathBuf {
 /// The §6 env the spawns carry: the host PATH (the rustup shims and
 /// git live on it) through the sanctioned [`hbr_exec::EnvPolicy`]
 /// scrub, over the scratch tmp dir.
+// Corpus-gated with its callers (the G7 1.90 dead-code check).
+#[cfg(feature = "corpus")]
 fn host_env(tmp_root: &Path) -> std::collections::BTreeMap<String, String> {
     let mut raw = std::collections::BTreeMap::new();
     raw.insert("PATH".to_owned(), std::env::var("PATH").unwrap_or_default());
