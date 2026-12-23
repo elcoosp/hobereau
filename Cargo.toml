@@ -135,6 +135,13 @@ reflink-copy = "0.1.34"
 # workspace 1.90 claim (ADR-0015), already a transitive dependency of tokio
 # and reflink-copy in the lockfile — no new vendor surface.
 rustix = { version = "1", features = ["fs", "net", "process"] }
+# nix carries the macOS halves of two rustix-only APIs: rustix gates
+# `socket_peercred` (SO_PEERCRED) and `mkfifoat` to Linux and the BSDs, so
+# the HM-56 daemon's peer-credential check and the HM-13 jobserver FIFO
+# ride nix's safe wrappers on Apple targets (no first-party `unsafe`,
+# C.3). Same family as rustix (libc-only, MIT), no new vendor surface:
+# already a transitive dependency in the lockfile.
+nix = { version = "0.32", features = ["fs", "socket"] }
 # ignore is named by HM-05 itself ("with ignore rules via the ignore
 # crate"): the streaming walk builds on its gitignore/.ignore matching and
 # its per-directory-sorted and parallel walkers (HM-05 scope).

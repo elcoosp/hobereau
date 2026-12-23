@@ -799,6 +799,11 @@ version = "2.8.3"
 criteria = "safe-to-deploy"
 notes = "the serialization/parse utilities: bootstrap-exempt; the first-party parsers over them are fuzz targets (HM-118)"
 
+[[exemptions.memoffset]]
+version = "0.9.1"
+criteria = "safe-to-deploy"
+notes = "the macOS platform seam (HM-56 peer credentials, HM-13 jobserver FIFO): safe wrappers over libc for the two APIs rustix gates to Linux/BSD; libc-only, MIT, no parser surface"
+
 [[exemptions.mime]]
 version = "0.3.18"
 criteria = "safe-to-deploy"
@@ -823,6 +828,11 @@ notes = "bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny
 version = "1.2.6"
 criteria = "safe-to-deploy"
 notes = "bootstrap exemption (HM-123 slice c): advisory-gated through cargo-deny (G4) and covered by the fuzz targets over every first-party parse surface; audit backlog tracked by the security process"
+
+[[exemptions.nix]]
+version = "0.32.0"
+criteria = "safe-to-deploy"
+notes = "the macOS platform seam (HM-56 peer credentials, HM-13 jobserver FIFO): safe wrappers over libc for the two APIs rustix gates to Linux/BSD; libc-only, MIT, no parser surface"
 
 [[exemptions.notify]]
 version = "6.1.1"

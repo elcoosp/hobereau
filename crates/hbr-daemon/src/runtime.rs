@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::os::fd::AsFd;
 
 use rustix::fs::{FlockOperation, flock};
+#[cfg(not(target_vendor = "apple"))]
 use rustix::net::sockopt::socket_peercred;
 use rustix::process::getuid;
 
@@ -112,14 +113,33 @@ impl InstanceLock {
 /// [`DaemonError::PeerRefused`] when the peer uid differs;
 /// [`DaemonError::Io`] when the kernel refuses the credential read.
 pub fn check_peer(stream: &UnixStream, owner_uid: u32) -> Result<(), DaemonError> {
-    let credentials = socket_peercred(stream).map_err(|errno| DaemonError::Io(errno.into()))?;
-    if credentials.uid.as_raw() != owner_uid {
+    let peer_uid = peer_uid(stream)?;
+    if peer_uid != owner_uid {
         return Err(DaemonError::PeerRefused {
-            peer_uid: credentials.uid.as_raw(),
+            peer_uid,
             owner_uid,
         });
     }
     Ok(())
+}
+
+/// The connected peer's kernel-reported uid: `SO_PEERCRED` through rustix
+/// where the kernel offers it (Linux, the BSDs), `LOCAL_PEERCRED` through
+/// nix on Apple targets — rustix gates `socket_peercred` to non-Apple, and
+/// the check is the same A2 pin on both platforms.
+fn peer_uid(stream: &UnixStream) -> Result<u32, DaemonError> {
+    #[cfg(target_vendor = "apple")]
+    {
+        let credentials =
+            nix::sys::socket::getsockopt(stream, nix::sys::socket::sockopt::LocalPeerCred)
+                .map_err(|errno| DaemonError::Io(errno.into()))?;
+        Ok(credentials.uid())
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    {
+        let credentials = socket_peercred(stream).map_err(|errno| DaemonError::Io(errno.into()))?;
+        Ok(credentials.uid.as_raw())
+    }
 }
 
 /// The daemon owner's uid (the serve process's own uid).
