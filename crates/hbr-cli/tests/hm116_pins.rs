@@ -891,9 +891,24 @@ fn upgrade_checks_the_latest_release_through_the_seam() {
     assert_eq!(report["latest"], "v9.9.9");
     assert_eq!(report["up_to_date"], false);
     assert_eq!(report["applied"], false);
+    // The URL names the RUNNING host's archive (the release workflow
+    // stages one per `<arch>-<os>` triple), so the expectation mirrors
+    // `upgrade::host_target`'s mapping instead of pinning the x86_64
+    // runner's triple — a hard-coded x86_64 URL fails on Apple Silicon.
+    let triple = match (std::env::consts::ARCH, std::env::consts::OS) {
+        ("x86_64", "linux") => "x86_64-unknown-linux-gnu",
+        ("aarch64", "linux") => "aarch64-unknown-linux-gnu",
+        ("x86_64", "macos") => "x86_64-apple-darwin",
+        ("aarch64", "macos") => "aarch64-apple-darwin",
+        ("x86_64", "windows") => "x86_64-pc-windows-msvc",
+        ("aarch64", "windows") => "aarch64-pc-windows-msvc",
+        _ => "unknown-target",
+    };
     assert_eq!(
         report["download"],
-        "https://github.com/elcoosp/hobereau/releases/download/v9.9.9/hobereau-x86_64-unknown-linux-gnu.tar.gz"
+        format!(
+            "https://github.com/elcoosp/hobereau/releases/download/v9.9.9/hobereau-{triple}.tar.gz"
+        )
     );
     let invocations = scripted.invocations();
     assert_eq!(invocations.len(), 1, "the check makes exactly one request");
