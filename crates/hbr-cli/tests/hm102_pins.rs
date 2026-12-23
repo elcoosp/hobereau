@@ -954,6 +954,10 @@ fn a2_t4_the_real_toolchain_ships_the_fixture_app() {
 /// The T4 lane's real run: the fixture app shipped over the `RealDriver`
 /// with the imported SDK (`HBR_SDK_ROOT`) and the `swift` on `PATH`; the
 /// probe's `swift --version` first line is the matrix's input.
+// The callers are all `#[cfg(feature = "ship-t4")]` T4 pins; gating the
+// helper too keeps the G7 1.90 check (which runs without the feature)
+// from seeing it as dead code (the session-126 handoff micro-debt).
+#[cfg(feature = "ship-t4")]
 fn ship_with_the_real_toolchain(label: &str) -> hbr_cli::ship::LinuxShipReport {
     use hbr_cli::ship::{LinuxShipRequest, run_linux_ship};
     use hbr_exec::{RealDriver, ToolDriver};
