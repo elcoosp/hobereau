@@ -1,6 +1,133 @@
-# STATUS.md — hobereau handoff (session of 2026-12-22, one-hundred-twenty-first session)
+# STATUS.md — hobereau handoff (session of 2026-12-23, one-hundred-twenty-second session)
 
-## Session one hundred twenty-one (2026-12-22) — current handoff
+## Session one hundred twenty-two (2026-12-23) — current handoff
+
+> Session one hundred twenty-two summary: **the inherited session-114 brief
+> was stale a SECOND time (HEAD `75790a5`, six sessions past the brief's
+> `185fb98`), the recon re-verified all five facts against the tree — the
+> brief's M1/M2/M3 are DONE upstream (PRs #113–#117) — and C.2 moved the
+> pick to the session-121 handoff's enumerated eligible moves: (i) the
+> hardware lanes' PUBLIC-RUN evidence folded, (iii) the G8 api-gate
+> IN-SESSION.** Move (i): four runs read (public run pages + the jobs API)
+> and folded into five rows' progress logs — macos-corpus #13 (head
+> `185fb98`, 09:20: exit 101; BOTH capture-path uploads warned verbatim
+> "No files were found with the provided path: tools/oracle/captures/
+> tools/oracle/ratchet.json" and the argv-oracle twin — the capture steps
+> at that head were skipped, the captures never landed), linux-ship-t4 #6
+> (head `caeb543e`, 10:40: the macos-reference digest step exit 101 — the
+> session-116 root cause reproducing on a pre-fix head), xcode-canary #1
+> (10:47) and worker-image-t4 #1 (11:53) — both "The job was not acquired
+> by Runner of type hosted even after multiple attempts" + internal-server
+> errors, ZERO steps executed: runner-capacity, verbatim. The sharpened
+> timeline (proven in git, not logs): every run predates every repair —
+> `0f7c4750` (11:04), `cf0a5a56`/`c65da04a` (17:31), `25d73a40` (18:36)
+> all land AFTER the runs (09:20–11:53) — so the restructured oracle lane,
+> the fixed digest step, the BSP step and the expanded T3 tier are checked
+> in but UNEXERCISED by any nightly; the next scheduled runs are their
+> first validation. HM-39/40/102/127/129 keep `partial` (C.7); statuses
+> unchanged everywhere. Move (iii): the G8 api-gate's first in-session run
+> since 118 caught REAL drift — RED `HBR-1004` (the hbr-cli snapshot
+> stale: PR #114's `8fdf3155` added `hbr_cli::casproxy::proxy_serve` /
+> `serve_park` without a regeneration; the snapshots last regenerated at
+> PR #103's `7f32cc2b`/`22e40b28`) → GREEN via the sanctioned
+> `cargo xtask api-snapshot` (the diff is EXACTLY the two added items,
+> `hbr-plugin-sdk.txt` untouched; `api-gate ok: 2 published crate(s)
+> snapshotted; freshness: fresh; semver: no previous release tag: the
+> checked-in snapshot is the v0.9 baseline (first freeze)`). Tooling now
+> in-session: `cargo-public-api 0.53.0`, `cargo-deny 0.22.3`, the nightly
+> toolchain, the 1.90 MSRV toolchain — G4/G7/G8 all ran in-session.
+
+## Gate state (verified this session)
+
+Fresh sandbox (rustup 1.99.1 minimal installed from scratch — the recycled
+image lost the previous session's tooling; `rust-toolchain.toml` pinned
+1.99.1 untouched; `ship 0.2.1` installed from `elcoosp/ship`). Build env
+`CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0` throughout. The 9.9 GB disk
+ceiling killed the gates runner TWICE (G2's link phase on the first
+attempt, then G3's linker `ld … signal 7 [Bus error]` at 100% on the
+fourth — the runner's G0/G1/G2 had already passed in that process); the
+documented prune-between-phases mitigation was applied (test executables,
+`registry/src`, incremental, doc artifacts; the nightly + 1.90 toolchains
+uninstalled for the G2/G3 window, reinstalled for G7/G8) and every phase
+ran the EXACT runner command.
+
+- **G0** `cargo fmt --all --check` exit 0.
+- **G1** clippy `--workspace --all-targets --all-features -- -D warnings
+  -W clippy::pedantic` exit 0, zero warnings (the diff touches no Rust
+  code).
+- **G2** `cargo test --workspace --all-features` exit 0 — 334 `test
+  result: ok` lines, 0 FAILED (the `hm122_pins` 101 on the third attempt
+  was the ENOSPC ceiling during execution; 5/5 green in isolation).
+- **G3** `cargo test --workspace --benches` exit 0 — 44 `test result: ok`,
+  0 FAILED.
+- **G4** `cargo deny check licenses bans` exit 0 ("bans ok, licenses ok").
+- **G5** `cargo test --workspace --all-features r0` exit 0 — 299 `test
+  result: ok`, 0 FAILED.
+- **G6** `cargo doc --workspace --no-deps` (RUSTDOCFLAGS=-D warnings)
+  exit 0, 42 crates.
+- **G7** `cargo +1.90 check --workspace --all-targets` exit 0 (1m 59s,
+  zero errors; three 1.90-only lint warnings on pre-existing test files —
+  `hbr-test/tests/hm93_pins.rs`, `hbr-compile/tests/hm61_pins.rs`,
+  `hbr-cli/tests/hm102_pins.rs` — none from this session's docs-only diff).
+- **G8** `cargo xtask api-gate` exit 0 — "freshness: fresh", the semver
+  leg reports the v0.9-baseline note (no release tag exists yet).
+- `cargo xtask docs-check` exit 0 (129 milestones, 129 index rows,
+  architecture v2 true).
+- allow/expect grep over `crates/ xtask/src xtask/tests` = 0 hits.
+
+Prefix proofs (unchanged honest refusals): `cargo xtask corpus validate`
+exit 0 (14 entries, corpus-manifest-v1); `cargo xtask oracle refresh`
+exit 2 (`"refused": true`, `captures_written: []`); `cargo xtask oracle
+diff --json` exit 1 (typed `HBR-1005` over zero captures). Examples run:
+`cargo run -p xtask --example settings_oracle` exit 0 (`"parity": true`,
+1 tuple); `cargo run -p xtask --example argv_oracle` exit 0
+(`"conformance": true`, 1 tuple, 1 TU).
+
+## Explicitly left undone (next milestones)
+
+- The board still has NO Linux-writable row (re-verified this session:
+  the sixteen partial open halves are all runner-side); C.2 forbids
+  inventing one. The eligible moves stay the session-121 handoff's (i)–
+  (iii); (i) and (iii) are now landed, (ii) waits on a human ADR.
+- The four repaired lanes (oracle capture steps, argv-oracle capture
+  steps, the t4 digest step, the BSP session) still await their first
+  post-repair scheduled run; HM-39/40's captures then need the human
+  commit of `tools/oracle/captures/` + `tools/argv-oracle/captures/`.
+- Runner capacity for macOS arm64 stays GitHub-side (three verbatim
+  not-acquired refusals now scoreboard-visible); a label change is a
+  plan-level decision (HM-33 A2).
+- The G8 api-gate's freshness leg needs `cargo-public-api` + nightly on
+  the CI image (the G8 workflow installs both); snapshots are fresh as of
+  this session.
+- The corpus provenance pin guard stands: any future re-pin MUST re-run
+  `the_checked_in_manifest_pins_the_real_swiftpm_sample`.
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. Unshallow the clone if shallow; this session's
+sandbox installed rustup 1.99.1 + nightly + 1.90 + cargo-public-api +
+cargo-deny + ship 0.2.1 from scratch (the image recycled).
+2. Read this block, then the PR body's Drift section (the G8 gap: a
+   public-API addition shipped without a snapshot regeneration while G8
+   was NOT-RUN — the next public-API change must regenerate and review the
+   diff item-by-item).
+3. The eligible moves: (i) fold the NEXT nightlies' public evidence (the
+   first post-repair runs — macos-corpus ≥ `25d73a40`, linux-ship-t4 ≥
+   `cf0a5a56`) into the scoreboard; (ii) a human ADR naming the pool
+   dispatch loop / push-based liveness (C.8); (iii) G8/G4/G7 run
+   in-session from here on — only G8's CI image needs its tooling.
+4. The 9.9 GB disk ceiling is the session's real constraint: the gates
+   runner cannot complete G2→G3 in one process here; apply the documented
+   prune between phases (test executables, registry/src, incremental;
+   uninstall nightly/1.90 for the G2/G3 window, reinstall for G7/G8) and
+   run each phase with the exact runner command.
+5. Leave the tree dirty; refresh `ship.toml` (one [[commit]] per dirty
+   file, `base_commit` = `git rev-parse HEAD`), `.github/pr-body.md`, and
+   this file. Zip = full tracked tree + explicit untracked enumeration
+   (never `git ls-files --others --exclude-standard` alone).
+
+## Session one hundred twenty-one (2026-12-22)
 
 > Session one hundred twenty-one summary: **the inherited session-114
 > brief was STALE at the frontier (`30a411be`, six sessions ahead of the
