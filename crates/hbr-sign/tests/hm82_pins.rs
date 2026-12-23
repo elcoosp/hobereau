@@ -7,6 +7,9 @@
 use std::path::{Path, PathBuf};
 
 use hbr_events::{BuildId, Event, Journal, JournalReader};
+// The trait rides only the A4 corpus-gated T3 clause (cfg'd out on the
+// featureless G7 1.90 check — the session-126 handoff micro-debt).
+#[cfg(feature = "corpus")]
 use hbr_exec::ToolDriver as _;
 use hbr_fixtures::macho_object;
 use hbr_sign::{
