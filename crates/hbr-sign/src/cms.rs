@@ -9,6 +9,10 @@
 
 use der::asn1::{ObjectIdentifier, OctetString, SetOfVec};
 use der::{Any, Decode, Encode, Tag, Tagged as _};
+// `rsa` carries its own `signature` (3.x) and `sha2` (0.11) versions in
+// the 0.10 series; the RSA verifier imports its traits and digest type
+// through the crate's re-exports — the direct `signature` 2.2 / workspace
+// `sha2` 0.10 serve the P-256 half and the content digest respectively.
 use sha2::Sha256;
 use x509_cert::attr::{Attribute, Attributes};
 use x509_cert::certificate::Certificate;
@@ -390,7 +394,9 @@ pub fn unwrap_blob_wrapper(slot: &[u8]) -> SignResult<&[u8]> {
 ///
 /// [`SignError::CmsMalformed`] when the CMS does not parse.
 pub fn verify_cms(cms_der: &[u8], directory_digest: &[u8; 32]) -> SignResult<CmsVerification> {
-    use signature::Verifier as _;
+    // One `signature` (3.0) serves both key halves: `p256` 0.14 and
+    // `rsa` 0.10 re-export the same crate.
+    use rsa::signature::Verifier as _;
     let malformed = |detail: String| SignError::CmsMalformed { detail };
     let content_info = cms::content_info::ContentInfo::from_der(cms_der)
         .map_err(|error| malformed(format!("the CMS does not parse: {error}")))?;
@@ -460,7 +466,7 @@ pub fn verify_cms(cms_der: &[u8], directory_digest: &[u8; 32]) -> SignResult<Cms
                 })?;
             let signature = rsa::pkcs1v15::Signature::try_from(signer_info.signature.as_bytes())
                 .map_err(|error| malformed(format!("the RSA signature does not parse: {error}")))?;
-            let verifying_key = rsa::pkcs1v15::VerifyingKey::<Sha256>::new(public_key);
+            let verifying_key = rsa::pkcs1v15::VerifyingKey::<rsa::sha2::Sha256>::new(public_key);
             verifying_key.verify(&signed_bytes, &signature).is_ok()
         }
         oid => {
@@ -553,7 +559,7 @@ fn select_signer_leaf(
 /// leaf is self-signed — the gap case reports false (A1's chain-gap
 /// clause).
 fn chain_verifies(certs: &[Certificate]) -> bool {
-    use signature::Verifier as _;
+    use rsa::signature::Verifier as _;
     for certificate in certs {
         let issuer_der = certificate.tbs_certificate.issuer.to_der();
         let issuer = certs
@@ -578,10 +584,7 @@ fn chain_verifies(certs: &[Certificate]) -> bool {
                 let verifying_key = p256::ecdsa::VerifyingKey::from_sec1_bytes(key_bytes);
                 let signature = p256::ecdsa::Signature::from_der(signature_bytes);
                 match (verifying_key, signature) {
-                    (Ok(key), Ok(sig)) => {
-                        use signature::Verifier as _;
-                        key.verify(&tbs_der, &sig).is_ok()
-                    }
+                    (Ok(key), Ok(sig)) => key.verify(&tbs_der, &sig).is_ok(),
                     _ => false,
                 }
             }
@@ -590,7 +593,8 @@ fn chain_verifies(certs: &[Certificate]) -> bool {
                 let signature = rsa::pkcs1v15::Signature::try_from(signature_bytes);
                 match (public_key, signature) {
                     (Ok(pk), Ok(sig)) => {
-                        let verifying_key = rsa::pkcs1v15::VerifyingKey::<Sha256>::new(pk);
+                        let verifying_key =
+                            rsa::pkcs1v15::VerifyingKey::<rsa::sha2::Sha256>::new(pk);
                         verifying_key.verify(&tbs_der, &sig).is_ok()
                     }
                     _ => false,
