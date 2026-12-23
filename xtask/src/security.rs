@@ -415,9 +415,11 @@ pub fn workspace_members(root: &Path) -> XtaskResult<BTreeSet<String>> {
 
 /// The vet store (HM-123 A3): every third-party dependency in
 /// `Cargo.lock` is covered — either by a first-party audit in
-/// `supply-chain/audits.toml` or by an `[[exempt]]` entry in
-/// `supply-chain/vet.toml` whose preceding comment carries a
-/// `# reason:` line. Returns the exempted and audited counts.
+/// `supply-chain/audits.toml` or by an `[[exemptions.<crate>]]` entry in
+/// `supply-chain/config.toml` whose `notes` carries its reason. The
+/// store is cargo-vet 0.10's native layout, so `cargo vet` and this
+/// check read the same three files. Returns the exempted and audited
+/// counts.
 ///
 /// # Errors
 ///
@@ -431,37 +433,47 @@ pub fn vet_coverage(root: &Path) -> XtaskResult<(usize, usize)> {
         .filter(|dependency| !members.contains(&dependency.name))
         .map(|dependency| dependency.name.as_str())
         .collect();
-    let vet_path = root.join("supply-chain/vet.toml");
-    let vet_text =
-        std::fs::read_to_string(&vet_path).map_err(|source| io_repo(&vet_path, source))?;
+    let config_path = root.join("supply-chain/config.toml");
+    let config_text =
+        std::fs::read_to_string(&config_path).map_err(|source| io_repo(&config_path, source))?;
     let audited = audited_names(root)?;
-    // The exempt names, each requiring a `# reason:` comment in the two
-    // lines above its `name =` row.
+    // The exempt names, each requiring a `notes` reason inside its
+    // `[[exemptions.<crate>]]` block.
     let mut exempt = BTreeMap::new();
-    let mut pending_reason: Option<String> = None;
-    for line in vet_text.lines() {
+    let mut open: Option<String> = None;
+    let mut unreasoned: Option<String> = None;
+    for line in config_text.lines() {
         let trimmed = line.trim();
-        if let Some(reason) = trimmed.strip_prefix("# reason: ") {
-            if !reason.trim().is_empty() {
-                pending_reason = Some(reason.to_owned());
+        if let Some(rest) = trimmed.strip_prefix("[[exemptions.") {
+            if let Some(name) = open.replace(rest.trim_end_matches(']').to_owned())
+                && unreasoned.is_none()
+                && !exempt.contains_key(&name)
+            {
+                unreasoned = Some(name);
             }
-        } else if let Some(rest) = trimmed.strip_prefix("name = \"") {
-            let name = rest.trim_end_matches('"').to_owned();
-            match pending_reason.take() {
-                Some(reason) => {
-                    exempt.insert(name, reason);
-                }
-                None => {
-                    return Err(XtaskError::Security {
-                        check: "vet".to_owned(),
-                        detail: format!(
-                            "the exemption for {name} carries no '# reason:' comment; \
-                             exceptions are listed with reasons (HM-123 A3)"
-                        ),
-                    });
-                }
+        } else if let Some(rest) = trimmed.strip_prefix("notes = \"")
+            && let Some(name) = open.as_ref()
+        {
+            let reason = rest.trim_end_matches('"');
+            if !reason.trim().is_empty() {
+                exempt.insert(name.clone(), reason.to_owned());
             }
         }
+    }
+    if let Some(name) = open
+        && unreasoned.is_none()
+        && !exempt.contains_key(&name)
+    {
+        unreasoned = Some(name);
+    }
+    if let Some(name) = unreasoned {
+        return Err(XtaskError::Security {
+            check: "vet".to_owned(),
+            detail: format!(
+                "the exemption for {name} carries no `notes` reason; \
+                 exceptions are listed with reasons (HM-123 A3)"
+            ),
+        });
     }
     let mut missing = Vec::new();
     for name in &third_party {
@@ -490,9 +502,10 @@ pub fn vet_coverage(root: &Path) -> XtaskResult<(usize, usize)> {
     Ok((exempted, audited_count))
 }
 
-/// The audit names `supply-chain/audits.toml` carries (`[[audits]]` and
-/// `[[wildcard-audits]]` rows). A missing file means zero audits (the
-/// bootstrap layout).
+/// The audit names `supply-chain/audits.toml` carries — cargo-vet's
+/// `[[audits.<crate>]]` and `[[wildcard-audits.<crate>]]` rows, plus a
+/// plain `name = "…"` row. A missing file means zero audits (a store
+/// with no first-party audits yet).
 ///
 /// # Errors
 ///
@@ -505,7 +518,12 @@ pub fn audited_names(root: &Path) -> XtaskResult<BTreeSet<String>> {
     let mut names = BTreeSet::new();
     for line in text.lines() {
         let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("name = \"") {
+        let header = trimmed
+            .strip_prefix("[[audits.")
+            .or_else(|| trimmed.strip_prefix("[[wildcard-audits."));
+        if let Some(name) = header {
+            names.insert(name.trim_end_matches(']').to_owned());
+        } else if let Some(rest) = trimmed.strip_prefix("name = \"") {
             names.insert(rest.trim_end_matches('"').to_owned());
         }
     }

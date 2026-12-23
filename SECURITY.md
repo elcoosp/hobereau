@@ -52,13 +52,16 @@ and opt-in.
 
 - **Dependency policy**: the approved-list discipline from the ROADMAP
   (C.3) plus `cargo deny` (licenses and bans, gate G4) on every change.
-- **Audits**: the cargo-vet store lives in `supply-chain/` —
-  `vet.toml` (the exemption ledger, every entry with a reason) and
-  `audits.toml` (first-party delta audits). At bootstrap every
-  third-party dependency is exempt-listed with its reason; the audit
-  backlog shrinks that list over time. The offline enforcement is
-  `cargo xtask security-check` (the `vet` check), and CI runs both the
-  offline check and the networked `cargo vet`.
+- **Audits**: the cargo-vet store lives in `supply-chain/` in cargo-vet
+  0.10's native three-file layout — `config.toml` (the exemption
+  ledger, every entry carrying its `notes` reason and cargo-vet's
+  criteria) plus `audits.toml` (first-party delta audits) and
+  `imports.lock` (the import snapshot; no import peers are configured,
+  so vetting never touches the network). At bootstrap every third-party
+  dependency is exempt-listed with its reason; the audit backlog shrinks
+  that list over time. The offline enforcement is `cargo xtask
+  security-check` (the `vet` check, which reads the same store), and CI
+  runs both the offline check and `cargo vet`.
 - **Provenance**: release artifacts carry a CycloneDX SBOM
   (`cargo xtask release sbom`), a `SHA256SUMS` manifest and GitHub
   build-provenance attestations (`actions/attest-build-provenance`),

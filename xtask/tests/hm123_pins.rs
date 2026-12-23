@@ -245,7 +245,7 @@ entry_point = "hbr_dist::notary::NotaryClient"
 coverage = [{ test = "crates/hbr-dist/tests/hm85_pins.rs" }]
 "#;
 
-/// HM-123 A3 (reason half): an exemption without a `# reason:` comment
+/// HM-123 A3 (reason half): an exemption without a `notes` reason
 /// refuses — exceptions are listed WITH reasons.
 #[test]
 fn a3_an_exemption_without_a_reason_refuses() {
@@ -264,8 +264,10 @@ fn a3_an_exemption_without_a_reason_refuses() {
     let vet = dir.path().join("supply-chain");
     fs::create_dir_all(&vet).expect("supply-chain dir");
     fs::write(
-        vet.join("vet.toml"),
-        "[[exempt]]\nname = \"leftpad-toml\"\nversion = \"1.0.0\"\n",
+        vet.join("config.toml"),
+        "[cargo-vet]\nversion = \"0.10\"\n\n\
+         [[exemptions.leftpad-toml]]\nversion = \"1.0.0\"\n\
+         criteria = \"safe-to-deploy\"\n",
     )
     .expect("vet writes");
     let error = security::vet_coverage(dir.path()).expect_err("the reason-less exempt refuses");
@@ -273,7 +275,7 @@ fn a3_an_exemption_without_a_reason_refuses() {
         xtask::error::XtaskError::Security { check, detail } => {
             assert_eq!(check, "vet");
             assert!(
-                detail.contains("no '# reason:'"),
+                detail.contains("no `notes` reason"),
                 "the refusal names the missing reason: {detail}"
             );
         }
@@ -299,7 +301,7 @@ fn a3_an_uncovered_dependency_refuses() {
     .expect("lock writes");
     let vet = dir.path().join("supply-chain");
     fs::create_dir_all(&vet).expect("supply-chain dir");
-    fs::write(vet.join("vet.toml"), "").expect("vet writes");
+    fs::write(vet.join("config.toml"), "").expect("vet writes");
     let error = security::vet_coverage(dir.path()).expect_err("the uncovered dep refuses");
     match &error {
         xtask::error::XtaskError::Security { check, detail } => {
@@ -333,14 +335,17 @@ fn a3_reasoned_exemptions_and_audits_cover_the_graph() {
     let vet = dir.path().join("supply-chain");
     fs::create_dir_all(&vet).expect("supply-chain dir");
     fs::write(
-        vet.join("vet.toml"),
-        "# reason: reviewed at the crate level; the audit backlog tracks the promotion\n\
-         [[exempt]]\nname = \"leftpad-toml\"\nversion = \"1.0.0\"\n",
+        vet.join("config.toml"),
+        "[cargo-vet]\nversion = \"0.10\"\n\n\
+         [[exemptions.leftpad-toml]]\nversion = \"1.0.0\"\n\
+         criteria = \"safe-to-deploy\"\n\
+         notes = \"reviewed at the crate level; the audit backlog tracks the promotion\"\n",
     )
     .expect("vet writes");
     fs::write(
         vet.join("audits.toml"),
-        "[[audits]]\nname = \"audited-crate\"\nversion = \"3.0.0\"\n",
+        "[audits]\n\n[[audits.audited-crate]]\nversion = \"3.0.0\"\n\
+         criteria = \"safe-to-deploy\"\n",
     )
     .expect("audits write");
     let (exempted, audited) = security::vet_coverage(dir.path()).expect("the store covers");

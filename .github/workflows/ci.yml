@@ -116,6 +116,12 @@ jobs:
       - name: G4 deny
         run: cargo deny check licenses bans
       - name: Supply chain vet (HM-123 A3)
+        # The store is cargo-vet 0.10's native three-file layout
+        # (`supply-chain/config.toml` exemptions + `audits.toml` +
+        # `imports.lock`), so the networked `cargo vet` and the offline
+        # `cargo xtask security-check` read the same files. No `[imports]`
+        # peers are configured: every dependency rides a local exemption
+        # with its `notes` reason, so the vet run is network-free.
         run: |
           cargo install cargo-vet --locked
           cargo vet
