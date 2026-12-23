@@ -11,8 +11,10 @@ use p256::ecdsa::{Signature, SigningKey, signature::Signer};
 // an inherent one (p256's default features carry the `pkcs8` module).
 use p256::pkcs8::DecodePrivateKey;
 // The raw-scalar path feeds `from_bytes` a `FieldBytes` (the 32-byte
-// `GenericArray` the curve arithmetic names); `p256::FieldBytes` is the
-// P-256-qualified alias.
+// array the curve arithmetic names); `p256::FieldBytes` is the
+// P-256-qualified alias, and the scalar is already type-enforced as
+// `[u8; 32]` before the conversion, so the `From` construction is
+// total.
 use p256::FieldBytes;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
@@ -104,7 +106,7 @@ impl AscAuth {
                         scalar.expose().len()
                     ),
                 })?;
-        SigningKey::from_bytes(FieldBytes::from_slice(&bytes)).map_err(|detail| {
+        SigningKey::from_bytes(&FieldBytes::from(bytes)).map_err(|detail| {
             DistError::KeyUnreadable {
                 detail: detail.to_string(),
             }
@@ -181,7 +183,7 @@ impl AscAuth {
                     detail: detail.to_string(),
                 })
             }
-            KeyMaterial::RawScalar(bytes) => SigningKey::from_bytes(FieldBytes::from_slice(bytes))
+            KeyMaterial::RawScalar(bytes) => SigningKey::from_bytes(&FieldBytes::from(*bytes))
                 .map_err(|detail| DistError::KeyUnreadable {
                     detail: detail.to_string(),
                 }),
