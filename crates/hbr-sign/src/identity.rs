@@ -12,9 +12,13 @@
 use der::asn1::ObjectIdentifier;
 use der::{Decode, Encode, Tagged};
 use hbr_model::Secret;
-use pkcs8::{DecodePrivateKey as _, EncodePrivateKey as _};
+// The key-loading traits and the digest type ride the unified 0.11-era
+// crypto stack: `rsa` 0.10 and `p256` 0.14 re-export the same
+// `pkcs8` 0.11 / `signature` 3.0 crates, so one import serves both key
+// halves. The crate's direct `pkcs8` 0.10 (the `encryption` feature)
+// stays for the PBES2 shrouded-key path below.
+use rsa::pkcs8::{DecodePrivateKey as _, EncodePrivateKey as _};
 use sha2::Sha256;
-use signature::SignatureEncoding as _;
 use x509_cert::certificate::Certificate;
 
 use crate::error::{SignError, SignResult};
@@ -50,7 +54,7 @@ pub enum IdentityKey {
     /// An RSA key over SHA-256 with PKCS#1 v1.5 padding — the shape real
     /// `codesign` identity signing produces for Developer ID
     /// certificates. Boxed: the RSA private key dwarfs the EC variant.
-    RsaPkcs1Sha256(Box<rsa::pkcs1v15::SigningKey<Sha256>>),
+    RsaPkcs1Sha256(Box<rsa::pkcs1v15::SigningKey<rsa::sha2::Sha256>>),
 }
 
 impl IdentityKey {
@@ -63,7 +67,9 @@ impl IdentityKey {
     /// [`SignError::CmsSignatureInvalid`] when the key rejects the
     /// message (never observed for the supported algorithms).
     pub fn sign(&self, message: &[u8]) -> SignResult<Vec<u8>> {
-        use signature::Signer as _;
+        // One `signature` (3.0) serves both key halves: `p256` 0.14 and
+        // `rsa` 0.10 re-export the same crate.
+        use rsa::signature::{SignatureEncoding as _, Signer as _};
         match self {
             IdentityKey::EcdsaP256(key) => {
                 let signature: p256::ecdsa::Signature = key.sign(message);
@@ -93,17 +99,24 @@ impl Clone for CodeSignIdentity {
     fn clone(&self) -> Self {
         // The Secret is rebuilt from the signing key's canonical DER;
         // cloning never reads the raw bytes back from the Secret (the
-        // key objects are cloned directly).
+        // key objects are cloned directly). Both arms collapse to an
+        // `Option`: the RSA key encodes through `rsa`'s own `pkcs8`
+        // (0.11 in the 0.10 series) while the P-256 key encodes through
+        // the crate's direct `pkcs8` 0.10, and the fallback below
+        // discards the cause either way.
         let key_secret = match &self.key {
             IdentityKey::EcdsaP256(key) => key
                 .to_pkcs8_der()
+                .ok()
                 .map(|document| document.as_bytes().to_vec()),
             IdentityKey::RsaPkcs1Sha256(key) => key
+                .as_ref()
                 .to_pkcs8_der()
+                .ok()
                 .map(|document| document.as_bytes().to_vec()),
         }
         .map_or_else(
-            |_| Secret::new(self.key_secret.expose().clone()),
+            || Secret::new(self.key_secret.expose().clone()),
             Secret::new,
         );
         Self {
@@ -628,11 +641,11 @@ fn identity_key_from_pkcs8(pkcs8_der: &[u8]) -> SignResult<(IdentityKey, Vec<u8>
             )
         }
         oid if oid == RSA_ENCRYPTION_OID => {
-            let private_key = rsa::RsaPrivateKey::from_pkcs8_der(pkcs8_der)
+            let private_key = rsa::PrivateKey::from_pkcs8_der(pkcs8_der)
                 .map_err(|error| unsupported(format!("the RSA key does not load: {error}")))?;
-            IdentityKey::RsaPkcs1Sha256(Box::new(rsa::pkcs1v15::SigningKey::<Sha256>::new(
-                private_key,
-            )))
+            IdentityKey::RsaPkcs1Sha256(Box::new(
+                rsa::pkcs1v15::SigningKey::<rsa::sha2::Sha256>::new(private_key),
+            ))
         }
         oid => {
             return Err(unsupported(format!(
