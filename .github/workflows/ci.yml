@@ -19,6 +19,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        # The G2 provenance pin computes the pinned sample's
+        # last-touching commit with `git log -1 -- examples/hello-macos`
+        # and asserts it equals the checked-in manifest's pinned SHA; on
+        # a depth-1 checkout the shallow boundary commit has no parent to
+        # diff against, so every pathspec resolves to HEAD and the pin
+        # fails G2 on the runner (the `ci` #245-#256 red streak) while
+        # full-history clones pass. Same fix the api-gate job's semver
+        # leg already carries.
+        with:
+          fetch-depth: 0
       - name: Install pinned toolchain (rust-toolchain.toml)
         run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy
       - name: Cache cargo
