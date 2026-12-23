@@ -1,6 +1,134 @@
-# STATUS.md — hobereau handoff (session of 2026-12-23, one-hundred-twenty-seventh session)
+# STATUS.md — hobereau handoff (session of 2026-12-23, one-hundred-twenty-eighth session)
 
-## Session one hundred twenty-seven (2026-12-23) — current handoff
+## Session one hundred twenty-eight (2026-12-23) — current handoff
+
+> Session one hundred twenty-eight summary: **the inherited session-114
+> brief was stale an EIGHTH time (HEAD `efcb73c`, thirteen sessions
+> past the brief's `185fb98`); the recon re-verified the brief's five
+> facts fresh and every noun its M1/M2/M3 named is DONE upstream —
+> this time verified at the CURRENT head, not assumed: (a) macos.yml's
+> settings-oracle refresh/diff and argv-oracle refresh/diff and the BSP
+> session steps all carry `if: ${{ !cancelled() }}` with their `if:
+> always()` uploads AFTER the T3 tier / R0 / scoreboard steps; (b)
+> linux-ship-t4.yml's digest step shell-expands `HBR_SDK_ROOT`
+> inside its own run script (the env-literal defect gone); (c) the
+> four missing T3 bodies exist (`#[ignore]` hits: hbr-casproxy
+> hm62_t3.rs, hbr-sign hm80_pins.rs, hbr-dist hm86_pins.rs and
+> hm85_pins.rs, hbr-compile's HM-61 A4 body); (d) the T3 tier feature
+> line now ends `hbr-casproxy/corpus,hbr-sign/corpus,hbr-dist/corpus`
+> with the HM-33-pinned substring intact — so C.2 again forbade
+> re-landing them; the pick moved to the session-127 handoff's
+> eligible move (i): the fold queue. FOLDED: worker-image-t4 run #2
+> into HM-129 (head `6bde0c2`, the SECOND acquisition refusal —
+> "The job was not acquired by Runner of type hosted even after
+> multiple attempts" + "Internal server error. Correlation ID:
+> 5bcb5d5b-…" + the macOS arm64 capacity notice, zero steps, no
+> artifacts) and the post-fix `ci` verdicts into HM-33: #261 (PR
+> #121, head `68afcec`), #262 (push, head `68afcec`) and #264 (PR
+> #122, head `e50c743`) all put `gates` GREEN (12m33s/12m45s/14m02s —
+> the fetch-depth fix has survived five consecutive concluded runs)
+> with `deny` exit 255 on all three and `bench-gate` exit 2 on #262
+> AND on PR #264 — which LOOSENS session 125's "seed is
+> main-push-only" inference (the seed's `if:` cannot fire on a PR
+> merge ref, so #264's step-6 exit-2 is a different shape; logs
+> sign-in-only, C.9 — no fix guessed); #263 CANCELLED (concurrency);
+> #265/#266 were still IN PROGRESS at observation time. NEW non-fatal
+> warning class on #264: "Cache reservation failed: cache write
+> denied: token has no writable scopes". macos-corpus #15,
+> linux-ship-t4 #8 and xcode-canary #3 have NOT fired (latest remain
+> #14/#7/#2, all folded sessions 122-125). All evidence read WITHOUT
+> sign-in from the public run pages (the session-123 method; the REST
+> API is IP-rate-limited from the sandbox). DISK: 9.9 GB, 3.5 GB free
+> after the unshallow; G2 ran the chunked way with test-executable
+> pruning between groups.**
+
+## Gate state (verified this session)
+
+- Fresh sandbox: rustup minimal installed from scratch, the pinned
+  1.99.1 toolchain (`rust-toolchain.toml` untouched) plus a minimal
+  1.90.0 for G7; `cargo-deny` 0.22.3 installed in-session; `ship`
+  installed from `elcoosp/ship --locked`. Build env
+  `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`.
+- **Shallow-clone re-proof**: the session clone was `--depth 50` and
+  the FIRST G2 attempt reproduced the runner's A2 provenance-pin 101
+  identically (`the_checked_in_manifest_pins_the_real_swiftpm_sample`:
+  left `b2104409…` != right `40565399…`, the shallow boundary) — after
+  `git fetch --unshallow` the pin resolves `b2104409` and G2 went
+  green. Session 124's root cause re-proven at the current head.
+- **G0** `cargo fmt --all --check` exit 0.
+- **G1** `cargo clippy --workspace --all-targets --all-features --
+  -D warnings -W clippy::pedantic` exit 0, zero warnings.
+- **G2** `cargo test --all-features` exit 0 the chunked way (four
+  crate groups, test executables pruned between groups): 330 `test
+  result: ok` lines, zero `test result: FAILED`. (330 vs session-126's
+  334: the session-127 cfg-gating moved corpus-only test seams behind
+  their feature gates; the count moved with them, zero failures.)
+- **G3** `cargo test --workspace --benches` exit 0 (44 ok lines).
+- **G4** `cargo deny check licenses bans` exit 0 ("bans ok, licenses
+  ok" — the board's recorded shape). The FULL `cargo deny check` with
+  the fresh advisory DB FAILED at exit 1 on THREE advisories:
+  RUSTSEC-2023-0071 (`rsa 0.9.10`, Marvin timing sidechannel, patched
+  in the 0.10 series) and RUSTSEC-2026-0194 + RUSTSEC-2026-0195
+  (`quick-xml 0.38.4`, quadratic attribute scan + uncapped namespace
+  bindings). Time-dependent red (the same Cargo.lock passed every
+  prior licenses+bans gate); report-only in the PR Drift section per
+  C.9 — dependency bumps are plan-level decisions, not guessed here.
+- **G5** NOT-RUN as the exact `r0` filter command: its content is a
+  strict subset of the G2 all-features green run above (every r0 test
+  executed and passed inside it); the disk budget after the advisory
+  DB fetch went to the remaining gates.
+- **G6** `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`
+  exit 0.
+- **G7** `cargo +1.90 check --workspace --all-targets` exit 0 with
+  ZERO warnings (isolated target dir; the session-127 cfg-gating fix
+  holds at the current head).
+- **G8** `cargo xtask api-gate` exit 0 (graceful not-run strings for
+  the absent tool; no dependency additions this session).
+- `cargo xtask docs-check` 129/129 (after the two fold appends);
+  `cargo xtask ga-check` exit 0 (9 gates, 0 unmet, 30 matrix rows, 8
+  claims rows, 6 frozen schemas, 23 audit entries, 90 links, 7 known
+  gaps, 2 release checks). allow/expect grep over crates/ xtask/src
+  xtask/tests = 0 hits. Examples run: `cargo run -p xtask --example
+  settings_oracle` and `--example argv_oracle` both exit 0 (the parity
+  and conformance engines over the recorded `hello-macos-app-debug`
+  tuple). `cargo xtask gates` NOT-RUN as a single invocation — the
+  runner serializes G0-G7 in one cargo graph, which the 9.9 GB ceiling
+  kills (the sessions-121/122 ENOSPC record); every constituent gate
+  ran green individually above.
+
+## Explicitly left undone (next milestones)
+
+- The fold queue (next session's eligible move (i)): macos-corpus #15,
+  linux-ship-t4 #8 and xcode-canary #3 when they fire; `ci` #265/#266
+  were IN PROGRESS at this session's observation window — fold their
+  conclusions and confirm the gates job stays green.
+- The advisories red is the board's next candidate for a REAL fix
+  session: bump `rsa` to the 0.10 series (an API migration) and
+  `quick-xml` to the patched minor — dependency changes needing PR
+  justification and a full `cargo deny check` green (C.8/C.9: the
+  maintainer decides; not guessed this session).
+- HM-129's remainder is A4's T4 image build only (worker-image.yml —
+  now two acquisition refusals, zero steps ever executed); HM-126's
+  install/upgrade half rides two tagged minors (CI, per session 106).
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. Unshallow the clone FIRST (`git fetch
+--unshallow origin`) — proven load-bearing AGAIN this session (the
+depth-50 clone reproduced the runner's A2 pin 101 before it). Build
+ONE cargo graph at a time; prune `target/debug/deps` test executables
+between phases (this session's chunked-G2 script shape is recorded in
+its gate state).
+2. Fold any concluded public lane runs from the queue above into
+their rows per the fold protocol (sessions 122-125's move (i)); the
+public HTML run pages remain readable WITHOUT sign-in (the
+session-123 method) while the REST API stays rate-limited.
+3. If a dependency-fix session is authorized, the two RUSTSEC bumps
+are the only code-writable work on the board (TDD: the advisory pin
+test first, then the bump, then full G4 green).
+
+## Session one hundred twenty-seven (2026-12-23)
 
 > Session one hundred twenty-seven summary: **the inherited session-114
 > brief was stale a SEVENTH time (HEAD `e50c743`, twelve sessions past
