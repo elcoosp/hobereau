@@ -19,13 +19,15 @@ use crate::error::{TrustError, TrustResult};
 /// default, the interpreter's runtime floor, then the declared IO, then
 /// the network deny LAST (later rules override earlier ones in SBPL, so
 /// the deny pins the network down against any accidental allow).
-const RUNTIME_FLOOR_READS: [&str; 6] = [
+const RUNTIME_FLOOR_READS: [&str; 7] = [
     "/usr/lib",
     "/usr/bin",
     "/bin",
     "/sbin",
     "/System",
     "/private/var/db/dyld",
+    // macOS: `/bin/sh` resolves through the system select symlink.
+    "/private/var/select",
 ];
 
 /// The declared sandbox surface of one script record (HM-52 scope):
@@ -77,14 +79,35 @@ impl SandboxPolicy {
     #[must_use]
     pub fn render(&self, root: &Path) -> String {
         use std::fmt::Write as _;
+        // The kernel resolves symlinks before matching: a temp root under
+        // macOS's `/var` (a link to `/private/var`) must be rendered as
+        // the canonical path or every declared subpath misses. A root
+        // that does not exist (the golden's synthetic `/repo`) renders
+        // as given.
+        let canonical;
+        let root = if let Ok(path) = root.canonicalize() {
+            canonical = path;
+            canonical.as_path()
+        } else {
+            root
+        };
         let mut out = String::new();
         out.push_str("(version 1)\n");
         out.push_str("; hobereau script sandbox v1 (ADR-0021): deny default,\n");
         out.push_str("; declared reads/writes only, network denied.\n");
         out.push_str("(deny default)\n");
         out.push_str("(allow process*)\n");
-        // The interpreter runtime floor: reads only, never writes.
+        // The runtime floor reads sysctl facts (page size, cpu count):
+        // a Rust child aborts at startup without it under `deny default`.
+        out.push_str("(allow sysctl-read)\n");
+        // The interpreter runtime floor: reads only, never writes. The
+        // root directory is a literal: macOS's loader stats `/` before
+        // any other read and aborts the child when the profile denies it.
         out.push_str("(allow file-read*\n");
+        out.push_str("       (literal \"/\")\n");
+        // macOS resolves a `/var/...` argv through the `/var` symlink
+        // before exec; without this literal the spawn is EPERM.
+        out.push_str("       (literal \"/var\")\n");
         for path in RUNTIME_FLOOR_READS {
             let _ = writeln!(out, "       (subpath \"{path}\")");
         }
