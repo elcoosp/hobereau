@@ -1,6 +1,123 @@
-# STATUS.md — hobereau handoff (session of 2026-12-23, one-hundred-twenty-fifth session)
+# STATUS.md — hobereau handoff (session of 2026-12-23, one-hundred-twenty-sixth session)
 
-## Session one hundred twenty-five (2026-12-23) — current handoff
+## Session one hundred twenty-six (2026-12-23) — current handoff
+
+> Session one hundred twenty-six summary: **the inherited session-114
+> brief was stale a SIXTH time (HEAD `68afcec`, eleven sessions past the
+> brief's `185fb98`); the recon re-verified the brief's five facts
+> against the tree and every noun its M1/M2/M3 named is DONE upstream —
+> the `if: ${{ !cancelled() }}` oracle restructure, the four T3 body
+> files, the T3-tier feature expansion, the HM-102 env repair, the BSP
+> reachability — all grep/read-verified at HEAD (the session-125
+> summary recorded the same staleness; this session re-proved it fresh
+> rather than trusting the claim). C.2 forbids inventing a milestone
+> and the sixteen partials' open nouns re-verified
+> hardware-gated/runner-capacity-gated/log-blocked/human-gated, so the
+> pick moved to the session-125 handoff's own step 2: the gates
+> posture. THE GATES CAMPAIGN: G0 fmt exit 0; G1 clippy
+> `--workspace --all-targets --all-features -D warnings -W
+> clippy::pedantic` exit 0 (zero warnings); G2 `cargo test
+> --workspace --all-features` exit 0 — 334 `test result: ok` lines,
+> 0 FAILED, session-124's counts exactly; G3 benches exit 0 (44 result
+> lines); G4 `cargo deny check licenses bans` exit 0 ("bans ok,
+> licenses ok", prebuilt cargo-deny 0.18.5 — closes session 125's
+> tool-less NOT-RUN); G5 r0 exit 0; G6 doc `-D warnings` exit 0; G7
+> `cargo +1.90 check --workspace --all-targets` exit 0 (2 m 03 s —
+> closes session 125's disk-squeezed NOT-RUN; 1.90 installed for it);
+> G8 api-gate exit 0 (graceful: "freshness: not-run: cargo-public-api
+> absent; semver: no previous release tag"); docs-check 129/129,
+> ga-check exit 0 (9 gates 0 unmet), mutants-check ok; allow/expect
+> grep over crates/xtask = 0 hits. Build env `CARGO_INCREMENTAL=0
+> CARGO_PROFILE_DEV_DEBUG=0`. THE SESSION'S OWN RED CAPTURE: the FIRST
+> G2 pass on this session's `--depth 50` clone failed exactly one
+> test — the session-124 shallow-clone class reproduced
+> (`xtask/tests/corpus.rs::the_checked_in_manifest_pins_the_real_swiftpm_sample`
+> resolved the shallow boundary `646e5012…` vs the pinned
+> `b2104409…`); root-caused with before/after `git log -1 --format=%H
+> -- examples/hello-macos`, `git fetch --unshallow` applied, FULL rerun
+> green — the checked-in manifest pin verified CORRECT at HEAD
+> (`db59e45b` re-pinned it with its verification recorded in-comment);
+> no tree fix needed, the runner-side `fetch-depth: 0` fix stands, and
+> the handoff's "Unshallow the clone if shallow" is proven
+> load-bearing. PUBLIC-RUN FOLDS: NONE this session — both
+> `api.github.com` query paths returned HTTP 403 (rate limit,
+> unauthenticated) on every attempt across the window; per C.9 nothing
+> guessed about unseen runs; macos-corpus #15, linux-ship-t4 #8,
+> worker-image #2, xcode-canary #3 (if fired) are the next session's
+> eligible move (i), evidence queue unchanged. DISK: the campaign hit
+> the 9.9 GB ceiling twice (G2's test binaries ≈ 3.3 GB); G7 ran in an
+> isolated `CARGO_TARGET_DIR` after freeing the test executables, then
+> the directory was removed — the next sandbox session should budget
+> target sizes accordingly. G7 emits two 1.90-only rustc warnings
+> 1.99 clippy does not flag (dead_code `ship_with_the_real_toolchain`
+> `crates/hbr-cli/tests/hm102_pins.rs:957`; unused
+> `use hbr_exec::ToolDriver as _;`
+> `crates/hbr-compile/tests/hm61_pins.rs:10`) — micro-debt reported,
+> no action (docs-only session). Statuses unchanged everywhere (16
+> partial stand per C.7); `ship.toml` + `.github/pr-body.md`
+> gitignored.**
+
+## Gate state (verified this session)
+
+- G0 `cargo fmt --all --check` exit 0. G1 `cargo clippy --workspace
+  --all-targets --all-features -- -D warnings -W clippy::pedantic`
+  exit 0 (zero warnings, 115 s). G2 `cargo test --workspace
+  --all-features` exit 0 (334 `test result: ok`, 0 FAILED, 264 s —
+  the first pass's single shallow-clone failure is documented in the
+  summary; no code changed between passes). G3 benches exit 0 (44
+  result lines). G4 `cargo deny check licenses bans` exit 0
+  (cargo-deny 0.18.5 prebuilt binary, standalone). G5 r0 exit 0.
+  G6 `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`
+  exit 0. G7 `cargo +1.90 check --workspace --all-targets` exit 0
+  (isolated `CARGO_TARGET_DIR`, removed afterwards; two 1.90-only
+  rustc warnings — dead_code in `crates/hbr-cli/tests/hm102_pins.rs`
+  :957, unused import in `crates/hbr-compile/tests/hm61_pins.rs`:10 —
+  reported as micro-debt). G8 `cargo xtask api-gate` exit 0
+  (graceful not-run strings for the absent tools). `cargo xtask
+  docs-check` 129/129; `cargo xtask ga-check` exit 0 (9 gates, 0
+  unmet, 30 matrix rows, 8 claims rows, 6 frozen schemas, 23 audit
+  entries, 90 links, 7 known gaps, 2 release checks);
+  `cargo xtask mutants-check` ok. allow/expect grep over crates/
+  xtask/src xtask/tests = 0 hits. Toolchains: 1.99.1 (rust-toolchain
+  .toml) + 1.90 (G7 only) — no drift.
+
+## Explicitly left undone (next milestones)
+
+- No Linux-writable roadmap noun exists on the board (C.2 forbids
+  inventing one): the sixteen partials' open nouns re-verified at
+  HEAD this session as hardware-gated, runner-capacity-gated,
+  log-blocked or human-gated — the per-row noun/evidence table lives
+  in `.github/pr-body.md` section (a). HM-129's remainder is A4's T4
+  image build only (the `worker-image.yml` lane).
+- The fold queue (next session's eligible move (i)): macos-corpus
+  #15, linux-ship-t4 #8, worker-image #2, xcode-canary #3 — none
+  observable this session (API 403 rate limit, unauthenticated);
+  nothing folded, nothing guessed.
+- The hardware-gated partials stay blocked-external, including
+  HM-127's beta-host canary (two acquisition refusals, zero steps —
+  the lane has never executed a step).
+- HM-126's install/upgrade half still rides two tagged minors (CI).
+- Micro-debt: the two G7 1.90-only rustc warnings named above.
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. **Unshallow the clone if shallow**
+(`git fetch --unshallow origin`) — proven load-bearing this session:
+on a `--depth 50` clone the HM-33 A2 provenance pin resolves the
+shallow boundary and G2 101s. Read this block, then the per-row
+evidence table in `.github/pr-body.md` (a).
+2. Fold any concluded public lane runs from the queue above into
+their rows per the fold protocol (sessions 122–125's move (i)).
+3. If a code session: the G7 1.90-only warnings are the standing
+micro-debt; no other Linux-writable work is claimed by this handoff.
+4. Leave the tree dirty; refresh `ship.toml` (one [[commit]] per
+dirty file, `base_commit` = `git rev-parse HEAD`),
+`.github/pr-body.md`, and this file. Zip = full tracked tree +
+explicit untracked enumeration (never `git ls-files --others
+--exclude-standard` alone).
+
+## Session one hundred twenty-five (2026-12-23)
 
 > Session one hundred twenty-five summary: **the inherited session-114
 > brief was stale a FIFTH time (HEAD `6bde0c2`, ten sessions past the
