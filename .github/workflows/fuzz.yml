@@ -43,7 +43,7 @@ jobs:
           for crate in $CHANGED; do
             for target in $(awk -v crate="\"$crate\"" '
               /^\[\[target\]\]/ { intarget = 1; name = "" }
-              intarget && $1 == "name" { name = $3 }
+              intarget && $1 == "name" { name = $3; gsub(/"/, "", name) }
               intarget && $1 == "crates" && index($0, crate) { print name; intarget = 0 }
             ' fuzz/manifest.toml); do
               TARGETS="$TARGETS $target"
