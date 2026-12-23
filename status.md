@@ -1,5 +1,46 @@
 # STATUS.md — hobereau handoff (session of 2026-12-23, one-hundred-thirtieth session)
 
+## Session one hundred thirty-one (2026-12-23) — the CI-red fix
+
+> Session one hundred thirty-one summary: the maintainer's brief ("use
+> gh cli to grab ci error logs and fix everything locally once green
+> push") replaced the "sign-in-only, one maintainer log read per lane"
+> record with read logs and root causes on three lanes. **`ci`
+> `bench-gate`**: TWO code defects in `xtask/src/bench.rs`, both read
+> off ci #269's public job log — (i) the hot-path build argv omitted the
+> leading `cargo`, so the `hbr-exec` driver refused `HBR-2707`
+> "required tool failed to spawn: build" before any measurement; (ii)
+> the binary path was hard-coded to `<root>/target/release`, ignoring
+> `CARGO_TARGET_DIR`. Proven end to end in a Linux container with
+> valgrind 3.19.0 + the pinned 1.99.1 toolchain: `cargo xtask bench gate
+> --update-baseline` exit 0 and `cargo xtask bench gate` exit 0. No
+> baseline committed (the CI seed step owns that on main; a
+> container-measured aarch64 count is architecture-specific).
+> **`ci` `deny`**: the cargo-vet store migrated to 0.10's native
+> three-file layout (the session-130 drift recipe (e.1), authorized by
+> the maintainer's directive) — `supply-chain/config.toml` (349
+> `[[exemptions.<crate>]]` entries over 324 names, each with its `notes`
+> reason) + `audits.toml` + `imports.lock`, `vet.toml` deleted,
+> `security.rs::vet_coverage` moved with the store (it now requires the
+> `notes` reason and reads cargo-vet's audit headers); `cargo vet`
+> 0.10.5 GREEN for the first time on this board ("Vetting Succeeded (349
+> exempted)"), `cargo xtask security-check` still green. Also fixed: the
+> session-130 `xtask/tests/advisory_pins.rs` doc comments tripped G1's
+> `doc_link_with_quotes`. **`editors`**: the harness's `Missing X server
+> or $DISPLAY` red (#52–#76, 60/60) is fixed by installing `xvfb` +
+> `xauth` and running `xvfb-run -a npm test` — verified green in a
+> `node:22-bookworm` container (T1 8/8 + harness 4/4).
+> **NOT fixed, reported (C.9)**: the macOS lane's compile breaks are
+> REAL, not capacity — `rustix::fs::mkfifoat`
+> (`crates/hbr-graph/src/jobserver.rs:60`) and
+> `rustix::net::sockopt::socket_peercred`
+> (`crates/hbr-daemon/src/runtime.rs:15,115`) are Linux-only in rustix
+> 1.1.6, so the workspace does not build on macOS at all; this device
+> therefore ran every gate in a Linux container (G4 on the host, the
+> rest in `rust:1-bookworm`), and the fix needs a plan-level call
+> (an approved dependency for `getpeereid`/`mkfifo`, or platform
+> gating), never a guess.
+
 ## Session one hundred thirty (2026-12-23) — current handoff
 
 > Session one hundred thirty summary: **the inherited session-114 brief
