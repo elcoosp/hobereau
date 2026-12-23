@@ -9,8 +9,10 @@ pub fn hbr_cli::build_info::resolve_git_sha(&std::path::Path) -> core::option::O
 pub mod hbr_cli::casproxy
 pub fn hbr_cli::casproxy::parse_quota(&str) -> hbr_cli::error::CliResult<hbr_casproxy::store::Quota>
 pub fn hbr_cli::casproxy::proxy_gc(&alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>) -> hbr_cli::error::CliResult<serde_json::value::Value>
+pub fn hbr_cli::casproxy::proxy_serve(&alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>, &std::path::Path) -> hbr_cli::error::CliResult<(serde_json::value::Value, hbr_casproxy::remote_cache::LlvmCacheServer)>
 pub fn hbr_cli::casproxy::proxy_status(&alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>) -> hbr_cli::error::CliResult<serde_json::value::Value>
 pub fn hbr_cli::casproxy::render_xcode_env_human(&serde_json::value::Value) -> alloc::string::String
+pub fn hbr_cli::casproxy::serve_park(hbr_casproxy::remote_cache::LlvmCacheServer) -> never
 pub fn hbr_cli::casproxy::xcode_env(&alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>) -> hbr_cli::error::CliResult<serde_json::value::Value>
 pub mod hbr_cli::ci
 pub enum hbr_cli::ci::Provider
