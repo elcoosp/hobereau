@@ -77,6 +77,7 @@ fn demo_config(root: &Path, driver: Arc<dyn hbr_exec::ToolDriver>) -> CompileCon
         destination: None,
         arch: None,
         build_dir_prefix: None,
+        swift_module_closure: Vec::new(),
     }
 }
 
@@ -312,6 +313,7 @@ fn main() {
         bridging_header: None,
         overlay: None,
         macro_plugins: Vec::new(),
+        swift_module_deps: Vec::new(),
     };
     let action = swiftc_action(&config, &unit).expect("the unit plans");
     println!("swiftc argv: {:?}", action.argv());
