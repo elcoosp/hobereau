@@ -745,3 +745,39 @@ fn hm129_a4_worker_image_lane_installs_a_resolvable_tart_tap() {
         "the README instructs the same resolvable tap the workflow runs"
     );
 }
+
+/// HM-129 A4, quoted verbatim: "A reference image recipe produces a
+/// worker image whose probe fingerprint equals the declared one (T4)."
+///
+/// The producer half's documented local invocation and the recipe's own
+/// usage comment must spell the enrollment binary where
+/// `cargo build --release -p hbr-remote --example worker_enroll` puts
+/// it — `target/release/examples/worker_enroll` — exactly what the
+/// workflow passes. The README and the recipe comment spelled
+/// `target/release/worker_enroll` (the binary's absence makes every
+/// documented local `packer build` fail at the upload provisioner),
+/// so the pin holds only if the dead spelling appears in neither file
+/// and the live one appears in both.
+#[test]
+fn hm129_a4_the_documented_local_build_spells_the_examples_path() {
+    let recipe = std::fs::read_to_string(repo_root().join("tools/worker-image/recipe.pkr.hcl"))
+        .expect("the reference recipe exists");
+    let readme = std::fs::read_to_string(repo_root().join("tools/worker-image/README.md"))
+        .expect("the worker-image README exists");
+    let examples_path = "target/release/examples/worker_enroll";
+    assert!(
+        !recipe.contains("target/release/worker_enroll"),
+        "the recipe's usage comment spells the enrollment binary where \
+         cargo release examples land"
+    );
+    assert!(
+        !readme.contains("target/release/worker_enroll"),
+        "the README's local run block spells the enrollment binary where \
+         cargo release examples land"
+    );
+    assert!(
+        recipe.contains(examples_path) && readme.contains(examples_path),
+        "both the recipe comment and the README name {examples_path}, \
+         the path the workflow's -var passes"
+    );
+}
