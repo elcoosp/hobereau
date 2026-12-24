@@ -239,6 +239,7 @@ fn a1_dependents_pass_load_plugin_executable() {
             }],
             bridging_header: None,
             overlay: None,
+            swift_module_deps: Vec::new(),
         },
     )
     .expect("the dependent plans");
@@ -282,6 +283,7 @@ fn a1_dependents_pass_load_plugin_executable() {
         }],
         bridging_header: None,
         overlay: None,
+        swift_module_deps: Vec::new(),
     };
     let with_first = swiftc_action(&config, &dependent_unit(macro_action.key()))
         .expect("the dependent plans over the first macro build");
@@ -359,6 +361,7 @@ fn a1_macro_and_dependent_execute_end_to_end() {
             }],
             bridging_header: None,
             overlay: None,
+            swift_module_deps: Vec::new(),
         },
     )
     .expect("the dependent plans");
@@ -594,6 +597,7 @@ fn a4_toolchain_plugins_are_discovered_via_the_toolchain_model() {
         macro_plugins: Vec::new(),
         bridging_header: None,
         overlay: None,
+        swift_module_deps: Vec::new(),
     };
     exec::put(&root, "Sources/App/App.swift", "let app = 1\n");
     let action = swiftc_action(&config, &unit).expect("the dependent plans");
