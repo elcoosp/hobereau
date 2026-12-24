@@ -12,6 +12,17 @@
 //!   tafia/quick-xml#969): `patched = [">= 0.41.0"]`.
 //! - RUSTSEC-2026-0195 (quick-xml, uncapped namespace bindings,
 //!   tafia/quick-xml#970): `patched = [">= 0.41.0"]`.
+//! - RUSTSEC-2026-0344 (ruzstd, reached through object 0.37.3):
+//!   `patched = [">= 0.9.1"]`.
+//! - RUSTSEC-2026-0387 (`crypto-bigint`, reached through elliptic-curve
+//!   0.13.8 / p256 0.13.2): `patched = [">= 0.7.6"]` (0.7.6–0.7.8 were
+//!   later yanked for an unrelated breaking change).
+//! - RUSTSEC-2026-0649 (`serde_json`, "Deserializing `RawValue` from Map
+//!   skips JSON validation"): `patched = [">= 1.0.157"]`.
+//! - RUSTSEC-2026-0650 (`serde_json`, "Parsing Value from untrusted input
+//!   can overflow stack"): `patched = [">= 1.0.157"]`.
+//! - RUSTSEC-2026-0659 (`serde_json`, "Deserialization of `bool` in a map
+//!   key can produce non-UTF-8 error message"): `patched = [">= 1.0.156"]`.
 
 use std::fs;
 use std::path::PathBuf;
@@ -104,5 +115,83 @@ fn quick_xml_resolves_above_the_patched_minor_floor() {
         manifest.contains("quick-xml = \"0.41\""),
         "the workspace pins the patched quick-xml minor (>= 0.41.0) in its \
          dependency table"
+    );
+}
+
+/// RUSTSEC-2026-0344: `patched = [">= 0.9.1"]` — the resolved `ruzstd`
+/// version in the workspace `Cargo.lock` is at least 0.9.1. `ruzstd` is
+/// a transitive-only row (through `object`), so no manifest pins it:
+/// this lock assertion is the ratchet that keeps a later dependency
+/// resolution from dragging the row back to the vulnerable 0.8.3.
+#[test]
+fn ruzstd_resolves_above_the_patched_floor() {
+    let root = repo_root();
+    let lock_text =
+        fs::read_to_string(root.join("Cargo.lock")).expect("the workspace Cargo.lock exists");
+    let components = parse_cargo_lock(&lock_text).expect("the lockfile parses");
+    let ruzstd = components
+        .iter()
+        .find(|component| component.name == "ruzstd")
+        .expect("ruzstd is in the resolved dependency graph");
+    let floor = (0, 9, 1);
+    assert!(
+        version_triple(&ruzstd.version) >= floor,
+        "RUSTSEC-2026-0344: ruzstd {} resolves below the patched range \
+         `>= 0.9.1`",
+        ruzstd.version
+    );
+}
+
+/// RUSTSEC-2026-0387: `patched = [">= 0.7.6"]` — the resolved
+/// `crypto-bigint` version in the workspace `Cargo.lock` is at least
+/// 0.7.6. The advisory also records that 0.7.6–0.7.8 were yanked for an
+/// unrelated breaking change; the resolution this session landed is
+/// 0.7.12, above both the patched range and the yanked band. Like
+/// `ruzstd` this is a transitive-only row (through `elliptic-curve`),
+/// so the lock assertion is the only guard.
+#[test]
+fn crypto_bigint_resolves_above_the_patched_floor() {
+    let root = repo_root();
+    let lock_text =
+        fs::read_to_string(root.join("Cargo.lock")).expect("the workspace Cargo.lock exists");
+    let components = parse_cargo_lock(&lock_text).expect("the lockfile parses");
+    let crypto_bigint = components
+        .iter()
+        .find(|component| component.name == "crypto-bigint")
+        .expect("crypto-bigint is in the resolved dependency graph");
+    let floor = (0, 7, 6);
+    assert!(
+        version_triple(&crypto_bigint.version) >= floor,
+        "RUSTSEC-2026-0387: crypto-bigint {} resolves below the patched \
+         range `>= 0.7.6` (the 0.7.6-0.7.8 band is additionally yanked)",
+        crypto_bigint.version
+    );
+}
+
+/// RUSTSEC-2026-0649 / RUSTSEC-2026-0650 / RUSTSEC-2026-0659:
+/// `patched = [">= 1.0.157"]` (0649, 0650) and `patched = [">= 1.0.156"]`
+/// (0659) — the resolved `serde_json` version in the workspace
+/// `Cargo.lock` is at least the strictest of the three records, 1.0.157,
+/// which also covers the 1.0.156 floor. The workspace manifest requires
+/// the open `"1"` series (the session that cleared the findings recorded
+/// the fix as lock-only), so a lockfile regeneration COULD resolve the
+/// vulnerable 1.0.154 without this test going red — this assertion is
+/// the only guard on the row.
+#[test]
+fn serde_json_resolves_above_the_patched_floor() {
+    let root = repo_root();
+    let lock_text =
+        fs::read_to_string(root.join("Cargo.lock")).expect("the workspace Cargo.lock exists");
+    let components = parse_cargo_lock(&lock_text).expect("the lockfile parses");
+    let serde_json = components
+        .iter()
+        .find(|component| component.name == "serde_json")
+        .expect("serde_json is in the resolved dependency graph");
+    let floor = (1, 0, 157);
+    assert!(
+        version_triple(&serde_json.version) >= floor,
+        "RUSTSEC-2026-0649 / 0650 / 0659: serde_json {} resolves below \
+         the strictest patched range `>= 1.0.157`",
+        serde_json.version
     );
 }
