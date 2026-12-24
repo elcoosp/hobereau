@@ -1445,46 +1445,30 @@ fn probed(
     // signature, so a warm probe re-hashes only what moved.
     let meta_dir = pipeline.cache_dir.join("toolchain-meta");
     let _ = std::fs::create_dir_all(&meta_dir);
-    let cache = hbr_toolchain::ProbeCache::open(&meta_dir);
-    // The tree fingerprints are cached under the layout's identity stamp
-    // (paths + the mtimes of the files an Xcode install rewrites): walking
-    // a real SDK costs hundreds of milliseconds per command.
+    // The identity stamp's short-circuit (HM-16 A2, the corpus's warm half):
+    // the stamp content-hashes the files an Xcode install rewrites, so a
+    // matching stamp reuses the previous tree fingerprints and walks
+    // NOTHING (a 36k-file walk per command measured ~450 ms pre-stamp).
+    // A missing, corrupt or mismatched memo is the cold walk below.
     let stamp = hbr_toolchain::layout_stamp(&layout);
-    let stamp_path = meta_dir.join("fingerprints.v1");
-    let cached = std::fs::read_to_string(&stamp_path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .filter(|record| {
-            record.get("stamp").and_then(serde_json::Value::as_str) == Some(stamp.as_str())
-        })
-        .and_then(|record| {
-            Some(Fingerprints {
-                toolchain: record.get("toolchain")?.as_str()?.to_owned(),
-                sdk: record
-                    .get("sdk")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned),
-            })
-        });
-    let fingerprints = if let Some(fingerprints) = cached {
-        fingerprints
-    } else {
-        let fingerprints = hbr_toolchain::fingerprint_cached(&layout, &cache)
-            .map_err(|error| CliError::Failure(error.diagnostic()))?;
-        // Persist only when the probe learned something: the cache file is
-        // a few megabytes and a synced write costs more than the re-hash
-        // it saves.
-        if cache.rehashes() > 0 {
-            let _ = cache.persist();
-        }
-        let record = serde_json::json!({
-            "stamp": stamp,
-            "toolchain": fingerprints.toolchain,
-            "sdk": fingerprints.sdk,
-        });
-        let _ = std::fs::write(&stamp_path, record.to_string());
-        fingerprints
-    };
+    if let Some(memo) = hbr_toolchain::load_fingerprint_memo(&meta_dir)
+        && memo.stamp == stamp
+    {
+        let cas = open_cas(pipeline)?;
+        return Ok((layout, memo.fingerprints, cas));
+    }
+    let cache = hbr_toolchain::ProbeCache::open(&meta_dir);
+    let fingerprints = hbr_toolchain::fingerprint_cached(&layout, &cache)
+        .map_err(|error| CliError::Failure(error.diagnostic()))?;
+    // A failed persist only costs re-hashes on the next probe.
+    let _ = cache.persist();
+    let _ = hbr_toolchain::store_fingerprint_memo(
+        &meta_dir,
+        &hbr_toolchain::FingerprintMemo {
+            stamp,
+            fingerprints: fingerprints.clone(),
+        },
+    );
     let cas = open_cas(pipeline)?;
     Ok((layout, fingerprints, cas))
 }
@@ -1541,7 +1525,6 @@ pub(crate) fn compile_graph(
     cli_overrides: &BTreeMap<String, String>,
 ) -> CliResult<CompiledWorkspace> {
     let config = CompileConfig {
-        swift_module_closure: Vec::new(),
         root: pipeline.root.clone(),
         build_dir_prefix: None,
         driver,
@@ -1577,6 +1560,9 @@ pub(crate) fn compile_graph(
         min_os: context.loaded.manifest.project.min_os.clone(),
         destination: None,
         arch: None,
+        // HM-25 A1: pass one fills the per-target swift-module closure on
+        // the cloned config below.
+        swift_module_closure: Vec::new(),
     };
     let mut graph = ActionGraph::default();
     let mut objects = Vec::new();
@@ -1586,24 +1572,26 @@ pub(crate) fn compile_graph(
     // the project and target layers, then the (empty) CLI layer — the
     // same composition `show-settings` resolves through.
     let project = project_view(&context.loaded);
-    // The dependency-first ordering covers both the cross-project edges
-    // and the manifest's own target edges: a module's importers must wait
-    // for its `.swiftmodule`, so the scheduler needs the intra-project
-    // edges too.
-    let mut ordering_edges: BTreeMap<String, Vec<String>> =
-        hbr_model::declared_edges(&context.loaded.targets)
-            .into_iter()
-            .map(|(name, deps)| (name, deps.into_iter().collect()))
-            .collect();
+    // Pass one: plan every target, remembering its action ids (the
+    // cross-target edges of HM-55 A3 reference them).
+    let mut planned: Vec<(String, hbr_compile::TargetCompilePlan)> = Vec::new();
+    // The merged target graph (HM-55 A3, the intra-project half the
+    // 24-module corpus exposed): the manifest's OWN declared edges compose
+    // with the cross-project workspace edges, so a module never compiles
+    // before the modules it imports and the swift search path carries the
+    // whole dependency closure (HM-25 A1). Cross-project edges extend
+    // (never replace) the declared ones.
+    let mut set_edges = hbr_model::declared_edges(&context.loaded.targets);
     for (dependent, deps) in &context.edges {
-        ordering_edges
+        set_edges
             .entry(dependent.clone())
             .or_default()
             .extend(deps.iter().cloned());
     }
-    // Pass one: plan every target, remembering its action ids (the
-    // cross-target edges of HM-55 A3 reference them).
-    let mut planned: Vec<(String, hbr_compile::TargetCompilePlan)> = Vec::new();
+    let ordering_edges: BTreeMap<String, Vec<String>> = set_edges
+        .iter()
+        .map(|(name, deps)| (name.clone(), deps.iter().cloned().collect()))
+        .collect();
     for target in &context.loaded.targets {
         let mut context_settings = context.settings.clone();
         context_settings.target_name.clone_from(&target.name);
@@ -1611,7 +1599,26 @@ pub(crate) fn compile_graph(
             hbr_model::target_settings_stack(&project, target, &context_settings, cli_overrides);
         let mut config = config.clone();
         config.settings_stack = Some(stack);
-        config.swift_module_closure = module_closure(&ordering_edges, &target.name);
+        // HM-25 A1: the target's transitive swift-module closure rides the
+        // config — swiftc_action renders the direct deps' dirs first, then
+        // the closure's, so two-level imports resolve through the search
+        // path. Swift-module dirs only: a C-only dependency contributes no
+        // searchable swiftmodule.
+        let closure = hbr_model::select_closure(&target.name, &set_edges)
+            .map_err(|error| CliError::Failure(error.diagnostic()))?;
+        config.swift_module_closure = closure
+            .selected
+            .iter()
+            .filter(|name| {
+                name.as_str() != target.name
+                    && context
+                        .loaded
+                        .targets
+                        .iter()
+                        .any(|loaded| loaded.name == **name && swift_target(loaded))
+            })
+            .cloned()
+            .collect();
         let plan = target_compile_plan(&config, target)
             .map_err(|error| CliError::Failure(error.diagnostic()))?;
         planned.push((target.name.clone(), plan));
@@ -1619,7 +1626,8 @@ pub(crate) fn compile_graph(
     // Pass two: add the actions to the graph in dependency-first order
     // (deterministic), wrapping a dependent target's actions so the
     // scheduler settles its dependency targets' actions first (HM-55 A3:
-    // the graph carries the cross-project edges, not insertion order).
+    // the graph carries the merged declared + cross-project edges, not
+    // insertion order).
     let action_ids: BTreeMap<String, Vec<ActionId>> = planned
         .iter()
         .map(|(name, plan)| {
@@ -1665,21 +1673,15 @@ pub(crate) fn compile_graph(
     Ok((graph, objects, actions))
 }
 
-/// The transitive module closure of one target over the ordering edges:
-/// every name a dependent module may have to resolve while loading its
-/// imports, excluding the target itself.
-fn module_closure(edges: &BTreeMap<String, Vec<String>>, name: &str) -> Vec<String> {
-    let mut seen: BTreeSet<String> = BTreeSet::new();
-    let mut stack: Vec<String> = edges.get(name).cloned().unwrap_or_default();
-    while let Some(next) = stack.pop() {
-        if next == name || !seen.insert(next.clone()) {
-            continue;
-        }
-        if let Some(deps) = edges.get(&next) {
-            stack.extend(deps.iter().cloned());
-        }
-    }
-    seen.into_iter().collect()
+/// Whether the target compiles swift sources — its `build/<module>` dir
+/// carries a swiftmodule and belongs on the HM-25 `-I` search path (a
+/// C-only dependency contributes no searchable module).
+fn swift_target(target: &Target) -> bool {
+    target.sources.iter().any(|source| {
+        std::path::Path::new(source)
+            .extension()
+            .is_some_and(|extension| extension == "swift")
+    })
 }
 
 /// The link stage's per-target result: target name, binary digest and the
@@ -2434,24 +2436,34 @@ fn link_request(
     target: &Target,
     objects: &[ObjectEntry],
 ) -> CliResult<LinkRequest> {
-    // An executable links its own objects plus every library target it
-    // transitively depends on.
-    let mut edges: BTreeMap<String, Vec<String>> =
-        hbr_model::declared_edges(&context.loaded.targets)
-            .into_iter()
-            .map(|(name, deps)| (name, deps.into_iter().collect()))
-            .collect();
+    // HM-55 A3, the closure half the 24-module corpus exposed: the
+    // executable links EVERY library target it transitively depends on —
+    // the link's inputs are the closure over the merged declared +
+    // cross-project edges, not the target alone (the intra-project half:
+    // a single package's App links MathLib's object too).
+    let mut edges = hbr_model::declared_edges(&context.loaded.targets);
     for (dependent, deps) in &context.edges {
         edges
             .entry(dependent.clone())
             .or_default()
             .extend(deps.iter().cloned());
     }
-    let mut linked_targets: BTreeSet<String> = BTreeSet::from([target.name.clone()]);
-    linked_targets.extend(module_closure(&edges, &target.name));
+    let closure = hbr_model::select_closure(&target.name, &edges)
+        .map_err(|error| CliError::Failure(error.diagnostic()))?;
+    let linked_names: std::collections::BTreeSet<&String> = context
+        .loaded
+        .targets
+        .iter()
+        .filter(|loaded| {
+            closure.selected.contains(&loaded.name) && loaded.product.to_string() != "Application"
+        })
+        .map(|loaded| &loaded.name)
+        .collect();
     let inputs: Vec<LinkInput> = objects
         .iter()
-        .filter(|entry| linked_targets.contains(&entry.target_name))
+        .filter(|entry| {
+            entry.target_name == target.name || linked_names.contains(&entry.target_name)
+        })
         .map(|entry| {
             Ok(LinkInput {
                 token: PathToken::new(&entry.out_rel).map_err(|_| CliError::Orchestration {
