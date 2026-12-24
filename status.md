@@ -1,4 +1,112 @@
-# STATUS.md — hobereau handoff (session of 2026-12-24, one-hundred-thirty-fourth session)
+# STATUS.md — hobereau handoff (session of 2026-12-24, one-hundred-thirty-fifth session)
+
+## Session one hundred thirty-five (2026-12-24) — the worker-image lane's dead tap repaired
+
+> Session one hundred thirty-five summary: **the inherited session-134
+> handoff's item 2 (fold the queued runs) produced REAL verdicts this
+> time — the REST API's IP rate limit lifted at session start (one
+> 200-response), every other read done logged-out from the public run
+> pages (the session-123 method) — and the fold found the first
+> step-executed lane failure the repo has ever recorded on the
+> worker-image T4 lane, which this session repaired as M1.** THE FOLD:
+> PR **#129** (fix: land the phantom HM-71 deliverables) MERGED (8
+> commits, branch deleted; its ci #290 red was the macos job's
+> runner-capacity refusal + a workflow-level internal server error, NOT
+> code — the same content green as ci **#291** on main @ `48d9c254`,
+> SUCCESS 13m 43s, all seven jobs); PR **#128** (the maintainer's
+> `fix/swiftc-prefix-map-argv`) MERGED as `7cf60f9` with 12 checks green
+> (ci #288 after #285–#287 reds); editors #96 failure superseded by #98
+> green on the same content; macos-corpus **#16** NOT fired (15 runs end
+> at #15); linux-ship-t4 **#8** (head `3d1d506`) died on the
+> macos-reference runner-acquisition refusal (capacity, not code);
+> xcode-canary **#3** SUCCESS (36m 20s incl. the ~34m queue) — the
+> canary lane's FIRST completed run, run-level green under its designed
+> `continue-on-error: true`, one step-level exit-1 annotation (step:6)
+> with no upload failure (the single-annotation shape implies the
+> captures + report existed; step identity is sign-in-only); and
+> worker-image-t4 **#3** (head `edeb100`) — the lane's FIRST
+> runner-executed run after #1/#2's capacity refusals (now diagnosed:
+> capacity) — died at "Install Tart and Packer" with the public
+> annotation `No available formula or cask with the name
+> "cirruslabs/cli/tart"`: the workflow spelled a tap that no longer
+> resolves (Tart's documented install is `brew install
+> openai/tools/tart` per tart.run/quick-start; the repository moved).
+> **M1 (HM-129, the earliest row with a writable noun)**: the lane
+> mechanism repaired — `.github/workflows/worker-image.yml` +
+> `tools/worker-image/README.md` resolve the documented tap, the dead
+> spelling is gone from the lane, the recipe's required_plugins source
+> stays the live registry path (`github.com/cirruslabs/tart`); pinned
+> RED-first by `xtask/tests/lane_wiring.rs::
+> hm129_a4_worker_image_lane_installs_a_resolvable_tart_tap` (A4 quoted
+> verbatim; the RED names the dead tap in its failure output; GREEN
+> 12/12). The scoreboard was re-verified BEFORE the pick: the session-134
+> file-existence sweep re-run independently (a path-token sweep over all
+> 129 milestone files resolving crate-relative `examples/`/`tests/`
+> spellings) = clean — every named deliverable exists or its absence is
+> sanctioned (ADR-0032's no-go, the vet-store 0.10 three-file migration,
+> the T4-seeded bench baselines, the nightly-generated corpus report,
+> Apple's external Driver.md); the 16 partial rows' open nouns
+> re-verified externally gated per row (macOS-runner T3, T4 hardware,
+> secrets, human commits) with every gated body present (59
+> `#[ignore]`d tests workspace-wide) and every lane wired (macos.yml:94
+> T3 tier, linux-ship-t4, worker-image, canary). **No Linux-writable
+> roadmap noun existed beyond the HM-129 lane repair** — M2 deferred
+> with that reason (the session-133/134 shape).**
+
+## Gate state (verified this session)
+
+- Fresh sandbox: the pinned 1.99.1 toolchain installed from scratch
+  (rustup minimal + rustfmt/clippy); build env `CARGO_INCREMENTAL=0
+  CARGO_PROFILE_DEV_DEBUG=0`; the clone is complete (not shallow);
+  `target` pruned between phases per the recorded disk discipline
+  (9.9 GB ceiling, peak 68%).
+- **G0** `cargo fmt --all --check` exit 0.
+- **G1** `cargo clippy --workspace --all-targets --all-features --
+  -D warnings -W clippy::pedantic` exit 0, zero warnings.
+- **G2** `cargo test --workspace --all-features` exit 0 — 337
+  `test result: ok` lines, zero FAILED (the pre-edit baseline matching
+  session 134's shape; the session's Rust delta re-verified focused:
+  `cargo test -p xtask --test lane_wiring` 12/12 after the new pin).
+- **G3** `cargo test --workspace --benches` exit 0.
+- G4/G7/G8 NOT-RUN (no dependency additions — `Cargo.lock` untouched;
+  the 1.90 toolchain and nightly do not fit this sandbox; CI runs
+  them); G6 rustdoc surface untouched (no rustdoc'd item edited).
+- `cargo xtask docs-check` and `cargo xtask ga-check` re-run green after
+  the appends (see the session log for the final numbers).
+- allow/expect grep over crates/ xtask/ tests/ examples/ = 0 (no new
+  allows; the pin test adds none).
+
+## Explicitly left undone (next milestones)
+
+- macos-corpus **#16** (scheduled) — the capture half's acceptance run;
+  if it lands captures, the human commit advances HM-39/40/106's T3
+  halves.
+- worker-image-t4 **#4** — the lane's first build attempt on the
+  repaired tap; HM-129 A4's T4 execution stays open (C.7).
+- xcode-canary step:6's exit-1 diagnosis (sign-in logs; HM-127's open
+  noun).
+- linux-ship-t4 **#9** — needs a healthy macos arm64 runner + the
+  `HBR_APPLE_SDK_URL` secret (HM-102 A1's T4 execution).
+- The 16 partials' remaining nouns stay hardware/runner/secret/human
+  gated (C.7); the Node.js 20 deprecation warnings remain micro-debt.
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. Unshallow the clone FIRST (the corpus pin's
+git lookup; proven load-bearing).
+2. Fold macos-corpus #16, worker-image-t4 #4 (the repaired lane's first
+   build), linux-ship-t4 #9 and the next canary run when verdicts exist
+   — logged-out from the public pages; the REST API is
+   intermittently rate-limited.
+3. If worker-image #4 goes red past the install step, the next writable
+   noun is the recipe's Packer build half (`tools/worker-image/
+   recipe.pkr.hcl`); if the canary's step:6 recurs, its artifact names
+   the refusal.
+4. Leave the tree dirty; refresh `ship.toml` (one [[commit]] per dirty
+   file, `base_commit` = `git rev-parse HEAD`), `.github/pr-body.md`,
+   and this file. Zip = full tracked tree + explicit untracked
+   enumeration.
 
 ## Session one hundred thirty-four (2026-12-24) — the HM-71 phantom deliverables landed
 
