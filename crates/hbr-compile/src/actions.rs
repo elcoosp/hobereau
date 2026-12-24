@@ -84,15 +84,6 @@ pub struct CompileConfig {
     pub platform: String,
     /// The minimum deployment OS (`"13.0"`).
     pub min_os: String,
-    /// The transitive swift module closure of the target's dependency
-    /// edges (target names): every name's module output dir rides the
-    /// compile argv's `-I`, because swiftc resolves a sibling module's
-    /// `.swiftmodule` and its own transitive imports through the search
-    /// path. Empty compiles without sibling modules.
-    pub swift_module_closure: Vec<String>,
-    /// The swiftc driver's parallel job count (`-j`), from the scheduler's
-    /// `build.jobs`; `0` leaves the driver default.
-    pub jobs: usize,
     /// The destination the compile plans for (HM-67): when present, the
     /// clang/swift argv `-target` derives from the destination (platform
     /// os + environment suffix + min OS) instead of the legacy macOS
@@ -107,6 +98,18 @@ pub struct CompileConfig {
     /// canonical platform name so no two platforms' outputs collide.
     /// `None` keeps the phase-1 `build/<target>` layout byte-for-byte.
     pub build_dir_prefix: Option<String>,
+    /// The whole-package swift-module closure of the unit's target
+    /// (HM-25 A1's search-path half): the dependency-closed module names
+    /// whose `build/<module>` dirs join the `-I` search path after the
+    /// direct deps, so a dependent module's `.swiftmodule` resolves
+    /// through swiftc's module search (the corpus's dependent-module
+    /// hole: a two-level import never compiled because only the direct
+    /// dep was searchable). Sorted, self-free; empty for phase-1
+    /// single-module plans.
+    pub swift_module_closure: Vec<String>,
+    /// The swiftc driver's parallel job count (`-j`), from the scheduler's
+    /// `build.jobs`; `0` leaves the driver default.
+    pub jobs: usize,
 }
 
 impl CompileConfig {
@@ -322,10 +325,6 @@ pub struct SwiftUnit {
     pub module_map: Option<String>,
     /// Directly imported internal module names, for `-Xcc -fmodule-file=`.
     pub imported_modules: Vec<String>,
-    /// The swift targets this module imports: their module output dirs
-    /// ride `-I`, which is how swiftc finds a sibling module's
-    /// `.swiftmodule` in implicit-module builds.
-    pub swift_module_deps: Vec<String>,
     /// The minimum deployment OS (`"13.0"`).
     pub min_os: String,
     /// The canonical platform name (`"macos"`).
@@ -353,6 +352,12 @@ pub struct SwiftUnit {
     /// HM-44 A1): their action keys ride the module key (constructive
     /// trace) and their ids are graph deps. Empty compiles without them.
     pub macro_plugins: Vec<crate::macros::MacroPluginInput>,
+    /// The target's direct swift-module dependencies (HM-25 A1): their
+    /// `build/<module>` dirs lead the `-I` search path so the module's
+    /// own imports resolve; the transitive closure rides
+    /// [`CompileConfig::swift_module_closure`]. Empty compiles without
+    /// module search.
+    pub swift_module_deps: Vec<String>,
 }
 
 /// A clang compile action (`HBR` domain `clang`, HM-24): invokes the
@@ -1213,15 +1218,23 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
             module_output_dir(config, module)
         ));
     }
-    for module in &unit.swift_module_deps {
-        argv.push(format!("-I{}", module_output_dir(config, module)));
-    }
-    for module in &config.swift_module_closure {
-        let dir = module_output_dir(config, module);
-        let flag = format!("-I{dir}");
-        if !argv.contains(&flag) {
-            argv.push(flag);
+    // HM-25 A1: the module search path carries the dependency closure —
+    // the direct deps' dirs lead, then the transitive closure's (a
+    // dependent module's `.swiftmodule` resolves through the search path,
+    // the corpus's two-level-import hole). The target's own dir stays off
+    // the path (a module never searches itself).
+    let mut searched: Vec<String> = Vec::new();
+    for module in unit
+        .swift_module_deps
+        .iter()
+        .chain(config.swift_module_closure.iter())
+    {
+        if module != &unit.module_name && !searched.contains(module) {
+            searched.push(module.clone());
         }
+    }
+    for module in &searched {
+        argv.push(format!("-I{}", module_output_dir(config, module)));
     }
     let mut settings = base_settings(&unit.module_name, &unit.platform, &unit.min_os);
     // HM-42 slice 3: the built module inputs ride `-Xcc -fmodule-file=`
@@ -2318,7 +2331,6 @@ mod tests {
         let action = swiftc_action(
             &config,
             &SwiftUnit {
-                swift_module_deps: Vec::new(),
                 module_name: "App".to_owned(),
                 sources: vec!["Sources/App/main.swift".to_owned()],
                 module_map: Some("build/modules/module-map.json".to_owned()),
@@ -2332,6 +2344,7 @@ mod tests {
                 bridging_header: None,
                 overlay: None,
                 macro_plugins: Vec::new(),
+                swift_module_deps: Vec::new(),
             },
         )
         .expect("unit builds");

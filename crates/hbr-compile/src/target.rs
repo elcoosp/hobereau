@@ -180,21 +180,6 @@ fn lower_prefix_header(
     Ok(Some(pch_action(config, &pch_unit)?))
 }
 
-/// The swift targets `target` imports: their module output dirs ride the
-/// compile argv's `-I` so swiftc resolves a sibling module's
-/// `.swiftmodule` in implicit-module builds.
-fn swift_module_deps(target: &Target) -> Vec<String> {
-    let mut deps: Vec<String> = target
-        .deps
-        .iter()
-        .filter(|dep| dep.kind == hbr_model::DependencyKind::Target)
-        .map(|dep| dep.name.clone())
-        .collect();
-    deps.sort();
-    deps.dedup();
-    deps
-}
-
 /// Builds the per-source compile actions for a canonical [`Target`] along
 /// with the declared object artifacts (HM-25): `.swift` files lower into
 /// ONE [`swiftc_action`] module action carrying every swift source, `.c`/
@@ -335,7 +320,6 @@ pub fn target_compile_plan(
                 sources: swift_sources.clone(),
                 module_map: None,
                 imported_modules: Vec::new(),
-                swift_module_deps: swift_module_deps(target),
                 min_os: min_os.clone(),
                 platform: platform.clone(),
                 settings: settings.clone(),
@@ -350,6 +334,15 @@ pub fn target_compile_plan(
                 // HM-44: the macro-plugin edge rides the callers that hold
                 // the macro table (the same wiring rule as module inputs).
                 macro_plugins: Vec::new(),
+                // HM-25 A1: the target's direct swift-module deps lead the
+                // `-I` search path (the transitive closure rides the
+                // config the caller composes from the loaded graph).
+                swift_module_deps: target
+                    .deps
+                    .iter()
+                    .filter(|dependency| dependency.kind == hbr_model::DependencyKind::Target)
+                    .map(|dependency| dependency.name.clone())
+                    .collect(),
             };
             let action = swiftc_action(config, &unit)?;
             objects.extend(action.objects().iter().map(|path| ObjectArtifact {

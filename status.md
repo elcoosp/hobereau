@@ -1,5 +1,61 @@
 # STATUS.md — hobereau handoff (session of 2026-12-24, one-hundred-thirty-seventh session)
 
+# STATUS.md — hobereau handoff (session of 2026-12-24, one-hundred-thirty-eighth session)
+
+## Session one hundred thirty-eight (2026-12-24) — the deleted fold branch's fixes landed on main
+
+> Session one hundred thirty-eight summary: **the session-137 fold was INCOMPLETE —
+> the in-flight branch `perf/toolchain-fingerprint-cache` was deleted on the remote
+> with its four FIX commits unmerged; only its pins and doc commits had reached
+> main, leaving main RED at five rows.** Evidence (all captured this session,
+> before any repair): `hbr-toolchain` test `fingerprint` — 5×E0425
+> `layout_stamp` missing; `hbr-compile` test `hm25_pins` — 2×E0560
+> (`CompileConfig::swift_module_closure`, `SwiftUnit::swift_module_deps` missing);
+> `crates/hbr-cli/tests/hm55_pins.rs::a3_intra_project_edges…` — runtime RED
+> "the imported module compiles before its importer: 1 < 0";
+> `crates/hbr-daemon/tests/hm58_failed_build.rs::a1_a_failed_build_never_records…`
+> — runtime RED "a failed build answered the next consult up to date (fingerprint
+> c35371…)"; and the HM-29 plist multi-byte whitespace panic was LIVE in
+> `crates/hbr-bundle/src/plist.rs::skip_whitespace` (its fix AND its `plist_utf8.rs`
+> pin were both branch-only). Every fix was re-derived from the in-tree pins and
+> landed: `hbr-toolchain::layout_stamp` + the `fingerprints.v1` memo + the CLI's
+> zero-walk warm short-circuit (HM-16); the `-I` dependency-closure search path
+> with the two new config fields fed from the merged target graph (HM-25); the
+> intra-project ordering edges + the closure link in `link_request` (HM-55); the
+> exit-0-only warm-fingerprint record (HM-58); the `len_utf8()` whitespace
+> advance + the new `plist_utf8.rs` pin (HM-29).
+
+### Fold status (verified this session)
+
+- macos-corpus **#16**, worker-image-t4 **#4**, xcode-canary **#4** and
+  linux-ship-t4 **#9** have NOT fired (the public run pages end at
+  #15/#3/#3/#8; the crons are 02:30/04:30/03:45 UTC — the next scheduled
+  runs are the first buildable attempts).
+- The 16 partial rows' open nouns were re-verified externally gated per row
+  (macOS-runner T3 bodies all exist and are lane-wired; HM-101/102 need the
+  SDK secret; HM-127 needs sign-in + the artifact; HM-129 needs the
+  Apple-silicon image build) — no Linux-writable open pin existed beyond
+  the fold repairs, which ARE this session's rows.
+- Micro-debt repaired en route: `xtask/tests/hm79_redaction_demo.rs`'s
+  unused `mut` (a G1 failure on main, pre-existing from the partial fold).
+
+### Gate state (verified this session)
+
+See `.github/pr-body.md` §d for the commands and results recorded at ship
+time. Build env: `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0` (2-core,
+9.9 GB disk; `target/` pruned once mid-session).
+
+### Where the next session should start
+
+1. Fold the next scheduled nightlies (macos-corpus #16, worker-image #4,
+   canary #4, linux-ship #9) from the public run pages; the T3-capture
+   rows (HM-39/40/42/55/106) advance on the first green capture step plus
+   the human artifact commit.
+2. Re-run G4 (deny) / G7 (1.90) / G8 (api-gate) where the tools and disk
+   allow.
+3. Leave the tree dirty; refresh `ship.toml`, `.github/pr-body.md` and this
+   file. Zip = full tracked tree + explicit untracked enumeration.
+
 ## Session one hundred thirty-seven (2026-12-24) — the in-flight multi-target PR folded, pinned and cleaned
 
 > Session one hundred thirty-seven summary: **the session inherited an

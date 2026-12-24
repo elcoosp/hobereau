@@ -713,7 +713,6 @@ pub fn mixed_target_plan(
         let action = swiftc_action(
             config,
             &SwiftUnit {
-                swift_module_deps: Vec::new(),
                 module_name: module.clone(),
                 sources: swift_sources.clone(),
                 module_map: graph.map(|_| "build/modules/module-map.json".to_owned()),
@@ -727,6 +726,15 @@ pub fn mixed_target_plan(
                 bridging_header: bridging.clone(),
                 overlay: overlay.clone(),
                 macro_plugins: Vec::new(),
+                // HM-25 A1: the target's direct swift-module deps lead the
+                // `-I` search path (the same rule the single-language
+                // lowering applies).
+                swift_module_deps: target
+                    .deps
+                    .iter()
+                    .filter(|dependency| dependency.kind == hbr_model::DependencyKind::Target)
+                    .map(|dependency| dependency.name.clone())
+                    .collect(),
             },
         )?;
         objects.extend(action.objects().iter().map(|path| ObjectArtifact {
