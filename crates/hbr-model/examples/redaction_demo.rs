@@ -89,12 +89,19 @@ fn main() {
         code: "HBR-0204".to_owned(),
         message: format!("the credential appeared as {}", forms[1]),
     });
-    let lines = capture.0.lock().expect("lock");
-    println!("sink output: {}", lines[0]);
-    assert!(
-        !lines[0].contains(&forms[1]) && lines[0].contains(REDACTED),
-        "the encoded form never reaches the sink"
-    );
+    // The read-back lives in its own block on purpose: the guard is an
+    // owned `MutexGuard`, so it drops at the end of its scope — never at
+    // its last use — and the audit emit below re-locks the same
+    // `std::sync::Mutex` from this thread. Holding it across that emit
+    // self-deadlocked the demo in `futex_wait` on every run.
+    {
+        let lines = capture.0.lock().expect("lock");
+        println!("sink output: {}", lines[0]);
+        assert!(
+            !lines[0].contains(&forms[1]) && lines[0].contains(REDACTED),
+            "the encoded form never reaches the sink"
+        );
+    }
 
     // The diagnostic render path is scrubbed the same way.
     let diagnostic = hbr_diag::Diagnostic::new(
