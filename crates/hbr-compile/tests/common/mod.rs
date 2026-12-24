@@ -45,5 +45,6 @@ pub fn config(root: &Path, driver: Arc<dyn hbr_exec::ToolDriver>) -> CompileConf
         destination: None,
         arch: None,
         build_dir_prefix: None,
+        swift_module_closure: Vec::new(),
     }
 }
