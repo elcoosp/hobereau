@@ -306,6 +306,12 @@ impl<'a> PlistParser<'a> {
     }
 
     fn skip_whitespace(&mut self) {
+        // The cursor is a BYTE offset, so a whitespace run advances by
+        // the matched character's UTF-8 length — never by one byte. The
+        // plists fuzz target found the pre-fix panic: a multi-byte
+        // whitespace char (`[0xC2, 0xA0]`, U+00A0) matched the char
+        // pattern but the `+= 1` landed the cursor mid-char where the
+        // next `&str` slice panicked instead of refusing typed.
         while let Some(ch) = self.text[self.pos..].chars().next() {
             if !ch.is_whitespace() {
                 break;
