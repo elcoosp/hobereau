@@ -1,4 +1,106 @@
-# STATUS.md — hobereau handoff (session of 2026-12-24, one-hundred-thirty-third session)
+# STATUS.md — hobereau handoff (session of 2026-12-24, one-hundred-thirty-fourth session)
+
+## Session one hundred thirty-four (2026-12-24) — the HM-71 phantom deliverables landed
+
+> Session one hundred thirty-four summary: **the inherited session-133
+> brief's fold queue produced nothing foldable (ci #282/#283/#284 were
+> still QUEUED at session end — the Dec-24 runner shortage held every
+> lane including the Linux ones; macos-corpus #16 has not fired), and
+> the recon re-verified the session-133 scoreboard's central claim row
+> by row — every partial row's open noun is externally gated — then
+> audited BEYOND it: a deliverable-existence sweep over ALL 129 rows'
+> Deliverables sections against disk and `git log --all` found exactly
+> one unwrapped gap, and the session landed it as M1.** The gap: **HM-71
+> (status: done) claimed three artifacts its slice-b/c session never
+> committed** — `crates/hbr-compile/tests/hm71_pins.rs`, 
+> `crates/hbr-bundle/tests/hm71_pins.rs` and the Deliverable example
+> `crates/hbr-bundle/examples/catalyst_app.rs` (the dev-dep edge
+> `hbr-compile` in hbr-bundle's Cargo.toml DID land — a half-landed
+> session; `git log --all -- '*hm71*'` names only the link/model pins,
+> `'*catalyst_app*'` is empty). The landed Catalyst impl
+> (`multi_platform_compile_plans`, `PlatformBundlePolicy::new_catalyst`,
+> `BundlePlan::for_catalyst`, `bundle_plans_per_platform`) carried ZERO
+> test coverage at this head. **M1 (HM-71, the earliest row with a
+> proven-undone writable noun — HM-39..HM-62's open nouns are all
+> runner/secret/human-commit-gated per the session-133 record, re-verified
+> this session)**: the compile-half pins (4 tests: the per-slice
+> `Destination::for_platform` triple consult `arm64-apple-ios14.0-macabi`,
+> the real planner's three slices with distinct build dirs and disjoint
+> outputs, the empty-platform `HBR-3102` refusal, the registry
+> registration), the bundle-half pins (5 tests: three products into
+> their own build dirs with the driver log empty, the no-collision
+> property over every platform combination incl. the six-product
+> expansion, the SDK-mapped `LSMinimumSystemVersion` with
+> `MinimumOSVersion` kept, both map gaps refusing typed `HBR-0829`, the
+> Catalyst Contents layout), the Deliverable example (exit 0 on Linux,
+> zero tools invoked), and the C.3 registry append the slice-b/c
+> session minted in code but never registered (`HBR-3102`
+> `multi_platform_plan_invalid`; the RED captured with the entry
+> reverted, `cargo xtask codegen` wrote 568 constants). HM-74's
+> `res_assets_native.rs` stays absent by ADR-0032's sanctioned no-go
+> (drift reported, the Deliverables cell is the plan's, C.8). The
+> session-133 scoreboard now reads: 113 done (HM-71's claim TRUE in
+> full), 16 partial (all externally gated).
+
+## Gate state (verified this session)
+
+- Fresh sandbox: the pinned 1.99.1 toolchain installed from scratch;
+  build env `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`; the
+  repository clone was complete (not shallow — the corpus pin's git
+  lookup safe).
+- **G0** `cargo fmt --all --check` exit 0.
+- **G1** `cargo clippy --workspace --all-targets --all-features --
+  -D warnings -W clippy::pedantic` exit 0, zero warnings; the
+  allow/expect grep over crates/ xtask/src xtask/tests is 0 hits.
+- **G2** `cargo test --workspace --all-features` exit 0 — 337
+  `test result: ok` lines, zero FAILED (the new hm71_pins suites 4/4
+  and 5/5 inside; the one transient hm56 failure observed mid-session
+  was the 100%-disk ENOSPC casualty — the suite passes 3/3 in
+  isolation and in the final full pass).
+- **G3** `cargo test --workspace --benches` exit 0 — 44 `test result:
+  ok` lines (the session-131/133 record's shape).
+- **G6** `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`
+  exit 0; `cargo xtask ga-check` ok (9 gates listed, 0 unmet).
+- `cargo xtask docs-check` 129/129 (the HM-71 progress-log append
+  validated); `cargo xtask codegen` wrote 568 constants (+1,
+  `COMPILE_MULTI_PLATFORM_PLAN_INVALID`); the hbr-diag drift test pins
+  codes.rs to the registry.
+- The example: `cargo run -p hbr-bundle --example catalyst_app` exit 0
+  (three compile triples, three assembled products, the Catalyst
+  plist's mapped floor read back).
+
+## Explicitly left undone (next milestones)
+
+- The fold queue is UNCHANGED and now stale-queued: ci #282 (PR #127's
+  branch), #283 (main @ `edeb100`), #284 (PR #128's
+  `fix/swiftc-prefix-map-argv`) — all three queued since Dec 24
+  morning; the maintainer's PR #128 (the swiftc prefix-map argv split,
+  the first real-Mac build defect) is in flight with its own CI.
+- macos-corpus #16 (Dec 25) remains the acceptance run for the whole
+  capture half (HM-39/40/106's T3 steps + the maintainer's session-132
+  macOS fix); the captures land as the human commit after a green run.
+- The 16 partials' open nouns stay hardware-gated, runner-capacity-
+  gated, secret-gated or human-gated (C.7) — re-verified per row this
+  session; no Linux-writable roadmap noun remains beyond the HM-71
+  repair this session landed.
+- The Node.js 20 deprecation warnings across all lanes — micro-debt,
+  no pressure (unchanged from session 133).
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. The clone is complete (not shallow).
+2. Fold the queued runs when verdicts exist (#282/#283/#284 + the
+   Dec-25 nightlies); if #284 (PR #128) went red, the fix is the
+   maintainer's branch — read the named test before touching anything.
+3. If macos-corpus #16 goes green, the capture artifacts land as the
+   human commit and HM-39/40's T3 halves reach their first real
+   acceptance evidence; the diff/refresh refusal paths are pinned and
+   need no changes.
+4. Leave the tree dirty; refresh `ship.toml` (one [[commit]] per dirty
+   file, `base_commit` = `git rev-parse HEAD`), `.github/pr-body.md`,
+   and this file. Zip = full tracked tree + explicit untracked
+   enumeration.
 
 ## Session one hundred thirty-three (2026-12-24) — the Dec-24 fold and the five-floor pin ratchet
 
