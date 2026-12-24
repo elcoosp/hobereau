@@ -3925,6 +3925,13 @@ HBR-xxxx` renders one entry.
 - message: macro package {package} is not trusted
 - remediation: add the package name to the [macros] trusted list in hobereau.toml; macro targets are deny-by-default and fail closed without the trust setting
 
+### HBR-3102
+
+- crate: `hbr-compile`
+- name: `multi_platform_plan_invalid`
+- message: multi-platform compile plan is invalid: {detail}
+- remediation: check the target's platforms list and the planner's per-platform build-dir derivation; a multi-platform target plans one compile plan per supported platform with distinct build dirs (HM-71 A2)
+
 ### HBR-3201
 
 - crate: `hbr-model`
