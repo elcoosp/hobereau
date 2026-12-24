@@ -47,7 +47,10 @@ use std::collections::BTreeMap;
 #[test]
 fn a_multibyte_whitespace_prolog_parses_without_panic() {
     let bytes = document_with("\u{a0}").into_bytes();
-    let multibyte_count = bytes.windows(2).filter(|pair| *pair == [0xC2, 0xA0]).count();
+    let multibyte_count = bytes
+        .windows(2)
+        .filter(|pair| *pair == [0xC2, 0xA0])
+        .count();
     assert_eq!(
         multibyte_count, 5,
         "the fixture carries the multi-byte whitespace the fuzz corpus found"
