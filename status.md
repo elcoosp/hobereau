@@ -1,4 +1,163 @@
-# STATUS.md — hobereau handoff (session of 2026-12-23, one-hundred-thirtieth session)
+# STATUS.md — hobereau handoff (session of 2026-12-24, one-hundred-thirty-third session)
+
+## Session one hundred thirty-three (2026-12-24) — the Dec-24 fold and the five-floor pin ratchet
+
+> Session one hundred thirty-three summary: **the inherited session-114
+> brief was stale an ELEVENTH time (HEAD `3d1d506`, eighteen sessions
+> past the brief's `185fb98`); the recon re-verified the brief's five
+> facts in minutes and every noun its M1/M2/M3 named is DONE upstream
+> (C.2 forbade re-landing)**: the M1/M2 lane mechanism is the landed
+> session-115 `fix/t3-oracle-capture-lane-reachability` PR itself — the
+> settings-oracle/argv-oracle steps carry `if: ${{ !cancelled() }}`
+> and tee into the `$RUNNER_TEMP` logs the diagnostics step tails
+> (`macos.yml:124,138,163,177`), the uploads keep `always()`; the
+> HM-102 env literal is replaced by the in-script `xcrun` export
+> (`linux-ship-t4.yml:66-76`); the four "missing" T3 bodies exist
+> (`hm62_t3.rs:425,469`, `hm80_pins.rs:583,648,766`, `hm61_pins.rs` x2,
+> `hm86_pins.rs` x2); the T3 tier enables
+> `hbr-casproxy/corpus,hbr-sign/corpus,hbr-dist/corpus` (`macos.yml:94`,
+> the xtask-pinned substring intact); the vet store is migrated to the
+> 0.10 three-file layout. **Mid-session discovery: the maintainer's own
+> session-132 (the macOS lane fix, merged in `3d1d506` — its block sits
+> at the BOTTOM of this file, below the older sessions, an order
+> anomaly left untouched) already gave the rustix-only APIs macOS
+> routes via nix (`socket_peercred` -> `LOCAL_PEERCRED`,
+> `mkfifoat` -> `mkfifo`) and records the workspace green on the hosted
+> macOS runner — the "top actionable" this session would have queued is
+> RESOLVED at this head; the session number moved to one hundred
+> thirty-three.** So the pick stayed on the session-131 handoff's own
+> queue: **the Dec-24 nightly fold** ("where the next session should
+> start" item 2) **plus the five-floor advisory-pin extension** ("cheap
+> and left to the next fold session"). THE FOLD (M1; the session-123
+> method — the REST API stayed IP-rate-limited, every fetch returned
+> the limit message): macos-corpus **#15** (scheduled, head `5120afd` —
+> PRE-`3d1d506`, 1m 18s) failed with SIX NAMED exit-101 steps —
+> "Validate the pinned corpus manifest", both settings-oracle steps
+> (HM-39), both argv-oracle steps (HM-40), "BSP session — record
+> sourcekit-lsp over hobereau bsp (HM-106 T3)" — every `!cancelled()`
+> step EXECUTED, every no-`if:` step after the front gate SKIPPED, the
+> three `always()` uploads warned the verbatim no-files text, the only
+> artifact is the corpus-report (856 B); the macOS arm64 text is a
+> queue-time ADVISORY (no "not acquired" refusal); the
+> `$GITHUB_STEP_SUMMARY` text was not extractable logged-out. All six
+> failures shared the session-131 root cause (the workspace did not
+> build on macOS at that head) — now resolved by the maintainer's
+> session-132; #16 (Dec 25) is the acceptance run. **ci #281 on main at
+> `3d1d506`** (15m 3s, failure): the ONLY error annotation is the
+> ci.yml macos job's capacity refusal ("The job was not acquired by
+> Runner of type hosted even after multiple attempts") + a
+> workflow-level "Internal server error"; the six Linux jobs carry NO
+> error annotations — the session-131 three-lane fix HOLDS on main;
+> editors **#88** (1m 5s) and linux-real-pgr **#185** (12m 21s)
+> success; linux-ship-t4 #8, xcode-canary #3, worker-image #3 had NOT
+> fired at fold time (7/2/2 runs through Dec 23). THE PIN RATCHET (M2,
+> HM-123): `xtask/tests/advisory_pins.rs` 2 -> 5 tests —
+> RUSTSEC-2026-0344 (ruzstd, `patched = [">= 0.9.1"]`, the object-chain
+> transitive row), RUSTSEC-2026-0387 (`crypto-bigint`,
+> `patched = [">= 0.7.6"]`, the elliptic-curve-chain row; 0.7.6-0.7.8
+> yanked for an unrelated breaking change, resolved 0.7.12 above both),
+> RUSTSEC-2026-0649/0650/0659 (`serde_json`, `">= 1.0.157"` /
+> `">= 1.0.157"` / `">= 1.0.156"`; the suite asserts the strictest
+> floor 1.0.157 — the workspace req stays the open `"1"` series, so the
+> lock assertion is the ONLY guard against a regen resolving 1.0.154);
+> the `[versions]` records quoted verbatim (read from the rustsec
+> records this session, cross-checked against the
+> `supply-chain/config.toml` exemption versions). **RED captured FIRST:
+> 5/5 FAILED on the real pre-bump tree** (a `git worktree` at
+> `b8b2663` with the extended file overlaid; each floor named by its
+> own assertion), **GREEN 5/5 on the landed tree**, `Cargo.lock`
+> byte-identical through the cycle, the worktree removed. Docs ratchet
+> (C.1.7): five progress-log lines appended (HM-33 lane verdicts incl.
+> #15 + #281 + the #126 lane; HM-39/40/106 the #15 folds; HM-123 the
+> pin extension); statuses unchanged everywhere (16 partial, C.7);
+> `docs-check` 129/129. One G1 iteration: the new doc comments tripped
+> `clippy::doc_markdown` (the session-131 shape; backticks, text
+> unchanged).
+
+## Gate state (verified this session)
+
+- Fresh sandbox: rustup minimal from scratch, the pinned 1.99.1
+  toolchain (`rust-toolchain.toml` untouched); `ship` installed
+  in-session; build env `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`.
+- **G0** `cargo fmt --all --check` exit 0.
+- **G1** `cargo clippy --workspace --all-targets --all-features --
+  -D warnings -W clippy::pedantic` exit 0, zero warnings (after the
+  one `doc_markdown` iteration above).
+- **G2** `cargo test --workspace --all-features`: single invocation,
+  282 `test result: ok` lines and ONE `test result: FAILED` line —
+  `xtask --test corpus::the_checked_in_manifest_pins_the_real_swiftpm_sample`
+  (corpus.rs:709, the manifest's pinned sample commit vs git's
+  last-touching commit) — **a shallow-clone artifact, not a code
+  failure**: this sandbox's depth-50 clone truncated the history the
+  test reads; after `git fetch --unshallow origin` (3274 commits — the
+  handoff's own "unshallow FIRST — proven load-bearing" warning
+  vindicated) the corpus suite re-ran **6/6 ok** and `--test
+  advisory_pins` re-ran 5/5 ok; every other test binary passed in the
+  same first pass. Disk note: the 9.9 GB ceiling approached during the
+  run (81% at peak); the session-121/128 prune discipline ran between
+  G2 and G3 (the +10 MB test executables in `target/debug/deps`
+  deleted).
+- **G3** `cargo test --workspace --benches` exit 0 (44 `test result:
+  ok` lines — the session-131 record's shape).
+- **G4** NOT-RUN in-session (cargo-deny absent in this sandbox): the
+  dependency surface is untouched — `Cargo.lock` byte-identical through
+  the RED/GREEN cycle, no manifest edits — so the session-131
+  first-full-green G4 record stands for this tree.
+- **G5/G6/G7** NOT-RUN as their exact invocations: G5's r0 filter is a
+  strict subset of the G2 all-features run above (the session-128
+  precedent); G6's rustdoc surface (crate docs) untouched; G7's 1.90
+  toolchain not installed — the diff uses only APIs already exercised
+  at HEAD (`parse_cargo_lock`, `fs`, `format!`).
+- **G8** `cargo xtask api-gate` exit 0 ("2 published crate(s)
+  snapshotted; freshness: not-run: cargo-public-api absent" — the
+  recorded shape).
+- `cargo xtask docs-check` 129/129 (after the five progress-log
+  appends); `cargo xtask ga-check` exit 0; `cargo xtask security-check`
+  ok (23 entry points, "vet: 319 exempted, 0 audited"). allow/expect
+  grep over crates/ xtask/src xtask/tests = 0 hits. Examples:
+  `cargo run -p xtask --example settings_oracle`, `--example
+  argv_oracle` and `--example security_audit` all exit 0.
+- `cargo xtask gates` NOT-RUN as a single invocation (the recorded
+  ENOSPC shape; every constituent gate ran green individually, G2/G3
+  with the between-phase pruning).
+
+## Explicitly left undone (next milestones)
+
+- **Runner capacity**: ci #281's macos job refused ("not acquired by
+  Runner of type hosted"); macos-corpus #15 carried the queue-time
+  advisory. Runner labels are a plan-level decision (HM-33 A2 pins
+  tool-version expectations).
+- The fold queue: ci #282 (the next main push — the clean read on the
+  merged `3d1d506` since #281's Linux lanes were green), the Dec-25
+  nightlies (macos-corpus #16 — the FIRST run on the maintainer's
+  macOS fix, the acceptance run for the whole capture half —
+  linux-ship-t4 #8, xcode-canary #3, worker-image #3 — none fired Dec
+  24) with the per-step reading method; xcode-canary #1/#2 and
+  worker-image #1/#2 stay undiagnosed publicly (sign-in-only logs).
+- The 16 partials' open nouns stay hardware-gated, runner-capacity-
+  gated, secret-gated or human-gated (C.7); no Linux-writable roadmap
+  noun remains (C.2), matching the session-130/131 records.
+- The Node.js 20 deprecation warnings (checkout/cache/upload-artifact)
+  across all lanes — micro-debt, no pressure.
+- The `serde` yanked row (deny warning-level) and the
+  pkcs12/pkcs5/pbkdf2 0.10-era stack stay as recorded shapes.
+
+## Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. Unshallow the clone FIRST
+(`git fetch --unshallow origin`) — proven load-bearing TWICE now: this
+session's depth-50 clone could not reach `185fb98` AND cost one G2
+iteration (the corpus pin test reads git history; it ran 1/6 failed
+shallow, 6/6 after the unshallow). Prune `target/debug/deps` test
+executables between phases — the 9.9 GB ceiling hit 81% mid-G2 here.
+2. Fold ci #282 and the Dec-25 nightlies when they fire
+(macos-corpus #16 is the acceptance run for the maintainer's macOS
+fix; if it goes green the oracle/BSP steps reach their real seams and
+the captures may finally land for the human commit).
+3. If #16 still 101s, the maintainer's session-132 block (bottom of
+this file) is the fix record to read against; the fold's named-step
+method needs no sign-in.
 
 ## Session one hundred thirty-one (2026-12-23) — the CI-red fix
 
