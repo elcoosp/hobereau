@@ -123,6 +123,7 @@ fn doc_config(
         .map_or("/usr/bin:/bin", String::as_str)
         .to_owned();
     CompileConfig {
+        swift_module_closure: Vec::new(),
         root: root.to_path_buf(),
         driver,
         toolchain_fingerprint: fingerprint.to_owned(),

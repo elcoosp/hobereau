@@ -59,6 +59,7 @@ fn swift_target(name: &str, sources: &[&str], settings: BTreeMap<String, String>
 /// unset (the target's own layer is the stack).
 fn demo_config(root: &Path, driver: Arc<dyn hbr_exec::ToolDriver>) -> CompileConfig {
     CompileConfig {
+        swift_module_closure: Vec::new(),
         root: root.to_path_buf(),
         driver,
         toolchain_fingerprint: "example-toolchain-fingerprint".to_owned(),
@@ -294,6 +295,7 @@ fn main() {
     // The synthesized argv and the byte-stable output-file-map (A2); the
     // demo unit pins the synthesis shape the fake script matched above.
     let unit = SwiftUnit {
+        swift_module_deps: Vec::new(),
         module_name: "App".to_owned(),
         sources: vec![
             "Sources/App/First.swift".to_owned(),

@@ -144,6 +144,7 @@ fn main() {
         .creates("build/app2/app2.swiftmodule", b"pcm(app2)".to_vec()),
     ]));
     let config = CompileConfig {
+        swift_module_closure: Vec::new(),
         root: root.clone(),
         driver,
         toolchain_fingerprint: "example-toolchain".to_owned(),
@@ -312,6 +313,7 @@ fn sdk_demo(_root: &Path, config: &CompileConfig) {
     );
     let sdk_graph = parse_scan_dependencies(&sdk_json).expect("the sdk scan parses");
     let sdk_config = CompileConfig {
+        swift_module_closure: Vec::new(),
         sdk_root: Some(sdk_root.clone()),
         sdk: Some(Arc::new(sdk)),
         ..config.clone()
@@ -366,6 +368,7 @@ fn dynamic_demo(root: &Path, config: &CompileConfig) {
         .creates("build/app/app.swiftmodule", b"pcm(app)".to_vec()),
     ]));
     let scan_config = CompileConfig {
+        swift_module_closure: Vec::new(),
         driver: Arc::clone(&scan_driver) as Arc<dyn hbr_exec::ToolDriver>,
         ..config.clone()
     };

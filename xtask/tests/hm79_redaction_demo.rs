@@ -53,7 +53,7 @@ fn repo_root() -> PathBuf {
 }
 
 fn demo_binary() -> PathBuf {
-    let mut target = match std::env::var("CARGO_TARGET_DIR") {
+    let target = match std::env::var("CARGO_TARGET_DIR") {
         Ok(dir) => PathBuf::from(dir),
         Err(_) => repo_root().join("target"),
     };

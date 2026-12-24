@@ -346,13 +346,26 @@ fn parse_binary(bytes: &[u8]) -> BinResult<PlistValue> {
         .map_err(|_| "the object count exceeds the size domain".to_owned())?;
     let table_offset = usize::try_from(offset_table_offset)
         .map_err(|_| "the offset-table offset exceeds the size domain".to_owned())?;
-    if table_offset + count * offset_size > bytes.len() - 32 {
+    // The table's end is machine-sized arithmetic on a hostile trailer:
+    // a count or an offset that overflows the usize range is a malformed
+    // container, never a wrap-around.
+    let table_len = count
+        .checked_mul(offset_size)
+        .and_then(|len| table_offset.checked_add(len))
+        .ok_or_else(|| "the offset table size overflows the address space".to_owned())?;
+    if table_len > bytes.len() - 32 {
         return Err("the offset table runs past the trailer".to_owned());
     }
     let offset_at = |index: usize| -> BinResult<usize> {
-        let start = table_offset + index * offset_size;
+        let start = index
+            .checked_mul(offset_size)
+            .and_then(|step| table_offset.checked_add(step))
+            .ok_or_else(|| "an offset-table entry overflows the address space".to_owned())?;
+        let end = start
+            .checked_add(offset_size)
+            .ok_or_else(|| "an offset-table entry overflows the address space".to_owned())?;
         let slice = bytes
-            .get(start..start + offset_size)
+            .get(start..end)
             .ok_or_else(|| "an offset-table entry runs past the container".to_owned())?;
         usize::try_from(be_u64(slice)).map_err(|_| "offset exceeds the size domain".to_owned())
     };

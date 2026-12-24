@@ -90,6 +90,7 @@ impl hbr_events::EventSink for NullSink {
 /// The demo `CompileConfig` over the given root and driver.
 fn demo_config(root: &Path, driver: Arc<dyn ToolDriver>) -> CompileConfig {
     CompileConfig {
+        swift_module_closure: Vec::new(),
         root: root.to_path_buf(),
         driver,
         toolchain_fingerprint: "example-toolchain-fingerprint".to_owned(),
@@ -181,6 +182,7 @@ fn main() {
     let dependent = swiftc_action(
         &config,
         &SwiftUnit {
+            swift_module_deps: Vec::new(),
             module_name: "App".to_owned(),
             sources: vec!["Sources/App/App.swift".to_owned()],
             module_map: None,

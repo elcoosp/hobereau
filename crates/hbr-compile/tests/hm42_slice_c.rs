@@ -227,6 +227,7 @@ fn the_tu_argv_loads_the_built_module_files() {
     let swift_tu = swiftc_action(
         &config,
         &SwiftUnit {
+            swift_module_deps: Vec::new(),
             module_name: "app".to_owned(),
             sources: vec!["Sources/app/main.swift".to_owned()],
             module_map: Some("build/modules/module-map.json".to_owned()),
@@ -303,6 +304,7 @@ fn a4_explicit_module_argvs_never_reference_the_implicit_cache() {
     let config = common::config(&root, Arc::new(FakeDriver::new(Vec::new())));
     let graph: ModuleScanGraph = parse_scan_dependencies(SCAN_JSON).expect("the scan parses");
     let unit = |explicit: bool| SwiftUnit {
+        swift_module_deps: Vec::new(),
         module_name: "app".to_owned(),
         sources: vec!["Sources/app/main.swift".to_owned()],
         module_map: explicit.then(|| "build/modules/module-map.json".to_owned()),
@@ -359,6 +361,7 @@ fn a4_real_explicit_module_builds_touch_no_implicit_cache_path() {
     let tu = swiftc_action(
         &config,
         &SwiftUnit {
+            swift_module_deps: Vec::new(),
             module_name: "app".to_owned(),
             sources: vec!["Sources/app/main.swift".to_owned()],
             module_map: Some("build/modules/module-map.json".to_owned()),

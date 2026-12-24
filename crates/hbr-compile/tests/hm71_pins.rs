@@ -83,6 +83,7 @@ fn slice_config(root: &Path, platform: Platform) -> CompileConfig {
 /// swift action synthesis consults).
 fn swift_unit(platform: Platform) -> SwiftUnit {
     SwiftUnit {
+        swift_module_deps: Vec::new(),
         module_name: "HelloApp".to_owned(),
         sources: vec!["Sources/HelloApp/main.swift".to_owned()],
         module_map: None,

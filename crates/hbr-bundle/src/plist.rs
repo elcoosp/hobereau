@@ -306,8 +306,11 @@ impl<'a> PlistParser<'a> {
     }
 
     fn skip_whitespace(&mut self) {
-        while self.text[self.pos..].starts_with(|ch: char| ch.is_whitespace()) {
-            self.pos += 1;
+        while let Some(ch) = self.text[self.pos..].chars().next() {
+            if !ch.is_whitespace() {
+                break;
+            }
+            self.pos += ch.len_utf8();
         }
     }
 

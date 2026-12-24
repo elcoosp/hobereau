@@ -146,6 +146,7 @@ fn main() {
     let driver = Arc::new(fake_script(&root));
 
     let config = CompileConfig {
+        swift_module_closure: Vec::new(),
         root: root.clone(),
         driver: Arc::clone(&driver) as Arc<dyn ToolDriver>,
         toolchain_fingerprint: "example-toolchain-fingerprint".to_owned(),

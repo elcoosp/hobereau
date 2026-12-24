@@ -343,6 +343,7 @@ fn the_bridging_header_is_a_swift_module_key_input_and_refuses_without_swift() {
     );
     let config = common::config(&root, Arc::new(FakeDriver::new(Vec::new())));
     let unit = || SwiftUnit {
+        swift_module_deps: Vec::new(),
         module_name: "MyKit".to_owned(),
         sources: vec!["Sources/MyKit/MyKit.swift".to_owned()],
         module_map: None,

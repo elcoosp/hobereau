@@ -81,6 +81,7 @@ fn write_inputs(root: &Path, target: &Target, platforms: &[Platform]) {
 /// filesystem), it never executes a compile action.
 fn plan_config(root: &Path) -> CompileConfig {
     CompileConfig {
+        swift_module_closure: Vec::new(),
         root: root.to_path_buf(),
         driver: Arc::new(FakeDriver::new(Vec::new())),
         toolchain_fingerprint: "catalyst-demo-toolchain".to_owned(),

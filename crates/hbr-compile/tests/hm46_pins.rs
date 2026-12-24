@@ -55,6 +55,7 @@ const SOURCES: &[&str] = &[
 /// settings.
 fn unit(settings: BTreeMap<String, String>) -> SwiftUnit {
     SwiftUnit {
+        swift_module_deps: Vec::new(),
         module_name: "App".to_owned(),
         sources: SOURCES.iter().map(|s| (*s).to_owned()).collect(),
         module_map: None,

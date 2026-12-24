@@ -221,6 +221,7 @@ fn a1_dependents_pass_load_plugin_executable() {
     let dependent = swiftc_action(
         &config,
         &SwiftUnit {
+            swift_module_deps: Vec::new(),
             module_name: "App".to_owned(),
             sources: vec!["Sources/App/App.swift".to_owned()],
             module_map: None,
@@ -263,6 +264,7 @@ fn a1_dependents_pass_load_plugin_executable() {
     // dependent's key, so a macro source edit (a different macro key)
     // moves exactly the dependents' keys.
     let dependent_unit = |macro_key: hbr_cas::ActionKey| SwiftUnit {
+        swift_module_deps: Vec::new(),
         module_name: "App".to_owned(),
         sources: vec!["Sources/App/App.swift".to_owned()],
         module_map: None,
@@ -329,6 +331,7 @@ fn a1_macro_and_dependent_execute_end_to_end() {
         .creates("build/App/App.swiftmodule", b"module(app)".to_vec()),
     ]));
     let config = CompileConfig {
+        swift_module_closure: Vec::new(),
         driver: StdArc::clone(&driver) as StdArc<dyn ToolDriver>,
         ..common::config(&root, StdArc::new(FakeDriver::new(Vec::new())))
     };
@@ -338,6 +341,7 @@ fn a1_macro_and_dependent_execute_end_to_end() {
     let dependent = swiftc_action(
         &config,
         &SwiftUnit {
+            swift_module_deps: Vec::new(),
             module_name: "App".to_owned(),
             sources: vec!["Sources/App/App.swift".to_owned()],
             module_map: None,
@@ -463,6 +467,7 @@ fn a2_macro_builds_across_roots_are_r0_stable() {
             .creates("build/macros/MyMacros/MyMacros", bytes.clone()),
         ]));
         let config = CompileConfig {
+            swift_module_closure: Vec::new(),
             driver: StdArc::clone(&driver) as StdArc<dyn ToolDriver>,
             ..common::config(root, StdArc::new(FakeDriver::new(Vec::new())))
         };
@@ -570,10 +575,12 @@ fn a4_toolchain_plugins_are_discovered_via_the_toolchain_model() {
     // toolchain to a second root with the same fingerprint leaves the key
     // untouched.
     let config = CompileConfig {
+        swift_module_closure: Vec::new(),
         toolchain_plugins: plugins.clone(),
         ..common::config(&root, StdArc::new(FakeDriver::new(Vec::new())))
     };
     let unit = SwiftUnit {
+        swift_module_deps: Vec::new(),
         module_name: "App".to_owned(),
         sources: vec!["Sources/App/App.swift".to_owned()],
         module_map: None,

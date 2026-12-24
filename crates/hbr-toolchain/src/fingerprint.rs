@@ -11,7 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use blake3::Hasher;
-use hbr_fs::{StatCache, walk_sorted};
+use hbr_fs::{Digest, StatCache, WalkOptions, walk_sorted_with};
 
 use crate::error::{ToolchainError, ToolchainResult};
 
@@ -22,6 +22,69 @@ pub struct Fingerprints {
     pub toolchain: String,
     /// Digest over the SDK tree, sorted; `None` when no SDK was probed.
     pub sdk: Option<String>,
+}
+
+/// The identity stamp of a probed layout: its paths plus the content
+/// digests of the files an Xcode install or update rewrites
+/// (`Info.plist`, `SDKSettings.plist`, `version.plist`) and the mtime of
+/// each tree's root directory.
+///
+/// A real SDK holds tens of thousands of files and walking them costs
+/// hundreds of milliseconds on every command, so a caller caches the tree
+/// fingerprints keyed on this stamp: a matching stamp identifies the same
+/// Xcode install that produced the cached fingerprint. The identity files
+/// are content-hashed (not just stat-ed), so a rewritten version file
+/// always busts the stamp even when its mtime and size did not move. What
+/// the stamp deliberately does not see is an in-place edit of a file deep
+/// inside an installed SDK — the same boundary Xcode and `SwiftPM` draw when
+/// they treat the toolchain as immutable between installs.
+#[must_use]
+pub fn layout_stamp(layout: &crate::probe::ToolchainLayout) -> String {
+    let mut hasher = Hasher::new();
+    hasher.update(layout.developer_dir.display().to_string().as_bytes());
+    hasher.update(layout.toolchain_dir.display().to_string().as_bytes());
+    for root in [Some(&layout.toolchain_dir), layout.sdk_root.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        hasher.update(root.display().to_string().as_bytes());
+        stamp_metadata(root, &mut hasher);
+        for name in ["Info.plist", "SDKSettings.plist", "version.plist"] {
+            let path = root.join(name);
+            hasher.update(path.display().to_string().as_bytes());
+            match std::fs::read(&path) {
+                Ok(bytes) => {
+                    hasher.update(b"present");
+                    hasher.update(Digest::of_bytes(&bytes).as_bytes());
+                }
+                Err(_) => {
+                    hasher.update(b"absent");
+                }
+            }
+        }
+    }
+    hasher.finalize().to_hex().to_string()
+}
+
+/// Stamps one path's mtime and size: the root directory's mtime moves when
+/// an install adds, removes or renames an entry beside it.
+fn stamp_metadata(path: &Path, hasher: &mut Hasher) {
+    hasher.update(path.display().to_string().as_bytes());
+    match std::fs::metadata(path) {
+        Ok(meta) => {
+            hasher.update(b"present");
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |duration| duration.as_nanos());
+            hasher.update(&mtime.to_le_bytes());
+            hasher.update(&meta.len().to_le_bytes());
+        }
+        Err(_) => {
+            hasher.update(b"absent");
+        }
+    }
 }
 
 /// Fingerprints the probed layout: the toolchain tree and, when present,
@@ -123,22 +186,79 @@ pub fn fingerprint_cached(
 /// BLAKE3 over the sorted `(relative path, file digest)` pairs of `root`,
 /// hashed through `cache`.
 fn hash_tree(root: &Path, cache: &StatCache) -> ToolchainResult<String> {
-    let tokens = walk_sorted(root).map_err(|error| ToolchainError::Fingerprint {
+    // A real Xcode SDK carries tens of thousands of files: the walk runs
+    // in parallel subtrees and the per-file digests fan out over the
+    // available cores (the stat cache is sharded, so the passes compose).
+    let mut tokens = walk_sorted_with(
+        root,
+        &WalkOptions {
+            parallel: true,
+            ..WalkOptions::default()
+        },
+    )
+    .map_err(|error| ToolchainError::Fingerprint {
         path: root.to_path_buf(),
         detail: format!("sorted walk failed: {error}"),
     })?;
-    let mut hasher = Hasher::new();
-    for token in &tokens {
-        let path = root.join(token.as_path());
-        if !path.is_file() {
-            continue; // directories contribute no bytes
+    tokens.sort();
+    let workers = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(8);
+    let chunk = tokens.len().div_ceil(workers).max(1);
+    // The stat of every token (`is_file`) rides the workers too: a real
+    // SDK has tens of thousands of entries and a sequential pass over
+    // them costs as much as the hashing itself.
+    let mut digests: Vec<(&hbr_fs::PathToken, Digest)> = Vec::with_capacity(tokens.len());
+    let mut failure: Option<ToolchainError> = None;
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = tokens
+            .chunks(chunk)
+            .map(|slice| {
+                scope.spawn(
+                    move || -> Result<Vec<(&hbr_fs::PathToken, Digest)>, String> {
+                        let mut out = Vec::new();
+                        for token in slice {
+                            let path = root.join(token.as_path());
+                            if !path.is_file() {
+                                continue; // directories contribute no bytes
+                            }
+                            let digest = cache
+                                .digest(root, token)
+                                .map_err(|error| format!("{}: {error}", token.as_str()))?;
+                            out.push((token, digest));
+                        }
+                        Ok(out)
+                    },
+                )
+            })
+            .collect();
+        for handle in handles {
+            let results = match handle.join() {
+                Ok(Ok(results)) => results,
+                Ok(Err(detail)) => {
+                    failure = Some(ToolchainError::Fingerprint {
+                        path: root.to_path_buf(),
+                        detail: format!("file digest failed: {detail}"),
+                    });
+                    return;
+                }
+                Err(_) => {
+                    failure = Some(ToolchainError::Fingerprint {
+                        path: root.to_path_buf(),
+                        detail: "the digest worker panicked".to_owned(),
+                    });
+                    return;
+                }
+            };
+            digests.extend(results);
         }
-        let digest = cache
-            .digest(root, token)
-            .map_err(|error| ToolchainError::Fingerprint {
-                path,
-                detail: format!("file digest failed: {error}"),
-            })?;
+    });
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    digests.sort_by(|left, right| left.0.as_str().cmp(right.0.as_str()));
+    let mut hasher = Hasher::new();
+    for (token, digest) in &digests {
         hasher.update(token.as_str().as_bytes());
         hasher.update(digest.as_bytes());
     }
