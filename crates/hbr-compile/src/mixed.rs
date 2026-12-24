@@ -713,7 +713,6 @@ pub fn mixed_target_plan(
         let action = swiftc_action(
             config,
             &SwiftUnit {
-                swift_module_deps: Vec::new(),
                 module_name: module.clone(),
                 sources: swift_sources.clone(),
                 module_map: graph.map(|_| "build/modules/module-map.json".to_owned()),

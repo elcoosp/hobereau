@@ -1563,6 +1563,7 @@ pub(crate) fn compile_graph(
         // HM-25 A1: pass one fills the per-target swift-module closure on
         // the cloned config below.
         swift_module_closure: Vec::new(),
+        jobs: pipeline.jobs,
     };
     let mut graph = ActionGraph::default();
     let mut objects = Vec::new();

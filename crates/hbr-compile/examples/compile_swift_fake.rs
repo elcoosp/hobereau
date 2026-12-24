@@ -59,6 +59,7 @@ fn swift_target(name: &str, sources: &[&str], settings: BTreeMap<String, String>
 /// unset (the target's own layer is the stack).
 fn demo_config(root: &Path, driver: Arc<dyn hbr_exec::ToolDriver>) -> CompileConfig {
     CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         root: root.to_path_buf(),
         driver,
@@ -77,7 +78,6 @@ fn demo_config(root: &Path, driver: Arc<dyn hbr_exec::ToolDriver>) -> CompileCon
         destination: None,
         arch: None,
         build_dir_prefix: None,
-        swift_module_closure: Vec::new(),
     }
 }
 
@@ -112,6 +112,7 @@ fn fake_script(root: &Path, targets: &[Target]) -> FakeDriver {
                 toolchain_fingerprint: "example-toolchain-fingerprint",
                 parse_as_library: hbr_compile::parse_as_library(target.product),
                 num_threads: None,
+                jobs: None,
                 explicit_modules: false,
 
                 bridging_header: None,
@@ -313,7 +314,6 @@ fn main() {
         bridging_header: None,
         overlay: None,
         macro_plugins: Vec::new(),
-        swift_module_deps: Vec::new(),
     };
     let action = swiftc_action(&config, &unit).expect("the unit plans");
     println!("swiftc argv: {:?}", action.argv());

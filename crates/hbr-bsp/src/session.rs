@@ -410,6 +410,7 @@ impl BspSession {
                     Product::Framework | Product::StaticLib | Product::DynamicLib
                 ),
                 num_threads: None,
+                jobs: None,
                 explicit_modules: false,
                 bridging_header: None,
                 macro_plugins: &[],

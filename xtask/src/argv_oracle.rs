@@ -624,6 +624,7 @@ pub fn planned_invocations(
             Product::Framework | Product::StaticLib | Product::DynamicLib
         ),
         num_threads: None,
+        jobs: None,
         // The oracle replays the implicit-cache argv (HM-40 captures).
         explicit_modules: false,
         bridging_header: None,

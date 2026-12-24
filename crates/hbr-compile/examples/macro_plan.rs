@@ -90,6 +90,7 @@ impl hbr_events::EventSink for NullSink {
 /// The demo `CompileConfig` over the given root and driver.
 fn demo_config(root: &Path, driver: Arc<dyn ToolDriver>) -> CompileConfig {
     CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         root: root.to_path_buf(),
         driver,
@@ -108,7 +109,6 @@ fn demo_config(root: &Path, driver: Arc<dyn ToolDriver>) -> CompileConfig {
         destination: None,
         arch: None,
         build_dir_prefix: None,
-        swift_module_closure: Vec::new(),
     }
 }
 
@@ -201,7 +201,6 @@ fn main() {
             }],
             bridging_header: None,
             overlay: None,
-            swift_module_deps: Vec::new(),
         },
     )
     .expect("the dependent plans");

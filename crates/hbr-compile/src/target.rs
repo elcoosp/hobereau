@@ -180,21 +180,6 @@ fn lower_prefix_header(
     Ok(Some(pch_action(config, &pch_unit)?))
 }
 
-/// The swift targets `target` imports: their module output dirs ride the
-/// compile argv's `-I` so swiftc resolves a sibling module's
-/// `.swiftmodule` in implicit-module builds.
-fn swift_module_deps(target: &Target) -> Vec<String> {
-    let mut deps: Vec<String> = target
-        .deps
-        .iter()
-        .filter(|dep| dep.kind == hbr_model::DependencyKind::Target)
-        .map(|dep| dep.name.clone())
-        .collect();
-    deps.sort();
-    deps.dedup();
-    deps
-}
-
 /// Builds the per-source compile actions for a canonical [`Target`] along
 /// with the declared object artifacts (HM-25): `.swift` files lower into
 /// ONE [`swiftc_action`] module action carrying every swift source, `.c`/
@@ -335,7 +320,6 @@ pub fn target_compile_plan(
                 sources: swift_sources.clone(),
                 module_map: None,
                 imported_modules: Vec::new(),
-                swift_module_deps: swift_module_deps(target),
                 min_os: min_os.clone(),
                 platform: platform.clone(),
                 settings: settings.clone(),

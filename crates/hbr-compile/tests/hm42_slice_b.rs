@@ -91,6 +91,7 @@ fn b_sdk_externals_resolve_through_the_probed_sdk() {
     let graph = parse_scan_dependencies(&json).expect("scan JSON parses");
 
     let config = CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         sdk: Some(Arc::new(sdk)),
         sdk_root: Some(sdk_root.clone()),
@@ -149,6 +150,7 @@ fn b_an_uncovered_sdk_external_fails_closed() {
     let json = sdk_external_json(std::path::Path::new("/elsewhere/MacOSX15.0.sdk"));
     let graph = parse_scan_dependencies(&json).expect("scan JSON parses");
     let config = CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         sdk: Some(Arc::new(sdk)),
         ..common::config(&root, Arc::new(FakeDriver::new(Vec::new())))
@@ -215,6 +217,7 @@ fn b_the_scan_key_covers_sources_flags_and_sdk() {
     );
     let sdk_moved = {
         let other = CompileConfig {
+            jobs: 0,
             swift_module_closure: Vec::new(),
             sdk_fingerprint: Some("another-sdk".to_owned()),
             ..common::config(&root, driver)
@@ -326,6 +329,7 @@ fn b_the_workspace_scan_expands_into_the_module_batch() {
         calls: AtomicUsize::new(0),
     });
     let config = CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         driver: StdArc::clone(&driver) as StdArc<dyn ToolDriver>,
         ..common::config(&root, StdArc::new(FakeDriver::new(Vec::new())))
@@ -435,6 +439,7 @@ fn b_a_no_change_rebuild_expands_with_zero_executions() {
         calls: AtomicUsize::new(0),
     });
     let config = CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         driver: StdArc::clone(&driver) as StdArc<dyn ToolDriver>,
         ..common::config(&root, StdArc::new(FakeDriver::new(Vec::new())))
@@ -514,6 +519,7 @@ fn b_resolve_dynamic_collects_the_scan_expansion() {
         calls: AtomicUsize::new(0),
     });
     let config = CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         driver: StdArc::clone(&driver) as StdArc<dyn ToolDriver>,
         ..common::config(&root, StdArc::new(FakeDriver::new(Vec::new())))
@@ -593,6 +599,7 @@ fn b_the_scan_action_expands_without_a_scheduler() {
         ToolResponse::plain(0, SCAN_JSON.as_bytes().to_vec(), Vec::new()),
     )]));
     let config = CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         driver,
         ..common::config(&root, Arc::new(FakeDriver::new(Vec::new())))

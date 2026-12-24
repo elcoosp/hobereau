@@ -107,6 +107,9 @@ pub struct CompileConfig {
     /// dep was searchable). Sorted, self-free; empty for phase-1
     /// single-module plans.
     pub swift_module_closure: Vec<String>,
+    /// The swiftc driver's parallel job count (`-j`), from the scheduler's
+    /// `build.jobs`; `0` leaves the driver default.
+    pub jobs: usize,
 }
 
 impl CompileConfig {
@@ -1188,6 +1191,7 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
             toolchain_fingerprint: &config.toolchain_fingerprint,
             parse_as_library: unit.parse_as_library,
             num_threads: unit.num_threads,
+            jobs: (config.jobs > 0).then_some(config.jobs),
             explicit_modules: unit.module_map.is_some(),
             bridging_header: unit.bridging_header.as_deref(),
             macro_plugins: &unit.macro_plugins,
@@ -2304,6 +2308,8 @@ mod tests {
         std::fs::create_dir_all(root.join("Sources/App")).expect("root");
         std::fs::write(root.join("Sources/App/main.swift"), b"let main = 1\n").expect("source");
         let config = CompileConfig {
+            jobs: 0,
+            swift_module_closure: Vec::new(),
             root: root.clone(),
             driver: Arc::new(RecordingDriver(Mutex::new(Vec::new()))),
             toolchain_fingerprint: "t".to_owned(),
@@ -2321,7 +2327,6 @@ mod tests {
             destination: None,
             arch: None,
             build_dir_prefix: None,
-            swift_module_closure: Vec::new(),
         };
         let action = swiftc_action(
             &config,

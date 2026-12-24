@@ -548,6 +548,7 @@ fn planned_swift_argv(root: &Path, config: &BspSessionConfig) -> Vec<String> {
         // compares against THE plan the server drives.
         parse_as_library: false,
         num_threads: None,
+        jobs: None,
         explicit_modules: false,
         bridging_header: None,
         macro_plugins: &[],

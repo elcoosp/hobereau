@@ -92,6 +92,7 @@ fn swift_script(root: &Path, units: &[SwiftUnit]) -> FakeDriver {
                 toolchain_fingerprint: "compile-test-toolchain",
                 parse_as_library: swift_unit.parse_as_library,
                 num_threads: swift_unit.num_threads,
+                jobs: None,
                 explicit_modules: false,
 
                 bridging_header: None,
@@ -364,6 +365,7 @@ fn a4_swift_6_language_mode_and_strict_concurrency_flags_derive_from_the_model()
                 toolchain_fingerprint: "fp",
                 parse_as_library: false,
                 num_threads: None,
+                jobs: None,
                 explicit_modules: false,
 
                 bridging_header: None,
@@ -437,6 +439,7 @@ fn a4_swift_6_language_mode_and_strict_concurrency_flags_derive_from_the_model()
                 toolchain_fingerprint: "fp",
                 parse_as_library: false,
                 num_threads: None,
+                jobs: None,
                 explicit_modules: false,
 
                 bridging_header: None,
@@ -478,6 +481,7 @@ fn scope_driver_mode_policy_and_num_threads() {
                 toolchain_fingerprint: "fp",
                 parse_as_library: false,
                 num_threads,
+                jobs: None,
 
                 explicit_modules: false,
                 bridging_header: None,
@@ -998,6 +1002,7 @@ fn a1_the_compile_argv_search_path_carries_the_dependency_closure() {
         .creates("build/App/App.swiftmodule", b"module(app)".to_vec()),
     ]));
     let config = hbr_compile::CompileConfig {
+        jobs: 0,
         // The transitive closure rides the config (Util imports Core, so
         // Core's module dir must be searchable too — swiftc resolves
         // transitive imports through the search path). The target itself

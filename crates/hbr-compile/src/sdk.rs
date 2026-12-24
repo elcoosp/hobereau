@@ -217,6 +217,7 @@ mod tests {
     /// stable; here the SDK arm is the variable under test.
     fn config(root: &Path, sdk: Option<Arc<hbr_toolchain::Sdk>>) -> CompileConfig {
         CompileConfig {
+            jobs: 0,
             swift_module_closure: Vec::new(),
             root: root.to_path_buf(),
             driver: Arc::new(FakeDriver::new(Vec::new())),
@@ -235,7 +236,6 @@ mod tests {
             destination: None,
             arch: None,
             build_dir_prefix: None,
-            swift_module_closure: Vec::new(),
         }
     }
 

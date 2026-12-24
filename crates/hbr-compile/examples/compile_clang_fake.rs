@@ -171,6 +171,7 @@ fn main() {
 
     let driver = Arc::new(fake_script(&root, &target.settings));
     let config = CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         root: root.clone(),
         driver: Arc::clone(&driver) as Arc<dyn hbr_exec::ToolDriver>,

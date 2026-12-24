@@ -6,7 +6,7 @@
 //! one, landing mid-char where the next `&str` slice panicked — a fuzz
 //! crash, not a typed refusal.
 //!
-//! HM-118 A2, quoted verbatim: "All parsers enforce ParseLimits and return
+//! HM-118 A2, quoted verbatim: "All parsers enforce `ParseLimits` and return
 //! a typed diagnostic when exceeded (tests)." The crash-freedom half of
 //! the same contract: an out-of-shape input is a typed
 //! [`hbr_bundle::BundleError`], never a panic; a well-formed document whose
@@ -47,9 +47,12 @@ use std::collections::BTreeMap;
 #[test]
 fn a_multibyte_whitespace_prolog_parses_without_panic() {
     let bytes = document_with("\u{a0}").into_bytes();
+    let multibyte_count = bytes
+        .windows(2)
+        .filter(|pair| *pair == [0xC2, 0xA0])
+        .count();
     assert_eq!(
-        bytes.iter().filter(|&&b| b == 0xC2).count(),
-        5,
+        multibyte_count, 5,
         "the fixture carries the multi-byte whitespace the fuzz corpus found"
     );
     let entries = parse_info_plist_xml(&bytes).expect("the NBSP-spaced document parses");

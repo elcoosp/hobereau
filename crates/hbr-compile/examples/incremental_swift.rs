@@ -64,7 +64,6 @@ fn unit(settings: BTreeMap<String, String>) -> SwiftUnit {
         bridging_header: None,
         macro_plugins: Vec::new(),
         overlay: None,
-        swift_module_deps: Vec::new(),
     }
 }
 
@@ -77,6 +76,7 @@ fn demo_config(
     policy: SwiftIncremental,
 ) -> hbr_compile::CompileConfig {
     let mut config = hbr_compile::CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         root: root.to_path_buf(),
         driver,
@@ -95,7 +95,6 @@ fn demo_config(
         destination: None,
         arch: None,
         build_dir_prefix: None,
-        swift_module_closure: Vec::new(),
     };
     config.swift_incremental = policy;
     config

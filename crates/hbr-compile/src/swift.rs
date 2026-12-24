@@ -64,6 +64,10 @@ pub struct SwiftCompilePlan<'a> {
     /// Whole-module compile parallelism (`-num-threads`); `None` omits the
     /// flag.
     pub num_threads: Option<usize>,
+    /// The swiftc driver's parallel job count (`-j`): a batch-mode module
+    /// compile fans its frontend jobs over this many slots. `None` leaves
+    /// the driver default.
+    pub jobs: Option<usize>,
     /// The build is explicit-module (HM-42, A4): the argv references NO
     /// implicit module cache — the flag pair is omitted so the invocation
     /// cannot read or write the implicit cache.
@@ -297,6 +301,9 @@ pub fn swift_compile_argv(
     if let Some(threads) = plan.num_threads {
         argv.push("-num-threads".to_owned());
         argv.push(threads.to_string());
+    }
+    if let Some(jobs) = plan.jobs {
+        argv.push(format!("-j{jobs}"));
     }
     // A4 (HM-42): an explicit-module build performs zero reads and writes
     // in the implicit module cache — the argv never references it.

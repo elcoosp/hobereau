@@ -239,7 +239,6 @@ fn a1_dependents_pass_load_plugin_executable() {
             }],
             bridging_header: None,
             overlay: None,
-            swift_module_deps: Vec::new(),
         },
     )
     .expect("the dependent plans");
@@ -283,7 +282,6 @@ fn a1_dependents_pass_load_plugin_executable() {
         }],
         bridging_header: None,
         overlay: None,
-        swift_module_deps: Vec::new(),
     };
     let with_first = swiftc_action(&config, &dependent_unit(macro_action.key()))
         .expect("the dependent plans over the first macro build");
@@ -333,6 +331,7 @@ fn a1_macro_and_dependent_execute_end_to_end() {
         .creates("build/App/App.swiftmodule", b"module(app)".to_vec()),
     ]));
     let config = CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         driver: StdArc::clone(&driver) as StdArc<dyn ToolDriver>,
         ..common::config(&root, StdArc::new(FakeDriver::new(Vec::new())))
@@ -361,7 +360,6 @@ fn a1_macro_and_dependent_execute_end_to_end() {
             }],
             bridging_header: None,
             overlay: None,
-            swift_module_deps: Vec::new(),
         },
     )
     .expect("the dependent plans");
@@ -470,6 +468,7 @@ fn a2_macro_builds_across_roots_are_r0_stable() {
             .creates("build/macros/MyMacros/MyMacros", bytes.clone()),
         ]));
         let config = CompileConfig {
+            jobs: 0,
             swift_module_closure: Vec::new(),
             driver: StdArc::clone(&driver) as StdArc<dyn ToolDriver>,
             ..common::config(root, StdArc::new(FakeDriver::new(Vec::new())))
@@ -578,6 +577,7 @@ fn a4_toolchain_plugins_are_discovered_via_the_toolchain_model() {
     // toolchain to a second root with the same fingerprint leaves the key
     // untouched.
     let config = CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         toolchain_plugins: plugins.clone(),
         ..common::config(&root, StdArc::new(FakeDriver::new(Vec::new())))
@@ -597,7 +597,6 @@ fn a4_toolchain_plugins_are_discovered_via_the_toolchain_model() {
         macro_plugins: Vec::new(),
         bridging_header: None,
         overlay: None,
-        swift_module_deps: Vec::new(),
     };
     exec::put(&root, "Sources/App/App.swift", "let app = 1\n");
     let action = swiftc_action(&config, &unit).expect("the dependent plans");

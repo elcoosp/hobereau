@@ -80,6 +80,7 @@ fn main() {
     ]));
     let driver: Arc<dyn ToolDriver> = Arc::clone(&scripted) as Arc<dyn ToolDriver>;
     let config = CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         root: root.clone(),
         driver: Arc::clone(&driver),

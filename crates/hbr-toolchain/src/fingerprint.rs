@@ -24,69 +24,6 @@ pub struct Fingerprints {
     pub sdk: Option<String>,
 }
 
-/// The identity stamp of a probed layout: its paths plus the content
-/// digests of the files an Xcode install or update rewrites
-/// (`Info.plist`, `SDKSettings.plist`, `version.plist`) and the mtime of
-/// each tree's root directory.
-///
-/// A real SDK holds tens of thousands of files and walking them costs
-/// hundreds of milliseconds on every command, so a caller caches the tree
-/// fingerprints keyed on this stamp: a matching stamp identifies the same
-/// Xcode install that produced the cached fingerprint. The identity files
-/// are content-hashed (not just stat-ed), so a rewritten version file
-/// always busts the stamp even when its mtime and size did not move. What
-/// the stamp deliberately does not see is an in-place edit of a file deep
-/// inside an installed SDK — the same boundary Xcode and `SwiftPM` draw when
-/// they treat the toolchain as immutable between installs.
-#[must_use]
-pub fn layout_stamp(layout: &crate::probe::ToolchainLayout) -> String {
-    let mut hasher = Hasher::new();
-    hasher.update(layout.developer_dir.display().to_string().as_bytes());
-    hasher.update(layout.toolchain_dir.display().to_string().as_bytes());
-    for root in [Some(&layout.toolchain_dir), layout.sdk_root.as_ref()]
-        .into_iter()
-        .flatten()
-    {
-        hasher.update(root.display().to_string().as_bytes());
-        stamp_metadata(root, &mut hasher);
-        for name in ["Info.plist", "SDKSettings.plist", "version.plist"] {
-            let path = root.join(name);
-            hasher.update(path.display().to_string().as_bytes());
-            match std::fs::read(&path) {
-                Ok(bytes) => {
-                    hasher.update(b"present");
-                    hasher.update(Digest::of_bytes(&bytes).as_bytes());
-                }
-                Err(_) => {
-                    hasher.update(b"absent");
-                }
-            }
-        }
-    }
-    hasher.finalize().to_hex().to_string()
-}
-
-/// Stamps one path's mtime and size: the root directory's mtime moves when
-/// an install adds, removes or renames an entry beside it.
-fn stamp_metadata(path: &Path, hasher: &mut Hasher) {
-    hasher.update(path.display().to_string().as_bytes());
-    match std::fs::metadata(path) {
-        Ok(meta) => {
-            hasher.update(b"present");
-            let mtime = meta
-                .modified()
-                .ok()
-                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or(0, |duration| duration.as_nanos());
-            hasher.update(&mtime.to_le_bytes());
-            hasher.update(&meta.len().to_le_bytes());
-        }
-        Err(_) => {
-            hasher.update(b"absent");
-        }
-    }
-}
-
 /// Fingerprints the probed layout: the toolchain tree and, when present,
 /// the SDK tree.
 ///
