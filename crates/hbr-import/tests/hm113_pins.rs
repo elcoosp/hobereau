@@ -477,6 +477,7 @@ fn a2_pods_integrated_workspace_builds_through_the_fake_driver_with_pod_settings
         destination: None,
         arch: None,
         build_dir_prefix: None,
+        swift_module_closure: Vec::new(),
         sdk: None,
     };
     let actions = hbr_compile::target_compile_actions(&config, &target)
