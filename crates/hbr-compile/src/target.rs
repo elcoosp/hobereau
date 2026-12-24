@@ -350,6 +350,15 @@ pub fn target_compile_plan(
                 // HM-44: the macro-plugin edge rides the callers that hold
                 // the macro table (the same wiring rule as module inputs).
                 macro_plugins: Vec::new(),
+                // HM-25 A1: the target's direct swift-module deps lead the
+                // `-I` search path (the transitive closure rides the
+                // config the caller composes from the loaded graph).
+                swift_module_deps: target
+                    .deps
+                    .iter()
+                    .filter(|dependency| dependency.kind == hbr_model::DependencyKind::Target)
+                    .map(|dependency| dependency.name.clone())
+                    .collect(),
             };
             let action = swiftc_action(config, &unit)?;
             objects.extend(action.objects().iter().map(|path| ObjectArtifact {
