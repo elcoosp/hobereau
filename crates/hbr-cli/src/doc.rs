@@ -141,6 +141,7 @@ fn doc_config(
         destination: None,
         arch: None,
         build_dir_prefix: None,
+        swift_module_closure: Vec::new(),
     }
 }
 
