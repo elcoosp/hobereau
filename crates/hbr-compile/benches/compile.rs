@@ -88,6 +88,7 @@ fn bench_clang_key_build(c: &mut Criterion) {
         destination: None,
         arch: None,
         build_dir_prefix: None,
+        swift_module_closure: Vec::new(),
     };
     let unit = ClangUnit {
         module_name: "app".to_owned(),
@@ -206,6 +207,7 @@ fn bench_swift_key_build(c: &mut Criterion) {
         destination: None,
         arch: None,
         build_dir_prefix: None,
+        swift_module_closure: Vec::new(),
     };
     let unit = SwiftUnit {
         swift_module_deps: Vec::new(),
@@ -226,6 +228,7 @@ fn bench_swift_key_build(c: &mut Criterion) {
         bridging_header: None,
         overlay: None,
         macro_plugins: Vec::new(),
+        swift_module_deps: Vec::new(),
     };
     c.bench_function("swiftc_action_key_build", |b| {
         b.iter(|| {
