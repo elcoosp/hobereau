@@ -971,3 +971,73 @@ fn schedule(root: &Path, actions: &[Arc<dyn hbr_graph::Action>]) -> RunReport {
         .block_on(scheduler.run())
         .expect("the graph is valid")
 }
+
+// HM-25 A1, quoted verbatim: "A one-source edit re-runs exactly the owning
+// module's compile action and nothing in unrelated modules (fake-tool
+// test)."
+//
+// The search-path half the 24-module corpus exposed: a sibling module's
+// `.swiftmodule` is only resolvable when its output dir rides the compile
+// argv's `-I` search path — the unit's direct swift module deps AND the
+// config's transitive closure both contribute, deduplicated; the target's
+// own dir never does.
+#[test]
+fn a1_the_compile_argv_search_path_carries_the_dependency_closure() {
+    let root = common::scratch("a1-i-closure");
+    exec::put(&root, "Sources/App/App.swift", "let app = 1\n");
+    let driver = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["swiftc", "-module-name", "App"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates(
+            "build/App/Sources/App/App.o",
+            macho_object(b"app object").expect("payload fits"),
+        )
+        .creates("build/App/App.swiftmodule", b"module(app)".to_vec()),
+    ]));
+    let config = hbr_compile::CompileConfig {
+        // The transitive closure rides the config (Util imports Core, so
+        // Core's module dir must be searchable too — swiftc resolves
+        // transitive imports through the search path). The target itself
+        // is absent: the pipeline's closure excludes self.
+        swift_module_closure: vec!["Core".to_owned(), "Util".to_owned()],
+        ..common::config(&root, Arc::clone(&driver) as Arc<dyn hbr_exec::ToolDriver>)
+    };
+    let unit = SwiftUnit {
+        // The direct dep rides the unit (its dir lands on `-I` first).
+        swift_module_deps: vec!["Util".to_owned()],
+        module_name: "App".to_owned(),
+        sources: vec!["Sources/App/App.swift".to_owned()],
+        module_map: None,
+        imported_modules: Vec::new(),
+        min_os: "13.0".to_owned(),
+        platform: "macos".to_owned(),
+        settings: BTreeMap::new(),
+        parse_as_library: false,
+        num_threads: None,
+        module_inputs: Vec::new(),
+        macro_plugins: Vec::new(),
+        bridging_header: None,
+        overlay: None,
+    };
+    let action = swiftc_action(&config, &unit).expect("the module action plans");
+    let ctx = hbr_graph::ExecCtx {
+        driver: Arc::clone(&driver) as Arc<dyn hbr_exec::ToolDriver>,
+        ..exec::exec_ctx(&root)
+    };
+    action.run(&ctx).expect("the action runs");
+    let argv = &driver.invocations()[0].argv;
+    assert!(
+        argv.iter().any(|part| part == "-Ibuild/Util"),
+        "the direct dep's module dir rides -I: {argv:?}"
+    );
+    assert!(
+        argv.iter().any(|part| part == "-Ibuild/Core"),
+        "the transitive closure's module dir rides -I: {argv:?}"
+    );
+    assert!(
+        !argv.iter().any(|part| part == "-Ibuild/App"),
+        "the target's own module dir stays off the search path: {argv:?}"
+    );
+}
