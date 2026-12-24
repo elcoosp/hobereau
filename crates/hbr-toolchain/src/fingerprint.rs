@@ -163,6 +163,142 @@ impl ProbeCache {
     }
 }
 
+/// The layout identity stamp (the 24-module corpus's warm-probe half):
+/// a BLAKE3 hex digest over the identity files an Xcode install rewrites —
+/// the toolchain's `Info.plist` and the SDK's `SDKSettings.plist` and
+/// `version.plist` — plus each tree root's mtime. The identity files are
+/// CONTENT-hashed, never stat-ed: a same-size same-mtime rewrite still
+/// busts the stamp (the stat-only draft answered the old install forever).
+/// A matching stamp lets the warm probe reuse the previous tree
+/// fingerprints instead of re-walking tens of thousands of SDK files per
+/// command (A2: stable across probes of an identical layout, changed by
+/// any identity-content change).
+#[must_use]
+pub fn layout_stamp(layout: &crate::probe::ToolchainLayout) -> String {
+    let mut hasher = Hasher::new();
+    stamp_file(
+        &mut hasher,
+        b"toolchain-info-plist",
+        &layout.toolchain_dir.join("Info.plist"),
+    );
+    stamp_mtime(&mut hasher, b"toolchain-root-mtime", &layout.toolchain_dir);
+    match &layout.sdk_root {
+        Some(sdk_root) => {
+            stamp_file(
+                &mut hasher,
+                b"sdk-settings-plist",
+                &sdk_root.join("SDKSettings.plist"),
+            );
+            stamp_file(
+                &mut hasher,
+                b"sdk-version-plist",
+                &sdk_root.join("version.plist"),
+            );
+            stamp_mtime(&mut hasher, b"sdk-root-mtime", sdk_root);
+        }
+        None => {
+            hasher.update(b"sdk:absent");
+        }
+    }
+    hasher.finalize().to_hex().to_string()
+}
+
+/// Feeds one identity file's tag plus its content bytes into the stamp;
+/// an unreadable or absent file feeds the tag and an absent marker, so
+/// presence is part of the stamp deterministically.
+fn stamp_file(hasher: &mut Hasher, tag: &[u8], path: &Path) {
+    hasher.update(tag);
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            hasher.update(b"present");
+            hasher.update(&bytes);
+        }
+        Err(_) => {
+            hasher.update(b"absent");
+        }
+    }
+}
+
+/// Feeds one tree root's mtime into the stamp (the coarse half: the
+/// identity files carry the content; the mtime moves when an install
+/// rearranges the root). A missing or pre-epoch timestamp hashes as
+/// absent.
+fn stamp_mtime(hasher: &mut Hasher, tag: &[u8], root: &Path) {
+    hasher.update(tag);
+    let seconds = std::fs::metadata(root)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok());
+    match seconds {
+        Some(elapsed) => {
+            hasher.update(b"present");
+            hasher.update(&elapsed.as_secs().to_le_bytes());
+            hasher.update(&elapsed.subsec_nanos().to_le_bytes());
+        }
+        None => {
+            hasher.update(b"absent");
+        }
+    }
+}
+
+/// The stamp-keyed fingerprint memo (`fingerprints.v1`, the warm probe's
+/// short-circuit): the fingerprints of the previous walk keyed by
+/// [`layout_stamp`]. A matching stamp answers the fingerprints with zero
+/// tree walks; a missing, corrupt or stamp-mismatched memo is the cold
+/// path (an optimization, never trusted — the HM-04 load contract).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FingerprintMemo {
+    /// The [`layout_stamp`] the fingerprints were computed at.
+    pub stamp: String,
+    /// The fingerprints the previous probe computed.
+    pub fingerprints: Fingerprints,
+}
+
+/// Loads the memo from `<meta_dir>/fingerprints.v1`. `None` on any
+/// missing, corrupt or shape-mismatched file (the cold path; never a
+/// diagnostic — the memo is an optimization).
+#[must_use]
+pub fn load_fingerprint_memo(meta_dir: &Path) -> Option<FingerprintMemo> {
+    let bytes = std::fs::read(meta_dir.join("fingerprints.v1")).ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let stamp = value.get("stamp")?.as_str()?.to_owned();
+    let fingerprints = value.get("fingerprints")?;
+    let toolchain = fingerprints.get("toolchain")?.as_str()?.to_owned();
+    let sdk = match fingerprints.get("sdk") {
+        Some(serde_json::Value::Null) | None => None,
+        Some(value) => Some(value.as_str()?.to_owned()),
+    };
+    Some(FingerprintMemo {
+        stamp,
+        fingerprints: Fingerprints { toolchain, sdk },
+    })
+}
+
+/// Stores the memo at `<meta_dir>/fingerprints.v1` for the next probe.
+///
+/// # Errors
+///
+/// The underlying [`hbr_fs::FsError`]; a failed store only costs a re-walk
+/// on the next probe, never correctness.
+pub fn store_fingerprint_memo(
+    meta_dir: &Path,
+    memo: &FingerprintMemo,
+) -> Result<(), hbr_fs::FsError> {
+    let path = meta_dir.join("fingerprints.v1");
+    let value = serde_json::json!({
+        "stamp": memo.stamp,
+        "fingerprints": {
+            "toolchain": memo.fingerprints.toolchain,
+            "sdk": memo.fingerprints.sdk,
+        },
+    });
+    let rendered = serde_json::to_string(&value).map_err(|error| hbr_fs::FsError::AtomicWrite {
+        path: path.clone(),
+        source: std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string()),
+    })?;
+    hbr_fs::write_atomic(&path, rendered.as_bytes())
+}
+
 /// Fingerprints the probed layout through a caller-owned cache: open it
 /// from `<cache>/toolchain-meta`, probe, [`ProbeCache::persist`] — the
 /// warm second probe then performs no hashing (HM-16 A4).
