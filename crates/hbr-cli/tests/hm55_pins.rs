@@ -808,3 +808,135 @@ fn a3_refuses_a_cyclic_workspace_target_graph() {
     assert_eq!(exit, 1, "a cyclic workspace fails the build");
     assert!(err.contains("cycle"), "the failure names the cycle: {err}");
 }
+
+// --- the intra-project dependency edges (the 24-module corpus gap) -------
+
+/// The single-package multi-target fixture: one package whose executable
+/// target `App` imports the library target `MathLib` — declared AFTER it
+/// in the manifest, so the insertion order is exactly the order the
+/// dependency-first ordering must override.
+fn single_package_at(root: &FixtureGuard) -> PathBuf {
+    let pkg = root.path("pkg");
+    std::fs::create_dir_all(pkg.join("Sources/App")).expect("app sources");
+    std::fs::create_dir_all(pkg.join("Sources/MathLib")).expect("lib sources");
+    std::fs::write(
+        pkg.join("Package.swift"),
+        "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"Pkg\",\n    targets: [\n        .executableTarget(\n            name: \"App\",\n            \
+         dependencies: [.target(name: \"MathLib\")]\n        ),\n        \
+         .target(name: \"MathLib\")\n    ]\n)\n",
+    )
+    .expect("manifest");
+    std::fs::write(pkg.join("Sources/App/App.swift"), "// app\n").expect("app source");
+    std::fs::write(pkg.join("Sources/MathLib/MathLib.swift"), "// lib\n").expect("lib source");
+    std::fs::write(
+        pkg.join("hobereau.toml"),
+        "[project]\nname = \"Pkg\"\nplatforms = [\"macos\"]\nmin_os = \"13.0\"\nbundle_identifier = \"dev.elcoosp.single-package\"\n\n[link]\nbackend = \"auto\"\n",
+    )
+    .expect("app manifest");
+    pkg
+}
+
+// HM-55 A3, quoted verbatim: "A multi-project workspace builds targets in
+// dependency order across projects (fake)."
+//
+// The intra-project half of the same contract: the ordering edges are the
+// manifest's OWN target edges too, so a module never compiles before the
+// modules it imports (the 24-module corpus caught App compiling first
+// because only the cross-project edges reached the ordering), and an
+// executable links its objects plus every library target it transitively
+// depends on — the link's inputs are the closure, not the target alone.
+#[test]
+fn a3_intra_project_edges_order_the_plan_and_the_link_takes_the_closure() {
+    let root = FixtureGuard::new("a3-intra-project");
+    let developer_dir = fake_developer_dir("a3-intra-dev");
+    let pkg = single_package_at(&root);
+    let ld = ld_path(&developer_dir);
+    // The single-package object layout hbr-compile declares: the source
+    // stem is package-relative (`build/<module>/Sources/<module>/<stem>.o`).
+    let mathlib_object = macho_object(b"MathLib compile product".as_slice()).expect("fixture fits");
+    let app_object = macho_object(b"App compile product".as_slice()).expect("fixture fits");
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["swiftc", "-module-name", "MathLib"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates("build/MathLib/Sources/MathLib/MathLib.o", mathlib_object)
+        .creates(
+            "build/MathLib/MathLib.swiftmodule",
+            b"MathLib interface".to_vec(),
+        ),
+        ScriptStep::new(
+            &["swiftc", "-module-name", "App"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates("build/App/Sources/App/App.o", app_object)
+        .creates("build/App/App.swiftmodule", b"App interface".to_vec()),
+        fake_link_step(&ld, "build/bin/App"),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = root.path(".").to_str().expect("utf8").to_owned();
+
+    let argv = vec![
+        "hobereau",
+        "--json",
+        "--repo",
+        repo.as_str(),
+        "build",
+        "--project",
+        "pkg",
+    ];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the package builds: {err}");
+    serde_json::from_str::<serde_json::Value>(out.trim()).expect("one JSON object");
+
+    // The executable built and bundled under the package.
+    assert!(pkg.join("build/bin/App").is_file());
+    assert!(pkg.join("build/App.app/Contents/Info.plist").is_file());
+
+    // Dependency order at execution: MathLib's compile completes before
+    // App's starts (the manifest declares App first, so only the
+    // dependency-first ordering can produce this sequence).
+    let invocations = fake.invocations();
+    let mathlib_pos = invocations
+        .iter()
+        .position(|request| {
+            request.argv.iter().any(|part| part == "-module-name")
+                && request.argv.iter().any(|part| part == "MathLib")
+        })
+        .expect("MathLib compiled");
+    let app_pos = invocations
+        .iter()
+        .position(|request| {
+            request.argv.iter().any(|part| part == "-module-name")
+                && request.argv.iter().any(|part| part == "App")
+        })
+        .expect("App compiled");
+    assert!(
+        mathlib_pos < app_pos,
+        "the imported module compiles before its importer: {mathlib_pos} < {app_pos}"
+    );
+
+    // The link's inputs are the closure: the ld invocation carries App's
+    // own object AND MathLib's (the executable links every library target
+    // it transitively depends on).
+    let link = invocations
+        .iter()
+        .find(|request| {
+            request
+                .argv
+                .first()
+                .is_some_and(|part| part.as_str() == ld.display().to_string().as_str())
+        })
+        .expect("the executable links");
+    assert!(
+        link.argv.iter().any(|part| part.contains("build/App/")),
+        "the link carries the executable's own object: {:?}",
+        link.argv
+    );
+    assert!(
+        link.argv.iter().any(|part| part.contains("build/MathLib/")),
+        "the link carries the imported library's object: {:?}",
+        link.argv
+    );
+}
