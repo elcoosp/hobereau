@@ -84,6 +84,12 @@ pub struct CompileConfig {
     pub platform: String,
     /// The minimum deployment OS (`"13.0"`).
     pub min_os: String,
+    /// The transitive swift module closure of the target's dependency
+    /// edges (target names): every name's module output dir rides the
+    /// compile argv's `-I`, because swiftc resolves a sibling module's
+    /// `.swiftmodule` and its own transitive imports through the search
+    /// path. Empty compiles without sibling modules.
+    pub swift_module_closure: Vec<String>,
     /// The destination the compile plans for (HM-67): when present, the
     /// clang/swift argv `-target` derives from the destination (platform
     /// os + environment suffix + min OS) instead of the legacy macOS
@@ -313,6 +319,10 @@ pub struct SwiftUnit {
     pub module_map: Option<String>,
     /// Directly imported internal module names, for `-Xcc -fmodule-file=`.
     pub imported_modules: Vec<String>,
+    /// The swift targets this module imports: their module output dirs
+    /// ride `-I`, which is how swiftc finds a sibling module's
+    /// `.swiftmodule` in implicit-module builds.
+    pub swift_module_deps: Vec<String>,
     /// The minimum deployment OS (`"13.0"`).
     pub min_os: String,
     /// The canonical platform name (`"macos"`).
@@ -1198,6 +1208,16 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
             "-fmodule-file={module}={}/{module}.swiftmodule",
             module_output_dir(config, module)
         ));
+    }
+    for module in &unit.swift_module_deps {
+        argv.push(format!("-I{}", module_output_dir(config, module)));
+    }
+    for module in &config.swift_module_closure {
+        let dir = module_output_dir(config, module);
+        let flag = format!("-I{dir}");
+        if !argv.contains(&flag) {
+            argv.push(flag);
+        }
     }
     let mut settings = base_settings(&unit.module_name, &unit.platform, &unit.min_os);
     // HM-42 slice 3: the built module inputs ride `-Xcc -fmodule-file=`
@@ -2271,6 +2291,7 @@ mod tests {
         std::fs::create_dir_all(root.join("Sources/App")).expect("root");
         std::fs::write(root.join("Sources/App/main.swift"), b"let main = 1\n").expect("source");
         let config = CompileConfig {
+            swift_module_closure: Vec::new(),
             root: root.clone(),
             driver: Arc::new(RecordingDriver(Mutex::new(Vec::new()))),
             toolchain_fingerprint: "t".to_owned(),
@@ -2292,6 +2313,7 @@ mod tests {
         let action = swiftc_action(
             &config,
             &SwiftUnit {
+                swift_module_deps: Vec::new(),
                 module_name: "App".to_owned(),
                 sources: vec!["Sources/App/main.swift".to_owned()],
                 module_map: Some("build/modules/module-map.json".to_owned()),

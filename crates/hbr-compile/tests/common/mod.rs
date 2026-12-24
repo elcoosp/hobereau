@@ -27,6 +27,7 @@ pub fn scratch(label: &str) -> PathBuf {
 /// ride the same call.
 pub fn config(root: &Path, driver: Arc<dyn hbr_exec::ToolDriver>) -> CompileConfig {
     CompileConfig {
+        swift_module_closure: Vec::new(),
         root: root.to_path_buf(),
         driver,
         toolchain_fingerprint: "compile-test-toolchain".to_owned(),

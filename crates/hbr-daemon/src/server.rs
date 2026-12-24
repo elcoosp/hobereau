@@ -463,7 +463,6 @@ fn host_build(
         return frame;
     }
     update_warm_state(&root, request, shared);
-    record_post_build_fingerprint(&root, request, shared);
     // The build child: the same binary the client ran, the client's argv
     // tail, the client's env plus the no-daemon guard, the client's cwd.
     let child_exe = match resolve_build_exe() {
@@ -529,6 +528,12 @@ fn host_build(
         if response.exit == 0 {
             counters.ok += 1;
         }
+    }
+    // The fingerprint describes a build that actually produced its
+    // outputs: a failed child never makes the next consult answer "up to
+    // date".
+    if response.exit == 0 {
+        record_post_build_fingerprint(Path::new(&request.cwd), request, shared);
     }
     shared
         .logs

@@ -42,6 +42,7 @@ fn fixture(root: &Path) {
 /// One per-module swift unit for `module_name` over `sources`.
 fn unit(module_name: &str, sources: &[&str], settings: BTreeMap<String, String>) -> SwiftUnit {
     SwiftUnit {
+        swift_module_deps: Vec::new(),
         module_name: module_name.to_owned(),
         sources: sources.iter().map(|s| (*s).to_owned()).collect(),
         module_map: None,

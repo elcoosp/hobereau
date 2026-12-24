@@ -50,6 +50,7 @@ fn write(root: &Path, rel: &str, bytes: &[u8]) {
 /// The demo module unit.
 fn unit(settings: BTreeMap<String, String>) -> SwiftUnit {
     SwiftUnit {
+        swift_module_deps: Vec::new(),
         module_name: "App".to_owned(),
         sources: SOURCES.iter().map(|s| (*s).to_owned()).collect(),
         module_map: None,
@@ -75,6 +76,7 @@ fn demo_config(
     policy: SwiftIncremental,
 ) -> hbr_compile::CompileConfig {
     let mut config = hbr_compile::CompileConfig {
+        swift_module_closure: Vec::new(),
         root: root.to_path_buf(),
         driver,
         toolchain_fingerprint: "example-toolchain-fingerprint".to_owned(),

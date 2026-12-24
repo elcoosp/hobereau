@@ -460,6 +460,7 @@ fn a2_pods_integrated_workspace_builds_through_the_fake_driver_with_pod_settings
         ),
     ]));
     let config = hbr_compile::CompileConfig {
+        swift_module_closure: Vec::new(),
         root: sandbox.root.clone(),
         driver: Arc::clone(&driver) as Arc<dyn hbr_exec::ToolDriver>,
         toolchain_fingerprint: "hm113-fake-toolchain".to_owned(),

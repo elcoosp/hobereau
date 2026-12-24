@@ -70,6 +70,7 @@ fn bench_clang_key_build(c: &mut Criterion) {
     )
     .expect("bench source is writable");
     let config = hbr_compile::CompileConfig {
+        swift_module_closure: Vec::new(),
         root: root.clone(),
         driver: Arc::new(FakeDriver::new(Vec::new())),
         toolchain_fingerprint: "bench-toolchain".to_owned(),
@@ -187,6 +188,7 @@ fn bench_swift_key_build(c: &mut Criterion) {
             .expect("bench source is writable");
     }
     let config = hbr_compile::CompileConfig {
+        swift_module_closure: Vec::new(),
         root: root.clone(),
         driver: Arc::new(FakeDriver::new(Vec::new())),
         toolchain_fingerprint: "bench-toolchain".to_owned(),
@@ -206,6 +208,7 @@ fn bench_swift_key_build(c: &mut Criterion) {
         build_dir_prefix: None,
     };
     let unit = SwiftUnit {
+        swift_module_deps: Vec::new(),
         module_name: "App".to_owned(),
         sources: sources.clone(),
         module_map: None,

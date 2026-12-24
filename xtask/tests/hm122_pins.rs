@@ -226,7 +226,7 @@ fn an_incremental_replan_touches_only_the_edit_and_its_dependents() {
             &[ld_display.as_str(), "-o"],
             hbr_exec::ToolResponse::plain(0, Vec::new(), Vec::new()),
         )
-        .creates("build/bin/app", binary),
+        .creates("build/bin/app", binary.clone()),
     );
     let fake: std::sync::Arc<hbr_fixtures::FakeDriver> =
         std::sync::Arc::new(hbr_fixtures::FakeDriver::new(steps));
@@ -280,6 +280,13 @@ fn an_incremental_replan_touches_only_the_edit_and_its_dependents() {
                 format!("build/{edited}/Sources/{edited}/{edited}_00.o"),
                 object.clone(),
             ),
+            // The edited object changes the link's inputs: the leaf links
+            // again, over its own object and every closure library's.
+            hbr_fixtures::ScriptStep::new(
+                &[ld_display.as_str(), "-o"],
+                hbr_exec::ToolResponse::plain(0, Vec::new(), Vec::new()),
+            )
+            .creates("build/bin/app", binary.clone()),
         ]));
     let pipeline = pipeline_for(&root, &developer_dir, &fake_extra);
 

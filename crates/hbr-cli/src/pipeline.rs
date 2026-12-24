@@ -1446,10 +1446,45 @@ fn probed(
     let meta_dir = pipeline.cache_dir.join("toolchain-meta");
     let _ = std::fs::create_dir_all(&meta_dir);
     let cache = hbr_toolchain::ProbeCache::open(&meta_dir);
-    let fingerprints = hbr_toolchain::fingerprint_cached(&layout, &cache)
-        .map_err(|error| CliError::Failure(error.diagnostic()))?;
-    // A failed persist only costs re-hashes on the next probe.
-    let _ = cache.persist();
+    // The tree fingerprints are cached under the layout's identity stamp
+    // (paths + the mtimes of the files an Xcode install rewrites): walking
+    // a real SDK costs hundreds of milliseconds per command.
+    let stamp = hbr_toolchain::layout_stamp(&layout);
+    let stamp_path = meta_dir.join("fingerprints.v1");
+    let cached = std::fs::read_to_string(&stamp_path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .filter(|record| {
+            record.get("stamp").and_then(serde_json::Value::as_str) == Some(stamp.as_str())
+        })
+        .and_then(|record| {
+            Some(Fingerprints {
+                toolchain: record.get("toolchain")?.as_str()?.to_owned(),
+                sdk: record
+                    .get("sdk")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned),
+            })
+        });
+    let fingerprints = if let Some(fingerprints) = cached {
+        fingerprints
+    } else {
+        let fingerprints = hbr_toolchain::fingerprint_cached(&layout, &cache)
+            .map_err(|error| CliError::Failure(error.diagnostic()))?;
+        // Persist only when the probe learned something: the cache file is
+        // a few megabytes and a synced write costs more than the re-hash
+        // it saves.
+        if cache.rehashes() > 0 {
+            let _ = cache.persist();
+        }
+        let record = serde_json::json!({
+            "stamp": stamp,
+            "toolchain": fingerprints.toolchain,
+            "sdk": fingerprints.sdk,
+        });
+        let _ = std::fs::write(&stamp_path, record.to_string());
+        fingerprints
+    };
     let cas = open_cas(pipeline)?;
     Ok((layout, fingerprints, cas))
 }
@@ -1506,6 +1541,7 @@ pub(crate) fn compile_graph(
     cli_overrides: &BTreeMap<String, String>,
 ) -> CliResult<CompiledWorkspace> {
     let config = CompileConfig {
+        swift_module_closure: Vec::new(),
         root: pipeline.root.clone(),
         build_dir_prefix: None,
         driver,
@@ -1550,6 +1586,21 @@ pub(crate) fn compile_graph(
     // the project and target layers, then the (empty) CLI layer — the
     // same composition `show-settings` resolves through.
     let project = project_view(&context.loaded);
+    // The dependency-first ordering covers both the cross-project edges
+    // and the manifest's own target edges: a module's importers must wait
+    // for its `.swiftmodule`, so the scheduler needs the intra-project
+    // edges too.
+    let mut ordering_edges: BTreeMap<String, Vec<String>> =
+        hbr_model::declared_edges(&context.loaded.targets)
+            .into_iter()
+            .map(|(name, deps)| (name, deps.into_iter().collect()))
+            .collect();
+    for (dependent, deps) in &context.edges {
+        ordering_edges
+            .entry(dependent.clone())
+            .or_default()
+            .extend(deps.iter().cloned());
+    }
     // Pass one: plan every target, remembering its action ids (the
     // cross-target edges of HM-55 A3 reference them).
     let mut planned: Vec<(String, hbr_compile::TargetCompilePlan)> = Vec::new();
@@ -1560,6 +1611,7 @@ pub(crate) fn compile_graph(
             hbr_model::target_settings_stack(&project, target, &context_settings, cli_overrides);
         let mut config = config.clone();
         config.settings_stack = Some(stack);
+        config.swift_module_closure = module_closure(&ordering_edges, &target.name);
         let plan = target_compile_plan(&config, target)
             .map_err(|error| CliError::Failure(error.diagnostic()))?;
         planned.push((target.name.clone(), plan));
@@ -1577,9 +1629,8 @@ pub(crate) fn compile_graph(
             )
         })
         .collect();
-    for (name, plan) in ordered_plans(&mut planned, &context.edges) {
-        let extra: Vec<ActionId> = context
-            .edges
+    for (name, plan) in ordered_plans(&mut planned, &ordering_edges) {
+        let extra: Vec<ActionId> = ordering_edges
             .get(&name)
             .map(|deps| {
                 deps.iter()
@@ -1612,6 +1663,23 @@ pub(crate) fn compile_graph(
         }
     }
     Ok((graph, objects, actions))
+}
+
+/// The transitive module closure of one target over the ordering edges:
+/// every name a dependent module may have to resolve while loading its
+/// imports, excluding the target itself.
+fn module_closure(edges: &BTreeMap<String, Vec<String>>, name: &str) -> Vec<String> {
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut stack: Vec<String> = edges.get(name).cloned().unwrap_or_default();
+    while let Some(next) = stack.pop() {
+        if next == name || !seen.insert(next.clone()) {
+            continue;
+        }
+        if let Some(deps) = edges.get(&next) {
+            stack.extend(deps.iter().cloned());
+        }
+    }
+    seen.into_iter().collect()
 }
 
 /// The link stage's per-target result: target name, binary digest and the
@@ -2366,9 +2434,24 @@ fn link_request(
     target: &Target,
     objects: &[ObjectEntry],
 ) -> CliResult<LinkRequest> {
+    // An executable links its own objects plus every library target it
+    // transitively depends on.
+    let mut edges: BTreeMap<String, Vec<String>> =
+        hbr_model::declared_edges(&context.loaded.targets)
+            .into_iter()
+            .map(|(name, deps)| (name, deps.into_iter().collect()))
+            .collect();
+    for (dependent, deps) in &context.edges {
+        edges
+            .entry(dependent.clone())
+            .or_default()
+            .extend(deps.iter().cloned());
+    }
+    let mut linked_targets: BTreeSet<String> = BTreeSet::from([target.name.clone()]);
+    linked_targets.extend(module_closure(&edges, &target.name));
     let inputs: Vec<LinkInput> = objects
         .iter()
-        .filter(|entry| entry.target_name == target.name)
+        .filter(|entry| linked_targets.contains(&entry.target_name))
         .map(|entry| {
             Ok(LinkInput {
                 token: PathToken::new(&entry.out_rel).map_err(|_| CliError::Orchestration {
