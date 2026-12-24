@@ -44,7 +44,7 @@ brew install openai/tools/tart   # Apple silicon required
 packer init .
 packer build \
   -var "worker_binary=$PWD/target/release/hobereau" \
-  -var "enrollment_binary=$PWD/target/release/worker_enroll" \
+  -var "enrollment_binary=$PWD/target/release/examples/worker_enroll" \
   -var "enrollment_record=$PWD/worker-fingerprints.json" \
   recipe.pkr.hcl
 HBR_WORKER_IMAGE_RECORD=$PWD/worker-fingerprints.json \
