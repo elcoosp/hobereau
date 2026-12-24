@@ -687,3 +687,61 @@ fn ci_gates_job_checks_out_full_history_for_the_provenance_pin() {
          the runner while full-history clones pass: {checkout}"
     );
 }
+
+/// HM-129 A4, quoted verbatim from `milestones/HM-129.md`:
+///
+/// > "A reference image recipe produces a worker image whose probe
+/// > fingerprint equals the declared one (T4)."
+///
+/// The T4 pin's producer half is the `worker-image-t4` lane
+/// (`.github/workflows/worker-image.yml`): it builds the worker +
+/// enrollment binaries, runs `packer build` over the reference recipe,
+/// and enforces the A4 equality through `recipe_verdict`. The lane never
+/// produced a step log until its third nightly: runs #1 (head `caeb543`)
+/// and #2 (head `6bde0c2`) were never acquired by a hosted runner, and
+/// run #3 (head `edeb100`, 2026-12-24) — the first runner-executed
+/// execution in the lane's history — died at the "Install Tart and
+/// Packer" step with the public annotation `No available formula or
+/// cask with the name "cirruslabs/cli/tart"`: the tap the workflow
+/// spells no longer resolves (Tart's documented Homebrew install is
+/// `brew install openai/tools/tart` per `tart.run/quick-start`). A lane
+/// that cannot install its tool never reaches `packer build`, so the
+/// A4 pin stays unwired while the workflow reports "wired". The pin
+/// holds only if (a) the install step names a resolvable tap, (b) the
+/// dead spelling appears nowhere in the workflow, (c) the recipe's
+/// required plugin source names the path the Packer registry serves
+/// (`github.com/cirruslabs/tart`, the live integration page), and (d)
+/// the checked-in README instructs the same command the workflow runs.
+#[test]
+fn hm129_a4_worker_image_lane_installs_a_resolvable_tart_tap() {
+    let workflow = workflow("worker-image.yml");
+    let install = workflow
+        .split("- name: Install Tart and Packer")
+        .nth(1)
+        .expect("worker-image.yml carries the Tart install step");
+    let install = install.split("- name:").next().unwrap_or(install);
+    assert!(
+        install.contains("brew install openai/tools/tart"),
+        "the install step resolves Tart through the documented tap \
+         (tart.run/quick-start): {install}"
+    );
+    assert!(
+        !workflow.contains("cirruslabs/cli/tart"),
+        "the dead `cirruslabs/cli/tart` tap appears nowhere in the \
+         workflow (run #3's annotation names it as the lane's only \
+         step-executed failure)"
+    );
+    let recipe = std::fs::read_to_string(repo_root().join("tools/worker-image/recipe.pkr.hcl"))
+        .expect("the reference recipe exists");
+    assert!(
+        recipe.contains("source  = \"github.com/cirruslabs/tart\""),
+        "the recipe's required_plugins source names the path the \
+         Packer registry serves, so `packer init` resolves"
+    );
+    let readme = std::fs::read_to_string(repo_root().join("tools/worker-image/README.md"))
+        .expect("the worker-image README exists");
+    assert!(
+        readme.contains("brew install openai/tools/tart"),
+        "the README instructs the same resolvable tap the workflow runs"
+    );
+}
