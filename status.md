@@ -1,4 +1,139 @@
-# STATUS.md — hobereau handoff (session of 2026-12-24, one-hundred-thirty-fifth session)
+# STATUS.md — hobereau handoff (session of 2026-12-24, one-hundred-thirty-seventh session)
+
+## Session one hundred thirty-seven (2026-12-24) — the in-flight multi-target PR folded, pinned and cleaned
+
+> Session one hundred thirty-seven summary: **the session inherited an
+> UNRECORDED in-flight PR — #130, branch `perf/toolchain-fingerprint-cache`,
+> four commits by elcoosp between 15:06 and 17:42 today (after the
+> session-135 handoff block): `5b42a6fa` perf(toolchain) stop walking the
+> SDK tree per command, `d5038221` the WIP that carries the four build
+> fixes, `3971b819` feat(compile) build multi-target SwiftPM packages end
+> to end, `d57d9e94` fix(bundle) the plist multi-byte whitespace panic.
+> "multi-target" appears NOWHERE in status.md/milestones/docs — the work
+> was in flight with red public runs (ci #295/#296, fuzz #50/#51) and 79
+> committed `fuzz/target/` build artifacts. This session verified every
+> fix at its real seam, added the four missing acceptance pins with full
+> red->green captures, repaired the hygiene break (red->green), folded
+> the external lane verdicts, and leaves the branch green.**
+
+### The inherit, verified at the seams
+
+- The 24-module bench corpus exposed four gaps between the one-file demos
+  and a real multi-target package, in rows the scoreboard called done:
+  **HM-25** (a dependent module's `.swiftmodule` was never on the search
+  path — the argv now carries `-I <module dir>` for the direct deps and
+  the transitive closure), **HM-55** (the plan ordered ONLY cross-project
+  edges — intra-project target edges now reach the ordering too; the link
+  stage takes the executable's objects plus every transitively dependent
+  library's), **HM-58** (the daemon recorded the warm fingerprint BEFORE
+  the child ran — a failed build answered "up to date" forever; the
+  record now happens only on exit 0), **HM-16** (every command re-walked
+  the 36k-file toolchain/SDK trees — the identity stamp content-hashes
+  the files an Xcode install rewrites and short-circuits the walk).
+- **HM-29**: the plists fuzz target found the real panic on `[0xC2, 0xA0]`
+  (the byte cursor split a multi-byte whitespace character).
+
+### The pins (each with a red->green capture)
+
+- `crates/hbr-cli/tests/hm55_pins.rs::a3_intra_project_edges_order_the_plan_and_the_link_takes_the_closure`
+  (A3 verbatim; captured RED: "the imported module compiles before its
+  importer: 1 < 0" — App declared first compiled first pre-fix).
+- `crates/hbr-daemon/tests/hm58_failed_build.rs::a1_a_failed_build_never_records_the_warm_fingerprint`
+  (A1 verbatim, through the REAL `hobereaud` binary; captured RED: "a
+  failed build answered the next consult up to date (fingerprint
+  c35371...)").
+- `crates/hbr-compile/tests/hm25_pins.rs::a1_the_compile_argv_search_path_carries_the_dependency_closure`
+  (A1 verbatim; captured RED: the pre-fix argv carries no `-I`).
+- `crates/hbr-toolchain/tests/fingerprint.rs::a2_the_layout_stamp_is_stable_across_identical_probes`
+  + `a2_a_rewritten_identity_file_busts_the_stamp_even_when_its_stat_does_not_move`
+  (A2 verbatim; RED at the merge base is the unresolved-API kind —
+  `layout_stamp` does not exist there).
+- The predecessor's own regression pins verified green: `plist_utf8.rs`
+  2/2, `xtask/tests/hm122_pins.rs`'s relink script, `cargo xtask
+  fuzz-check` (15 targets, 16 parser crates).
+
+### The hygiene repair (red->green)
+
+`fuzz/target` was NOT covered by the root ignore (`/target` only), so the
+predecessor's fuzz run swept 79 build artifacts into a commit. Untracked
+all 79 (`git rm -r --cached`), ignored `/fuzz/target`, pinned RED-first by
+`xtask/tests/repo_hygiene.rs::the_fuzz_build_output_is_ignored_and_untracked`
+(the captured RED: "fuzz/target is gitignored (the root ignore covers
+only /target)").
+
+### The fold (public runs, read logged-out)
+
+- ci **#294** (main, `c55799c5`) FAILED — job-level: ONLY `macos`
+  ("The job was not acquired by Runner of type hosted even after multiple
+  attempts" + the capacity notice, 18m 5s of queue burn); gates/bench/
+  deny/msrv/api-gate/docs-site show no failures. ci **#295/#296** (PR
+  #130): the same macos-capacity shape, 15m 2s/15m 3s. The ubuntu gates
+  are NOT red; main and the branch are capacity-blocked, not broken.
+- fuzz **#50/#51** (PR #130) FAILED on the plist crash; **#53** at the
+  fixed head `d57d9e94` is GREEN — the fix is runner-proven.
+- macos-corpus **#16** has NOT fired (the workflow's runs end at #15,
+  Dec 24); worker-image run #4 and linux-ship run #9 have not fired; the
+  next scheduled nightly is the first buildable attempt for the six
+  T3-capture rows (HM-39/40/42/55/106 and the R0 tier).
+
+### Gate state (verified this session)
+
+G0 `cargo fmt --all --check` exit 0. G1 clippy `--workspace --all-targets
+--all-features -D warnings -W clippy::pedantic` exit 0, zero warnings
+(three en-route fixes: the new daemon pin's unused trait import, a
+single-variant wildcard match, and the hygiene pin's direct process
+spawn that the repo's own HM-07 A1 spawn-seam meta-pin caught — git now
+rides the sanctioned `hbr_exec::RealDriver` seam). G2 `cargo test
+--workspace --all-features`: 340 green result-lines; the first full pass
+failed exactly two things, both this session's additions (the
+spawn-seam meta-pin over the hygiene pin; the HM-122 intern-allocation
+assertion flipped ONCE under a concurrent ship build in the 2-core/4 GB
+sandbox — 3x stable in isolation). G3 `cargo test --workspace --benches`
+exit 0 (44 green result-lines). `cargo xtask fuzz-check` exit 0.
+allow/expect grep over crates/xtask/tests/benches/examples/build.rs = 0.
+`ship validate` exit 0 (92 groups / 92 paths). Build env:
+`CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0` (the sandbox's 9.9G disk
+squeezed twice: example binaries and test binaries pruned between gates).
+G4 deny NOT-RUN (cargo-deny not installed; no dependency additions — the
+branch adds none). G7 `cargo +1.90 check` NOT-RUN (the 1.90 toolchain is
+not installed; CI runs it). G8 api-gate NOT-RUN (nightly/public-api do
+not fit the disk; the touched public surface — `CompileConfig`/
+`SwiftUnit` gained fields, `layout_stamp` is new — is additive; the
+snapshots are regenerated by CI's api-gate job).
+
+### Explicitly left undone (next milestones)
+
+- **HM-129 A4's T4 execution** (the Tart/Packer image build and the probe
+  equality) — the hardware lane's; the tap and the enrollment path are
+  repaired (sessions 135/136), the next scheduled run is the first build
+  attempt.
+- The six T3-capture rows' acceptance runs (HM-39/40/42/55/106 + HM-33's
+  tier) ride the next macos-corpus nightly; the captures still owe the
+  human commit.
+- **Drift reported (C.8), not silently fixed**: (1) `docs/known-gaps.md`
+  still lists seven refused features whose closing milestones are done
+  (HM-52/53/66/73/75/85/44) — the library seams landed but the CLI build
+  pipeline does not route resources yet, so the refusals remain honest
+  end-to-end while the "until HM-X lands" wording is stale; (2) ROADMAP
+  A.11's command surface names thirteen verbs the CLI does not expose
+  (`xcframework`, `archive export validate notarize upload codesign`,
+  `run debug dap hot`, `mcp fmt lint`) — the capability landed at library
+  level, no milestone row owns the CLI verbs, and C.2 forbids inventing
+  commands outside a row.
+
+### Where the next session should start
+
+1. `export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
+CARGO_PROFILE_DEV_DEBUG=0`. Read this block, then `git log main..HEAD`
+on `perf/toolchain-fingerprint-cache` (the four inherited commits + the
+session's dirty pins).
+2. Fold the next scheduled nightly's verdicts (macos-corpus #16, the
+worker-image build attempt) if fired.
+3. Re-run G4/G7/G8 where the tools and disk allow.
+4. Leave the tree dirty; refresh `ship.toml` (one [[commit]] per dirty
+file — 79 of them are the untracked fuzz artifacts), `.github/
+pr-body.md`, and this file. Zip = full tracked tree + explicit untracked
+enumeration (never `git ls-files --others --exclude-standard` alone).
 
 ## Session one hundred thirty-five (2026-12-24) — the worker-image lane's dead tap repaired
 
