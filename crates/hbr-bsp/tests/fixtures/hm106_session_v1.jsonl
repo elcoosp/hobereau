@@ -176,8 +176,10 @@
           "@sdk",
           "-module-cache-path",
           "@repo/build/modcache/hm106-fp",
-          "-file-prefix-map=@repo=@repo",
-          "-debug-prefix-map=@repo=@repo",
+          "-file-prefix-map",
+          "@repo=@repo",
+          "-debug-prefix-map",
+          "@repo=@repo",
           "-emit-dependencies",
           "-output-file-map",
           "@repo/build/HelloApp/output-file-map.json"

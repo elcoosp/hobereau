@@ -918,6 +918,15 @@ impl KeyRewriter {
             let token = self.rewrite_embedded_path(path)?;
             return Ok(ArgToken::Lit(format!("{flag}={token}={replacement}")));
         }
+        // A split prefix-map value (`-file-prefix-map old=new`): the
+        // path half normalizes like the embedded spelling.
+        if let Some((value, replacement)) = element.split_once('=')
+            && Path::new(value).is_absolute()
+            && !value.starts_with('-')
+        {
+            let token = self.rewrite_embedded_path(value)?;
+            return Ok(ArgToken::Lit(format!("{token}={replacement}")));
+        }
         let path = Path::new(element);
         if !path.is_absolute() {
             return Ok(ArgToken::Lit(element.to_owned()));

@@ -294,10 +294,17 @@ fn a3_outputs_contain_no_checkout_root_substring() {
         );
 
         let root_text = root.to_str().expect("utf-8 root");
-        let prefix_map = |element: &str| {
-            element.starts_with("-file-prefix-map=") || element.starts_with("-debug-prefix-map=")
-        };
-        for element in action.argv().iter().filter(|a| !prefix_map(a)) {
+        // swiftc's driver takes each prefix map as a flag plus a value
+        // argument (`-file-prefix-map old=new`): the value rides with
+        // its flag.
+        let prefix_map_flag =
+            |element: &str| matches!(element, "-file-prefix-map" | "-debug-prefix-map");
+        let argv = action.argv();
+        for (index, element) in argv.iter().enumerate() {
+            let maps_value = index > 0 && prefix_map_flag(argv[index - 1].as_str());
+            if prefix_map_flag(element.as_str()) || maps_value {
+                continue;
+            }
             assert!(
                 !element.contains(root_text),
                 "the executed argv carries no checkout root outside the prefix maps (A3): {element}"
@@ -603,14 +610,8 @@ fn scope_flag_set_synthesis() {
     assert!(has("-index-store-path"), "the index store synthesizes");
     assert!(has("-emit-objc-header"), "the objc interface header emits");
     assert!(contains("-emit-objc-header-path"), "the header path rides");
-    assert!(
-        contains("-file-prefix-map="),
-        "the file prefix map synthesizes"
-    );
-    assert!(
-        contains("-debug-prefix-map="),
-        "the debug prefix map synthesizes"
-    );
+    assert!(has("-file-prefix-map"), "the file prefix map synthesizes");
+    assert!(has("-debug-prefix-map"), "the debug prefix map synthesizes");
     assert!(
         has("-module-cache-path"),
         "the implicit module cache redirects"

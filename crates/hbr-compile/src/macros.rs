@@ -183,8 +183,13 @@ pub fn macro_executable_action(
     // R0 (ADR-0019): the checkout path exists only inside the two prefix
     // maps — it is erased from the tool's path handling, so the binary's
     // recorded paths are root-independent.
-    argv.push(format!("-file-prefix-map={}=@repo", root.display()));
-    argv.push(format!("-debug-prefix-map={}=@repo", root.display()));
+    // swiftc's driver takes each prefix map as its own option plus a
+    // value argument (`-file-prefix-map old=new`); the joined
+    // `-file-prefix-map=old=new` spelling is an unknown argument.
+    argv.push("-file-prefix-map".to_owned());
+    argv.push(format!("{}=@repo", root.display()));
+    argv.push("-debug-prefix-map".to_owned());
+    argv.push(format!("{}=@repo", root.display()));
     argv.push("-o".to_owned());
     argv.push(root.join(&out_rel).display().to_string());
     for source in &unit.sources {

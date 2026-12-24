@@ -306,8 +306,13 @@ pub fn swift_compile_argv(
     }
     // The prefix maps are the only elements allowed to carry the checkout
     // path: they exist to erase it from the tool's path handling (A2/A3).
-    argv.push(format!("-file-prefix-map={}=@repo", root.display()));
-    argv.push(format!("-debug-prefix-map={}=@repo", root.display()));
+    // swiftc's driver takes each prefix map as its own option plus a
+    // value argument (`-file-prefix-map old=new`); the joined
+    // `-file-prefix-map=old=new` spelling is an unknown argument.
+    argv.push("-file-prefix-map".to_owned());
+    argv.push(format!("{}=@repo", root.display()));
+    argv.push("-debug-prefix-map".to_owned());
+    argv.push(format!("{}=@repo", root.display()));
     argv.push("-emit-dependencies".to_owned());
     argv.push("-output-file-map".to_owned());
     argv.push(format!("{}/output-file-map.json", plan.module_dir));

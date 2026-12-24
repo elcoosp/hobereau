@@ -183,10 +183,11 @@ fn a1_macro_target_plans_as_a_host_platform_action() {
             .any(|pair| pair[0] == "-o" && pair[1] == root.join(out).display().to_string()),
         "the executable emits to the deterministic repo-relative output: {argv:?}"
     );
-    // R0: the checkout path appears only inside the two prefix maps.
+    // R0: the checkout path appears only inside the two prefix maps
+    // (`-file-prefix-map <old>=<new>`: the flag plus its value argument).
     let prefix_maps = argv
         .iter()
-        .filter(|flag| flag.contains("prefix-map="))
+        .filter(|flag| flag.ends_with("prefix-map"))
         .count();
     assert_eq!(
         prefix_maps, 2,
