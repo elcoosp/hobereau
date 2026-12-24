@@ -14,6 +14,11 @@ ship.toml
 # tools/argv-oracle/captures/; the build output is disposable).
 /build/
 
+# The `fuzz` workspace builds into its own target dir (cargo-fuzz's crate
+# root): the root ignore covers only `/target`, so a fuzz smoke run would
+# sweep its artifacts into the session's dirty files.
+/fuzz/target
+
 # The session delivery bundle: the PR body and the ship manifest are
 # session artifacts, never repo content (the ship.toml contract).
 /.github/pr-body.md
