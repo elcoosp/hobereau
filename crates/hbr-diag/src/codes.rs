@@ -3115,6 +3115,12 @@ pub const COMPILE_MACRO_PACKAGE_UNTRUSTED: u16 = 3101;
 /// The message template of `HBR-3101` from the registry.
 pub const COMPILE_MACRO_PACKAGE_UNTRUSTED_MESSAGE: &str = "macro package {package} is not trusted";
 
+/// `HBR-3102` message template.
+pub const COMPILE_MULTI_PLATFORM_PLAN_INVALID: u16 = 3102;
+/// The message template of `HBR-3102` from the registry.
+pub const COMPILE_MULTI_PLATFORM_PLAN_INVALID_MESSAGE: &str =
+    "multi-platform compile plan is invalid: {detail}";
+
 /// `HBR-3201` message template.
 pub const MODEL_PLATFORM_ARCH_UNSUPPORTED: u16 = 3201;
 /// The message template of `HBR-3201` from the registry.
