@@ -40,7 +40,7 @@ manifest never passes (`ImageVerdict::Unrecorded`).
 ```sh
 cargo build --release -p hbr-cli --bin hobereau
 cargo build --release -p hbr-remote --example worker_enroll
-brew install cirruslabs/cli/tart   # Apple silicon required
+brew install openai/tools/tart   # Apple silicon required
 packer init .
 packer build \
   -var "worker_binary=$PWD/target/release/hobereau" \
