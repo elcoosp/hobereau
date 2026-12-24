@@ -242,6 +242,7 @@ fn the_tu_argv_loads_the_built_module_files() {
             bridging_header: None,
             overlay: None,
             macro_plugins: Vec::new(),
+            swift_module_deps: Vec::new(),
         },
     )
     .expect("the swift TU builds");
@@ -323,6 +324,7 @@ fn a4_explicit_module_argvs_never_reference_the_implicit_cache() {
         bridging_header: None,
         overlay: None,
         macro_plugins: Vec::new(),
+        swift_module_deps: Vec::new(),
     };
     let explicit = swiftc_action(&config, &unit(true)).expect("explicit TU builds");
     assert!(
@@ -376,6 +378,7 @@ fn a4_real_explicit_module_builds_touch_no_implicit_cache_path() {
             bridging_header: None,
             overlay: None,
             macro_plugins: Vec::new(),
+            swift_module_deps: Vec::new(),
         },
     )
     .expect("the explicit TU builds");
