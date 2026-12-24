@@ -415,10 +415,10 @@ fn consult_fast_path(
     })
 }
 
-/// HM-58 A1: records the post-revalidation fingerprint so the next
-/// no-change consult hits. Runs after `update_warm_state` (the probe may
-/// have just populated). A no-op under the `HBR_NO_FAST_PATH` paranoid
-/// bypass (a stale entry is never trusted).
+/// HM-58 A1: records the post-build fingerprint so the next no-change
+/// consult hits. Runs only after the build child exited 0 (a failed build
+/// never leaves a warm fingerprint behind). A no-op under the
+/// `HBR_NO_FAST_PATH` paranoid bypass (a stale entry is never trusted).
 fn record_post_build_fingerprint(root: &Path, request: &BuildRequest, shared: &DaemonShared) {
     if shared.env.no_fast_path {
         return;
@@ -476,7 +476,9 @@ fn host_build(
     let tool_request = ToolRequest {
         argv,
         env,
-        cwd: root,
+        // Cloned: the post-build fingerprint record (below, exit 0 only)
+        // still needs the root after the child consumed its own copy.
+        cwd: root.clone(),
         stdin: None,
         timeout: request.timeout_secs.map(Duration::from_secs),
         limits: hbr_exec::Limits::default(),
@@ -544,6 +546,15 @@ fn host_build(
             response.exit,
             started.elapsed().as_millis()
         ));
+    // HM-58 A1, the corpus's failed-build half: the warm fingerprint
+    // describes a build that actually produced its outputs, so ONLY an
+    // exit-0 child records one — a failed build never leaves a warm
+    // fingerprint behind and the next consult runs the real build again
+    // (the pre-fix daemon recorded BEFORE the child ran, so a failed
+    // build was answered "up to date" forever).
+    if response.exit == 0 {
+        record_post_build_fingerprint(&root, request, shared);
+    }
     ServerFrame::BuildDone {
         exit: response.exit,
         stdout: String::from_utf8_lossy(&response.stdout).into_owned(),
