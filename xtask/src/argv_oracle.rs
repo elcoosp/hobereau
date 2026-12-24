@@ -124,8 +124,9 @@ const EQUIVALENT_VALUE_FLAGS: [&str; 2] = ["-swift-version", "-target"];
 /// planned synthesis emits plus the flags the recorded invocations
 /// carry; a flag outside the set that takes a value spells it joined
 /// (`-flag=value`), which needs no membership.
-const VALUE_FLAGS: [&str; 15] = [
+const VALUE_FLAGS: [&str; 16] = [
     "-debug-prefix-map",
+    "-emit-module-path",
     "-emit-objc-header-path",
     "-file-prefix-map",
     "-index-store-path",

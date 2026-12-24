@@ -180,6 +180,10 @@
           "@repo=@repo",
           "-debug-prefix-map",
           "@repo=@repo",
+          "-emit-module",
+          "-emit-module-path",
+          "@repo/build/HelloApp/HelloApp.swiftmodule",
+          "-c",
           "-emit-dependencies",
           "-output-file-map",
           "@repo/build/HelloApp/output-file-map.json"

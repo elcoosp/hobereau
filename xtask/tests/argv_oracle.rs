@@ -558,7 +558,14 @@ fn a2_the_report_lists_oracle_only_and_hobereau_only_flags_per_tu() {
             tool: "swiftc".to_owned(),
             argv: captured_swiftc_argv(
                 "HelloApp",
-                &["-enable-testing", "-file-prefix-map=/repo=@repo"],
+                &[
+                    "-enable-testing",
+                    "-file-prefix-map=/repo=@repo",
+                    "-emit-module",
+                    "-emit-module-path",
+                    "/repo/build/HelloApp/HelloApp.swiftmodule",
+                    "-c",
+                ],
             ),
             working_directory: Some(String::from("/repo")),
         }],

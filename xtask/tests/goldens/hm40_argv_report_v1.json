@@ -3,7 +3,44 @@
   "conformance": true,
   "improvements": [],
   "oracle_only": [],
-  "ours_only": [],
+  "ours_only": [
+    {
+      "flag": "-c",
+      "ours_present": true,
+      "tu": "HelloApp",
+      "tuple": "hello-macos-app-debug"
+    },
+    {
+      "flag": "-emit-module",
+      "ours_present": true,
+      "tu": "HelloApp",
+      "tuple": "hello-macos-app-debug"
+    },
+    {
+      "flag": "-emit-module-path",
+      "ours_present": true,
+      "tu": "HelloApp",
+      "tuple": "hello-macos-app-debug"
+    },
+    {
+      "flag": "-c",
+      "ours_present": true,
+      "tu": "HelloPbxproj",
+      "tuple": "hello-pbxproj-app-debug"
+    },
+    {
+      "flag": "-emit-module",
+      "ours_present": true,
+      "tu": "HelloPbxproj",
+      "tuple": "hello-pbxproj-app-debug"
+    },
+    {
+      "flag": "-emit-module-path",
+      "ours_present": true,
+      "tu": "HelloPbxproj",
+      "tuple": "hello-pbxproj-app-debug"
+    }
+  ],
   "schema": "argv-oracle-report-v1",
   "tuples": [
     {
@@ -11,7 +48,7 @@
       "flags_compared": 8,
       "matched": 7,
       "oracle_only": 0,
-      "ours_only": 0,
+      "ours_only": 3,
       "planned_present": true,
       "ratcheted": 1,
       "tool": "swiftc",
@@ -23,7 +60,7 @@
       "flags_compared": 7,
       "matched": 7,
       "oracle_only": 0,
-      "ours_only": 0,
+      "ours_only": 3,
       "planned_present": true,
       "ratcheted": 0,
       "tool": "swiftc",

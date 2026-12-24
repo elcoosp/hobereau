@@ -313,6 +313,18 @@ pub fn swift_compile_argv(
     argv.push(format!("{}=@repo", root.display()));
     argv.push("-debug-prefix-map".to_owned());
     argv.push(format!("{}=@repo", root.display()));
+    // `-emit-module` is what makes swiftc write the `swiftmodule` entry
+    // the output-file-map names: without it the driver emits only the
+    // object and the `.d` and the compile's module output never lands.
+    argv.push("-emit-module".to_owned());
+    argv.push("-emit-module-path".to_owned());
+    argv.push(format!(
+        "{}/{}.swiftmodule",
+        plan.module_dir, plan.module_name
+    ));
+    // `-c`: compile to objects only. With `-emit-module` alone the
+    // driver makes a module-only job and writes no `.o`.
+    argv.push("-c".to_owned());
     argv.push("-emit-dependencies".to_owned());
     argv.push("-output-file-map".to_owned());
     argv.push(format!("{}/output-file-map.json", plan.module_dir));

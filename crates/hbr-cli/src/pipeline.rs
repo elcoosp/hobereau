@@ -866,6 +866,9 @@ pub fn build_selected_with_layer(
         "compile",
         &format!("ran {} cached {}", report.ran, report.cached),
     );
+    if report.is_success() {
+        materialize_objects(&pipeline, &context, &objects)?;
+    }
     if !report.is_success() {
         // HM-108 A4: an externally cancelled run is a first-class
         // outcome — the MCP caller reads the cancelled count out of the
@@ -1499,7 +1502,9 @@ pub(crate) fn compile_graph(
         driver,
         toolchain_fingerprint: context.fingerprints.toolchain.clone(),
         sdk_fingerprint: context.fingerprints.sdk.clone(),
-        sdk_root: None,
+        // The probed SDK root reaches the compile argv: without `-sdk`
+        // swiftc cannot load the standard library for the target triple.
+        sdk_root: context.layout.sdk_root.clone(),
         sdk: None,
         settings_stack: None,
         // HM-44 A4: the toolchain plugins come from the real probe — the
@@ -2111,6 +2116,16 @@ impl LinkRun<'_> {
             key: key.to_string(),
             deps: Vec::new(),
         });
+        // ld64 writes the binary itself without creating its directory:
+        // `build/bin` must exist before the tool runs.
+        if let Some(parent) = self.pipeline.root.join(&request.output).parent() {
+            std::fs::create_dir_all(parent).map_err(|error| CliError::Orchestration {
+                detail: format!(
+                    "cannot create the link output directory {}: {error}",
+                    parent.display()
+                ),
+            })?;
+        }
         let output = self
             .session
             .link(self.pipeline.backend, request, self.fx)
@@ -2384,6 +2399,82 @@ fn link_request(
         bundle_loader: None,
         sectcreate_plist: None,
     })
+}
+
+/// Restores the compile stage's declared products onto disk after the
+/// scheduler settled. A cache hit only materializes the action payload
+/// into the scratch store; the link stage and the incremental driver read
+/// the products at their declared repo-relative paths, so a cached build
+/// must put them back (`HM-13` "materialize outputs"). Every entry is
+/// read from the object's CAS blob — a swift module bundle decodes to its
+/// whole product set, a clang object is the blob itself — and is skipped
+/// when the file is already on disk with the payload's bytes.
+///
+/// # Errors
+///
+/// [`CliError::Orchestration`] when a declared product is neither on disk
+/// nor in the CAS, or its bundle does not carry the declared entry.
+fn materialize_objects(
+    pipeline: &Pipeline,
+    context: &BuildContext,
+    objects: &[ObjectEntry],
+) -> CliResult<()> {
+    let mut restored: BTreeSet<String> = BTreeSet::new();
+    for entry in objects {
+        let out_rel = entry.out_rel.as_str();
+        if restored.contains(out_rel) || pipeline.root.join(out_rel).is_file() {
+            continue;
+        }
+        let bytes = match context
+            .cas
+            .get(&entry.key)
+            .map_err(|error| CliError::Failure(error.diagnostic()))?
+        {
+            Get::Hit(bytes) => bytes,
+            Get::Miss => {
+                return Err(CliError::Orchestration {
+                    detail: format!("object {out_rel} is neither on disk nor in the CAS"),
+                });
+            }
+        };
+        if entry.bundle {
+            let product = ModuleProduct::decode(&bytes)
+                .map_err(|error| CliError::Failure(error.diagnostic()))?;
+            for (path, content) in product.entries() {
+                let destination = pipeline.root.join(path);
+                if let Some(parent) = destination.parent() {
+                    std::fs::create_dir_all(parent).map_err(|error| CliError::Orchestration {
+                        detail: format!(
+                            "cannot create the product directory {}: {error}",
+                            parent.display()
+                        ),
+                    })?;
+                }
+                write_atomic(&destination, content)
+                    .map_err(|error| CliError::Failure(error.diagnostic()))?;
+                restored.insert(path.clone());
+            }
+            if !restored.contains(out_rel) {
+                return Err(CliError::Orchestration {
+                    detail: format!("the module product bundle carries no {out_rel} entry"),
+                });
+            }
+        } else {
+            let destination = pipeline.root.join(out_rel);
+            if let Some(parent) = destination.parent() {
+                std::fs::create_dir_all(parent).map_err(|error| CliError::Orchestration {
+                    detail: format!(
+                        "cannot create the object directory {}: {error}",
+                        parent.display()
+                    ),
+                })?;
+            }
+            write_atomic(&destination, &bytes)
+                .map_err(|error| CliError::Failure(error.diagnostic()))?;
+            restored.insert(out_rel.to_owned());
+        }
+    }
+    Ok(())
 }
 
 /// Digests one object: the file when it is on disk, the CAS payload
