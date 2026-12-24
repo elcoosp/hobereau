@@ -25,7 +25,10 @@ pub mod sdk;
 pub mod version_gate;
 
 pub use error::{ToolchainError, ToolchainResult};
-pub use fingerprint::{Fingerprints, ProbeCache, fingerprint, fingerprint_cached, layout_stamp};
+pub use fingerprint::{
+    FingerprintMemo, Fingerprints, ProbeCache, fingerprint, fingerprint_cached, layout_stamp,
+    load_fingerprint_memo, store_fingerprint_memo,
+};
 pub use linux::{
     LINUX_PROBE_TOOLS, LinuxProbe, PairVerdict, ToolHit, linux_fingerprint, probe_linux,
     swift_sdk_compatibility,
