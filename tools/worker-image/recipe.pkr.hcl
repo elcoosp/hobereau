@@ -17,7 +17,7 @@
 //
 //   packer init .
 //   packer build -var "worker_binary=$PWD/target/release/hobereau" \
-//                -var "enrollment_binary=$PWD/target/release/worker_enroll" \
+//                -var "enrollment_binary=$PWD/target/release/examples/worker_enroll" \
 //                -var "enrollment_record=$PWD/worker-fingerprints.json" \
 //                recipe.pkr.hcl
 //
