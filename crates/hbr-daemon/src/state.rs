@@ -100,7 +100,7 @@ pub struct RepoState {
     /// The source-tree stat signature the last hosted build started from
     /// (see [`crate::fingerprint::source_signature`]). The fast path
     /// re-derives it before answering "up to date": an asynchronous event
-    /// source (FSEvents) cannot prove the tree is unchanged on its own.
+    /// source (`FSEvents`) cannot prove the tree is unchanged on its own.
     pub source_signature: Option<Digest>,
 }
 
