@@ -108,7 +108,7 @@ const SIGNATURE_SKIP: [&str; 9] = [
 
 /// The stat signature of a project's source tree: a BLAKE3 digest over the
 /// sorted `(relative path, mtime nanos, size)` triples of every file under
-/// `root` outside [`SIGNATURE_SKIP`]. The warm fast path verifies it before
+/// `root` outside `SIGNATURE_SKIP`. The warm fast path verifies it before
 /// answering "up to date": the watcher's event source (`FSEvents` on macOS)
 /// delivers asynchronously and coalesced, so an empty queue cannot prove
 /// the tree is unchanged — an edit evicted a second later would otherwise
