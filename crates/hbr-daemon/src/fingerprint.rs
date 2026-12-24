@@ -20,6 +20,7 @@
 //! [`Invalidation`]: crate::watch::Invalidation
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use hbr_fs::Digest;
 
@@ -88,6 +89,73 @@ impl EnvWhitelist {
     pub fn keys(&self) -> &[String] {
         &self.keys
     }
+}
+
+/// The directories the source signature never walks: build output, VCS
+/// state and dependency caches change constantly and never prove a build
+/// input changed.
+const SIGNATURE_SKIP: [&str; 9] = [
+    ".build",
+    ".cache",
+    ".git",
+    ".hobereau",
+    "DerivedData",
+    "build",
+    "node_modules",
+    "target",
+    "vendor",
+];
+
+/// The stat signature of a project's source tree: a BLAKE3 digest over the
+/// sorted `(relative path, mtime nanos, size)` triples of every file under
+/// `root` outside [`SIGNATURE_SKIP`]. The warm fast path verifies it before
+/// answering "up to date": the watcher's event source (FSEvents on macOS)
+/// delivers asynchronously and coalesced, so an empty queue cannot prove
+/// the tree is unchanged — an edit evicted a second later would otherwise
+/// be answered from the previous build. A missing or unreadable root
+/// yields `None`, which never matches a recorded signature.
+#[must_use]
+pub fn source_signature(root: &Path) -> Option<Digest> {
+    let mut entries: Vec<(String, u128, u64)> = Vec::new();
+    collect_signature(root, root, &mut entries)?;
+    entries.sort();
+    let mut bytes = Vec::new();
+    for (path, mtime_nanos, size) in entries {
+        bytes.extend_from_slice(path.as_bytes());
+        bytes.push(b'\n');
+        bytes.extend_from_slice(&mtime_nanos.to_le_bytes());
+        bytes.extend_from_slice(&size.to_le_bytes());
+    }
+    Some(Digest::of_bytes(&bytes))
+}
+
+fn collect_signature(
+    root: &Path,
+    dir: &Path,
+    entries: &mut Vec<(String, u128, u64)>,
+) -> Option<()> {
+    let node = |name: &std::ffi::OsString| name.to_string_lossy().into_owned();
+    for entry in std::fs::read_dir(dir).ok()? {
+        let entry = entry.ok()?;
+        let name = node(&entry.file_name());
+        let path = entry.path();
+        let metadata = std::fs::symlink_metadata(&path).ok()?;
+        if metadata.is_dir() {
+            if SIGNATURE_SKIP.contains(&name.as_str()) {
+                continue;
+            }
+            collect_signature(root, &path, entries)?;
+        } else if metadata.is_file() {
+            let relative = path.strip_prefix(root).ok()?.to_string_lossy().into_owned();
+            let mtime = metadata
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |duration| duration.as_nanos());
+            entries.push((relative, mtime, metadata.len()));
+        }
+    }
+    Some(())
 }
 
 impl Default for EnvWhitelist {

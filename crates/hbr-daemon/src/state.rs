@@ -97,6 +97,11 @@ pub struct RepoState {
     /// first consult records a miss. The fast path compares the current
     /// fingerprint to this; a match is the up-to-date verdict.
     pub last_fingerprint: Option<BuildFingerprint>,
+    /// The source-tree stat signature the last hosted build started from
+    /// (see [`crate::fingerprint::source_signature`]). The fast path
+    /// re-derives it before answering "up to date": an asynchronous event
+    /// source (FSEvents) cannot prove the tree is unchanged on its own.
+    pub source_signature: Option<Digest>,
 }
 
 impl RepoState {
@@ -197,13 +202,20 @@ impl RepoState {
     ) -> FastPathVerdict {
         let env_digest = env.digest_of(request_env);
         let fingerprint = self.fingerprint(&env_digest);
+        // The watcher delivers asynchronously (FSEvents coalesces and can
+        // lag a second behind the write), so a stable generation alone
+        // cannot prove the tree is unchanged: the source signature is
+        // re-derived and must equal the one the last build started from.
+        let signature = crate::fingerprint::source_signature(&self.root);
         if matches!(
             self.last_fingerprint.as_ref(),
             Some(last) if *last == fingerprint
-        ) {
+        ) && self.source_signature == signature
+        {
             FastPathVerdict::UpToDate { fingerprint }
         } else {
             self.last_fingerprint = Some(fingerprint.clone());
+            self.source_signature = signature;
             FastPathVerdict::Miss { fingerprint }
         }
     }
@@ -253,6 +265,7 @@ impl StateMap {
             state_generation: 0,
             stat_probes: 0,
             last_fingerprint: None,
+            source_signature: None,
         });
         entry.touch = counter;
         entry.revalidate()?;

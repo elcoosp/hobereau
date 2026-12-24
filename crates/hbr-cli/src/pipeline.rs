@@ -31,7 +31,7 @@ use hbr_link::{
     OutputKind, PeregrineLinker, peregrine_pin_drift_check,
 };
 use hbr_model::{Manifest, Target};
-use hbr_toolchain::{Fingerprints, ToolchainLayout, fingerprint, probe};
+use hbr_toolchain::{Fingerprints, ToolchainLayout, probe};
 
 use crate::error::{CliError, CliResult};
 use crate::journal::JournalDriver;
@@ -1439,8 +1439,17 @@ fn probed(
 ) -> CliResult<(ToolchainLayout, Fingerprints, Arc<CasStore>)> {
     let layout = probe(env, pipeline.driver.as_ref())
         .map_err(|error| CliError::Failure(error.diagnostic()))?;
-    let fingerprints =
-        fingerprint(&layout).map_err(|error| CliError::Failure(error.diagnostic()))?;
+    // The stat-guided probe cache (HM-16): the toolchain and SDK trees are
+    // gigabytes on a real Xcode install, so a cold hash of both on every
+    // command costs seconds. The cache keys each file by its stat
+    // signature, so a warm probe re-hashes only what moved.
+    let meta_dir = pipeline.cache_dir.join("toolchain-meta");
+    let _ = std::fs::create_dir_all(&meta_dir);
+    let cache = hbr_toolchain::ProbeCache::open(&meta_dir);
+    let fingerprints = hbr_toolchain::fingerprint_cached(&layout, &cache)
+        .map_err(|error| CliError::Failure(error.diagnostic()))?;
+    // A failed persist only costs re-hashes on the next probe.
+    let _ = cache.persist();
     let cas = open_cas(pipeline)?;
     Ok((layout, fingerprints, cas))
 }
