@@ -2891,3 +2891,23 @@ file — `crates/hbr-remote/tests/` per the row's crate list).
 file, `base_commit` = `git rev-parse HEAD`), `.github/pr-body.md`,
 and this file. Zip = full tracked tree + explicit untracked
 enumeration (never `git ls-files --others --exclude-standard` alone).
+
+## Session one hundred thirty-two (2026-12-24) — the macOS lane
+
+> Session one hundred thirty-two summary (the maintainer: "i need to run
+> the software on both mac and linux"): the workspace now builds and
+> passes its full test suite on macOS, and `ci.yml` carries a `macos` job
+> running `cargo test --workspace --all-features` (green on the hosted
+> runner). The fixes: rustix-only APIs given macOS paths via nix
+> (`socket_peercred` → `LOCAL_PEERCRED`, `mkfifoat` → `mkfifo`); accepted
+> sockets cleared of the inherited O_NONBLOCK on BSD/macOS (daemon +
+> mock HTTP server); the sandbox profile made runnable on current macOS
+> (`(literal "/")`, `(literal "/var")`, `(allow sysctl-read)`,
+> `/private/var/select`, canonicalized root — golden refreshed); the
+> swiftpm declared-path containment canonicalizes both sides; zip symlink
+> records always carry 0120777; the MCP redaction/root resolution handles
+> both `/var` and `/private/var` spellings; FakeDriver matches through
+> the sandbox-exec wrapper; the daemon's two real-inotify pins are gated
+> to Linux (as documented); SUN_LEN and cache-dir test isolation fixes.
+> `smoke` also fixed: target names were extracted with their quotes and
+> the nightly macOS job now checks out full history.
