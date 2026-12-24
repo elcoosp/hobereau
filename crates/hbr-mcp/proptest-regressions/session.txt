@@ -6,3 +6,4 @@
 # everyone who runs the test benefits from these saved cases.
 cc ff2909ff7114656ca600483b0900b32c41a678bc81fdf32390358f7c6214d564 # shrinks to secret = ":", tail = "", filler = ""
 cc dafff80af7d9be6b6dbf0d0848119d640dbf60502df4c89912ba9b3bed68dc1d # shrinks to secret = "-", tail = "", filler = ""
+cc 3ea5617ec1e6233cf4c6180acbbc3db1b4c64cd9a59332bc8a72e074218b49e0 # shrinks to secret = "Y", tail = "", filler = ""

@@ -51,8 +51,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::ci::Provider where Q: core::cm
 pub fn hbr_cli::ci::Provider::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::ci::Provider where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::ci::Provider::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::ci::Provider where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::ci::Provider where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::ci::Provider where U: core::convert::From<T>
 pub fn hbr_cli::ci::Provider::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::ci::Provider where U: core::convert::Into<T>
@@ -91,9 +89,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::ci::Provider
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::ci::Provider
 impl<T> typenum::type_operators::Same for hbr_cli::ci::Provider
 pub type hbr_cli::ci::Provider::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::ci::Provider where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::ci::Provider where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::ci::Provider::vzip(self) -> V
 pub struct hbr_cli::ci::PrefetchReport
 pub hbr_cli::ci::PrefetchReport::backend: &'static str
 pub hbr_cli::ci::PrefetchReport::downloaded: usize
@@ -127,8 +122,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::ci::PrefetchReport where Q: co
 pub fn hbr_cli::ci::PrefetchReport::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::ci::PrefetchReport where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::ci::PrefetchReport::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::ci::PrefetchReport where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::ci::PrefetchReport where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::ci::PrefetchReport where U: core::convert::From<T>
 pub fn hbr_cli::ci::PrefetchReport::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::ci::PrefetchReport where U: core::convert::Into<T>
@@ -167,9 +160,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::ci::PrefetchReport
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::ci::PrefetchReport
 impl<T> typenum::type_operators::Same for hbr_cli::ci::PrefetchReport
 pub type hbr_cli::ci::PrefetchReport::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::ci::PrefetchReport where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::ci::PrefetchReport where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::ci::PrefetchReport::vzip(self) -> V
 pub const hbr_cli::ci::PREFETCH_REPORT_SCHEMA: &str
 pub const hbr_cli::ci::STEP_SUMMARY_SCHEMA: &str
 pub fn hbr_cli::ci::annotation(hbr_diag::severity::Severity, &str, &str, core::option::Option<&str>, core::option::Option<u32>) -> alloc::string::String
@@ -216,8 +206,6 @@ impl core::panic::unwind_safe::RefUnwindSafe for hbr_cli::cli::CacheCommand
 impl core::panic::unwind_safe::UnwindSafe for hbr_cli::cli::CacheCommand
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::cli::CacheCommand
 pub fn hbr_cli::cli::CacheCommand::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::cli::CacheCommand where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::cli::CacheCommand where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::cli::CacheCommand where U: core::convert::From<T>
 pub fn hbr_cli::cli::CacheCommand::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::cli::CacheCommand where U: core::convert::Into<T>
@@ -256,9 +244,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::cli::CacheCommand
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::cli::CacheCommand
 impl<T> typenum::type_operators::Same for hbr_cli::cli::CacheCommand
 pub type hbr_cli::cli::CacheCommand::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::cli::CacheCommand where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::cli::CacheCommand where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::cli::CacheCommand::vzip(self) -> V
 pub enum hbr_cli::cli::CiCommand
 pub hbr_cli::cli::CiCommand::Init
 pub hbr_cli::cli::CiCommand::Init::provider: hbr_cli::ci::Provider
@@ -287,8 +272,6 @@ impl core::panic::unwind_safe::RefUnwindSafe for hbr_cli::cli::CiCommand
 impl core::panic::unwind_safe::UnwindSafe for hbr_cli::cli::CiCommand
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::cli::CiCommand
 pub fn hbr_cli::cli::CiCommand::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::cli::CiCommand where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::cli::CiCommand where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::cli::CiCommand where U: core::convert::From<T>
 pub fn hbr_cli::cli::CiCommand::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::cli::CiCommand where U: core::convert::Into<T>
@@ -327,9 +310,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::cli::CiCommand
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::cli::CiCommand
 impl<T> typenum::type_operators::Same for hbr_cli::cli::CiCommand
 pub type hbr_cli::cli::CiCommand::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::cli::CiCommand where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::cli::CiCommand where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::cli::CiCommand::vzip(self) -> V
 pub struct hbr_cli::cli::Cli
 impl clap_builder::derive::Args for hbr_cli::cli::Cli
 pub fn hbr_cli::cli::Cli::augment_args<'b>(clap_builder::builder::command::Command) -> clap_builder::builder::command::Command
@@ -355,8 +335,6 @@ impl core::panic::unwind_safe::RefUnwindSafe for hbr_cli::cli::Cli
 impl core::panic::unwind_safe::UnwindSafe for hbr_cli::cli::Cli
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::cli::Cli
 pub fn hbr_cli::cli::Cli::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::cli::Cli where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::cli::Cli where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::cli::Cli where U: core::convert::From<T>
 pub fn hbr_cli::cli::Cli::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::cli::Cli where U: core::convert::Into<T>
@@ -387,9 +365,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::cli::Cli
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::cli::Cli
 impl<T> typenum::type_operators::Same for hbr_cli::cli::Cli
 pub type hbr_cli::cli::Cli::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::cli::Cli where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::cli::Cli where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::cli::Cli::vzip(self) -> V
 pub struct hbr_cli::cli::SelectionArgs
 impl hbr_cli::cli::SelectionArgs
 pub fn hbr_cli::cli::SelectionArgs::into_selection(self) -> hbr_cli::query::Selection
@@ -419,8 +394,6 @@ impl core::panic::unwind_safe::RefUnwindSafe for hbr_cli::cli::SelectionArgs
 impl core::panic::unwind_safe::UnwindSafe for hbr_cli::cli::SelectionArgs
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::cli::SelectionArgs
 pub fn hbr_cli::cli::SelectionArgs::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::cli::SelectionArgs where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::cli::SelectionArgs where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::cli::SelectionArgs where U: core::convert::From<T>
 pub fn hbr_cli::cli::SelectionArgs::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::cli::SelectionArgs where U: core::convert::Into<T>
@@ -459,9 +432,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::cli::SelectionArgs
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::cli::SelectionArgs
 impl<T> typenum::type_operators::Same for hbr_cli::cli::SelectionArgs
 pub type hbr_cli::cli::SelectionArgs::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::cli::SelectionArgs where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::cli::SelectionArgs where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::cli::SelectionArgs::vzip(self) -> V
 pub fn hbr_cli::cli::command_tree() -> clap_builder::builder::command::Command
 pub fn hbr_cli::cli::run_argv(&[&str], core::option::Option<alloc::rcs::arc::Arc<dyn hbr_exec::driver::ToolDriver>>, core::option::Option<&alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>>) -> hbr_cli::error::CliResult<i32>
 pub fn hbr_cli::cli::run_argv_with_output(&[&str], core::option::Option<alloc::rcs::arc::Arc<dyn hbr_exec::driver::ToolDriver>>, core::option::Option<&alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>>, &mut dyn core::io::write::Write, &mut dyn core::io::write::Write) -> hbr_cli::error::CliResult<i32>
@@ -493,8 +463,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::completions::ManPage where Q: 
 pub fn hbr_cli::completions::ManPage::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::completions::ManPage where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::completions::ManPage::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::completions::ManPage where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::completions::ManPage where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::completions::ManPage where U: core::convert::From<T>
 pub fn hbr_cli::completions::ManPage::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::completions::ManPage where U: core::convert::Into<T>
@@ -533,9 +501,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::completions::ManPage
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::completions::ManPage
 impl<T> typenum::type_operators::Same for hbr_cli::completions::ManPage
 pub type hbr_cli::completions::ManPage::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::completions::ManPage where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::completions::ManPage where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::completions::ManPage::vzip(self) -> V
 pub fn hbr_cli::completions::dynamic_values(&std::path::Path, &alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>, &alloc::rcs::arc::Arc<dyn hbr_exec::driver::ToolDriver>, &[alloc::string::String]) -> alloc::vec::Vec<alloc::string::String>
 pub fn hbr_cli::completions::man_pages() -> alloc::vec::Vec<hbr_cli::completions::ManPage>
 pub fn hbr_cli::completions::script(clap_complete::aot::shells::shell::Shell) -> alloc::string::String
@@ -571,8 +536,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::config::ResolvedConfig where Q
 pub fn hbr_cli::config::ResolvedConfig::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::config::ResolvedConfig where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::config::ResolvedConfig::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::config::ResolvedConfig where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::config::ResolvedConfig where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::config::ResolvedConfig where U: core::convert::From<T>
 pub fn hbr_cli::config::ResolvedConfig::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::config::ResolvedConfig where U: core::convert::Into<T>
@@ -611,9 +574,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::config::ResolvedConfig
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::config::ResolvedConfig
 impl<T> typenum::type_operators::Same for hbr_cli::config::ResolvedConfig
 pub type hbr_cli::config::ResolvedConfig::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::config::ResolvedConfig where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::config::ResolvedConfig where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::config::ResolvedConfig::vzip(self) -> V
 pub fn hbr_cli::config::resolve(&std::path::Path, &alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>, &alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>) -> hbr_cli::error::CliResult<hbr_cli::config::ResolvedConfig>
 pub mod hbr_cli::config_cmd
 pub fn hbr_cli::config_cmd::edit(&std::path::Path, &alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>, &alloc::rcs::arc::Arc<dyn hbr_exec::driver::ToolDriver>) -> hbr_cli::error::CliResult<serde_json::value::Value>
@@ -649,8 +609,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::daemon::DaemonCommand where Q:
 pub fn hbr_cli::daemon::DaemonCommand::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::daemon::DaemonCommand where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::daemon::DaemonCommand::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::daemon::DaemonCommand where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::daemon::DaemonCommand where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::daemon::DaemonCommand where U: core::convert::From<T>
 pub fn hbr_cli::daemon::DaemonCommand::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::daemon::DaemonCommand where U: core::convert::Into<T>
@@ -689,9 +647,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::daemon::DaemonCommand
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::daemon::DaemonCommand
 impl<T> typenum::type_operators::Same for hbr_cli::daemon::DaemonCommand
 pub type hbr_cli::daemon::DaemonCommand::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::daemon::DaemonCommand where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::daemon::DaemonCommand where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::daemon::DaemonCommand::vzip(self) -> V
 pub fn hbr_cli::daemon::consult_build(&hbr_cli::pipeline::Pipeline, &[alloc::string::String], &mut dyn core::io::write::Write, &mut dyn core::io::write::Write) -> core::option::Option<i32>
 pub fn hbr_cli::daemon::daemon_diagnostic(&hbr_daemon::error::DaemonError) -> hbr_diag::diagnostic::Diagnostic
 pub fn hbr_cli::daemon::run_daemon_command(core::option::Option<&std::path::PathBuf>, &alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>, hbr_cli::daemon::DaemonCommand) -> hbr_cli::error::CliResult<serde_json::value::Value>
@@ -800,8 +755,6 @@ impl core::panic::unwind_safe::RefUnwindSafe for hbr_cli::error::CliError
 impl core::panic::unwind_safe::UnwindSafe for hbr_cli::error::CliError
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::error::CliError
 pub fn hbr_cli::error::CliError::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::error::CliError where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::error::CliError where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::error::CliError where U: core::convert::From<T>
 pub fn hbr_cli::error::CliError::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::error::CliError where U: core::convert::Into<T>
@@ -842,9 +795,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::error::CliError
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::error::CliError
 impl<T> typenum::type_operators::Same for hbr_cli::error::CliError
 pub type hbr_cli::error::CliError::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::error::CliError where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::error::CliError where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::error::CliError::vzip(self) -> V
 pub fn hbr_cli::error::internal_error_message(&str, &std::path::Path) -> alloc::string::String
 pub type hbr_cli::error::CliResult<T> = core::result::Result<T, hbr_cli::error::CliError>
 pub mod hbr_cli::explain
@@ -885,8 +835,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::graph::GraphFormat where Q: co
 pub fn hbr_cli::graph::GraphFormat::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::graph::GraphFormat where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::graph::GraphFormat::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::graph::GraphFormat where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::graph::GraphFormat where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::graph::GraphFormat where U: core::convert::From<T>
 pub fn hbr_cli::graph::GraphFormat::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::graph::GraphFormat where U: core::convert::Into<T>
@@ -925,9 +873,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::graph::GraphFormat
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::graph::GraphFormat
 impl<T> typenum::type_operators::Same for hbr_cli::graph::GraphFormat
 pub type hbr_cli::graph::GraphFormat::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::graph::GraphFormat where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::graph::GraphFormat where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::graph::GraphFormat::vzip(self) -> V
 pub fn hbr_cli::graph::graph(&hbr_cli::pipeline::Pipeline, hbr_cli::graph::GraphFormat) -> hbr_cli::error::CliResult<serde_json::value::Value>
 pub fn hbr_cli::graph::plan_mermaid(&hbr_graph::graph::ActionGraph) -> hbr_cli::error::CliResult<alloc::string::String>
 pub mod hbr_cli::help_topics
@@ -962,8 +907,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::init::ManifestWrite where Q: c
 pub fn hbr_cli::init::ManifestWrite::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::init::ManifestWrite where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::init::ManifestWrite::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::init::ManifestWrite where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::init::ManifestWrite where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::init::ManifestWrite where U: core::convert::From<T>
 pub fn hbr_cli::init::ManifestWrite::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::init::ManifestWrite where U: core::convert::Into<T>
@@ -1002,9 +945,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::init::ManifestWrite
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::init::ManifestWrite
 impl<T> typenum::type_operators::Same for hbr_cli::init::ManifestWrite
 pub type hbr_cli::init::ManifestWrite::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::init::ManifestWrite where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::init::ManifestWrite where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::init::ManifestWrite::vzip(self) -> V
 pub struct hbr_cli::init::InitOutcome
 pub hbr_cli::init::InitOutcome::detected: alloc::vec::Vec<hbr_import::detect::Detection>
 pub hbr_cli::init::InitOutcome::gitignore_added: alloc::vec::Vec<alloc::string::String>
@@ -1021,8 +961,6 @@ impl core::panic::unwind_safe::RefUnwindSafe for hbr_cli::init::InitOutcome
 impl core::panic::unwind_safe::UnwindSafe for hbr_cli::init::InitOutcome
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::init::InitOutcome
 pub fn hbr_cli::init::InitOutcome::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::init::InitOutcome where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::init::InitOutcome where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::init::InitOutcome where U: core::convert::From<T>
 pub fn hbr_cli::init::InitOutcome::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::init::InitOutcome where U: core::convert::Into<T>
@@ -1053,9 +991,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::init::InitOutcome
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::init::InitOutcome
 impl<T> typenum::type_operators::Same for hbr_cli::init::InitOutcome
 pub type hbr_cli::init::InitOutcome::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::init::InitOutcome where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::init::InitOutcome where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::init::InitOutcome::vzip(self) -> V
 pub const hbr_cli::init::INIT_SCHEMA: &str
 pub fn hbr_cli::init::init_run(&std::path::Path, &str, bool) -> hbr_cli::error::CliResult<(hbr_cli::init::InitOutcome, serde_json::value::Value)>
 pub fn hbr_cli::init::render_human(&str, &hbr_cli::init::InitOutcome) -> alloc::string::String
@@ -1077,8 +1012,6 @@ impl !core::panic::unwind_safe::RefUnwindSafe for hbr_cli::journal::JournalDrive
 impl !core::panic::unwind_safe::UnwindSafe for hbr_cli::journal::JournalDriver
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::journal::JournalDriver
 pub fn hbr_cli::journal::JournalDriver::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::journal::JournalDriver where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::journal::JournalDriver where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::journal::JournalDriver where U: core::convert::From<T>
 pub fn hbr_cli::journal::JournalDriver::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::journal::JournalDriver where U: core::convert::Into<T>
@@ -1109,9 +1042,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::journal::JournalDriver
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::journal::JournalDriver
 impl<T> typenum::type_operators::Same for hbr_cli::journal::JournalDriver
 pub type hbr_cli::journal::JournalDriver::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::journal::JournalDriver where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::journal::JournalDriver where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::journal::JournalDriver::vzip(self) -> V
 pub mod hbr_cli::pipeline
 pub enum hbr_cli::pipeline::DoctorFix
 pub hbr_cli::pipeline::DoctorFix::Apply
@@ -1141,8 +1071,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::pipeline::DoctorFix where Q: c
 pub fn hbr_cli::pipeline::DoctorFix::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::pipeline::DoctorFix where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::pipeline::DoctorFix::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::pipeline::DoctorFix where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::pipeline::DoctorFix where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::pipeline::DoctorFix where U: core::convert::From<T>
 pub fn hbr_cli::pipeline::DoctorFix::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::pipeline::DoctorFix where U: core::convert::Into<T>
@@ -1181,9 +1109,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::pipeline::DoctorFix
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::pipeline::DoctorFix
 impl<T> typenum::type_operators::Same for hbr_cli::pipeline::DoctorFix
 pub type hbr_cli::pipeline::DoctorFix::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::pipeline::DoctorFix where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::pipeline::DoctorFix where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::pipeline::DoctorFix::vzip(self) -> V
 pub struct hbr_cli::pipeline::ChaosPlan
 pub hbr_cli::pipeline::ChaosPlan::hook: alloc::rcs::arc::Arc<hbr_cas::sim::ChaosFaultHook>
 pub hbr_cli::pipeline::ChaosPlan::seed: u64
@@ -1200,8 +1125,6 @@ impl core::panic::unwind_safe::RefUnwindSafe for hbr_cli::pipeline::ChaosPlan
 impl core::panic::unwind_safe::UnwindSafe for hbr_cli::pipeline::ChaosPlan
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::pipeline::ChaosPlan
 pub fn hbr_cli::pipeline::ChaosPlan::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::pipeline::ChaosPlan where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::pipeline::ChaosPlan where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::pipeline::ChaosPlan where U: core::convert::From<T>
 pub fn hbr_cli::pipeline::ChaosPlan::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::pipeline::ChaosPlan where U: core::convert::Into<T>
@@ -1240,9 +1163,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::pipeline::ChaosPlan
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::pipeline::ChaosPlan
 impl<T> typenum::type_operators::Same for hbr_cli::pipeline::ChaosPlan
 pub type hbr_cli::pipeline::ChaosPlan::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::pipeline::ChaosPlan where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::pipeline::ChaosPlan where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::pipeline::ChaosPlan::vzip(self) -> V
 pub struct hbr_cli::pipeline::CliLayer<'a>
 pub hbr_cli::pipeline::CliLayer::overrides: &'a alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>
 pub hbr_cli::pipeline::CliLayer::profile: hbr_compile::dev_loop::Profile
@@ -1257,8 +1177,6 @@ impl<'a> core::panic::unwind_safe::RefUnwindSafe for hbr_cli::pipeline::CliLayer
 impl<'a> core::panic::unwind_safe::UnwindSafe for hbr_cli::pipeline::CliLayer<'a>
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::pipeline::CliLayer<'a>
 pub fn hbr_cli::pipeline::CliLayer<'a>::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::pipeline::CliLayer<'a> where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::pipeline::CliLayer<'a> where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::pipeline::CliLayer<'a> where U: core::convert::From<T>
 pub fn hbr_cli::pipeline::CliLayer<'a>::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::pipeline::CliLayer<'a> where U: core::convert::Into<T>
@@ -1289,9 +1207,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::pipeline::CliLayer<'a>
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::pipeline::CliLayer<'a>
 impl<T> typenum::type_operators::Same for hbr_cli::pipeline::CliLayer<'a>
 pub type hbr_cli::pipeline::CliLayer<'a>::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::pipeline::CliLayer<'a> where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::pipeline::CliLayer<'a> where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::pipeline::CliLayer<'a>::vzip(self) -> V
 pub struct hbr_cli::pipeline::Pipeline
 pub hbr_cli::pipeline::Pipeline::backend: hbr_link::session::BackendConfig
 pub hbr_cli::pipeline::Pipeline::cache_dir: std::path::PathBuf
@@ -1315,8 +1230,6 @@ impl !core::panic::unwind_safe::RefUnwindSafe for hbr_cli::pipeline::Pipeline
 impl !core::panic::unwind_safe::UnwindSafe for hbr_cli::pipeline::Pipeline
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::pipeline::Pipeline
 pub fn hbr_cli::pipeline::Pipeline::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::pipeline::Pipeline where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::pipeline::Pipeline where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::pipeline::Pipeline where U: core::convert::From<T>
 pub fn hbr_cli::pipeline::Pipeline::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::pipeline::Pipeline where U: core::convert::Into<T>
@@ -1347,9 +1260,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::pipeline::Pipeline
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::pipeline::Pipeline
 impl<T> typenum::type_operators::Same for hbr_cli::pipeline::Pipeline
 pub type hbr_cli::pipeline::Pipeline::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::pipeline::Pipeline where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::pipeline::Pipeline where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::pipeline::Pipeline::vzip(self) -> V
 pub const hbr_cli::pipeline::DOCTOR_SCHEMA: &str
 pub const hbr_cli::pipeline::PLAN_SCHEMA: &str
 pub fn hbr_cli::pipeline::build(&hbr_cli::pipeline::Pipeline) -> hbr_cli::error::CliResult<serde_json::value::Value>
@@ -1388,8 +1298,6 @@ impl !core::panic::unwind_safe::RefUnwindSafe for hbr_cli::project::DriverBridge
 impl !core::panic::unwind_safe::UnwindSafe for hbr_cli::project::DriverBridge
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::project::DriverBridge
 pub fn hbr_cli::project::DriverBridge::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::project::DriverBridge where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::project::DriverBridge where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::project::DriverBridge where U: core::convert::From<T>
 pub fn hbr_cli::project::DriverBridge::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::project::DriverBridge where U: core::convert::Into<T>
@@ -1420,9 +1328,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::project::DriverBridge
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::project::DriverBridge
 impl<T> typenum::type_operators::Same for hbr_cli::project::DriverBridge
 pub type hbr_cli::project::DriverBridge::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::project::DriverBridge where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::project::DriverBridge where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::project::DriverBridge::vzip(self) -> V
 pub struct hbr_cli::project::LoadedProject
 pub hbr_cli::project::LoadedProject::load_stats: core::option::Option<hbr_model::scale::LoadReport>
 pub hbr_cli::project::LoadedProject::manifest: hbr_model::manifest::Manifest
@@ -1438,8 +1343,6 @@ impl core::panic::unwind_safe::RefUnwindSafe for hbr_cli::project::LoadedProject
 impl core::panic::unwind_safe::UnwindSafe for hbr_cli::project::LoadedProject
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::project::LoadedProject
 pub fn hbr_cli::project::LoadedProject::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::project::LoadedProject where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::project::LoadedProject where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::project::LoadedProject where U: core::convert::From<T>
 pub fn hbr_cli::project::LoadedProject::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::project::LoadedProject where U: core::convert::Into<T>
@@ -1470,9 +1373,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::project::LoadedProject
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::project::LoadedProject
 impl<T> typenum::type_operators::Same for hbr_cli::project::LoadedProject
 pub type hbr_cli::project::LoadedProject::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::project::LoadedProject where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::project::LoadedProject where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::project::LoadedProject::vzip(self) -> V
 pub fn hbr_cli::project::effective_env(&alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>) -> alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>
 pub fn hbr_cli::project::load_project(&std::path::Path, &alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>, &alloc::rcs::arc::Arc<dyn hbr_exec::driver::ToolDriver>) -> hbr_cli::error::CliResult<hbr_cli::project::LoadedProject>
 pub fn hbr_cli::project::load_project_scoped(&std::path::Path, &alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>, &alloc::rcs::arc::Arc<dyn hbr_exec::driver::ToolDriver>, core::option::Option<&str>) -> hbr_cli::error::CliResult<hbr_cli::project::LoadedProject>
@@ -1518,8 +1418,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::query::Selection where Q: core
 pub fn hbr_cli::query::Selection::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::query::Selection where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::query::Selection::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::query::Selection where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::query::Selection where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::query::Selection where U: core::convert::From<T>
 pub fn hbr_cli::query::Selection::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::query::Selection where U: core::convert::Into<T>
@@ -1558,9 +1456,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::query::Selection
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::query::Selection
 impl<T> typenum::type_operators::Same for hbr_cli::query::Selection
 pub type hbr_cli::query::Selection::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::query::Selection where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::query::Selection where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::query::Selection::vzip(self) -> V
 pub fn hbr_cli::query::list(&hbr_cli::pipeline::Pipeline, &hbr_cli::query::Selection) -> hbr_cli::error::CliResult<serde_json::value::Value>
 pub fn hbr_cli::query::show_settings(&hbr_cli::pipeline::Pipeline, &hbr_cli::query::Selection) -> hbr_cli::error::CliResult<serde_json::value::Value>
 pub mod hbr_cli::replan
@@ -1597,8 +1492,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::replan::ReplanError where Q: c
 pub fn hbr_cli::replan::ReplanError::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::replan::ReplanError where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::replan::ReplanError::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::replan::ReplanError where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::replan::ReplanError where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::replan::ReplanError where U: core::convert::From<T>
 pub fn hbr_cli::replan::ReplanError::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::replan::ReplanError where U: core::convert::Into<T>
@@ -1647,9 +1540,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::replan::ReplanError
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::replan::ReplanError
 impl<T> typenum::type_operators::Same for hbr_cli::replan::ReplanError
 pub type hbr_cli::replan::ReplanError::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::replan::ReplanError where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::replan::ReplanError where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::replan::ReplanError::vzip(self) -> V
 pub struct hbr_cli::replan::PlanFingerprints
 pub hbr_cli::replan::PlanFingerprints::entries: alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>
 pub hbr_cli::replan::PlanFingerprints::schema: alloc::string::String
@@ -1688,8 +1578,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::replan::PlanFingerprints where
 pub fn hbr_cli::replan::PlanFingerprints::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::replan::PlanFingerprints where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::replan::PlanFingerprints::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::replan::PlanFingerprints where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::replan::PlanFingerprints where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::replan::PlanFingerprints where U: core::convert::From<T>
 pub fn hbr_cli::replan::PlanFingerprints::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::replan::PlanFingerprints where U: core::convert::Into<T>
@@ -1729,9 +1617,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::replan::PlanFingerprints
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::replan::PlanFingerprints
 impl<T> typenum::type_operators::Same for hbr_cli::replan::PlanFingerprints
 pub type hbr_cli::replan::PlanFingerprints::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::replan::PlanFingerprints where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::replan::PlanFingerprints where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::replan::PlanFingerprints::vzip(self) -> V
 pub const hbr_cli::replan::PLAN_FINGERPRINTS_SCHEMA: &str
 pub fn hbr_cli::replan::fingerprint_target(&hbr_model::target::Target) -> alloc::string::String
 pub fn hbr_cli::replan::fingerprints_of(&[hbr_model::target::Target]) -> hbr_cli::replan::PlanFingerprints
@@ -1766,8 +1651,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::ship::LinuxPosture where Q: co
 pub fn hbr_cli::ship::LinuxPosture::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::ship::LinuxPosture where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::ship::LinuxPosture::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::ship::LinuxPosture where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::ship::LinuxPosture where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::ship::LinuxPosture where U: core::convert::From<T>
 pub fn hbr_cli::ship::LinuxPosture::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::ship::LinuxPosture where U: core::convert::Into<T>
@@ -1806,9 +1689,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::ship::LinuxPosture
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::ship::LinuxPosture
 impl<T> typenum::type_operators::Same for hbr_cli::ship::LinuxPosture
 pub type hbr_cli::ship::LinuxPosture::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::ship::LinuxPosture where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::ship::LinuxPosture where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::ship::LinuxPosture::vzip(self) -> V
 pub struct hbr_cli::ship::LinuxShipReport
 pub hbr_cli::ship::LinuxShipReport::app_dir: std::path::PathBuf
 pub hbr_cli::ship::LinuxShipReport::census: hbr_cli::ship::ShipCensus
@@ -1848,8 +1728,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::ship::LinuxShipReport where Q:
 pub fn hbr_cli::ship::LinuxShipReport::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::ship::LinuxShipReport where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::ship::LinuxShipReport::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::ship::LinuxShipReport where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::ship::LinuxShipReport where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::ship::LinuxShipReport where U: core::convert::From<T>
 pub fn hbr_cli::ship::LinuxShipReport::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::ship::LinuxShipReport where U: core::convert::Into<T>
@@ -1888,9 +1766,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::ship::LinuxShipReport
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::ship::LinuxShipReport
 impl<T> typenum::type_operators::Same for hbr_cli::ship::LinuxShipReport
 pub type hbr_cli::ship::LinuxShipReport::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::ship::LinuxShipReport where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::ship::LinuxShipReport where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::ship::LinuxShipReport::vzip(self) -> V
 pub struct hbr_cli::ship::LinuxShipRequest<'a>
 pub hbr_cli::ship::LinuxShipRequest::app: &'a str
 pub hbr_cli::ship::LinuxShipRequest::as_of: &'a str
@@ -1915,8 +1790,6 @@ impl<'a> !core::panic::unwind_safe::RefUnwindSafe for hbr_cli::ship::LinuxShipRe
 impl<'a> !core::panic::unwind_safe::UnwindSafe for hbr_cli::ship::LinuxShipRequest<'a>
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::ship::LinuxShipRequest<'a>
 pub fn hbr_cli::ship::LinuxShipRequest<'a>::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::ship::LinuxShipRequest<'a> where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::ship::LinuxShipRequest<'a> where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::ship::LinuxShipRequest<'a> where U: core::convert::From<T>
 pub fn hbr_cli::ship::LinuxShipRequest<'a>::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::ship::LinuxShipRequest<'a> where U: core::convert::Into<T>
@@ -1947,9 +1820,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::ship::LinuxShipRequest<'a>
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::ship::LinuxShipRequest<'a>
 impl<T> typenum::type_operators::Same for hbr_cli::ship::LinuxShipRequest<'a>
 pub type hbr_cli::ship::LinuxShipRequest<'a>::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::ship::LinuxShipRequest<'a> where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::ship::LinuxShipRequest<'a> where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::ship::LinuxShipRequest<'a>::vzip(self) -> V
 pub struct hbr_cli::ship::ShipCensus
 pub hbr_cli::ship::ShipCensus::supported: alloc::vec::Vec<hbr_cli::ship::SupportedResource>
 pub hbr_cli::ship::ShipCensus::unsupported: alloc::vec::Vec<hbr_cli::ship::UnsupportedResource>
@@ -1982,8 +1852,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::ship::ShipCensus where Q: core
 pub fn hbr_cli::ship::ShipCensus::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::ship::ShipCensus where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::ship::ShipCensus::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::ship::ShipCensus where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::ship::ShipCensus where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::ship::ShipCensus where U: core::convert::From<T>
 pub fn hbr_cli::ship::ShipCensus::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::ship::ShipCensus where U: core::convert::Into<T>
@@ -2022,9 +1890,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::ship::ShipCensus
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::ship::ShipCensus
 impl<T> typenum::type_operators::Same for hbr_cli::ship::ShipCensus
 pub type hbr_cli::ship::ShipCensus::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::ship::ShipCensus where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::ship::ShipCensus where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::ship::ShipCensus::vzip(self) -> V
 pub struct hbr_cli::ship::ShipLimit
 pub hbr_cli::ship::ShipLimit::kind: &'static str
 pub hbr_cli::ship::ShipLimit::posture: hbr_cli::ship::LinuxPosture
@@ -2054,8 +1919,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::ship::ShipLimit where Q: core:
 pub fn hbr_cli::ship::ShipLimit::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::ship::ShipLimit where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::ship::ShipLimit::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::ship::ShipLimit where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::ship::ShipLimit where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::ship::ShipLimit where U: core::convert::From<T>
 pub fn hbr_cli::ship::ShipLimit::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::ship::ShipLimit where U: core::convert::Into<T>
@@ -2094,9 +1957,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::ship::ShipLimit
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::ship::ShipLimit
 impl<T> typenum::type_operators::Same for hbr_cli::ship::ShipLimit
 pub type hbr_cli::ship::ShipLimit::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::ship::ShipLimit where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::ship::ShipLimit where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::ship::ShipLimit::vzip(self) -> V
 pub struct hbr_cli::ship::SupportedResource
 pub hbr_cli::ship::SupportedResource::engine: alloc::string::String
 pub hbr_cli::ship::SupportedResource::path: alloc::string::String
@@ -2123,8 +1983,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::ship::SupportedResource where 
 pub fn hbr_cli::ship::SupportedResource::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::ship::SupportedResource where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::ship::SupportedResource::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::ship::SupportedResource where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::ship::SupportedResource where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::ship::SupportedResource where U: core::convert::From<T>
 pub fn hbr_cli::ship::SupportedResource::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::ship::SupportedResource where U: core::convert::Into<T>
@@ -2163,9 +2021,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::ship::SupportedResource
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::ship::SupportedResource
 impl<T> typenum::type_operators::Same for hbr_cli::ship::SupportedResource
 pub type hbr_cli::ship::SupportedResource::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::ship::SupportedResource where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::ship::SupportedResource where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::ship::SupportedResource::vzip(self) -> V
 pub struct hbr_cli::ship::UnsupportedResource
 pub hbr_cli::ship::UnsupportedResource::kind: &'static str
 pub hbr_cli::ship::UnsupportedResource::path: alloc::string::String
@@ -2197,8 +2052,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::ship::UnsupportedResource wher
 pub fn hbr_cli::ship::UnsupportedResource::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::ship::UnsupportedResource where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::ship::UnsupportedResource::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::ship::UnsupportedResource where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::ship::UnsupportedResource where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::ship::UnsupportedResource where U: core::convert::From<T>
 pub fn hbr_cli::ship::UnsupportedResource::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::ship::UnsupportedResource where U: core::convert::Into<T>
@@ -2237,9 +2090,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::ship::UnsupportedResource
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::ship::UnsupportedResource
 impl<T> typenum::type_operators::Same for hbr_cli::ship::UnsupportedResource
 pub type hbr_cli::ship::UnsupportedResource::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::ship::UnsupportedResource where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::ship::UnsupportedResource where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::ship::UnsupportedResource::vzip(self) -> V
 pub struct hbr_cli::ship::UploadOutcome
 pub hbr_cli::ship::UploadOutcome::backend: alloc::string::String
 pub hbr_cli::ship::UploadOutcome::bytes: u64
@@ -2268,8 +2118,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::ship::UploadOutcome where Q: c
 pub fn hbr_cli::ship::UploadOutcome::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::ship::UploadOutcome where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::ship::UploadOutcome::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::ship::UploadOutcome where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::ship::UploadOutcome where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::ship::UploadOutcome where U: core::convert::From<T>
 pub fn hbr_cli::ship::UploadOutcome::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::ship::UploadOutcome where U: core::convert::Into<T>
@@ -2308,9 +2156,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::ship::UploadOutcome
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::ship::UploadOutcome
 impl<T> typenum::type_operators::Same for hbr_cli::ship::UploadOutcome
 pub type hbr_cli::ship::UploadOutcome::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::ship::UploadOutcome where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::ship::UploadOutcome where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::ship::UploadOutcome::vzip(self) -> V
 pub const hbr_cli::ship::SHIP_LIMITS: &[hbr_cli::ship::ShipLimit]
 pub const hbr_cli::ship::SHIP_REPORT_SCHEMA: &str
 pub fn hbr_cli::ship::census(&std::path::Path) -> hbr_cli::error::CliResult<hbr_cli::ship::ShipCensus>
@@ -2344,8 +2189,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::status::CacheSummary where Q: 
 pub fn hbr_cli::status::CacheSummary::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::status::CacheSummary where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::status::CacheSummary::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::status::CacheSummary where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::status::CacheSummary where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::status::CacheSummary where U: core::convert::From<T>
 pub fn hbr_cli::status::CacheSummary::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::status::CacheSummary where U: core::convert::Into<T>
@@ -2384,9 +2227,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::status::CacheSummary
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::status::CacheSummary
 impl<T> typenum::type_operators::Same for hbr_cli::status::CacheSummary
 pub type hbr_cli::status::CacheSummary::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::status::CacheSummary where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::status::CacheSummary where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::status::CacheSummary::vzip(self) -> V
 pub struct hbr_cli::status::DaemonSummary
 pub hbr_cli::status::DaemonSummary::socket_dir: std::path::PathBuf
 pub hbr_cli::status::DaemonSummary::socket_present: bool
@@ -2413,8 +2253,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::status::DaemonSummary where Q:
 pub fn hbr_cli::status::DaemonSummary::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::status::DaemonSummary where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::status::DaemonSummary::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::status::DaemonSummary where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::status::DaemonSummary where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::status::DaemonSummary where U: core::convert::From<T>
 pub fn hbr_cli::status::DaemonSummary::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::status::DaemonSummary where U: core::convert::Into<T>
@@ -2453,9 +2291,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::status::DaemonSummary
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::status::DaemonSummary
 impl<T> typenum::type_operators::Same for hbr_cli::status::DaemonSummary
 pub type hbr_cli::status::DaemonSummary::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::status::DaemonSummary where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::status::DaemonSummary where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::status::DaemonSummary::vzip(self) -> V
 pub struct hbr_cli::status::ProjectSummary
 pub hbr_cli::status::ProjectSummary::name: alloc::string::String
 pub hbr_cli::status::ProjectSummary::targets: usize
@@ -2482,8 +2317,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::status::ProjectSummary where Q
 pub fn hbr_cli::status::ProjectSummary::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::status::ProjectSummary where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::status::ProjectSummary::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::status::ProjectSummary where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::status::ProjectSummary where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::status::ProjectSummary where U: core::convert::From<T>
 pub fn hbr_cli::status::ProjectSummary::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::status::ProjectSummary where U: core::convert::Into<T>
@@ -2522,9 +2355,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::status::ProjectSummary
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::status::ProjectSummary
 impl<T> typenum::type_operators::Same for hbr_cli::status::ProjectSummary
 pub type hbr_cli::status::ProjectSummary::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::status::ProjectSummary where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::status::ProjectSummary where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::status::ProjectSummary::vzip(self) -> V
 pub struct hbr_cli::status::StatusReport
 pub hbr_cli::status::StatusReport::cache: core::option::Option<hbr_cli::status::CacheSummary>
 pub hbr_cli::status::StatusReport::daemon: hbr_cli::status::DaemonSummary
@@ -2553,8 +2383,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::status::StatusReport where Q: 
 pub fn hbr_cli::status::StatusReport::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::status::StatusReport where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::status::StatusReport::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::status::StatusReport where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::status::StatusReport where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::status::StatusReport where U: core::convert::From<T>
 pub fn hbr_cli::status::StatusReport::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::status::StatusReport where U: core::convert::Into<T>
@@ -2593,9 +2421,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::status::StatusReport
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::status::StatusReport
 impl<T> typenum::type_operators::Same for hbr_cli::status::StatusReport
 pub type hbr_cli::status::StatusReport::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::status::StatusReport where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::status::StatusReport where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::status::StatusReport::vzip(self) -> V
 pub fn hbr_cli::status::status_json(&hbr_cli::status::StatusReport) -> serde_json::value::Value
 pub fn hbr_cli::status::status_report(&std::path::Path, &alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>) -> hbr_cli::status::StatusReport
 pub fn hbr_cli::status::status_screen(&hbr_cli::status::StatusReport) -> alloc::string::String
@@ -2636,8 +2461,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::support::BundleEntry where Q: 
 pub fn hbr_cli::support::BundleEntry::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::support::BundleEntry where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::support::BundleEntry::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::support::BundleEntry where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::support::BundleEntry where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::support::BundleEntry where U: core::convert::From<T>
 pub fn hbr_cli::support::BundleEntry::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::support::BundleEntry where U: core::convert::Into<T>
@@ -2676,9 +2499,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::support::BundleEntry
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::support::BundleEntry
 impl<T> typenum::type_operators::Same for hbr_cli::support::BundleEntry
 pub type hbr_cli::support::BundleEntry::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::support::BundleEntry where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::support::BundleEntry where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::support::BundleEntry::vzip(self) -> V
 pub struct hbr_cli::support::BundleManifest
 pub hbr_cli::support::BundleManifest::entries: alloc::vec::Vec<hbr_cli::support::BundleEntry>
 pub hbr_cli::support::BundleManifest::excluded: alloc::vec::Vec<alloc::string::String>
@@ -2708,8 +2528,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::support::BundleManifest where 
 pub fn hbr_cli::support::BundleManifest::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::support::BundleManifest where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::support::BundleManifest::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::support::BundleManifest where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::support::BundleManifest where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::support::BundleManifest where U: core::convert::From<T>
 pub fn hbr_cli::support::BundleManifest::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::support::BundleManifest where U: core::convert::Into<T>
@@ -2748,9 +2566,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::support::BundleManifest
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::support::BundleManifest
 impl<T> typenum::type_operators::Same for hbr_cli::support::BundleManifest
 pub type hbr_cli::support::BundleManifest::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::support::BundleManifest where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::support::BundleManifest where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::support::BundleManifest::vzip(self) -> V
 pub struct hbr_cli::support::CrashReport
 pub hbr_cli::support::CrashReport::backtrace: alloc::string::String
 pub hbr_cli::support::CrashReport::panic: alloc::string::String
@@ -2781,8 +2596,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::support::CrashReport where Q: 
 pub fn hbr_cli::support::CrashReport::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::support::CrashReport where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::support::CrashReport::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::support::CrashReport where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::support::CrashReport where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::support::CrashReport where U: core::convert::From<T>
 pub fn hbr_cli::support::CrashReport::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::support::CrashReport where U: core::convert::Into<T>
@@ -2821,9 +2634,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::support::CrashReport
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::support::CrashReport
 impl<T> typenum::type_operators::Same for hbr_cli::support::CrashReport
 pub type hbr_cli::support::CrashReport::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::support::CrashReport where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::support::CrashReport where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::support::CrashReport::vzip(self) -> V
 pub struct hbr_cli::support::CrashReportHandle
 impl core::clone::Clone for hbr_cli::support::CrashReportHandle
 pub fn hbr_cli::support::CrashReportHandle::clone(&self) -> Self
@@ -2849,8 +2659,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::support::CrashReportHandle whe
 pub fn hbr_cli::support::CrashReportHandle::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::support::CrashReportHandle where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::support::CrashReportHandle::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::support::CrashReportHandle where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::support::CrashReportHandle where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::support::CrashReportHandle where U: core::convert::From<T>
 pub fn hbr_cli::support::CrashReportHandle::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::support::CrashReportHandle where U: core::convert::Into<T>
@@ -2889,9 +2697,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::support::CrashReportHandle
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::support::CrashReportHandle
 impl<T> typenum::type_operators::Same for hbr_cli::support::CrashReportHandle
 pub type hbr_cli::support::CrashReportHandle::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::support::CrashReportHandle where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::support::CrashReportHandle where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::support::CrashReportHandle::vzip(self) -> V
 pub const hbr_cli::support::BUNDLE_SCHEMA: &str
 pub const hbr_cli::support::RECENT_EVENT_WINDOW: usize
 pub fn hbr_cli::support::assert_redacted(&hbr_cli::support::BundleManifest, &hbr_events::redactor::Redactor) -> hbr_cli::error::CliResult<()>
@@ -2933,8 +2738,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::timing::PhaseDuration where Q:
 pub fn hbr_cli::timing::PhaseDuration::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::timing::PhaseDuration where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::timing::PhaseDuration::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::timing::PhaseDuration where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::timing::PhaseDuration where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::timing::PhaseDuration where U: core::convert::From<T>
 pub fn hbr_cli::timing::PhaseDuration::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::timing::PhaseDuration where U: core::convert::Into<T>
@@ -2973,9 +2776,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::timing::PhaseDuration
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::timing::PhaseDuration
 impl<T> typenum::type_operators::Same for hbr_cli::timing::PhaseDuration
 pub type hbr_cli::timing::PhaseDuration::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::timing::PhaseDuration where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::timing::PhaseDuration where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::timing::PhaseDuration::vzip(self) -> V
 pub const hbr_cli::timing::PHASE_ORDER: &[&str]
 pub fn hbr_cli::timing::breakdown_json(&[hbr_cli::timing::PhaseDuration]) -> serde_json::value::Value
 pub fn hbr_cli::timing::phase_breakdown(&[hbr_events::journal::Entry]) -> alloc::vec::Vec<hbr_cli::timing::PhaseDuration>
@@ -2998,8 +2798,6 @@ impl core::panic::unwind_safe::RefUnwindSafe for hbr_cli::tui::TuiInvocation
 impl core::panic::unwind_safe::UnwindSafe for hbr_cli::tui::TuiInvocation
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::tui::TuiInvocation
 pub fn hbr_cli::tui::TuiInvocation::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::tui::TuiInvocation where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::tui::TuiInvocation where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::tui::TuiInvocation where U: core::convert::From<T>
 pub fn hbr_cli::tui::TuiInvocation::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::tui::TuiInvocation where U: core::convert::Into<T>
@@ -3030,9 +2828,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::tui::TuiInvocation
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::tui::TuiInvocation
 impl<T> typenum::type_operators::Same for hbr_cli::tui::TuiInvocation
 pub type hbr_cli::tui::TuiInvocation::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::tui::TuiInvocation where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::tui::TuiInvocation where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::tui::TuiInvocation::vzip(self) -> V
 pub struct hbr_cli::tui::TuiOutcome
 pub hbr_cli::tui::TuiOutcome::exit: i32
 pub hbr_cli::tui::TuiOutcome::value: serde_json::value::Value
@@ -3047,8 +2842,6 @@ impl core::panic::unwind_safe::RefUnwindSafe for hbr_cli::tui::TuiOutcome
 impl core::panic::unwind_safe::UnwindSafe for hbr_cli::tui::TuiOutcome
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::tui::TuiOutcome
 pub fn hbr_cli::tui::TuiOutcome::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::tui::TuiOutcome where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::tui::TuiOutcome where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::tui::TuiOutcome where U: core::convert::From<T>
 pub fn hbr_cli::tui::TuiOutcome::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::tui::TuiOutcome where U: core::convert::Into<T>
@@ -3079,9 +2872,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::tui::TuiOutcome
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::tui::TuiOutcome
 impl<T> typenum::type_operators::Same for hbr_cli::tui::TuiOutcome
 pub type hbr_cli::tui::TuiOutcome::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::tui::TuiOutcome where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::tui::TuiOutcome where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::tui::TuiOutcome::vzip(self) -> V
 pub fn hbr_cli::tui::tui_command(&hbr_cli::tui::TuiInvocation, &alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>, &mut dyn core::io::write::Write) -> hbr_cli::error::CliResult<hbr_cli::tui::TuiOutcome>
 pub fn hbr_cli::tui::tui_exit_code(hbr_tui::session::SessionVerdict) -> i32
 pub mod hbr_cli::unstable
@@ -3114,8 +2904,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::unstable::UnstableFeature wher
 pub fn hbr_cli::unstable::UnstableFeature::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::unstable::UnstableFeature where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::unstable::UnstableFeature::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::unstable::UnstableFeature where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::unstable::UnstableFeature where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::unstable::UnstableFeature where U: core::convert::From<T>
 pub fn hbr_cli::unstable::UnstableFeature::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::unstable::UnstableFeature where U: core::convert::Into<T>
@@ -3154,9 +2942,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::unstable::UnstableFeature
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::unstable::UnstableFeature
 impl<T> typenum::type_operators::Same for hbr_cli::unstable::UnstableFeature
 pub type hbr_cli::unstable::UnstableFeature::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::unstable::UnstableFeature where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::unstable::UnstableFeature where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::unstable::UnstableFeature::vzip(self) -> V
 pub const hbr_cli::unstable::FEATURES: &[hbr_cli::unstable::UnstableFeature]
 pub const hbr_cli::unstable::UNSTABLE_LIST_SCHEMA: &str
 pub fn hbr_cli::unstable::enabled_features(&[alloc::string::String], &[alloc::string::String]) -> alloc::vec::Vec<alloc::string::String>
@@ -3191,8 +2976,6 @@ impl core::panic::unwind_safe::RefUnwindSafe for hbr_cli::workspace::LoadedWorks
 impl core::panic::unwind_safe::UnwindSafe for hbr_cli::workspace::LoadedWorkspace
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::workspace::LoadedWorkspace
 pub fn hbr_cli::workspace::LoadedWorkspace::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::workspace::LoadedWorkspace where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::workspace::LoadedWorkspace where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::workspace::LoadedWorkspace where U: core::convert::From<T>
 pub fn hbr_cli::workspace::LoadedWorkspace::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::workspace::LoadedWorkspace where U: core::convert::Into<T>
@@ -3223,9 +3006,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::workspace::LoadedWorkspace
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::workspace::LoadedWorkspace
 impl<T> typenum::type_operators::Same for hbr_cli::workspace::LoadedWorkspace
 pub type hbr_cli::workspace::LoadedWorkspace::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::workspace::LoadedWorkspace where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::workspace::LoadedWorkspace where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::workspace::LoadedWorkspace::vzip(self) -> V
 pub struct hbr_cli::workspace::WorkspaceSummary
 pub hbr_cli::workspace::WorkspaceSummary::order: alloc::vec::Vec<alloc::string::String>
 pub hbr_cli::workspace::WorkspaceSummary::projects: alloc::vec::Vec<alloc::string::String>
@@ -3243,8 +3023,6 @@ impl core::panic::unwind_safe::RefUnwindSafe for hbr_cli::workspace::WorkspaceSu
 impl core::panic::unwind_safe::UnwindSafe for hbr_cli::workspace::WorkspaceSummary
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::workspace::WorkspaceSummary
 pub fn hbr_cli::workspace::WorkspaceSummary::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::workspace::WorkspaceSummary where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::workspace::WorkspaceSummary where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::workspace::WorkspaceSummary where U: core::convert::From<T>
 pub fn hbr_cli::workspace::WorkspaceSummary::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::workspace::WorkspaceSummary where U: core::convert::Into<T>
@@ -3275,9 +3053,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::workspace::WorkspaceSummary
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::workspace::WorkspaceSummary
 impl<T> typenum::type_operators::Same for hbr_cli::workspace::WorkspaceSummary
 pub type hbr_cli::workspace::WorkspaceSummary::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::workspace::WorkspaceSummary where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::workspace::WorkspaceSummary where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::workspace::WorkspaceSummary::vzip(self) -> V
 pub struct hbr_cli::workspace::WorkspaceTarget
 pub hbr_cli::workspace::WorkspaceTarget::name: alloc::string::String
 pub hbr_cli::workspace::WorkspaceTarget::product: alloc::string::String
@@ -3295,8 +3070,6 @@ impl core::panic::unwind_safe::RefUnwindSafe for hbr_cli::workspace::WorkspaceTa
 impl core::panic::unwind_safe::UnwindSafe for hbr_cli::workspace::WorkspaceTarget
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::workspace::WorkspaceTarget
 pub fn hbr_cli::workspace::WorkspaceTarget::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::workspace::WorkspaceTarget where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::workspace::WorkspaceTarget where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::workspace::WorkspaceTarget where U: core::convert::From<T>
 pub fn hbr_cli::workspace::WorkspaceTarget::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::workspace::WorkspaceTarget where U: core::convert::Into<T>
@@ -3327,9 +3100,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::workspace::WorkspaceTarget
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::workspace::WorkspaceTarget
 impl<T> typenum::type_operators::Same for hbr_cli::workspace::WorkspaceTarget
 pub type hbr_cli::workspace::WorkspaceTarget::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::workspace::WorkspaceTarget where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::workspace::WorkspaceTarget where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::workspace::WorkspaceTarget::vzip(self) -> V
 pub fn hbr_cli::workspace::load_workspace(&std::path::Path, &alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>, &alloc::rcs::arc::Arc<dyn hbr_exec::driver::ToolDriver>) -> hbr_cli::error::CliResult<hbr_cli::workspace::LoadedWorkspace>
 pub mod hbr_cli::xcodebuild
 pub fn hbr_cli::xcodebuild::xcodebuild_command_exit(&hbr_cli::cli::Cli, &std::path::Path, &[alloc::string::String], core::option::Option<&alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>>, core::option::Option<&alloc::rcs::arc::Arc<dyn hbr_exec::driver::ToolDriver>>, &mut dyn core::io::write::Write, &mut dyn core::io::write::Write) -> i32
@@ -3365,8 +3135,6 @@ impl core::panic::unwind_safe::RefUnwindSafe for hbr_cli::cli::CacheCommand
 impl core::panic::unwind_safe::UnwindSafe for hbr_cli::cli::CacheCommand
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::cli::CacheCommand
 pub fn hbr_cli::cli::CacheCommand::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::cli::CacheCommand where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::cli::CacheCommand where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::cli::CacheCommand where U: core::convert::From<T>
 pub fn hbr_cli::cli::CacheCommand::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::cli::CacheCommand where U: core::convert::Into<T>
@@ -3405,9 +3173,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::cli::CacheCommand
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::cli::CacheCommand
 impl<T> typenum::type_operators::Same for hbr_cli::cli::CacheCommand
 pub type hbr_cli::cli::CacheCommand::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::cli::CacheCommand where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::cli::CacheCommand where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::cli::CacheCommand::vzip(self) -> V
 pub enum hbr_cli::CliError
 pub hbr_cli::CliError::BuildUnrecorded
 pub hbr_cli::CliError::BuildUnrecorded::build: alloc::string::String
@@ -3502,8 +3267,6 @@ impl core::panic::unwind_safe::RefUnwindSafe for hbr_cli::error::CliError
 impl core::panic::unwind_safe::UnwindSafe for hbr_cli::error::CliError
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::error::CliError
 pub fn hbr_cli::error::CliError::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::error::CliError where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::error::CliError where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::error::CliError where U: core::convert::From<T>
 pub fn hbr_cli::error::CliError::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::error::CliError where U: core::convert::Into<T>
@@ -3544,9 +3307,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::error::CliError
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::error::CliError
 impl<T> typenum::type_operators::Same for hbr_cli::error::CliError
 pub type hbr_cli::error::CliError::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::error::CliError where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::error::CliError where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::error::CliError::vzip(self) -> V
 pub enum hbr_cli::GraphFormat
 pub hbr_cli::GraphFormat::Dot
 pub hbr_cli::GraphFormat::Json
@@ -3580,8 +3340,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::graph::GraphFormat where Q: co
 pub fn hbr_cli::graph::GraphFormat::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::graph::GraphFormat where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::graph::GraphFormat::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::graph::GraphFormat where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::graph::GraphFormat where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::graph::GraphFormat where U: core::convert::From<T>
 pub fn hbr_cli::graph::GraphFormat::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::graph::GraphFormat where U: core::convert::Into<T>
@@ -3620,9 +3378,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::graph::GraphFormat
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::graph::GraphFormat
 impl<T> typenum::type_operators::Same for hbr_cli::graph::GraphFormat
 pub type hbr_cli::graph::GraphFormat::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::graph::GraphFormat where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::graph::GraphFormat where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::graph::GraphFormat::vzip(self) -> V
 pub struct hbr_cli::JournalDriver
 impl hbr_cli::journal::JournalDriver
 pub fn hbr_cli::journal::JournalDriver::new(alloc::rcs::arc::Arc<dyn hbr_exec::driver::ToolDriver>, alloc::rcs::arc::Arc<hbr_events::journal::Journal>) -> Self
@@ -3639,8 +3394,6 @@ impl !core::panic::unwind_safe::RefUnwindSafe for hbr_cli::journal::JournalDrive
 impl !core::panic::unwind_safe::UnwindSafe for hbr_cli::journal::JournalDriver
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::journal::JournalDriver
 pub fn hbr_cli::journal::JournalDriver::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::journal::JournalDriver where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::journal::JournalDriver where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::journal::JournalDriver where U: core::convert::From<T>
 pub fn hbr_cli::journal::JournalDriver::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::journal::JournalDriver where U: core::convert::Into<T>
@@ -3671,9 +3424,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::journal::JournalDriver
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::journal::JournalDriver
 impl<T> typenum::type_operators::Same for hbr_cli::journal::JournalDriver
 pub type hbr_cli::journal::JournalDriver::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::journal::JournalDriver where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::journal::JournalDriver where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::journal::JournalDriver::vzip(self) -> V
 pub struct hbr_cli::ManPage
 pub hbr_cli::ManPage::name: alloc::string::String
 pub hbr_cli::ManPage::roff: alloc::string::String
@@ -3700,8 +3450,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::completions::ManPage where Q: 
 pub fn hbr_cli::completions::ManPage::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::completions::ManPage where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::completions::ManPage::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::completions::ManPage where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::completions::ManPage where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::completions::ManPage where U: core::convert::From<T>
 pub fn hbr_cli::completions::ManPage::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::completions::ManPage where U: core::convert::Into<T>
@@ -3740,9 +3488,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::completions::ManPage
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::completions::ManPage
 impl<T> typenum::type_operators::Same for hbr_cli::completions::ManPage
 pub type hbr_cli::completions::ManPage::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::completions::ManPage where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::completions::ManPage where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::completions::ManPage::vzip(self) -> V
 pub struct hbr_cli::Pipeline
 pub hbr_cli::Pipeline::backend: hbr_link::session::BackendConfig
 pub hbr_cli::Pipeline::cache_dir: std::path::PathBuf
@@ -3766,8 +3511,6 @@ impl !core::panic::unwind_safe::RefUnwindSafe for hbr_cli::pipeline::Pipeline
 impl !core::panic::unwind_safe::UnwindSafe for hbr_cli::pipeline::Pipeline
 impl<L> tonic::service::layered::LayerExt<L> for hbr_cli::pipeline::Pipeline
 pub fn hbr_cli::pipeline::Pipeline::named_layer<S>(&self, S) -> tonic::service::layered::Layered<<L as tower_layer::Layer<S>>::Service, S> where L: tower_layer::Layer<S>
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::pipeline::Pipeline where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::pipeline::Pipeline where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::pipeline::Pipeline where U: core::convert::From<T>
 pub fn hbr_cli::pipeline::Pipeline::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::pipeline::Pipeline where U: core::convert::Into<T>
@@ -3798,9 +3541,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::pipeline::Pipeline
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::pipeline::Pipeline
 impl<T> typenum::type_operators::Same for hbr_cli::pipeline::Pipeline
 pub type hbr_cli::pipeline::Pipeline::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::pipeline::Pipeline where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::pipeline::Pipeline where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::pipeline::Pipeline::vzip(self) -> V
 pub struct hbr_cli::ResolvedConfig
 pub hbr_cli::ResolvedConfig::backend: hbr_link::session::BackendConfig
 pub hbr_cli::ResolvedConfig::cache_dir: std::path::PathBuf
@@ -3832,8 +3572,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::config::ResolvedConfig where Q
 pub fn hbr_cli::config::ResolvedConfig::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::config::ResolvedConfig where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::config::ResolvedConfig::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::config::ResolvedConfig where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::config::ResolvedConfig where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::config::ResolvedConfig where U: core::convert::From<T>
 pub fn hbr_cli::config::ResolvedConfig::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::config::ResolvedConfig where U: core::convert::Into<T>
@@ -3872,9 +3610,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::config::ResolvedConfig
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::config::ResolvedConfig
 impl<T> typenum::type_operators::Same for hbr_cli::config::ResolvedConfig
 pub type hbr_cli::config::ResolvedConfig::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::config::ResolvedConfig where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::config::ResolvedConfig where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::config::ResolvedConfig::vzip(self) -> V
 pub struct hbr_cli::Selection
 pub hbr_cli::Selection::arch: core::option::Option<alloc::string::String>
 pub hbr_cli::Selection::configuration: core::option::Option<alloc::string::String>
@@ -3915,8 +3650,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::query::Selection where Q: core
 pub fn hbr_cli::query::Selection::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::query::Selection where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::query::Selection::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::query::Selection where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::query::Selection where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::query::Selection where U: core::convert::From<T>
 pub fn hbr_cli::query::Selection::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::query::Selection where U: core::convert::Into<T>
@@ -3955,9 +3688,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::query::Selection
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::query::Selection
 impl<T> typenum::type_operators::Same for hbr_cli::query::Selection
 pub type hbr_cli::query::Selection::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::query::Selection where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::query::Selection where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::query::Selection::vzip(self) -> V
 pub struct hbr_cli::StatusReport
 pub hbr_cli::StatusReport::cache: core::option::Option<hbr_cli::status::CacheSummary>
 pub hbr_cli::StatusReport::daemon: hbr_cli::status::DaemonSummary
@@ -3986,8 +3716,6 @@ impl<Q, K> equivalent::Equivalent<K> for hbr_cli::status::StatusReport where Q: 
 pub fn hbr_cli::status::StatusReport::equivalent(&self, &K) -> bool
 impl<Q, K> hashbrown::Equivalent<K> for hbr_cli::status::StatusReport where Q: core::cmp::Eq + ?core::marker::Sized, K: core::borrow::Borrow<Q> + ?core::marker::Sized
 pub fn hbr_cli::status::StatusReport::equivalent(&self, &K) -> bool
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Initialized, zerocopy::pointer::invariant::Initialized> for hbr_cli::status::StatusReport where ST: ?core::marker::Sized, DT: ?core::marker::Sized
-impl<ST, DT> zerocopy::pointer::invariant::CastableFrom<ST, zerocopy::pointer::invariant::Uninit, zerocopy::pointer::invariant::Uninit> for hbr_cli::status::StatusReport where ST: ?core::marker::Sized, DT: ?core::marker::Sized
 impl<T, U> core::convert::Into<U> for hbr_cli::status::StatusReport where U: core::convert::From<T>
 pub fn hbr_cli::status::StatusReport::into(self) -> U
 impl<T, U> core::convert::TryFrom<U> for hbr_cli::status::StatusReport where U: core::convert::Into<T>
@@ -4026,9 +3754,6 @@ impl<T> tracing::instrument::Instrument for hbr_cli::status::StatusReport
 impl<T> tracing::instrument::WithSubscriber for hbr_cli::status::StatusReport
 impl<T> typenum::type_operators::Same for hbr_cli::status::StatusReport
 pub type hbr_cli::status::StatusReport::Output = T
-impl<T> zerocopy::pointer::invariant::Read<zerocopy::pointer::invariant::Exclusive, zerocopy::pointer::invariant::BecauseExclusive> for hbr_cli::status::StatusReport where T: ?core::marker::Sized
-impl<V, T> ppv_lite86::types::VZip<V> for hbr_cli::status::StatusReport where V: ppv_lite86::types::MultiLane<T>
-pub fn hbr_cli::status::StatusReport::vzip(self) -> V
 pub fn hbr_cli::resolve_git_sha(&std::path::Path) -> core::option::Option<alloc::string::String>
 pub fn hbr_cli::run_argv(&[&str], core::option::Option<alloc::rcs::arc::Arc<dyn hbr_exec::driver::ToolDriver>>, core::option::Option<&alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>>) -> hbr_cli::error::CliResult<i32>
 pub fn hbr_cli::run_argv_with_output(&[&str], core::option::Option<alloc::rcs::arc::Arc<dyn hbr_exec::driver::ToolDriver>>, core::option::Option<&alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>>, &mut dyn core::io::write::Write, &mut dyn core::io::write::Write) -> hbr_cli::error::CliResult<i32>

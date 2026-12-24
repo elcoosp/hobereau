@@ -386,8 +386,14 @@ fn a2_reporter_json_over_the_real_driver_seam() {
     assert_eq!(findings.len(), 1, "the file's finding parsed");
     // The invocation rode the real argv surface.
     let ToolRequest { argv, tag, cwd, .. } = &driver.invocations()[0];
-    assert_eq!(argv[0], "swiftlint");
-    assert_eq!(argv[1], "lint");
+    // macOS wraps the spawn in `sandbox-exec -p <profile>`; the tool
+    // argv follows the wrapper.
+    let tool_argv = match argv.iter().position(|segment| segment == "swiftlint") {
+        Some(index) => &argv[index..],
+        None => argv.as_slice(),
+    };
+    assert_eq!(tool_argv[0], "swiftlint");
+    assert_eq!(tool_argv[1], "lint");
     assert_eq!(tag, "lint");
     assert_eq!(
         cwd, &root,

@@ -116,10 +116,41 @@ jobs:
       - name: G4 deny
         run: cargo deny check licenses bans
       - name: Supply chain vet (HM-123 A3)
+        # The store is cargo-vet 0.10's native three-file layout
+        # (`supply-chain/config.toml` exemptions + `audits.toml` +
+        # `imports.lock`), so the networked `cargo vet` and the offline
+        # `cargo xtask security-check` read the same files. No `[imports]`
+        # peers are configured: every dependency rides a local exemption
+        # with its `notes` reason, so the vet run is network-free.
         run: |
           cargo install cargo-vet --locked
           cargo vet
           cargo xtask security-check
+
+  macos:
+    # The product targets both platforms: the workspace must build and
+    # pass its suite on macOS too (the sandbox profile, the daemon's
+    # peer-credential check and FIFO, the platform test ports).
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        # The manifest provenance pin runs `git log -1 -- examples/hello-macos`;
+        # a depth-1 checkout resolves every pathspec to HEAD (the gates job's
+        # full-history note) and the macOS runner onboards that way.
+        with:
+          fetch-depth: 0
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/index
+            target
+          key: macos-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Workspace tests on macOS
+        run: cargo test --workspace --all-features
 
   msrv:
     # G7: the workspace rust-version claim must compile (ADR-0015).

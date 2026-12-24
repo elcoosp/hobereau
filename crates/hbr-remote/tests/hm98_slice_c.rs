@@ -69,6 +69,8 @@ impl TokenEndpoint {
             while served < scripted.len() && std::time::Instant::now() < deadline {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        // BSD/macOS inherits O_NONBLOCK from the listener.
+                        let _ = stream.set_nonblocking(false);
                         let mut raw = Vec::new();
                         let _ = stream.read_to_end(&mut raw);
                         let text = String::from_utf8_lossy(&raw).to_string();

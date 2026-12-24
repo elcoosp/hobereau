@@ -3,13 +3,17 @@
 ; declared reads/writes only, network denied.
 (deny default)
 (allow process*)
+(allow sysctl-read)
 (allow file-read*
+       (literal "/")
+       (literal "/var")
        (subpath "/usr/lib")
        (subpath "/usr/bin")
        (subpath "/bin")
        (subpath "/sbin")
        (subpath "/System")
        (subpath "/private/var/db/dyld")
+       (subpath "/private/var/select")
        (subpath "/repo/Sources/in.txt")
        (subpath "/repo/Vendor/lib/config.txt")
 )

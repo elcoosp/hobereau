@@ -8,9 +8,11 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use hbr_daemon::state::StateMap;
+#[cfg(target_os = "linux")]
+use hbr_daemon::watch::{Clock, NotifySource, RealClock};
 use hbr_daemon::watch::{
-    Clock, EventSource, FakeClock, FakeEventSource, NotifySource, RawEvent, RawEventKind,
-    RealClock, SourceEvent, Watcher, default_ignore,
+    EventSource, FakeClock, FakeEventSource, RawEvent, RawEventKind, SourceEvent, Watcher,
+    default_ignore,
 };
 use hbr_fs::Digest;
 
@@ -218,6 +220,7 @@ fn flood_past_threshold_collapses_to_full_rescan() {
 /// fake stands in for (the milestone's "fake event source" is the test
 /// double, not the production path). Linux `inotify` is T2 (macOS `FSEvents`
 /// is T3, gated to CI).
+#[cfg(target_os = "linux")]
 #[test]
 fn notify_source_surfaces_real_inotify_event() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -252,7 +255,9 @@ fn notify_source_surfaces_real_inotify_event() {
 }
 
 /// A watcher built over a `NotifySource` and a real clock coalesces a
-/// real burst into one invalidation (the real-source analogue of A3).
+/// real burst into one invalidation (the real-source analogue of A3; the
+/// Linux inotify backend, like the pin above).
+#[cfg(target_os = "linux")]
 #[test]
 fn notify_source_plus_watcher_coalesces_real_burst() {
     let dir = tempfile::tempdir().expect("tempdir");

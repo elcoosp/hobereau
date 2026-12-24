@@ -273,7 +273,20 @@ impl PluginHost {
         method: &str,
         params: &Value,
     ) -> PluginResult<ToolResponse> {
-        let policy = SandboxPolicy::from_declared(&[], &[]).map_err(|error| {
+        // The handshake's surface is the plugin binary itself: it must
+        // stay loadable inside the sandbox (a worktree binary joins the
+        // reads as its repo-relative path; one outside rides the macOS
+        // runtime floor).
+        let mut reads = Vec::new();
+        if let Ok(token) = self
+            .binary
+            .strip_prefix(&self.root)
+            .map(hbr_fs::PathToken::new)
+            && let Ok(token) = token
+        {
+            reads.push(token.as_str().to_owned());
+        }
+        let policy = SandboxPolicy::from_declared(&reads, &[]).map_err(|error| {
             PluginError::ManifestInvalid {
                 detail: format!("the handshake policy refused: {error}"),
             }

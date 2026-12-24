@@ -185,6 +185,11 @@ fn accept_loop(
         }
         match listener.accept() {
             Ok((stream, _)) => {
+                // BSD/macOS hands the accepted socket the listener's
+                // O_NONBLOCK; the connection handler is a blocking
+                // request/response loop (the read timeout bounds it), so
+                // clear the flag — Linux never sets it on accept.
+                stream.set_nonblocking(false)?;
                 last_activity = Instant::now();
                 let outcome = handle_connection(stream, shared, config, &mut last_activity);
                 if outcome.wants_exit {

@@ -57,12 +57,7 @@ impl Jobserver {
         let jobs = jobs.max(1);
         let fifo = dir.join(FIFO_NAME);
         if !fifo.exists() {
-            rustix::fs::mkfifoat(
-                rustix::fs::CWD,
-                &fifo,
-                rustix::fs::Mode::from_bits_retain(0o600),
-            )
-            .map_err(|error| GraphError::Jobserver {
+            make_fifo(&fifo).map_err(|error| GraphError::Jobserver {
                 detail: format!("cannot create {}: {error}", fifo.display()),
             })?;
         }
@@ -136,6 +131,32 @@ impl Drop for Jobserver {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.fifo);
     }
+}
+
+/// Creates the FIFO node at `fifo` with mode 0600: rustix's `mkfifoat`
+/// where it exists (Linux, the BSDs), nix's `mkfifo` on Apple targets —
+/// rustix gates `mkfifoat` out on Apple, and the jobserver protocol is
+/// the same named pipe on both platforms.
+#[cfg(not(target_vendor = "apple"))]
+fn make_fifo(fifo: &Path) -> std::io::Result<()> {
+    rustix::fs::mkfifoat(
+        rustix::fs::CWD,
+        fifo,
+        rustix::fs::Mode::from_bits_retain(0o600),
+    )
+    .map_err(std::io::Error::from)
+}
+
+/// Creates the FIFO node at `fifo` with mode 0600 on Apple targets
+/// (nix's safe `mkfifo` wrapper; no first-party `unsafe`).
+///
+/// # Errors
+///
+/// The creation failure (an existing node, a bad parent, permissions).
+#[cfg(target_vendor = "apple")]
+fn make_fifo(fifo: &Path) -> std::io::Result<()> {
+    nix::unistd::mkfifo(fifo, nix::sys::stat::Mode::from_bits_truncate(0o600))
+        .map_err(std::io::Error::from)
 }
 
 /// Writes one token byte, mapping io failures to `HBR-0206`.

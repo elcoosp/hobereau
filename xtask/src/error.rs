@@ -411,7 +411,7 @@ impl XtaskError {
                     format!("security check failed: {check}: {detail}"),
                     "fix the reported audit issue — map the uncovered threat-model \
                      entry point to a real test or fuzz target, restore the lost \
-                     scope surface, list the dependency in supply-chain/vet.toml or \
+                     scope surface, list the dependency in supply-chain/config.toml or \
                      audit it, or repair the release supply-chain wiring, then \
                      re-run cargo xtask security-check",
                     vec![("check", check.clone()), ("detail", detail.clone())],

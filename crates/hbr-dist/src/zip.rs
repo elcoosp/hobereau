@@ -52,7 +52,10 @@ const RECORD_MODE_SYMLINK: u32 = 0o120_000;
 const MODE_DIR: u32 = 0o40755;
 #[cfg(not(unix))]
 const MODE_FILE: u32 = 0o100_644;
-#[cfg(not(unix))]
+/// A symlink record always carries the conventional `0120777`: the
+/// link's own permission bits are meaningless, and the hosts disagree
+/// on them (Linux reports 0777, macOS 0755), so the archive stays
+/// byte-identical across platforms.
 const MODE_SYMLINK: u32 = 0o120_777;
 
 /// One zip entry: the archive-relative name, the payload bytes, the
@@ -186,7 +189,7 @@ pub fn write_zip(zip_path: &Path, root: &Path, prefix: &str) -> DistResult<ZipLa
             entries.push(ZipEntry {
                 name,
                 data: target.to_string_lossy().into_owned().into_bytes(),
-                mode: entry_mode(&metadata),
+                mode: MODE_SYMLINK,
             });
         } else {
             let data = std::fs::read(&from).map_err(|error| DistError::ZipSourceInvalid {

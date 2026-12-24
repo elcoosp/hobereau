@@ -28,6 +28,7 @@ hbr-sign = { path = "../crates/hbr-sign" }
 hbr-remote = { path = "../crates/hbr-remote" }
 hbr-graph = { path = "../crates/hbr-graph" }
 hbr-import = { path = "../crates/hbr-import" }
+hbr-link = { path = "../crates/hbr-link" }
 
 [[bin]]
 name = "pbxproj"

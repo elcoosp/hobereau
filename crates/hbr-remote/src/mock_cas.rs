@@ -73,7 +73,13 @@ impl MockHttpCas {
                 }
                 while !thread_closing.load(Ordering::SeqCst) {
                     match listener.as_ref().and_then(|inner| inner.accept().ok()) {
-                        Some((stream, _peer)) => serve_connection(stream, &thread_state),
+                        Some((stream, _peer)) => {
+                            // BSD/macOS hands the accepted socket the
+                            // listener's O_NONBLOCK; the handler is a
+                            // blocking request/response loop.
+                            let _ = stream.set_nonblocking(false);
+                            serve_connection(stream, &thread_state);
+                        }
                         None => std::thread::sleep(Duration::from_millis(2)),
                     }
                 }

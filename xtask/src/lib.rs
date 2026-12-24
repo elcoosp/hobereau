@@ -50,7 +50,7 @@
 //! - [`security`]: the HM-123 security-audit engine — the STRIDE
 //!   threat-model matrix (`security/threat-model.toml`, every
 //!   untrusted-input entry point existence-resolved to a test or fuzz
-//!   target), the supply-chain coverage check (`supply-chain/vet.toml`)
+//!   target), the supply-chain coverage check (`supply-chain/config.toml`)
 //!   and the release-artifact supply check.
 //! - [`wwdc`]: the HM-128 annual platform-adoption harness — the
 //!   playbook's `cycle-files` inventory (`docs/playbooks/annual-cycle.md`),

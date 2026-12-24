@@ -21,6 +21,32 @@ use hbr_swiftpm::{
     run_build_tool_plugin,
 };
 
+/// The argv the host's sandbox wrapper gives `raw` under `root`: the
+/// `sandbox-exec -p <profile>` prefix on macOS, `raw` unchanged on the
+/// Linux T2 lane — the same [`hbr_trust::SandboxPolicy::wrap_argv`] the
+/// host applies before the spawn.
+fn wrapped_argv(root: &Path, reads: &[&str], writes: &[&str], raw: &[&str]) -> Vec<String> {
+    let owned =
+        |items: &[&str]| -> Vec<String> { items.iter().map(|item| (*item).to_owned()).collect() };
+    let policy = hbr_trust::SandboxPolicy::from_declared(&owned(reads), &owned(writes))
+        .expect("the fixture policy is valid");
+    policy.wrap_argv(&owned(raw), root)
+}
+
+/// The plugin spawn's argv under `root`: the plugin binary and its input
+/// document, wrapped by the declared read/write surface.
+fn plugin_spawn_argv(root: &Path) -> Vec<String> {
+    wrapped_argv(
+        root,
+        &["Sources/App/main.swift", "build/plugins/Gen/plugin"],
+        &["build/plugins/Gen/work"],
+        &[
+            "build/plugins/Gen/plugin",
+            "build/plugins/Gen/work/plugin-input.json",
+        ],
+    )
+}
+
 /// A per-test fixture root: a unique temp directory, removed when the
 /// guard drops (no wall-clock, no absolute paths in anything keyed).
 struct FixtureGuard {
@@ -263,13 +289,7 @@ fn a2_plugin_execution_declares_only_the_work_directory_writable() {
     let request = &invocations[0];
     assert_eq!(request.cwd, root.path());
     assert!(request.env.is_empty(), "the plugin env is scrubbed");
-    assert_eq!(
-        request.argv,
-        vec![
-            "build/plugins/Gen/plugin".to_owned(),
-            "build/plugins/Gen/work/plugin-input.json".to_owned(),
-        ]
-    );
+    assert_eq!(request.argv, plugin_spawn_argv(root.path()));
 
     // The input document landed in the (writable) work directory.
     let input_json =

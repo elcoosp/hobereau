@@ -15,6 +15,13 @@ use hbr_cas::{ActionCache, ActionKey, ArgToken, CasStore, Domain, KeyBuilder};
 use hbr_diag::{Code, Diagnostic};
 use hbr_events::{BuildId, Event, Journal};
 use hbr_exec::{RealDriver, TokenSource, ToolDriver, ToolRequest};
+/// The no-op tool the real-driver pins spawn: Linux keeps `true` in
+/// `/bin`, macOS in `/usr/bin`.
+#[cfg(target_os = "macos")]
+const TRUE_TOOL: &str = "/usr/bin/true";
+#[cfg(not(target_os = "macos"))]
+const TRUE_TOOL: &str = "/bin/true";
+
 use hbr_graph::{
     Action, ActionGraph, ActionId, ActionKind, ActionOutput, CacheLookup, CacheProvider,
     CancelToken, CasCache, ExecCtx, FailurePolicy, Jobserver, RunReport, Scheduler,
@@ -652,7 +659,7 @@ fn jobserver_client_brackets_real_driver_spawns() {
     let dir = scratch("jobserver-driver");
     let jobserver = Jobserver::serve(4, &dir).expect("serves");
     let driver = RealDriver::with_token_source(Arc::new(jobserver.client()));
-    let req = ToolRequest::new(&["/bin/true"], &dir, "jobserver-probe");
+    let req = ToolRequest::new(&[TRUE_TOOL], &dir, "jobserver-probe");
     let response = driver.run(&req).expect("the spawn runs through the hook");
     assert_eq!(response.exit, 0);
 }
@@ -944,7 +951,7 @@ impl Action for DriverSinkAction {
             !ctx.build_id.is_empty(),
             "the build id correlates the journal"
         );
-        let req = ToolRequest::new(&["/bin/true"], &ctx.scratch_dir, "hm13-ctx");
+        let req = ToolRequest::new(&[TRUE_TOOL], &ctx.scratch_dir, "hm13-ctx");
         let response = ctx.driver.run(&req)?;
         assert_eq!(response.exit, 0, "the tool ran");
         ctx.sink.emit(Event::Diagnostic {

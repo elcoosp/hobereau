@@ -1,6 +1,4 @@
-# The cargo-vet audit store (HM-123 A3). Empty at bootstrap: the
-# first-party delta audits land as the external review works through the
-# exemption backlog in vet.toml. Format: cargo-vet's `[[audits]]` /
-# `[[wildcard-audits]]` entries (https://mozilla.github.io/cargo-vet/).
-# `cargo xtask security-check` reads the audited names from here when
-# deciding whether a dependency is covered.
+
+# cargo-vet audits file
+
+[audits]
