@@ -59,6 +59,7 @@ fn swift_target(name: &str, sources: &[&str], settings: BTreeMap<String, String>
 /// unset (the target's own layer is the stack).
 fn demo_config(root: &Path, driver: Arc<dyn hbr_exec::ToolDriver>) -> CompileConfig {
     CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         root: root.to_path_buf(),
         driver,
@@ -111,6 +112,7 @@ fn fake_script(root: &Path, targets: &[Target]) -> FakeDriver {
                 toolchain_fingerprint: "example-toolchain-fingerprint",
                 parse_as_library: hbr_compile::parse_as_library(target.product),
                 num_threads: None,
+                jobs: None,
                 explicit_modules: false,
 
                 bridging_header: None,

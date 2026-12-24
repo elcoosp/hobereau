@@ -70,6 +70,7 @@ fn bench_clang_key_build(c: &mut Criterion) {
     )
     .expect("bench source is writable");
     let config = hbr_compile::CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         root: root.clone(),
         driver: Arc::new(FakeDriver::new(Vec::new())),
@@ -188,6 +189,7 @@ fn bench_swift_key_build(c: &mut Criterion) {
             .expect("bench source is writable");
     }
     let config = hbr_compile::CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         root: root.clone(),
         driver: Arc::new(FakeDriver::new(Vec::new())),

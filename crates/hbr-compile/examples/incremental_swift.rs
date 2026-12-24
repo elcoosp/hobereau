@@ -76,6 +76,7 @@ fn demo_config(
     policy: SwiftIncremental,
 ) -> hbr_compile::CompileConfig {
     let mut config = hbr_compile::CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         root: root.to_path_buf(),
         driver,

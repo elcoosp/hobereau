@@ -90,6 +90,9 @@ pub struct CompileConfig {
     /// `.swiftmodule` and its own transitive imports through the search
     /// path. Empty compiles without sibling modules.
     pub swift_module_closure: Vec<String>,
+    /// The swiftc driver's parallel job count (`-j`), from the scheduler's
+    /// `build.jobs`; `0` leaves the driver default.
+    pub jobs: usize,
     /// The destination the compile plans for (HM-67): when present, the
     /// clang/swift argv `-target` derives from the destination (platform
     /// os + environment suffix + min OS) instead of the legacy macOS
@@ -1183,6 +1186,7 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
             toolchain_fingerprint: &config.toolchain_fingerprint,
             parse_as_library: unit.parse_as_library,
             num_threads: unit.num_threads,
+            jobs: (config.jobs > 0).then_some(config.jobs),
             explicit_modules: unit.module_map.is_some(),
             bridging_header: unit.bridging_header.as_deref(),
             macro_plugins: &unit.macro_plugins,
@@ -2291,6 +2295,7 @@ mod tests {
         std::fs::create_dir_all(root.join("Sources/App")).expect("root");
         std::fs::write(root.join("Sources/App/main.swift"), b"let main = 1\n").expect("source");
         let config = CompileConfig {
+            jobs: 0,
             swift_module_closure: Vec::new(),
             root: root.clone(),
             driver: Arc::new(RecordingDriver(Mutex::new(Vec::new()))),

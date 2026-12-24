@@ -421,6 +421,7 @@ fn swift_plan(settings: &BTreeMap<String, String>) -> SwiftCompilePlan<'_> {
         toolchain_fingerprint: "hm45-fixture",
         parse_as_library: true,
         num_threads: None,
+        jobs: None,
         explicit_modules: false,
         bridging_header: None,
         macro_plugins: &[],
@@ -626,6 +627,7 @@ fn a3_lto_with_backend_peregrine_yields_a_typed_refusal_citing_the_upstream_gap(
         .insert("LLVM_LTO".to_owned(), "YES".to_owned());
     let driver: Arc<dyn hbr_exec::ToolDriver> = Arc::new(FakeDriver::new(Vec::new()));
     let config = CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         link_backend: LinkBackend::Peregrine,
         toolchain_dir: None,
@@ -713,6 +715,7 @@ fn a4_sanitizer_builds_plan_runtime_library_embed_actions() {
         .insert("ENABLE_ADDRESS_SANITIZER".to_owned(), "YES".to_owned());
     let driver: Arc<dyn hbr_exec::ToolDriver> = Arc::new(FakeDriver::new(Vec::new()));
     let config = CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         link_backend: LinkBackend::Ld64,
         toolchain_dir: Some(toolchain.clone()),
@@ -727,6 +730,7 @@ fn a4_sanitizer_builds_plan_runtime_library_embed_actions() {
         "the plan carries the runtime embed action"
     );
     let config = CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         link_backend: LinkBackend::Ld64,
         toolchain_dir: None,

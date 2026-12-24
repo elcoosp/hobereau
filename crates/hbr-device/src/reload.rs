@@ -477,6 +477,7 @@ impl HotReloadRunner {
             toolchain_fingerprint: &plan.toolchain_fingerprint,
             parse_as_library: false,
             num_threads: None,
+            jobs: None,
             explicit_modules: false,
             bridging_header: None,
             macro_plugins: &[],

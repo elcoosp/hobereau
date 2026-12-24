@@ -331,6 +331,7 @@ fn a1_macro_and_dependent_execute_end_to_end() {
         .creates("build/App/App.swiftmodule", b"module(app)".to_vec()),
     ]));
     let config = CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         driver: StdArc::clone(&driver) as StdArc<dyn ToolDriver>,
         ..common::config(&root, StdArc::new(FakeDriver::new(Vec::new())))
@@ -467,6 +468,7 @@ fn a2_macro_builds_across_roots_are_r0_stable() {
             .creates("build/macros/MyMacros/MyMacros", bytes.clone()),
         ]));
         let config = CompileConfig {
+            jobs: 0,
             swift_module_closure: Vec::new(),
             driver: StdArc::clone(&driver) as StdArc<dyn ToolDriver>,
             ..common::config(root, StdArc::new(FakeDriver::new(Vec::new())))
@@ -575,6 +577,7 @@ fn a4_toolchain_plugins_are_discovered_via_the_toolchain_model() {
     // toolchain to a second root with the same fingerprint leaves the key
     // untouched.
     let config = CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         toolchain_plugins: plugins.clone(),
         ..common::config(&root, StdArc::new(FakeDriver::new(Vec::new())))

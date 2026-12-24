@@ -124,6 +124,7 @@ fn doc_config(
         .to_owned();
     CompileConfig {
         swift_module_closure: Vec::new(),
+        jobs: 0,
         root: root.to_path_buf(),
         driver,
         toolchain_fingerprint: fingerprint.to_owned(),

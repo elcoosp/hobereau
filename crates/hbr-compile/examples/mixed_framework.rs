@@ -130,6 +130,7 @@ fn compile_config(root: &Path, driver: &Arc<FakeDriver>) -> CompileConfig {
     let mut stack = hbr_model::SettingsStack::new();
     stack.push_layer(hbr_model::layer_names::TARGET, mixed_target().settings);
     CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         root: root.to_path_buf(),
         driver: Arc::clone(driver) as Arc<dyn hbr_exec::ToolDriver>,

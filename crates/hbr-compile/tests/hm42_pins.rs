@@ -588,6 +588,7 @@ fn the_scheduler_runs_mixed_module_actions_end_to_end() {
         .creates("build/app/app.swiftmodule", b"pcm(app)".to_vec()),
     ]));
     let config = CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         driver,
         ..config_with_files(&root)
@@ -704,6 +705,7 @@ fn pcm_action_replays_the_recorded_command_line_on_run() {
         ),
     ]));
     let config = CompileConfig {
+        jobs: 0,
         swift_module_closure: Vec::new(),
         driver,
         ..config_with_files(&root)

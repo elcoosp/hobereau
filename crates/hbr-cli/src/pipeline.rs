@@ -1542,6 +1542,7 @@ pub(crate) fn compile_graph(
 ) -> CliResult<CompiledWorkspace> {
     let config = CompileConfig {
         swift_module_closure: Vec::new(),
+        jobs: pipeline.jobs,
         root: pipeline.root.clone(),
         build_dir_prefix: None,
         driver,

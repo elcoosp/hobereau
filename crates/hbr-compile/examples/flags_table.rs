@@ -53,6 +53,7 @@ fn main() {
         toolchain_fingerprint: "demo-toolchain",
         parse_as_library: false,
         num_threads: None,
+        jobs: None,
         explicit_modules: false,
         bridging_header: None,
         macro_plugins: &[],

@@ -187,6 +187,7 @@ pub fn swift_test_compile_argv(
             toolchain_fingerprint: "test-bundle-target",
             parse_as_library: true,
             num_threads: None,
+            jobs: None,
             explicit_modules: false,
             bridging_header: None,
             macro_plugins: &[],
