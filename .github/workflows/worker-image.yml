@@ -44,7 +44,7 @@ jobs:
           key: worker-image-t4-${{ hashFiles('Cargo.lock') }}
       - name: Install Tart and Packer
         run: |
-          brew install cirruslabs/cli/tart
+          brew install openai/tools/tart
           brew install packer
       - name: Record the runner and tool versions
         run: |
