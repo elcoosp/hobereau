@@ -48,20 +48,23 @@ pub struct SigningIdentity {
 impl SigningIdentity {
     /// The special-slot hashes of this identity, in slot order (−1
     /// first). The slots present decide the directory's
-    /// `nSpecialSlots` (3, 5 or 7 — the gaps −4/−6 are zero-filled by
-    /// the encoder).
+    /// `nSpecialSlots` (2, 3, 5 or 7 — the gaps −4/−6 are zero-filled by
+    /// the encoder). A bare image without an Info.plist (empty
+    /// `info_plist`) leaves slot −1 zero-filled, exactly as real
+    /// `codesign` emits for a standalone executable.
     #[must_use]
     pub fn special_hashes(&self) -> Vec<(SpecialSlot, [u8; 32])> {
-        let mut hashes = vec![
-            (
+        let mut hashes = Vec::new();
+        if !self.info_plist.is_empty() {
+            hashes.push((
                 SpecialSlot::Info,
                 crate::code_directory::special_hash(&self.info_plist),
-            ),
-            (
-                SpecialSlot::Requirements,
-                crate::code_directory::special_hash(&self.requirements),
-            ),
-        ];
+            ));
+        }
+        hashes.push((
+            SpecialSlot::Requirements,
+            crate::code_directory::special_hash(&self.requirements),
+        ));
         if let Some(resources) = &self.code_resources {
             hashes.push((
                 SpecialSlot::Resources,

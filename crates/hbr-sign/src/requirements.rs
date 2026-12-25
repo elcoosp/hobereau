@@ -241,11 +241,13 @@ impl RequirementExpression {
     /// [`SignError::DesignatedRequirementInvalid`] when a payload exceeds
     /// the 32-bit lengths the format carries.
     pub fn blob(&self) -> SignResult<Vec<u8>> {
-        // The designated requirement blob: magic, length, version, kind,
-        // expression offset — then the expression.
+        // The requirement blob: magic, length, version (1) — then the
+        // expression starts immediately at offset 12 (real `csreq -b`
+        // framing: no kind/offset fields inside the requirement blob;
+        // the requirement type lives in the enclosing set's index entry).
         let mut expression = Vec::new();
         self.write_to(&mut expression)?;
-        let requirement_len = 20 + expression.len();
+        let requirement_len = 12 + expression.len();
         let mut requirement = Vec::with_capacity(requirement_len);
         requirement.extend_from_slice(&REQUIREMENT_MAGIC.to_be_bytes());
         requirement.extend_from_slice(
@@ -256,8 +258,6 @@ impl RequirementExpression {
                 .to_be_bytes(),
         );
         requirement.extend_from_slice(&REQUIREMENT_VERSION.to_be_bytes());
-        requirement.extend_from_slice(&DESIGNATED_KIND.to_be_bytes());
-        requirement.extend_from_slice(&20_u32.to_be_bytes());
         requirement.extend_from_slice(&expression);
         // The requirements vector: magic, length, count, the index entry
         // (designated → the requirement blob), then the requirement blob.
@@ -438,7 +438,7 @@ impl RequirementExpression {
                  {REQUIREMENT_VERSION}"
             )));
         }
-        let (parsed, rest) = Self::parse(&requirement[20..])?;
+        let (parsed, rest) = Self::parse(&requirement[12..])?;
         if !rest.is_empty() {
             return Err(invalid(
                 "the requirement blob carries trailing bytes after its expression".to_owned(),
