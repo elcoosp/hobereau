@@ -216,3 +216,106 @@ fn tu_falls_back_to_the_command_id_when_nothing_else_names_it() {
         "the command id is the TU fallback"
     );
 }
+
+/// The real Xcode 26.4 build description task store shape: a `MessagePack`
+/// document whose records include the `SwiftDriver` command line the build
+/// ran (`builtin-SwiftDriver -- <swiftc> -module-name ...`). The helper
+/// encodes the minimal nested-array `MessagePack` document a fixture needs
+/// (str16 / array16 only), independent of any third-party codec.
+fn msgpack_text(text: &str) -> Vec<u8> {
+    let mut bytes = vec![0xda];
+    bytes.extend_from_slice(
+        &u16::try_from(text.len())
+            .expect("short fixture string")
+            .to_be_bytes(),
+    );
+    bytes.extend_from_slice(text.as_bytes());
+    bytes
+}
+
+fn msgpack_array(items: &[Vec<u8>]) -> Vec<u8> {
+    let mut bytes = vec![0xdc];
+    bytes.extend_from_slice(
+        &u16::try_from(items.len())
+            .expect("short fixture array")
+            .to_be_bytes(),
+    );
+    for item in items {
+        bytes.extend_from_slice(item);
+    }
+    bytes
+}
+
+fn swift_driver_task_store(module: &str) -> Vec<u8> {
+    let driver = msgpack_array(&[
+        msgpack_text("builtin-SwiftDriver"),
+        msgpack_text("--"),
+        msgpack_text(
+            "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc",
+        ),
+        msgpack_text("-module-name"),
+        msgpack_text(module),
+        msgpack_text("-working-directory"),
+        msgpack_text("/repo"),
+    ]);
+    let record = msgpack_array(&[
+        msgpack_array(&[msgpack_text("Gate")]),
+        msgpack_array(&[msgpack_text("ShellCommand"), msgpack_text("/usr/bin/touch")]),
+        driver,
+    ]);
+    msgpack_array(&[record])
+}
+
+/// Xcode 26.4 persists Swift compilations in the llbuild manifest as
+/// `tool = "swift-driver-compilation"` with no `args`; the `SwiftDriver`
+/// command line the build ran lives in the sibling `task-store.msgpack`.
+/// The task-store ingestion recovers that argv verbatim (the path starts
+/// the argv, `-module-name` names the TU, `-working-directory` the
+/// spawn directory) and never records the non-argv task arrays.
+#[test]
+fn task_store_swift_driver_invocations_are_recovered_verbatim() {
+    let bytes = swift_driver_task_store("HelloApp");
+    let invocations =
+        manifest::parse_task_store_invocations(&bytes).expect("the task store ingests");
+    assert_eq!(
+        invocations.len(),
+        1,
+        "one SwiftDriver invocation: {invocations:?}"
+    );
+    let invocation = &invocations[0];
+    assert_eq!(invocation.tool, "swiftc");
+    assert_eq!(invocation.tu, "HelloApp", "the TU rides -module-name");
+    assert_eq!(
+        invocation.argv[0],
+        "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc",
+        "the SwiftDriver prefix is dropped, the recorded tool path leads"
+    );
+    assert_eq!(
+        invocation.argv[1], "-module-name",
+        "the argv stays verbatim"
+    );
+    assert_eq!(
+        invocation.working_directory.as_deref(),
+        Some("/repo"),
+        "the spawn directory rides -working-directory"
+    );
+}
+
+/// A task store without a `SwiftDriver` record yields no invocations (the
+/// caller falls back to the manifest's shell commands), and a truncated
+/// or invalid `MessagePack` document fails closed with the typed error.
+#[test]
+fn task_store_without_swift_driver_is_empty_and_invalid_bytes_fail_closed() {
+    let no_driver = msgpack_array(&[msgpack_array(&[msgpack_text("Gate")])]);
+    let invocations =
+        manifest::parse_task_store_invocations(&no_driver).expect("the task store ingests");
+    assert!(
+        invocations.is_empty(),
+        "no SwiftDriver record: {invocations:?}"
+    );
+
+    let truncated = &[0xdc, 0x00];
+    let error = manifest::parse_task_store_invocations(truncated)
+        .expect_err("a truncated task store fails closed");
+    assert!(matches!(error, ExecError::ManifestInvalid { .. }));
+}

@@ -76,6 +76,69 @@ struct Script {
     /// The manifest text written per tuple id into the derived path the
     /// build request carries.
     manifest_per_tuple: BTreeMap<String, String>,
+    /// The `task-store.msgpack` bytes written beside the manifest per
+    /// tuple id (the Xcode 26.4 `SwiftDriver` argv source).
+    task_store_per_tuple: BTreeMap<String, Vec<u8>>,
+}
+
+/// The minimal `MessagePack` encoding the task-store fixtures need
+/// (str16 / array16): the real store is a nested record array carrying
+/// the `builtin-SwiftDriver -- <swiftc> ...` string array.
+fn msgpack_text(text: &str) -> Vec<u8> {
+    let mut bytes = vec![0xda];
+    bytes.extend_from_slice(
+        &u16::try_from(text.len())
+            .expect("short fixture string")
+            .to_be_bytes(),
+    );
+    bytes.extend_from_slice(text.as_bytes());
+    bytes
+}
+
+fn msgpack_array(items: &[Vec<u8>]) -> Vec<u8> {
+    let mut bytes = vec![0xdc];
+    bytes.extend_from_slice(
+        &u16::try_from(items.len())
+            .expect("short fixture array")
+            .to_be_bytes(),
+    );
+    for item in items {
+        bytes.extend_from_slice(item);
+    }
+    bytes
+}
+
+/// The task-store fixture carrying one `SwiftDriver` invocation for
+/// `module` (the Xcode 26.4 manifest's `swift-driver-compilation` nodes
+/// carry no `args`; the argv lives here).
+fn swift_driver_task_store(module: &str) -> Vec<u8> {
+    let driver = msgpack_array(&[
+        msgpack_text("builtin-SwiftDriver"),
+        msgpack_text("--"),
+        msgpack_text("/Applications/Xcode.app/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"),
+        msgpack_text("-module-name"),
+        msgpack_text(module),
+        msgpack_text("-swift-version"),
+        msgpack_text("5"),
+        msgpack_text("-target"),
+        msgpack_text("arm64-apple-macos13.0.0"),
+        msgpack_text("-sdk"),
+        msgpack_text("/Applications/Xcode.app/SDKs/MacOSX.sdk"),
+        msgpack_text("/repo/Sources/HelloApp/main.swift"),
+        msgpack_text("-working-directory"),
+        msgpack_text("/repo"),
+    ]);
+    let record = msgpack_array(&[msgpack_array(&[msgpack_text("Gate")]), driver]);
+    msgpack_array(&[record])
+}
+
+/// The Xcode 26.4 manifest fixture: the Swift compile is a
+/// `swift-driver-compilation` node with no `args`, and the bundle's
+/// shell commands are non-swiftc support tools.
+fn fixture_manifest_without_swift_args() -> String {
+    String::from(
+        "{\n  \"client\": {\"name\": \"basic\", \"version\": 0},\n  \"commands\": {\n    \"SwiftDriver Compilation HelloApp normal arm64\": {\n      \"tool\": \"swift-driver-compilation\",\n      \"description\": \"SwiftDriver Compilation HelloApp normal arm64\",\n      \"inputs\": [],\n      \"outputs\": []\n    },\n    \"Touch\": {\n      \"tool\": \"shell\",\n      \"description\": \"Touch\",\n      \"args\": [\"/usr/bin/touch\", \"-c\", \"/derived/out\"]\n    }\n  }\n}\n",
+    )
 }
 
 /// The fake Xcode stamp report (obviously-fake fixture data, the corpus
@@ -122,6 +185,13 @@ fn script_runner(script: &Script) -> impl FnMut(&ToolRequest) -> Result<ToolResp
                 std::fs::create_dir_all(manifest_path.parent().expect("parent"))
                     .expect("the derived manifest dir is creatable");
                 std::fs::write(&manifest_path, manifest).expect("the manifest fixture writes");
+                if let Some(task_store) = script.task_store_per_tuple.get(id) {
+                    std::fs::write(
+                        manifest_path.with_file_name("task-store.msgpack"),
+                        task_store,
+                    )
+                    .expect("the task store fixture writes");
+                }
             }
             return Ok(ToolResponse::plain(0, "", ""));
         }
@@ -331,6 +401,7 @@ fn scripted_refresh_records_stamps() {
             String::from("hello-macos-app-debug"),
             fixture_manifest("HelloApp", &["-enable-testing"]),
         )]),
+        task_store_per_tuple: BTreeMap::new(),
     };
     let verdict = argv_oracle::refresh(
         repo_root().as_path(),
@@ -362,6 +433,67 @@ fn scripted_refresh_records_stamps() {
         "the manifest's shell command ingests"
     );
     assert_eq!(capture.invocations[0].tu, "HelloApp");
+}
+
+/// HM-40 A1, continued (see [`PIN_A1`]): on Xcode 26.4 the llbuild
+/// manifest serialises Swift compilations as `swift-driver-compilation`
+/// with no `args`, so the recorded `SwiftDriver` argv is recovered from the
+/// bundle's sibling `task-store.msgpack` — the capture then carries the
+/// swiftc invocation per TU and drops the non-swiftc shell support
+/// commands the planned side never synthesizes.
+#[test]
+fn a1_swift_driver_argv_comes_from_the_task_store_when_the_manifest_carries_no_args() {
+    println!("pin: {PIN_A1}");
+    let dir = scratch("a1-task-store");
+    std::fs::write(
+        dir.join("tuples.toml"),
+        format!(
+            "schema = \"{TUPLES_SCHEMA}\"\n\n[[tuple]]\nid = \"hello-macos-app-debug\"\nproject \
+             = \"examples/hello-macos\"\ntarget = \"HelloApp\"\nconfiguration = \"Debug\"\nsdk \
+             = \"macosx\"\n"
+        ),
+    )
+    .expect("the tuples fixture is writable");
+    let script = Script {
+        xcodebuild_version: Ok(FAKE_XCODE_VERSION),
+        manifest_per_tuple: BTreeMap::from([(
+            String::from("hello-macos-app-debug"),
+            fixture_manifest_without_swift_args(),
+        )]),
+        task_store_per_tuple: BTreeMap::from([(
+            String::from("hello-macos-app-debug"),
+            swift_driver_task_store("HelloApp"),
+        )]),
+    };
+    let verdict = argv_oracle::refresh(
+        repo_root().as_path(),
+        Some(&dir.join("tuples.toml")),
+        Some(&dir.join("captures")),
+        Some(&dir.join("ratchet.json")),
+        Some(&dir.join("derived")),
+        &mut script_runner(&script),
+    )
+    .expect("the scripted refresh runs");
+    assert_eq!(
+        verdict.captures_written,
+        vec![String::from("hello-macos-app-debug")]
+    );
+    let written = std::fs::read_to_string(dir.join("captures/hello-macos-app-debug.json"))
+        .expect("the refresh wrote the capture");
+    let capture = argv_oracle::parse_capture(&written).expect("the written capture re-parses");
+    assert_eq!(
+        capture.invocations.len(),
+        1,
+        "one swiftc invocation: {:?}",
+        capture.invocations
+    );
+    assert_eq!(capture.invocations[0].tool, "swiftc");
+    assert_eq!(capture.invocations[0].tu, "HelloApp");
+    assert!(
+        capture.invocations[0].argv[0].ends_with("/swiftc"),
+        "the recorded tool path leads: {:?}",
+        capture.invocations[0].argv
+    );
 }
 
 /// A1, part (d) (see [`PIN_A1`]): the nightly macOS workflow carries the
@@ -403,6 +535,7 @@ fn a_host_without_xcodebuild_refuses() {
     let script = Script {
         xcodebuild_version: Err(()),
         manifest_per_tuple: BTreeMap::new(),
+        task_store_per_tuple: BTreeMap::new(),
     };
     let verdict = argv_oracle::refresh(
         repo_root().as_path(),
@@ -750,6 +883,7 @@ fn the_refresh_shrinks_and_never_grows() {
             String::from("hello-macos-app-debug"),
             fixture_manifest("HelloApp", &[]),
         )]),
+        task_store_per_tuple: BTreeMap::new(),
     };
     let verdict = argv_oracle::refresh(
         repo_root().as_path(),
@@ -785,6 +919,7 @@ fn the_refresh_shrinks_and_never_grows() {
             String::from("hello-macos-app-debug"),
             fixture_manifest("HelloApp", &["-enable-experimental-feature", "Foo"]),
         )]),
+        task_store_per_tuple: BTreeMap::new(),
     };
     let verdict = argv_oracle::refresh(
         repo_root().as_path(),
