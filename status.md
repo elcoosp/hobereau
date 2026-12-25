@@ -3471,3 +3471,42 @@ enumeration (never `git ls-files --others --exclude-standard` alone).
 > to Linux (as documented); SUN_LEN and cache-dir test isolation fixes.
 > `smoke` also fixed: target names were extracted with their quotes and
 > the nightly macOS job now checks out full history.
+
+## Session one hundred thirty-three (2026-12-25) — the swarm lands
+
+> Session summary (the maintainer: "continue with swarm of agents unblock
+> the blockers", then "you can merge into main"): three subagent PRs merged
+> after CI, plus the main-branch red that blocked all of them.
+
+- **#141 (HM-39 settings capture)** — squash-merged `1aa228a7`. The
+  pbxproj tuple pins unblock the `oracle diff --json` run: 1052 compared,
+  18 matched, 1034 regressions, 32 allowlisted, coverage 1%,
+  `status: partial`. The HM-39 parity gap (the 1034 regressions and the
+  unseeded ratchet) stays open milestone work.
+- **#142 (HM-42 A4 explicit-module cache trace)** — squash-merged
+  `8ecfd204`; HM-42 is `done`.
+- **#143 (HM-40 task-store argv)** — squash-merged `2b4c18f8`. The real
+  Xcode 26.4 SwiftCompile argv is read from the bundle's
+  `task-store.msgpack` (the argv uses `@<target>.SwiftFileList` response
+  files); HM-40 stays `partial` pending an **ADR-0018 amendment** for the
+  task-store capture source, which needs a human merge (C.8).
+- **#144 `fix(corpus)`** — `683d3489`. Pre-existing main red:
+  `xtask/tests/corpus.rs::the_checked_in_manifest_pins_the_real_swiftpm_sample`
+  compares the manifest pin against `git log -1 -- examples/hello-macos`,
+  and #140's source rename to `main.swift` (`06ba26d7`) left the manifest
+  pinning `88569691`. Bumped the pin (with the provenance comment) —
+  `cargo test -p xtask --test corpus`: 6 passed. The test is
+  branch-relative by design: **any commit that touches
+  `examples/hello-macos` re-bumps the pin**.
+
+CI notes: `gates` and `smoke` passed on all three PRs; the `macos` T3 job
+was still queued on the hosted runner hours after the push for #142/#143
+when they merged (#141 and #144 did get it green). Local `cargo xtask
+gates` on the merged main reached G3 (`cargo test --workspace --benches`)
+and died with **errno 28 StorageFull** — the data volume sits at 98%
+(25 GiB free) — infrastructure, not code; `cargo test --workspace
+--benches` re-run exceeded 40 minutes in debug. Re-run G3 with free disk
+before trusting main locally.
+
+Next: HM-40's ADR-0018 amendment; HM-39's parity ratchet; the benchmark
+numbers still need recording into `bench/ledger.jsonl` / `docs/CLAIMS.md`.
