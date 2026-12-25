@@ -242,9 +242,13 @@ fn captured_swiftc_argv(module: &str, extra_flags: &[&str]) -> Vec<String> {
 /// invocation's source files appear in `args`).
 fn captured_sources(module: &str) -> Vec<String> {
     match module {
-        "HelloApp" => vec![String::from("/repo/Sources/HelloApp/main.swift")],
-        "HelloPbxproj" => vec![String::from("/repo/Sources/HelloPbxproj/main.swift")],
-        other => vec![format!("/repo/Sources/{other}/Main.swift")],
+        "HelloApp" => vec![String::from(
+            "/repo/examples/hello-macos/Sources/HelloApp/main.swift",
+        )],
+        "HelloPbxproj" => vec![String::from(
+            "/repo/examples/hello-pbxproj/Sources/HelloPbxproj/main.swift",
+        )],
+        other => vec![format!("/repo/examples/{other}/Sources/{other}/Main.swift")],
     }
 }
 
@@ -297,6 +301,7 @@ fn write_capture(captures_dir: &Path, tuple: &Tuple, invocations: &[Invocation])
         manifest_path: String::from(
             "Build/Intermediates.noop/XCBuildData/99F1000.xcbuilddata/manifest.json",
         ),
+        response_files: BTreeMap::new(),
         invocations: invocations.to_vec(),
     };
     std::fs::create_dir_all(captures_dir).expect("captures dir is creatable");
@@ -582,6 +587,7 @@ fn a1_the_planned_side_comes_from_the_real_seams() {
         manifest_path: String::from(
             "Build/Intermediates.noop/XCBuildData/99F1000.xcbuilddata/manifest.json",
         ),
+        response_files: BTreeMap::new(),
         invocations: vec![Invocation {
             tu: "HelloApp".to_owned(),
             tool: "swiftc".to_owned(),
@@ -626,8 +632,10 @@ fn a1_the_planned_side_comes_from_the_real_seams() {
     );
     assert_eq!(
         planned[0].inputs,
-        BTreeSet::from([String::from("@repo/Sources/HelloApp/main.swift")]),
-        "the TU's inputs are the target's sources, root-mapped"
+        BTreeSet::from([String::from(
+            "@repo/examples/hello-macos/Sources/HelloApp/main.swift"
+        )]),
+        "the TU's inputs are the target's sources, root-mapped from the checkout root"
     );
 
     // The pbxproj sample: the real pbxproj import → the same synthesis.
@@ -639,6 +647,7 @@ fn a1_the_planned_side_comes_from_the_real_seams() {
         manifest_path: String::from(
             "Build/Intermediates.noop/XCBuildData/99F1000.xcbuilddata/manifest.json",
         ),
+        response_files: BTreeMap::new(),
         invocations: vec![Invocation {
             tu: "HelloPbxproj".to_owned(),
             tool: "swiftc".to_owned(),
@@ -653,7 +662,9 @@ fn a1_the_planned_side_comes_from_the_real_seams() {
     assert_eq!(planned[0].tu, "HelloPbxproj");
     assert_eq!(
         planned[0].inputs,
-        BTreeSet::from([String::from("@repo/Sources/HelloPbxproj/main.swift")]),
+        BTreeSet::from([String::from(
+            "@repo/examples/hello-pbxproj/Sources/HelloPbxproj/main.swift"
+        )]),
         "the pbxproj sources lower through the real importer"
     );
 }
@@ -686,6 +697,7 @@ fn a2_the_report_lists_oracle_only_and_hobereau_only_flags_per_tu() {
         manifest_path: String::from(
             "Build/Intermediates.noop/XCBuildData/99F1000.xcbuilddata/manifest.json",
         ),
+        response_files: BTreeMap::new(),
         invocations: vec![Invocation {
             tu: "HelloApp".to_owned(),
             tool: "swiftc".to_owned(),
@@ -838,6 +850,7 @@ fn a_fresh_unexplained_flag_fails(ratchet: &ArgvRatchet) {
         manifest_path: String::from(
             "Build/Intermediates.noop/XCBuildData/99F1000.xcbuilddata/manifest.json",
         ),
+        response_files: BTreeMap::new(),
         invocations: vec![Invocation {
             tu: "HelloApp".to_owned(),
             tool: "swiftc".to_owned(),
@@ -990,6 +1003,7 @@ fn t2_the_orchestration_over_the_pinned_samples_is_golden_pinned() {
         manifest_path: String::from(
             "Build/Intermediates.noop/XCBuildData/99F1000.xcbuilddata/manifest.json",
         ),
+        response_files: BTreeMap::new(),
         invocations: vec![Invocation {
             tu: "HelloApp".to_owned(),
             tool: "swiftc".to_owned(),
@@ -1095,6 +1109,7 @@ fn unparsable_inputs_fail_closed() {
         manifest_path: String::from(
             "Build/Intermediates.noop/XCBuildData/99F1000.xcbuilddata/manifest.json",
         ),
+        response_files: BTreeMap::new(),
         invocations: vec![Invocation {
             tu: "Ghost".to_owned(),
             tool: "swiftc".to_owned(),
@@ -1221,4 +1236,136 @@ fn the_normalizer_maps_paths_spellings_and_equivalent_values() {
         Some(&BTreeSet::from([String::from("@repo=@repo")])),
         "the prefix-map value maps its path side"
     );
+}
+
+/// The HM-40 normalizer over the Xcode 26.4 `SwiftDriver` argv shape: the
+/// `@<target>.SwiftFileList` response file is the source list — the
+/// capture records its contents and the normalizer expands it into the
+/// TU's inputs (never a bogus positional path token) — and the
+/// pass-through value pairs (`-Xcc`, `-Xfrontend`) and `-Isystem` /
+/// `-plugin-path` / `-working-directory` consume their values even when
+/// the value starts with `-`.
+#[test]
+fn the_normalizer_expands_the_swift_file_list_and_pairs_pass_through_flags() {
+    let roots = fixture_roots();
+    let response_path = "/derived/Build/Intermediates.noindex/HelloApp.SwiftFileList";
+    let mut response_files = BTreeMap::new();
+    response_files.insert(
+        response_path.to_owned(),
+        vec![
+            String::from("/repo/Sources/HelloApp/main.swift"),
+            String::from("/repo/Sources/HelloApp/Extra.swift"),
+        ],
+    );
+    let argv = vec![
+        String::from("/usr/bin/swiftc"),
+        String::from("-module-name"),
+        String::from("HelloApp"),
+        String::from("-Xcc"),
+        String::from("-ivfsstatcache"),
+        String::from("-Xfrontend"),
+        String::from("-const-gather-protocols-file"),
+        String::from("-Isystem"),
+        String::from("/Applications/Xcode.app/usr/lib"),
+        String::from("-plugin-path"),
+        String::from("/Applications/Xcode.app/plugins"),
+        String::from("-working-directory"),
+        String::from("/repo/examples/hello-macos"),
+        format!("@{response_path}"),
+    ];
+    let normalized = argv_oracle::normalize_invocation(&argv, &roots, &response_files);
+    assert_eq!(
+        normalized.inputs,
+        BTreeSet::from([
+            String::from("@repo/Sources/HelloApp/main.swift"),
+            String::from("@repo/Sources/HelloApp/Extra.swift"),
+        ]),
+        "the response file expands into the TU's source inputs"
+    );
+    assert_eq!(
+        normalized.flags.get("-Xcc"),
+        Some(&BTreeSet::from([String::from("-ivfsstatcache")])),
+        "the -Xcc pair consumes a dash-leading value"
+    );
+    assert_eq!(
+        normalized.flags.get("-Xfrontend"),
+        Some(&BTreeSet::from([String::from(
+            "-const-gather-protocols-file"
+        )])),
+        "the -Xfrontend pair consumes a dash-leading value"
+    );
+    assert_eq!(
+        normalized.flags.get("-Isystem"),
+        Some(&BTreeSet::from([String::from(
+            "/Applications/Xcode.app/usr/lib"
+        )])),
+        "-Isystem is one value-taking flag, not the joined -I spelling"
+    );
+    assert_eq!(
+        normalized.flags.get("-plugin-path"),
+        Some(&BTreeSet::from([String::from(
+            "/Applications/Xcode.app/plugins"
+        )]))
+    );
+    assert_eq!(
+        normalized.flags.get("-working-directory"),
+        Some(&BTreeSet::from([String::from(
+            "@repo/examples/hello-macos"
+        )])),
+        "the spawn directory maps through the repo root"
+    );
+    assert!(
+        !normalized
+            .inputs
+            .iter()
+            .any(|input| input.contains("plugins")),
+        "the paired values never become positional inputs: {:?}",
+        normalized.inputs
+    );
+}
+
+/// HM-40 A2/A3, quoted verbatim (see [`PIN_A2`] / [`PIN_A3`]): the
+/// checked-in real captures (Xcode 26.4 / 17E192 / SDK 26.4) conform
+/// under the checked-in shrink-only ratchet — every remaining
+/// oracle-only flag is an accepted divergence and the ratchet carries no
+/// dead entry (the refresh would have shrunk it). The pbxproj TU's
+/// `(inputs)` pseudo-flag matches through the `SwiftFileList` response-file
+/// expansion (never ratcheted).
+#[test]
+fn a2_a3_the_checked_in_captures_conform_under_the_checked_in_ratchet() {
+    println!("pin: {PIN_A2}");
+    println!("pin: {PIN_A3}");
+    let root = repo_root();
+    let captures = argv_oracle::load_captures(&root.join(argv_oracle::DEFAULT_CAPTURES_DIR))
+        .expect("the checked-in captures parse");
+    let ratchet = argv_oracle::load_ratchet(&root.join(argv_oracle::DEFAULT_RATCHET))
+        .expect("the checked-in ratchet parses");
+    assert_eq!(captures.len(), 2, "both pinned samples are captured");
+    assert!(
+        !ratchet.is_empty(),
+        "the ratchet is seeded with the accepted divergences"
+    );
+    assert!(
+        !ratchet.covers("hello-pbxproj-app-debug", "HelloPbxproj", "(inputs)"),
+        "hello-pbxproj compares its inputs through the SwiftFileList response file, never \
+         through the ratchet"
+    );
+    let report = argv_oracle::diff(&captures, &ratchet, &mut |capture| {
+        argv_oracle::planned_invocations(&root, capture, "oracle-fingerprint")
+    })
+    .expect("the diff runs over the real captures");
+    assert!(
+        report.conformance,
+        "the checked-in captures conform under the ratchet: {:?}",
+        report.oracle_only
+    );
+    assert!(
+        report.improvements.is_empty(),
+        "the ratchet carries no dead entry: {:?}",
+        report.improvements
+    );
+    for row in &report.tuples {
+        assert_eq!(row.oracle_only, 0, "{} {}", row.tuple, row.tu);
+        assert!(row.matched >= 8, "{} matched {}", row.tu, row.matched);
+    }
 }

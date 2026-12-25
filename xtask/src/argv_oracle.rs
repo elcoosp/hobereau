@@ -36,7 +36,13 @@
 //! canonical stack ([`hbr_model::resolved_settings`]), and the argv is
 //! synthesized by the real factories ([`hbr_compile::swift_compile_argv`]).
 //! The oracle side is the recorded manifest ingested through
-//! [`hbr_exec::manifest`] (HM-40's `hbr-exec` seam, ADR-0018 decision 1).
+//! [`hbr_exec::manifest`] (HM-40's `hbr-exec` seam, ADR-0018 decision 1),
+//! with the Xcode 26.4 `SwiftDriver` argv recovered verbatim from the
+//! build description bundle's sibling `task-store.msgpack`
+//! ([`hbr_exec::manifest::parse_task_store_invocations`]); the driver
+//! passes the TU's sources as a `@<target>.SwiftFileList` response file
+//! whose recorded lines expand into the TU's inputs
+//! ([`normalize_invocation`]).
 //!
 //! Failure mapping (the HM-32/HM-33/HM-39 infra precedent): parse
 //! failures of the tuples manifest, a capture or the ratchet file ride
@@ -98,17 +104,22 @@ pub const NO_XCODEBUILD_REFUSAL: &str = "The capture records a real xcodebuild b
 /// The intentionally-different hermeticity flags (sorted —
 /// [`is_allowlisted`] binary-searches, so the order is load-bearing):
 /// the prefix maps erase the checkout path (A2/A3 of the HM-25 synthesis),
-/// the module cache and the index store are redirected under the
-/// hermetic build tree, the output-file-map is hobereau's synthesized
-/// form, and `-num-threads` is a host-dependent scheduling knob — their
+/// the module cache, the index store, the SDK stat cache and the clang
+/// scanner/session caches are redirected under the hermetic build tree,
+/// the output-file-map is hobereau's synthesized form, and
+/// `-num-threads` / `-j<n>` are host-dependent scheduling knobs — their
 /// values legitimately differ from the recorded oracle by construction.
-pub const HERMETIC_FLAGS: [&str; 6] = [
+pub const HERMETIC_FLAGS: [&str; 10] = [
+    "-clang-build-session-file",
+    "-clang-scanner-module-cache-path",
     "-debug-prefix-map",
     "-file-prefix-map",
     "-index-store-path",
+    "-ivfsstatcache",
     "-module-cache-path",
     "-num-threads",
     "-output-file-map",
+    "-sdk-module-cache-path",
 ];
 
 /// The flags whose values compare under the trailing-zero equivalence
@@ -124,24 +135,42 @@ const EQUIVALENT_VALUE_FLAGS: [&str; 2] = ["-swift-version", "-target"];
 /// planned synthesis emits plus the flags the recorded invocations
 /// carry; a flag outside the set that takes a value spells it joined
 /// (`-flag=value`), which needs no membership.
-const VALUE_FLAGS: [&str; 16] = [
+const VALUE_FLAGS: [&str; 28] = [
+    "-F",
+    "-I",
+    "-Isystem",
+    "-L",
+    "-Xcc",
+    "-Xfrontend",
+    "-clang-build-session-file",
+    "-clang-scanner-module-cache-path",
+    "-const-gather-protocols-file",
     "-debug-prefix-map",
     "-emit-module-path",
     "-emit-objc-header-path",
+    "-enable-experimental-feature",
     "-file-prefix-map",
     "-index-store-path",
+    "-iquote",
     "-module-cache-path",
     "-module-name",
     "-num-threads",
     "-output-file-map",
+    "-package-name",
+    "-plugin-path",
+    "-primary-file",
     "-sdk",
+    "-sdk-module-cache-path",
     "-swift-version",
     "-target",
-    "-F",
-    "-I",
-    "-L",
-    "-primary-file",
+    "-working-directory",
 ];
+
+/// The pass-through flags whose value is always the next token, even
+/// when it starts with `-`: the recorded Xcode 26.4 argv carries
+/// `-Xcc -ivfsstatcache`, `-Xfrontend -const-gather-protocols-file` and
+/// their kind.
+const PASSTHROUGH_FLAGS: [&str; 2] = ["-Xcc", "-Xfrontend"];
 
 /// The pseudo-flag the TU's inputs compare under (the source files ride
 /// the argv positionally on the oracle side and the output-file-map on
@@ -149,10 +178,15 @@ const VALUE_FLAGS: [&str; 16] = [
 const INPUTS_FLAG: &str = "(inputs)";
 
 /// `true` when `flag` is one of the intentional-hermeticity flags (the
-/// scope's "allowlist for intentional hermeticity flags").
+/// scope's "allowlist for intentional hermeticity flags"): the sorted
+/// [`HERMETIC_FLAGS`] roster, plus the host-dependent `-j<n>` compile
+/// job count the recorded driver emits in place of `-num-threads`.
 #[must_use]
 pub fn is_allowlisted(flag: &str) -> bool {
     HERMETIC_FLAGS.binary_search(&flag).is_ok()
+        || flag
+            .strip_prefix("-j")
+            .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// The recorded absolute roots a capture maps its paths through: the
@@ -207,6 +241,14 @@ pub struct ArgvCapture {
     /// The recorded manifest's path, relative to the capture's derived
     /// root (the provenance of the recorded evidence).
     pub manifest_path: String,
+    /// The recorded response files (the `@<path>` arguments), keyed by
+    /// the recorded path exactly as the argv spells it. Xcode 26.4's
+    /// `SwiftDriver` passes the TU's source list as
+    /// `@<target>.SwiftFileList`; the diff-time normalizer expands the
+    /// recorded lines into the TU's inputs. Empty when the recorded argv
+    /// carries no response file.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub response_files: BTreeMap<String, Vec<String>>,
     /// The recorded tool invocations, in manifest order.
     pub invocations: Vec<Invocation>,
 }
@@ -404,34 +446,65 @@ pub struct PlannedInvocation {
 /// trailing-zero components; positional tokens are the TU's inputs.
 #[must_use]
 pub fn normalize_argv(argv: &[String], roots: &CaptureRoots) -> NormalizedFlags {
+    normalize_invocation(argv, roots, &BTreeMap::new())
+}
+
+/// Normalizes one invocation's argv with the capture's recorded
+/// response files: a positional token `@<path>` whose path the capture
+/// recorded expands into its recorded lines, each mapped through the
+/// roots as an input (the `SwiftDriver`'s `@<target>.SwiftFileList`
+/// carries the TU's sources). Everything else is exactly
+/// [`normalize_argv`].
+#[must_use]
+pub fn normalize_invocation(
+    argv: &[String],
+    roots: &CaptureRoots,
+    response_files: &BTreeMap<String, Vec<String>>,
+) -> NormalizedFlags {
     let mut normalized = NormalizedFlags::default();
     let mut index = 1;
     while index < argv.len() {
         let token = argv[index].as_str();
         let Some(flag_and_value) = token.strip_prefix('-') else {
+            if let Some(path) = token.strip_prefix('@')
+                && let Some(lines) = response_files.get(path)
+            {
+                for line in lines {
+                    normalized.inputs.insert(map_path_part(line, roots));
+                }
+                index += 1;
+                continue;
+            }
             normalized.inputs.insert(map_path_part(token, roots));
             index += 1;
             continue;
         };
         // The single-letter search-path flags accept every spelling the
-        // pair forms use (`-F path`, `-F=path`, `-Fpath`).
+        // pair forms use (`-F path`, `-F=path`, `-Fpath`); an explicit
+        // value flag (`-Isystem`) is never read as the joined spelling.
         let (flag, joined_value) = match flag_and_value.split_once('=') {
             Some((leading, value)) if matches!(leading, "F" | "I" | "L") && leading.len() == 1 => {
                 (format!("-{leading}"), Some(value.to_owned()))
             }
             Some((flag, value)) => (format!("-{flag}"), Some(value.to_owned())),
-            None => match flag_and_value.chars().next() {
+            None if !VALUE_FLAGS.contains(&token) => match flag_and_value.chars().next() {
                 Some(letter @ ('F' | 'I' | 'L')) if flag_and_value.len() > 1 => {
                     // The joined spelling (`-F/path`).
                     (format!("-{letter}"), Some(flag_and_value[1..].to_owned()))
                 }
                 _ => (token.to_owned(), None),
             },
+            None => (token.to_owned(), None),
         };
         // A value-taking flag consumes the next token when it does not
-        // start with `-` and the flag carries no joined value.
+        // start with `-` and the flag carries no joined value; a
+        // pass-through flag (`-Xcc`, `-Xfrontend`) always does.
         let (flag, value) = match joined_value {
             Some(value) => (flag, Some(value)),
+            None if PASSTHROUGH_FLAGS.contains(&flag.as_str()) && argv.get(index + 1).is_some() => {
+                index += 1;
+                (flag, Some(argv[index].clone()))
+            }
             None if VALUE_FLAGS.contains(&flag.as_str())
                 && argv
                     .get(index + 1)
@@ -642,7 +715,25 @@ pub fn planned_invocations(
     let normalized = normalize_argv(&argv, &roots);
     let mut inputs = BTreeSet::new();
     for source in &target.sources {
-        inputs.insert(map_path_part(source, &roots));
+        // The importers lower the target sources relative to the sample
+        // directory (the pbxproj importer spells that `@repo/<rel>`);
+        // the recorded oracle lists them from the checkout root, so the
+        // planned side anchors them under the tuple's project the same
+        // way.
+        let relative = source
+            .strip_prefix("@repo/")
+            .unwrap_or(source.as_str())
+            .trim_start_matches("./");
+        let anchored = if relative.starts_with('/') {
+            relative.to_owned()
+        } else {
+            format!(
+                "{}/{}",
+                capture.tuple.project.trim_end_matches('/'),
+                relative
+            )
+        };
+        inputs.insert(map_path_part(&anchored, &roots));
     }
     Ok(vec![PlannedInvocation {
         tu: target.name.clone(),
@@ -1089,7 +1180,7 @@ fn compare_invocation(
     report: &mut ArgvReport,
 ) -> TuSummary {
     let tuple_id = capture.tuple.id.as_str();
-    let oracle = normalize_argv(&invocation.argv, &capture.roots);
+    let oracle = normalize_invocation(&invocation.argv, &capture.roots, &capture.response_files);
     let mut row = TuSummary {
         tuple: tuple_id.to_owned(),
         tu: invocation.tu.clone(),
@@ -1464,6 +1555,12 @@ fn capture_tuple(
     runner: Runner<'_>,
 ) -> XtaskResult<()> {
     let derived = derived_root.join(&tuple.id);
+    // The capture builds into a clean scratch root: Xcode skips persisting
+    // the task store when it reuses a cached build description from an
+    // earlier run (the first build from a pristine root persists it).
+    if derived.exists() {
+        std::fs::remove_dir_all(&derived).map_err(|source| io_repo(&derived, source))?;
+    }
     let argv = xcodebuild_capture_argv(root, tuple, &derived)?;
     run_step(
         "capture",
@@ -1564,6 +1661,30 @@ fn capture_tuple(
                     .is_some_and(|extension| extension.eq_ignore_ascii_case("sdk"))
         })
         .cloned();
+    // The response files the recorded argv names (`@<path>`, Xcode
+    // 26.4's SwiftDriver `@<target>.SwiftFileList` source list): the
+    // capture records the lines verbatim so the diff-time normalizer can
+    // expand the TU's source inputs without the recorded argv changing.
+    let mut response_files = BTreeMap::new();
+    for invocation in &invocations {
+        for token in &invocation.argv {
+            let Some(path) = token.strip_prefix('@') else {
+                continue;
+            };
+            let path = Path::new(path);
+            if !path.is_file() {
+                continue;
+            }
+            let text = std::fs::read_to_string(path).map_err(|source| io_repo(path, source))?;
+            let lines: Vec<String> = text
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(|line| line.trim_matches('"').to_owned())
+                .collect();
+            response_files.insert(path.display().to_string(), lines);
+        }
+    }
     let capture = ArgvCapture {
         schema: CAPTURE_SCHEMA.to_owned(),
         tuple: tuple.clone(),
@@ -1578,6 +1699,7 @@ fn capture_tuple(
             .unwrap_or(&manifest_path)
             .display()
             .to_string(),
+        response_files,
         invocations,
     };
     std::fs::create_dir_all(captures_dir).map_err(|source| io_repo(captures_dir, source))?;
@@ -1734,7 +1856,8 @@ fn shrink_ratchet(
     for capture in &captures_loaded {
         let planned = planned_invocations(root, capture, "oracle-fingerprint")?;
         for invocation in &capture.invocations {
-            let oracle = normalize_argv(&invocation.argv, &capture.roots);
+            let oracle =
+                normalize_invocation(&invocation.argv, &capture.roots, &capture.response_files);
             let Some(planned) = planned
                 .iter()
                 .find(|planned| planned.tu == invocation.tu && planned.tool == invocation.tool)
