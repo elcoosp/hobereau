@@ -3,7 +3,7 @@
     {
       "jsonrpc": "2.0",
       "id": 1,
-      "method": "initialize",
+      "method": "build/initialize",
       "params": {
         "bspVersion": "2.0.0",
         "capabilities": {},
@@ -33,7 +33,7 @@
     {
       "jsonrpc": "2.0",
       "id": 4,
-      "method": "textDocument/sourceKitOptions",
+      "method": "sourcekit/textDocument/sourceKitOptions",
       "params": {
         "target": {
           "uri": "bsp://HelloApp/HelloApp"
@@ -60,7 +60,7 @@
     {
       "jsonrpc": "2.0",
       "id": 6,
-      "method": "buildTarget/prepare",
+      "method": "sourcekit/buildTarget/prepare",
       "params": {
         "targets": [
           {
@@ -84,11 +84,11 @@
     {
       "jsonrpc": "2.0",
       "id": 8,
-      "method": "shutdown"
+      "method": "build/shutdown"
     },
     {
       "jsonrpc": "2.0",
-      "method": "exit"
+      "method": "build/exit"
     }
   ],
   "server": [
@@ -99,7 +99,7 @@
         "bspVersion": "2.0.0",
         "capabilities": {
           "compileProvider": {
-            "language_ids": [
+            "languageIds": [
               "swift",
               "c",
               "cpp",
@@ -107,10 +107,15 @@
               "objective-c++"
             ]
           },
-          "inverseSourceProvider": true,
+          "inverseSourcesProvider": true,
           "sourcesProvider": true
         },
-        "name": "hobereau-bsp",
+        "data": {
+          "prepareProvider": true,
+          "sourceKitOptionsProvider": true
+        },
+        "dataKind": "sourceKit",
+        "displayName": "hobereau-bsp",
         "version": "0.1.0"
       }
     },
@@ -123,6 +128,7 @@
             "baseDirectory": "file://@repo",
             "capabilities": {
               "canCompile": true,
+              "canDebug": false,
               "canRun": false,
               "canTest": false
             },
@@ -135,7 +141,8 @@
             ],
             "tags": [
               "application"
-            ]
+            ],
+            "dependencies": []
           }
         ]
       }
@@ -148,8 +155,9 @@
           {
             "sources": [
               {
-                "kind": "file",
-                "uri": "file://@repo/Sources/HelloApp/main.swift"
+                "kind": 1,
+                "uri": "file://@repo/Sources/HelloApp/main.swift",
+                "generated": false
               }
             ],
             "target": {
@@ -186,7 +194,8 @@
           "-c",
           "-emit-dependencies",
           "-output-file-map",
-          "@repo/build/HelloApp/output-file-map.json"
+          "@repo/build/HelloApp/output-file-map.json",
+          "@repo/Sources/HelloApp/main.swift"
         ],
         "workingDirectory": "@repo"
       }
@@ -245,5 +254,5 @@
       "id": 8
     }
   ],
-  "recorded_by": "hobereau session (scripted fixture; the real sourcekit-lsp capture rides the nightly macOS job)"
+  "recorded_by": "hobereau session (scripted transcript in the sourcekit-lsp dialect; wire shapes probed against sourcekit-lsp 6.3; the real capture rides the nightly macOS job)"
 }

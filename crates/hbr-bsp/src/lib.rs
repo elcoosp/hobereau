@@ -52,12 +52,12 @@ pub use discovery::{build_server_json, write_discovery};
 pub use error::{BspError, BspResult};
 pub use options::{resolve_tokens, tokens_resolved};
 pub use proto::{
-    BuildTarget, BuildTargetCapabilities, BuildTargetIdentifier, CompileItem, CompileParams,
-    CompileReport, InitializeParams, InitializeResult, LogMessageParams, PrepareParams,
-    PrepareResult, RegisterAction, RegisterForChangesParams, SourceKitOptionsChangedParams,
-    SourceKitOptionsParams, SourceKitOptionsResult, SourcesItem, SourcesParams, SourcesResult,
-    TaskFinishParams, TaskId, TaskProgressParams, TaskStartParams, TaskStatus, TextDocument,
-    WorkspaceBuildTargetsResult,
+    BuildTarget, BuildTargetCapabilities, BuildTargetIdentifier, CapabilityFlag, CompileItem,
+    CompileParams, CompileReport, InitializeParams, InitializeResult, LogMessageParams,
+    PrepareParams, PrepareResult, RegisterAction, RegisterForChangesParams, SOURCE_ITEM_KIND_FILE,
+    SourceItem, SourceKitOptionsChangedParams, SourceKitOptionsParams, SourceKitOptionsResult,
+    SourcesItem, SourcesParams, SourcesResult, TaskFinishParams, TaskId, TaskProgressParams,
+    TaskStartParams, TaskStatus, TextDocument, WorkspaceBuildTargetsResult,
 };
 pub use replay::{normalize_roots, replay_session};
 pub use rpc::{Message, RequestId, ResponseError};

@@ -175,15 +175,25 @@ fn a2_source_kit_options_equals_the_planned_argv_with_tokens_resolved() {
     // The plan side: the real argv factory over the real settings.
     let planned = planned_swift_argv(&root, &config(&root));
 
-    // 1. Same shape as the plan, tokens resolved.
+    // 1. Same shape as the plan, tokens resolved, plus the queried file.
     assert_eq!(
         result.compiler_arguments.len(),
-        planned.len(),
-        "the resolved argv keeps the plan's shape"
+        planned.len() + 1,
+        "the resolved argv keeps the plan's shape plus the queried file"
+    );
+    // The per-document answer is the planned argv with the anchors
+    // resolved plus the queried file: the module plan lists its inputs
+    // through the output-file-map, and sourcekitd refuses an argv that
+    // does not name the file as an input.
+    let mut expected =
+        hbr_bsp::resolve_tokens(&planned, &root, Some(Path::new("/fake-sdk/MacOSX.sdk")));
+    expected.push(
+        root.join("Sources/HelloApp/main.swift")
+            .to_string_lossy()
+            .to_string(),
     );
     assert_eq!(
-        result.compiler_arguments,
-        hbr_bsp::resolve_tokens(&planned, &root, Some(Path::new("/fake-sdk/MacOSX.sdk"))),
+        result.compiler_arguments, expected,
         "each token is the plan's with the anchors resolved"
     );
     assert!(
@@ -407,9 +417,14 @@ fn a5_sourcekit_lsp_serves_diagnostics_and_go_to_definition_across_modules() {
     // session the recorded conversation replays against — and the
     // script drives the live server. A host without the tool refuses
     // honestly in the script, never silently.
-    let root =
+    let corpus =
         std::env::var("HBR_CORPUS_ROOT").expect("the nightly job sets the corpus sample root");
-    let discovery = hbr_bsp::write_discovery(Path::new(&root), env!("CARGO_PKG_VERSION"))
+    // A scratch copy: the discovery files land beside the sample without
+    // dirtying the checked-out corpus fixture.
+    let root = std::env::temp_dir().join(format!("hm106-a5-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    copy_tree(Path::new(&corpus), &root);
+    let discovery = hbr_bsp::write_discovery(&root, env!("CARGO_PKG_VERSION"))
         .expect("the discovery files land");
     assert_eq!(discovery.len(), 2, "buildServer.json + .bsp/hobereau.json");
     let document: serde_json::Value =
@@ -417,23 +432,31 @@ fn a5_sourcekit_lsp_serves_diagnostics_and_go_to_definition_across_modules() {
             .expect("parses");
     assert_eq!(document["argv"][0], "hobereau");
     assert_eq!(document["argv"][1], "bsp");
+    assert!(
+        document["languages"]
+            .as_array()
+            .is_some_and(|languages| languages.contains(&serde_json::json!("swift"))),
+        "the discovery carries the languages SourceKit-LSP requires"
+    );
 
     // The in-process half: the session the live conversation replays
-    // against answers the same requests the script sends.
+    // against answers the same requests the script sends (the real
+    // sourcekit-lsp dialect: `build/initialize`, the `sourcekit/` method
+    // aliases).
     let config = config(Path::new(&root));
     let mut session = BspSession::open(&config).expect("session opens");
     let target_uri = hello_target(Path::new(&root)).uri;
     let responses = [
         session.handle(&Message::request(
             1,
-            "initialize",
-            serde_json::json!({"displayName": "hm106-t3", "version": "1", "bspVersion": "2.0.0", "capabilities": {}, "rootUri": format!("file://{root}")}),
+            "build/initialize",
+            serde_json::json!({"displayName": "hm106-t3", "version": "1", "bspVersion": "2.2.0", "capabilities": {"languageIds": ["swift"]}, "rootUri": format!("file://{}", root.display())}),
         )),
         session.handle(&Message::request(2, "workspace/buildTargets", serde_json::json!({}))),
         session.handle(&Message::request(
             4,
-            "textDocument/sourceKitOptions",
-            serde_json::json!({"textDocument": {"uri": format!("file://{root}/Sources/HelloApp/main.swift")}, "target": {"uri": target_uri}}),
+            "sourcekit/textDocument/sourceKitOptions",
+            serde_json::json!({"textDocument": {"uri": format!("file://{}/Sources/HelloApp/main.swift", root.display())}, "target": {"uri": target_uri}, "language": "swift"}),
         )),
     ];
     for (index, batch) in responses.into_iter().enumerate() {
@@ -447,6 +470,154 @@ fn a5_sourcekit_lsp_serves_diagnostics_and_go_to_definition_across_modules() {
             "request {index}: the session's argv carries no unresolved anchors: {text}"
         );
     }
+}
+
+/// **A5** "T3: sourcekit-lsp opened on the corpus sample serves
+/// diagnostics and go-to-definition across modules with hobereau as the
+/// build server."
+///
+/// The wire contract the LIVE SourceKit-LSP conversation depends on
+/// (every item was probed against the real `sourcekit-lsp`: each
+/// deviation made the client reject the server or refuse the file):
+///
+/// - `buildServer.json` carries the `languages` array SourceKit-LSP's
+///   `BuildServerConfig` requires;
+/// - `build/initialize` answers `displayName` (not `name`), a camelCase
+///   `compileProvider`, and the `sourceKit` data block declaring
+///   `sourceKitOptionsProvider` + `prepareProvider`;
+/// - `workspace/buildTargets` targets carry the required `canDebug`
+///   capability, `dependencies` and `languageIds`;
+/// - `buildTarget/sources` items use the integer `SourceItemKind` (`1`)
+///   and the `generated` key;
+/// - the `sourcekit/textDocument/sourceKitOptions` alias answers the
+///   per-file argv WITH the queried file named (sourcekitd refuses an
+///   argv that does not include it), and `build/shutdown`/`build/exit`
+///   close the connection cleanly.
+#[test]
+fn sourcekit_lsp_wire_contract_holds() {
+    let root = sample_root("wire");
+    let discovery = hbr_bsp::write_discovery(&root, env!("CARGO_PKG_VERSION"))
+        .expect("the discovery files land");
+    let build_server: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&discovery[0]).expect("reads"))
+            .expect("parses");
+    for language in ["swift", "c", "cpp", "objective-c", "objective-c++"] {
+        assert!(
+            build_server["languages"]
+                .as_array()
+                .expect("languages array")
+                .iter()
+                .any(|value| value == language),
+            "buildServer.json carries {language}: {build_server}"
+        );
+    }
+
+    let mut session = session_for(&root);
+    let initialize = request(
+        &mut session,
+        1,
+        "build/initialize",
+        serde_json::json!({
+            "displayName": "SourceKit-LSP",
+            "version": "",
+            "bspVersion": "2.2.0",
+            "rootUri": format!("file://{}", root.display()),
+            "capabilities": {"languageIds": ["swift"]}
+        }),
+    );
+    assert_eq!(initialize["displayName"], "hobereau-bsp");
+    assert_eq!(initialize["dataKind"], "sourceKit");
+    assert_eq!(initialize["data"]["sourceKitOptionsProvider"], true);
+    assert_eq!(initialize["data"]["prepareProvider"], true);
+    assert!(
+        initialize["capabilities"]["compileProvider"]["languageIds"]
+            .as_array()
+            .is_some_and(|languages| languages.contains(&serde_json::json!("swift"))),
+        "compileProvider carries camelCase languageIds: {initialize}"
+    );
+    assert!(
+        initialize["capabilities"]["inverseSourcesProvider"] == true,
+        "the inverse sources capability uses the protocol's spelling: {initialize}"
+    );
+
+    let targets = request(
+        &mut session,
+        2,
+        "workspace/buildTargets",
+        serde_json::json!({}),
+    );
+    let target = &targets["targets"][0];
+    assert!(target["capabilities"]["canDebug"].is_boolean());
+    assert!(target["dependencies"].is_array());
+    assert!(target["languageIds"].is_array());
+    let target_uri = target["id"]["uri"].as_str().expect("target uri").to_owned();
+
+    let sources = request(
+        &mut session,
+        3,
+        "buildTarget/sources",
+        serde_json::json!({"targets": [{"uri": target_uri}]}),
+    );
+    let item = &sources["items"][0]["sources"][0];
+    assert_eq!(item["kind"], 1, "SourceItemKind is the integer 1 (file)");
+    assert_eq!(item["generated"], false);
+    assert!(
+        item["uri"]
+            .as_str()
+            .is_some_and(|uri| uri.ends_with("Sources/HelloApp/main.swift")),
+        "the source item names the Swift file: {item}"
+    );
+
+    let options = request(
+        &mut session,
+        4,
+        "sourcekit/textDocument/sourceKitOptions",
+        serde_json::json!({
+            "textDocument": {"uri": format!("file://{}/Sources/HelloApp/main.swift", root.display())},
+            "target": {"uri": target_uri},
+            "language": "swift"
+        }),
+    );
+    let arguments = options["compilerArguments"]
+        .as_array()
+        .expect("compilerArguments array");
+    let main_source = root
+        .join("Sources/HelloApp/main.swift")
+        .to_string_lossy()
+        .to_string();
+    assert_eq!(
+        arguments.last().and_then(serde_json::Value::as_str),
+        Some(main_source.as_str()),
+        "sourcekitd requires the queried file in the argv: {options}"
+    );
+
+    let shutdown = request(&mut session, 5, "build/shutdown", serde_json::json!({}));
+    assert!(shutdown.is_null(), "build/shutdown answers null");
+    session.handle(&Message::notification("build/exit", serde_json::json!({})));
+    assert!(session.should_exit(), "build/exit closes the loop");
+}
+
+/// One request through the session, returning its response `result`.
+fn request(
+    session: &mut BspSession,
+    id: i64,
+    method: &str,
+    params: serde_json::Value,
+) -> serde_json::Value {
+    let messages = session.handle(&Message::request(id, method, params));
+    messages
+        .into_iter()
+        .find_map(|message| match message {
+            Message::Response {
+                result: Some(result),
+                ..
+            } => Some(result),
+            Message::Response {
+                error: Some(error), ..
+            } => panic!("{method} failed: {error:?}"),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{method} answered"))
 }
 
 /// The stdio edge: real JSON-RPC frames over real pipes — the server

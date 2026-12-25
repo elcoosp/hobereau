@@ -300,13 +300,13 @@ impl BspSession {
         let mut items = Vec::new();
         for identifier in &params.targets {
             let target = self.target_of_id(identifier)?;
-            let mut documents: Vec<TextDocument> = target
+            let mut documents: Vec<crate::proto::SourceItem> = target
                 .sources
                 .iter()
-                .map(|source| TextDocument {
+                .map(|source| crate::proto::SourceItem {
                     uri: self.file_uri(source),
-                    kind: Some(String::from("file")),
-                    generate: None,
+                    kind: crate::proto::SOURCE_ITEM_KIND_FILE,
+                    generated: false,
                 })
                 .collect();
             documents.sort_by(|left, right| left.uri.cmp(&right.uri));
@@ -444,7 +444,15 @@ impl BspSession {
         .map_err(|error| BspError::OptionsPlanFailed {
             detail: error.diagnostic().message().to_owned(),
         })?;
-        Ok(resolve_tokens(&planned, &root, sdk_root.as_deref()))
+        let mut resolved = resolve_tokens(&planned, &root, sdk_root.as_deref());
+        if extension == "swift" {
+            // The Swift plan carries its inputs through the module's
+            // output-file-map; `sourceKitOptions` is per-document, so the
+            // queried file rides the argv as the editor's primary input
+            // (sourcekitd refuses an argv that does not name the file).
+            resolved.push(root.join(relative).to_string_lossy().to_string());
+        }
+        Ok(resolved)
     }
 
     /// `textDocument/registerForChanges`: adds/removes the push
@@ -704,14 +712,15 @@ impl BspSession {
     ) -> Vec<Message> {
         let mut notifications: Vec<Message> = Vec::new();
         let result = match method {
-            "initialize" => decode_params::<InitializeParams>(method, params).and_then(|typed| {
-                let _ = typed;
-                serde_json::to_value(Self::initialize_result()).map_err(|error| {
-                    BspError::ProtocolInvalid {
-                        detail: format!("initialize result: {error}"),
-                    }
-                })
-            }),
+            "initialize" | "build/initialize" => decode_params::<InitializeParams>(method, params)
+                .and_then(|typed| {
+                    let _ = typed;
+                    serde_json::to_value(Self::initialize_result()).map_err(|error| {
+                        BspError::ProtocolInvalid {
+                            detail: format!("initialize result: {error}"),
+                        }
+                    })
+                }),
             "workspace/buildTargets" => serde_json::to_value(self.workspace_build_targets())
                 .map_err(|error| BspError::ProtocolInvalid {
                     detail: format!("buildTargets result: {error}"),
@@ -723,7 +732,7 @@ impl BspSession {
                         detail: format!("sources result: {error}"),
                     })
                 }),
-            "textDocument/sourceKitOptions" => {
+            "textDocument/sourceKitOptions" | "sourcekit/textDocument/sourceKitOptions" => {
                 decode_params::<SourceKitOptionsParams>(method, params)
                     .and_then(|typed| self.source_kit_options(&typed))
                     .and_then(|result| {
@@ -737,13 +746,15 @@ impl BspSession {
                     .map(|typed| self.register_for_changes(&typed))
                     .map(|()| serde_json::json!({}))
             }
-            "buildTarget/prepare" => decode_params::<PrepareParams>(method, params)
-                .and_then(|typed| self.prepare(&typed))
-                .and_then(|result| {
-                    serde_json::to_value(result).map_err(|error| BspError::ProtocolInvalid {
-                        detail: format!("prepare result: {error}"),
+            "buildTarget/prepare" | "sourcekit/buildTarget/prepare" => {
+                decode_params::<PrepareParams>(method, params)
+                    .and_then(|typed| self.prepare(&typed))
+                    .and_then(|result| {
+                        serde_json::to_value(result).map_err(|error| BspError::ProtocolInvalid {
+                            detail: format!("prepare result: {error}"),
+                        })
                     })
-                }),
+            }
             "buildTarget/compile" => match decode_params::<CompileParams>(method, params) {
                 Ok(typed) => {
                     let (outcome, task_messages) = self.compile(&typed);
@@ -759,7 +770,7 @@ impl BspSession {
                 }
                 Err(error) => Err(error),
             },
-            "shutdown" => Ok(serde_json::Value::Null),
+            "shutdown" | "build/shutdown" => Ok(serde_json::Value::Null),
             _ => Err(BspError::ProtocolInvalid {
                 detail: format!("unknown method {method}"),
             }),
@@ -781,7 +792,7 @@ impl BspSession {
 
     fn handle_notification(&mut self, method: &str, params: &serde_json::Value) {
         match method {
-            "exit" => self.exit_requested = true,
+            "exit" | "build/exit" => self.exit_requested = true,
             "workspace/didChangeWatchedFiles" | "build/didChangePlatform" => {
                 // File-system events ride the watcher row's own seam; the
                 // settings-change push is the A3 seam (apply_setting_override).
@@ -812,6 +823,11 @@ impl BspSession {
                 inverse_source_provider: Some(true),
                 sources_provider: Some(true),
             },
+            data_kind: Some(String::from("sourceKit")),
+            data: Some(serde_json::json!({
+                "prepareProvider": true,
+                "sourceKitOptionsProvider": true,
+            })),
         }
     }
 }

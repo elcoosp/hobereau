@@ -69,10 +69,15 @@ pub fn compdb_command(
 /// verbatim (execution data only — nothing here is keyed).
 fn serve_config(root: &Path, env: &BTreeMap<String, String>) -> BspSessionConfig {
     let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    // The probe resolves the macOS SDK the editors' answers must carry:
+    // sourcekitd refuses an argv without `-sdk` (no standard library).
+    let sdk_root = hbr_toolchain::probe(env, &hbr_exec::RealDriver::new())
+        .ok()
+        .and_then(|layout| layout.sdk_root);
     BspSessionConfig {
         workspace_root: root,
         configuration: String::from("Debug"),
-        sdk_root: None,
+        sdk_root,
         derived_root: None,
         toolchain_fingerprint: String::from("cli-serve"),
         platform: SessionPlatform::MacOs,
