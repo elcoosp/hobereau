@@ -1,0 +1,63 @@
+{
+  "schema": "argv-oracle-ratchet-v1",
+  "tuples": {
+    "hello-macos-app-debug": {
+      "HelloApp": [
+        "(inputs)",
+        "-DDEBUG",
+        "-DSWIFT_MODULE_RESOURCE_BUNDLE_AVAILABLE",
+        "-DSWIFT_PACKAGE",
+        "-DXcode",
+        "-F",
+        "-I",
+        "-Isystem",
+        "-Onone",
+        "-Xcc",
+        "-Xfrontend",
+        "-disable-cmo",
+        "-emit-const-values",
+        "-emit-module-path",
+        "-enable-experimental-feature",
+        "-enable-testing",
+        "-experimental-emit-module-separately",
+        "-explicit-module-build",
+        "-g",
+        "-incremental",
+        "-no-color-diagnostics",
+        "-package-name",
+        "-plugin-path",
+        "-save-temps",
+        "-serialize-diagnostics",
+        "-use-frontend-parseable-output",
+        "-validate-clang-modules-once",
+        "-working-directory"
+      ]
+    },
+    "hello-pbxproj-app-debug": {
+      "HelloPbxproj": [
+        "-F",
+        "-I",
+        "-O",
+        "-Xcc",
+        "-Xfrontend",
+        "-disable-cmo",
+        "-emit-const-values",
+        "-emit-module-path",
+        "-emit-objc-header",
+        "-emit-objc-header-path",
+        "-enable-bare-slash-regex",
+        "-enable-experimental-feature",
+        "-experimental-emit-module-separately",
+        "-explicit-module-build",
+        "-g",
+        "-incremental",
+        "-no-color-diagnostics",
+        "-save-temps",
+        "-serialize-diagnostics",
+        "-use-frontend-parseable-output",
+        "-validate-clang-modules-once",
+        "-working-directory"
+      ]
+    }
+  }
+}

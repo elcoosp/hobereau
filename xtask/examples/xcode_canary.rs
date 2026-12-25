@@ -94,6 +94,7 @@ fn main() {
         manifest_path: String::from(
             "Build/Intermediates.noop/XCBuildData/20C75.xcbuilddata/manifest.json",
         ),
+        response_files: BTreeMap::new(),
         invocations: vec![Invocation {
             tu: "HelloApp".to_owned(),
             tool: "swiftc".to_owned(),

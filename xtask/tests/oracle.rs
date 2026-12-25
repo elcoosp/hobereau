@@ -280,6 +280,122 @@ fn a1_every_captured_tuple_matches_the_oracle_outside_the_allowlist_or_is_ratche
     );
 }
 
+/// HM-39 A1, quoted verbatim (see [`PIN_A1`]): the checked-in T2
+/// enforcement — the recorded captures under `tools/oracle/captures/`
+/// against the seeded shrink-only `tools/oracle/ratchet.json` hold
+/// parity with the real `hbr-model` resolution on any host (Linux
+/// included), with the exact measured classification counts. The
+/// checked-in captures also carry the three A3 stamps.
+#[test]
+fn a1_the_checked_in_captures_and_seeded_ratchet_hold_parity() {
+    println!("pin: {PIN_A1}");
+    let captures =
+        oracle::load_captures(&repo_root().join("tools/oracle/captures")).expect("captures parse");
+    assert_eq!(captures.len(), 2, "both pinned tuples are captured");
+    for capture in &captures {
+        assert!(
+            !capture.stamps.xcode_version.trim().is_empty()
+                && !capture.stamps.xcode_build.trim().is_empty()
+                && !capture.stamps.sdk_version.trim().is_empty(),
+            "the checked-in capture {} records all three A3 stamps",
+            capture.tuple.id
+        );
+    }
+    let ratchet = oracle::load_ratchet(&repo_root().join("tools/oracle/ratchet.json"))
+        .expect("the seeded ratchet parses");
+    let report = oracle::diff(&captures, &ratchet, &mut |capture| {
+        oracle::resolve_tuple_settings(repo_root().as_path(), capture)
+    })
+    .expect("the diff runs");
+    assert!(
+        report.parity,
+        "the checked-in captures hold parity: {:?}",
+        report.regressions.first()
+    );
+    assert_eq!(report.tuples_checked, 2);
+    assert_eq!(report.keys_compared, 840);
+    assert_eq!(report.matched, 18);
+    assert_eq!(report.ratcheted, 822);
+    assert_eq!(report.allowlisted, 244);
+    assert_eq!(report.regressions.len(), 0);
+    assert_eq!(report.coverage_percent, 2);
+    assert!(
+        report.improvements.is_empty(),
+        "the seeded ratchet carries no stale entry: {:?}",
+        report.improvements
+    );
+    for row in &report.tuples {
+        assert_eq!(row.keys_compared, 420, "{} compared keys", row.tuple);
+        assert_eq!(row.matched, 9, "{} matched keys", row.tuple);
+        assert_eq!(row.ratcheted, 411, "{} ratcheted keys", row.tuple);
+        assert_eq!(row.allowlisted, 122, "{} allowlisted keys", row.tuple);
+    }
+}
+
+/// The scope's allowlist of intentionally different hermetic keys: every
+/// captured value that carries a host absolute path (checkout, Xcode or
+/// per-user temp root) and the user/owner-name keys are allowlisted and
+/// never compared.
+#[test]
+fn the_allowlist_covers_every_host_dependent_captured_key() {
+    let captures =
+        oracle::load_captures(&repo_root().join("tools/oracle/captures")).expect("captures parse");
+    for capture in &captures {
+        for (key, value) in &capture.build_settings {
+            let host_dependent = value.contains("/Users/")
+                || value.contains("/Applications/")
+                || value.contains("/var/folders/");
+            if host_dependent {
+                assert!(
+                    oracle::is_allowlisted(key),
+                    "{key} carries a host path and must be allowlisted: {value}"
+                );
+            }
+        }
+    }
+    for key in [
+        "HOME",
+        "USER",
+        "ALTERNATE_OWNER",
+        "INSTALL_OWNER",
+        "VERSION_INFO_BUILDER",
+    ] {
+        assert!(oracle::is_allowlisted(key), "{key} names the host user");
+    }
+}
+
+/// HM-39 A2, quoted verbatim (see [`PIN_A2`]): against the checked-in
+/// captures and the seeded ratchet, a previously matching key
+/// (`PRODUCT_NAME`, absent from the ratchet) that regresses fails
+/// parity — the ratchet covers only the known mismatches, never a key
+/// that matched.
+#[test]
+fn a2_a_checked_in_matching_key_that_regresses_fails_parity() {
+    println!("pin: {PIN_A2}");
+    let mut captures =
+        oracle::load_captures(&repo_root().join("tools/oracle/captures")).expect("captures parse");
+    let debug = captures
+        .iter_mut()
+        .find(|capture| capture.tuple.id == "hello-pbxproj-app-debug")
+        .expect("the debug capture is checked in");
+    debug
+        .build_settings
+        .insert("PRODUCT_NAME".to_owned(), "Regressed".to_owned());
+    let ratchet = oracle::load_ratchet(&repo_root().join("tools/oracle/ratchet.json"))
+        .expect("the seeded ratchet parses");
+    let report = oracle::diff(&captures, &ratchet, &mut |capture| {
+        oracle::resolve_tuple_settings(repo_root().as_path(), capture)
+    })
+    .expect("the diff runs");
+    assert!(
+        !report.parity,
+        "a previously matching key regressing fails CI (pin A2)"
+    );
+    assert_eq!(report.regressions.len(), 1, "only PRODUCT_NAME regressed");
+    assert_eq!(report.regressions[0].key, "PRODUCT_NAME");
+    assert_eq!(report.regressions[0].tuple, "hello-pbxproj-app-debug");
+}
+
 /// A helper for the A2 tests: the sample capture (two matches, one
 /// allowlisted key, three mismatches) loaded from a scratch directory.
 fn sample_captures(label: &str) -> Vec<Capture> {

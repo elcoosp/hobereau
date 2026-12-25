@@ -14,6 +14,7 @@
 //! cargo run -p xtask --example argv_oracle
 //! ```
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use xtask::argv_oracle::{
@@ -50,6 +51,7 @@ fn main() {
         manifest_path: String::from(
             "Build/Intermediates.noop/XCBuildData/99F1000.xcbuilddata/manifest.json",
         ),
+        response_files: BTreeMap::new(),
         invocations: vec![Invocation {
             tu: "HelloApp".to_owned(),
             tool: "swiftc".to_owned(),
@@ -68,7 +70,7 @@ fn main() {
                 String::from("arm64-apple-macos13.0.0"),
                 String::from("-sdk"),
                 String::from("/Applications/Xcode.app/SDKs/MacOSX.sdk"),
-                String::from("/repo/Sources/HelloApp/main.swift"),
+                String::from("/repo/examples/hello-macos/Sources/HelloApp/main.swift"),
             ],
             working_directory: Some(String::from("/repo")),
         }],

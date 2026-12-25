@@ -22,6 +22,7 @@ pub fn build_server_json(version: &str) -> serde_json::Value {
         "name": BSP_SERVER_NAME,
         "version": version,
         "bspVersion": BSP_VERSION,
+        "languages": ["swift", "c", "cpp", "objective-c", "objective-c++"],
         "capabilities": {
             "compileProvider": {
                 "languageIds": ["swift", "c", "cpp", "objective-c", "objective-c++"]
@@ -86,6 +87,14 @@ mod tests {
         assert_eq!(document["bspVersion"], BSP_VERSION);
         assert_eq!(document["argv"][0], "hobereau");
         assert_eq!(document["argv"][1], "bsp");
+        // SourceKit-LSP's BuildServerConfig requires the languages array.
+        let languages = document["languages"].as_array().expect("languages array");
+        for language in ["swift", "c", "cpp", "objective-c", "objective-c++"] {
+            assert!(
+                languages.iter().any(|value| value == language),
+                "buildServer.json carries {language}"
+            );
+        }
         let second = std::fs::read_to_string(&written[1]).expect("reads");
         assert_eq!(text, second, "both files carry identical bytes");
     }

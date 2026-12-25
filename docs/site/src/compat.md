@@ -27,8 +27,10 @@ document is upstream; the contract here is what hobereau relies on.
 Every Apple tool invocation goes through the recorded oracles: the
 settings oracle (`cargo xtask oracle`) pins
 `xcodebuild -showBuildSettings -json` behavior for the pinned samples,
-the argv oracle (`cargo xtask argv-oracle`) pins the llbuild manifests
-and the synthesized invocations, and the corpus job
+the argv oracle (`cargo xtask argv-oracle`) pins the recorded build
+description (the llbuild manifest plus the Xcode 26.4 SwiftDriver task
+store and its `SwiftFileList` response file) and the synthesized
+invocations, and the corpus job
 (`cargo xtask corpus run`, macOS CI) builds the pinned sample with the
 real toolchain. A tool change that would alter behavior is caught by
 the oracle diff, not by a user's broken build.
