@@ -565,6 +565,63 @@ fn t3_scratch(label: &str) -> std::path::PathBuf {
     dir
 }
 
+/// A synthetic little-endian arm64 `MH_EXECUTE` image with `__TEXT` and
+/// `__LINKEDIT` segments (the shape `codesign --verify` accepts): the
+/// seal inserts the `LC_CODE_SIGNATURE` command into the header page and
+/// resizes `__LINKEDIT` to cover the appended blob.
+#[cfg(feature = "corpus")]
+fn t3_execute_image(payload: &[u8]) -> Vec<u8> {
+    const SEGMENT_SIZE: u32 = 72;
+    const PAGE: usize = 4096;
+    let payload_len = payload.len();
+    let vmsize = payload_len.div_ceil(0x4000) * 0x4000;
+    let mut out = Vec::with_capacity(PAGE + payload_len);
+    // mach_header_64 (little-endian)
+    out.extend_from_slice(&0xFEED_FACF_u32.to_le_bytes()); // MH_MAGIC_64
+    out.extend_from_slice(&0x0100_000C_u32.to_le_bytes()); // cputype arm64
+    out.extend_from_slice(&0_u32.to_le_bytes()); // cpusubtype
+    out.extend_from_slice(&2_u32.to_le_bytes()); // filetype MH_EXECUTE
+    out.extend_from_slice(&2_u32.to_le_bytes()); // ncmds
+    out.extend_from_slice(&(SEGMENT_SIZE * 2).to_le_bytes()); // sizeofcmds
+    out.extend_from_slice(&0_u32.to_le_bytes()); // flags
+    out.extend_from_slice(&0_u32.to_le_bytes()); // reserved
+    // LC_SEGMENT_64 __TEXT: the header page
+    out.extend_from_slice(&0x19_u32.to_le_bytes());
+    out.extend_from_slice(&SEGMENT_SIZE.to_le_bytes());
+    t3_push_segment_name(&mut out, "__TEXT");
+    out.extend_from_slice(&0_u64.to_le_bytes()); // vmaddr
+    out.extend_from_slice(&(PAGE as u64).to_le_bytes()); // vmsize
+    out.extend_from_slice(&0_u64.to_le_bytes()); // fileoff
+    out.extend_from_slice(&(PAGE as u64).to_le_bytes()); // filesize
+    out.extend_from_slice(&5_u32.to_le_bytes()); // maxprot R|X
+    out.extend_from_slice(&5_u32.to_le_bytes()); // initprot R|X
+    out.extend_from_slice(&0_u32.to_le_bytes()); // nsects
+    out.extend_from_slice(&0_u32.to_le_bytes()); // flags
+    // LC_SEGMENT_64 __LINKEDIT: the payload at the page boundary
+    out.extend_from_slice(&0x19_u32.to_le_bytes());
+    out.extend_from_slice(&SEGMENT_SIZE.to_le_bytes());
+    t3_push_segment_name(&mut out, "__LINKEDIT");
+    out.extend_from_slice(&(PAGE as u64).to_le_bytes()); // vmaddr
+    out.extend_from_slice(&u64::try_from(vmsize).expect("vmsize").to_le_bytes());
+    out.extend_from_slice(&(PAGE as u64).to_le_bytes()); // fileoff
+    out.extend_from_slice(&u64::try_from(payload_len).expect("filesize").to_le_bytes());
+    out.extend_from_slice(&1_u32.to_le_bytes()); // maxprot R
+    out.extend_from_slice(&1_u32.to_le_bytes()); // initprot R
+    out.extend_from_slice(&0_u32.to_le_bytes()); // nsects
+    out.extend_from_slice(&0_u32.to_le_bytes()); // flags
+    out.resize(PAGE, 0); // header page padding
+    out.extend_from_slice(payload);
+    out
+}
+
+/// Pushes a 16-byte NUL-padded segment name.
+#[cfg(feature = "corpus")]
+fn t3_push_segment_name(out: &mut Vec<u8>, name: &str) {
+    let mut bytes = [0_u8; 16];
+    bytes[..name.len()].copy_from_slice(name.as_bytes());
+    out.extend_from_slice(&bytes);
+}
+
 /// **A1** (T3 clause): the real `codesign --verify --strict` accepts the
 /// image the PKCS#12 identity sealed — no Keychain anywhere, the seal is
 /// the `RustCrypto` CMS over the real `CodeDirectory`, and Apple's own
@@ -591,7 +648,9 @@ fn a1_t3_codesign_verify_strict_accepts_the_pkcs12_identity_seal() {
         &probe_root,
         "hm80-a1-t3-probe",
     ));
-    if !probe.is_ok_and(|response| response.exit == 0) {
+    // `codesign` has no `--version` option (it exits 2), so presence is
+    // the successful spawn, not a zero exit.
+    if probe.is_err() {
         eprintln!("SKIP: no host codesign — the macOS CI corpus lane runs the oracle");
         let _ = std::fs::remove_dir_all(&probe_root);
         return;
@@ -600,9 +659,21 @@ fn a1_t3_codesign_verify_strict_accepts_the_pkcs12_identity_seal() {
     let root = t3_scratch("a1-t3");
     let identity = CodeSignIdentity::from_pkcs12(&fixture_pkcs12(), FIXTURE_PASSWORD)
         .expect("the openssl-produced fixture identity loads");
-    let executable = macho_object(b"identity-sealed t3 code").expect("fixture image");
+    let executable = t3_execute_image(b"identity-sealed t3 code");
+    // A bare executable carries no Info.plist or CodeResources: the
+    // directory leaves the Info slot zero-filled (what real codesign
+    // emits for a standalone binary).
+    let bare = SigningIdentity {
+        identifier: "dev.elcoosp.hello".to_owned(),
+        info_plist: Vec::new(),
+        requirements: hbr_sign::empty_requirements(),
+        code_resources: None,
+        entitlements: None,
+        der_entitlements: None,
+        runtime: false,
+    };
     let sealed = IdentitySigner::new(identity)
-        .seal(&executable, &signing_identity())
+        .seal(&executable, &bare)
         .expect("the PKCS#12 identity seals the real image");
     let image_path = root.join("SealedApp");
     std::fs::write(&image_path, &sealed.sealed).expect("the sealed image is written");
@@ -669,11 +740,12 @@ fn a3_t3_recorded_codesign_designated_requirement_parity() {
     let probe_path = probe_root.join("probe.csreq");
     // The minimal valid requirement text distinguishes "csreq absent"
     // (skip) from "csreq refused a valid requirement" (a real failure).
+    // `csreq -r` reads a plain argument as a file path; the literal text
+    // form is the `=`-prefixed argument.
     let probe = driver.run(&hbr_exec::ToolRequest::new(
         &[
             "csreq",
-            "-r",
-            "identifier \"hm80-a3-probe\"",
+            "-r=identifier \"hm80-a3-probe\"",
             "-b",
             probe_path.to_string_lossy().as_ref(),
         ],
@@ -705,12 +777,12 @@ fn a3_t3_recorded_codesign_designated_requirement_parity() {
         ),
     ] {
         let recorded_path = root.join("recorded.csreq");
+        let literal = format!("-r={text}");
         let response = driver
             .run(&hbr_exec::ToolRequest::new(
                 &[
                     "csreq",
-                    "-r",
-                    text,
+                    literal.as_str(),
                     "-b",
                     recorded_path.to_string_lossy().as_ref(),
                 ],
@@ -781,6 +853,9 @@ fn t3_real_tsa_network_lane_stamps_the_cms() {
         let request_path = closure_root.join("timestamp-req.der");
         let response_path = closure_root.join("timestamp-resp.der");
         std::fs::write(&request_path, request).expect("the request is written");
+        // curl's `--data-binary` reads a file only when the argument is
+        // `@<path>`; the bare path would be sent as literal bytes.
+        let data_arg = format!("@{}", request_path.to_string_lossy());
         let response = driver
             .run(&hbr_exec::ToolRequest::new(
                 &[
@@ -791,7 +866,7 @@ fn t3_real_tsa_network_lane_stamps_the_cms() {
                     "-H",
                     "Content-Type: application/timestamp-query",
                     "--data-binary",
-                    request_path.to_string_lossy().as_ref(),
+                    data_arg.as_str(),
                     "-o",
                     response_path.to_string_lossy().as_ref(),
                     url.as_str(),
