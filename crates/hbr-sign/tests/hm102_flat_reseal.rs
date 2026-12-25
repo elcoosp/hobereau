@@ -76,20 +76,14 @@ fn a2_the_flat_bundle_reseals_with_root_relative_resources() {
     assert_eq!(report.special_slots, 3, "info, requirements, resources");
 
     // The signature sits at the bundle root, and the resource list names
-    // the resources by their bundle-root-relative paths (the renderer
-    // nests directory components) — never under `Contents/`, never the
-    // plist, the executable or the signature itself.
+    // the resources by their bundle-root-relative paths (the flat path
+    // keys real `codesign` writes, HM-82 A2) — never under `Contents/`,
+    // never the plist, the executable or the signature itself.
     let resources = std::fs::read_to_string(app.join("_CodeSignature/CodeResources"))
         .expect("the flat CodeResources writes at the bundle root");
-    let locale_dir = resources
-        .find("<key>en.lproj</key>")
-        .expect("the locale directory rides the resource list");
-    let locale_file = resources
-        .find("<key>Localizable.strings</key>")
-        .expect("the compiled locale rides the resource list");
     assert!(
-        locale_dir < locale_file,
-        "the locale file nests under its .lproj directory: {resources}"
+        resources.contains("<key>en.lproj/Localizable.strings</key>"),
+        "the compiled locale rides the resource list under its .lproj path: {resources}"
     );
     assert!(
         resources.contains("<key>PrivacyInfo.xcprivacy</key>"),

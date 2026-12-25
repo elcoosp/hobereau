@@ -1,14 +1,17 @@
 //! The `Contents/_CodeSignature/CodeResources` manifest
 //! (docs/HM-13-SIGN.md §3.4): the resource-side half of the signature.
 //! The legacy `files` dict carries SHA-1 digests (what real `codesign`
-//! writes there and verifier tools expect), the authoritative `files2`
-//! dict carries SHA-256 plus the `Info.plist` entry. The XML is rendered
-//! canonically — sorted keys at every nesting level, RFC 4648 base64, a
+//! writes there and verifier tools expect); the authoritative `files2`
+//! dict carries the raw SHA-256 `hash2` of each resource and the
+//! `cdhash`/`requirement` pair of each nested code component; the
+//! `rules`/`rules2` dictionaries are the exact rule sets real `codesign`
+//! emits (HM-82 A2). The XML is rendered canonically — sorted keys at
+//! every level (the flat path keys codesign uses), RFC 4648 base64, a
 //! trailing newline — so identical trees render identically (A1).
 
 use std::collections::BTreeMap;
 
-use crate::error::{SignError, SignResult};
+use crate::error::SignResult;
 
 /// One hashed resource of the bundle, keyed by its `Contents`-relative
 /// path (`Resources/carrot.txt`).
@@ -138,43 +141,147 @@ pub fn sha1(bytes: &[u8]) -> [u8; 20] {
     digest
 }
 
-/// Renders the canonical `CodeResources` XML for `entries` (already
-/// excluding `Info.plist`, the executable and `_CodeSignature` itself)
-/// plus the `Info.plist` SHA-256 special entry of `files2`.
+/// One nested code component (a bundle or a bare dylib) inside the
+/// bundle root: its root-relative path and the 20-byte `CDHash` of its
+/// sealed `CodeDirectory`, which is what real `codesign` writes into the
+/// `files2` dict of the parent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NestedCode {
+    /// The root-relative path of the nested component (e.g.
+    /// `Frameworks/FruitKit.framework`, `Frameworks/libpeel.dylib`).
+    pub rel: String,
+    /// The 20-byte `CDHash`: the first 20 bytes of the SHA-256 digest of
+    /// the nested component's `CodeDirectory` blob.
+    pub cdhash: [u8; 20],
+}
+
+/// The `rules` dict real `codesign` emits (the legacy SHA-1 rule set).
+fn rules() -> BTreeMap<String, DictValue> {
+    let mut dict = BTreeMap::new();
+    dict.insert("^Resources/".to_owned(), DictValue::Bool(true));
+    dict.insert(
+        r"^Resources/.*\.lproj/".to_owned(),
+        rule(&[("optional", DictValue::Bool(true)), ("weight", real(1000))]),
+    );
+    dict.insert(
+        r"^Resources/.*\.lproj/locversion.plist$".to_owned(),
+        rule(&[("omit", DictValue::Bool(true)), ("weight", real(1100))]),
+    );
+    dict.insert(
+        r"^Resources/Base\.lproj/".to_owned(),
+        rule(&[("weight", real(1010))]),
+    );
+    dict.insert("^version.plist$".to_owned(), DictValue::Bool(true));
+    dict
+}
+
+/// The `rules2` dict real `codesign` emits (the current rule set,
+/// including the nested-code rule that classifies every component under
+/// `Frameworks/`, `PlugIns/`, `XPCServices/`, … as nested code).
+fn rules2() -> BTreeMap<String, DictValue> {
+    let mut dict = BTreeMap::new();
+    dict.insert(r".*\.dSYM($|/)".to_owned(), rule(&[("weight", real(11))]));
+    dict.insert(
+        r"^(.*/)?\.DS_Store$".to_owned(),
+        rule(&[("omit", DictValue::Bool(true)), ("weight", real(2000))]),
+    );
+    dict.insert(
+        "^(Frameworks|SharedFrameworks|PlugIns|Plug-ins|XPCServices|Helpers|MacOS|Library/(Automator|Spotlight|LoginItems))/".to_owned(),
+        rule(&[("nested", DictValue::Bool(true)), ("weight", real(10))]),
+    );
+    dict.insert("^.*".to_owned(), DictValue::Bool(true));
+    dict.insert(
+        r"^Info\.plist$".to_owned(),
+        rule(&[("omit", DictValue::Bool(true)), ("weight", real(20))]),
+    );
+    dict.insert(
+        "^PkgInfo$".to_owned(),
+        rule(&[("omit", DictValue::Bool(true)), ("weight", real(20))]),
+    );
+    dict.insert("^Resources/".to_owned(), rule(&[("weight", real(20))]));
+    dict.insert(
+        r"^Resources/.*\.lproj/".to_owned(),
+        rule(&[("optional", DictValue::Bool(true)), ("weight", real(1000))]),
+    );
+    dict.insert(
+        r"^Resources/.*\.lproj/locversion.plist$".to_owned(),
+        rule(&[("omit", DictValue::Bool(true)), ("weight", real(1100))]),
+    );
+    dict.insert(
+        r"^Resources/Base\.lproj/".to_owned(),
+        rule(&[("weight", real(1010))]),
+    );
+    dict.insert(
+        "^[^/]+$".to_owned(),
+        rule(&[("nested", DictValue::Bool(true)), ("weight", real(10))]),
+    );
+    dict.insert(
+        r"^embedded\.provisionprofile$".to_owned(),
+        rule(&[("weight", real(20))]),
+    );
+    dict.insert(
+        r"^version\.plist$".to_owned(),
+        rule(&[("weight", real(20))]),
+    );
+    dict
+}
+
+/// A `<real>` value of the rule weights.
+fn real(value: u32) -> DictValue {
+    DictValue::Real(value.to_string())
+}
+
+/// Builds a rule dict from key/value pairs (sorted at render time by the
+/// `BTreeMap`).
+fn rule(pairs: &[(&str, DictValue)]) -> DictValue {
+    DictValue::Dict(
+        pairs
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), value.clone()))
+            .collect(),
+    )
+}
+
+/// Renders the canonical `CodeResources` XML in the real `codesign`
+/// shape: the legacy `files` dict (SHA-1), the authoritative `files2`
+/// dict (SHA-256 `hash2` dicts for resources, `cdhash` + `requirement`
+/// dicts for nested code), and the `rules`/`rules2` rule sets.
 ///
 /// # Errors
 ///
-/// [`SignError::InputsUnreadable`] when an entry path is not
-/// `Contents`-relative or escapes its dict (a path-coding defect; the
-/// walk that produces entries cannot produce one).
-pub fn render(entries: &[ResourceEntry], info_plist_sha256: [u8; 32]) -> SignResult<String> {
-    let files = nest(entries.iter().map(|entry| {
-        (
-            entry.rel.as_str(),
-            DictValue::Data(base64_standard(&entry.sha1)),
-        )
-    }))
-    .map_err(|error| SignError::InputsUnreadable {
-        path: error,
-        detail: "resource path is not Contents-relative".to_owned(),
-    })?;
-    let mut files2_entries: Vec<(&str, DictValue)> = Vec::with_capacity(entries.len() + 1);
-    files2_entries.push((
-        "Info.plist",
-        DictValue::Data(base64_standard(&info_plist_sha256)),
-    ));
+/// [`SignError::InputsUnreadable`] when an entry path escapes its dict
+/// (a path-coding defect; the walks that produce entries cannot).
+pub fn render(entries: &[ResourceEntry], nested: &[NestedCode]) -> SignResult<String> {
+    let mut files: BTreeMap<String, DictValue> = BTreeMap::new();
     for entry in entries {
-        files2_entries.push((
-            entry.rel.as_str(),
-            DictValue::Data(base64_standard(&entry.sha256)),
-        ));
+        files.insert(
+            entry.rel.clone(),
+            DictValue::Data(base64_standard(&entry.sha1)),
+        );
     }
-    let files2 = nest(files2_entries.into_iter()).map_err(|error| SignError::InputsUnreadable {
-        path: error,
-        detail: "resource path is not Contents-relative".to_owned(),
-    })?;
+    let mut files2: BTreeMap<String, DictValue> = BTreeMap::new();
+    for entry in entries {
+        let mut dict = BTreeMap::new();
+        dict.insert(
+            "hash2".to_owned(),
+            DictValue::Data(base64_standard(&entry.sha256)),
+        );
+        files2.insert(entry.rel.clone(), DictValue::Dict(dict));
+    }
+    for code in nested {
+        let mut dict = BTreeMap::new();
+        dict.insert(
+            "cdhash".to_owned(),
+            DictValue::Data(base64_standard(&code.cdhash)),
+        );
+        dict.insert(
+            "requirement".to_owned(),
+            DictValue::String(format!("cdhash H\"{}\"", crate::hex(&code.cdhash))),
+        );
+        files2.insert(code.rel.clone(), DictValue::Dict(dict));
+    }
 
-    let mut out = String::with_capacity(1024 + entries.len() * 128);
+    let mut out = String::with_capacity(4096 + entries.len() * 256);
     out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     out.push_str("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" ");
     out.push_str("\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n");
@@ -182,47 +289,27 @@ pub fn render(entries: &[ResourceEntry], info_plist_sha256: [u8; 32]) -> SignRes
     let mut top = BTreeMap::new();
     top.insert("files", DictValue::Dict(files));
     top.insert("files2", DictValue::Dict(files2));
+    top.insert("rules", DictValue::Dict(rules()));
+    top.insert("rules2", DictValue::Dict(rules2()));
     write_dict(&mut out, &top, 1);
     out.push_str("</plist>\n");
     Ok(out)
 }
 
-/// One node of the nested resource dict: either a base64 digest payload
-/// or a nested directory dict.
+/// One node of the nested resource dict: a base64 digest payload, a
+/// string, a boolean/real rule value, or a nested directory dict.
+#[derive(Clone)]
 enum DictValue {
-    /// A `<data>` digest payload.
+    /// A `<data>` payload (already base64-encoded).
     Data(String),
+    /// A `<string>` payload.
+    String(String),
+    /// A `<true/>` / `<false/>` value.
+    Bool(bool),
+    /// A `<real>` value (the exact decimal text codesign emits).
+    Real(String),
     /// A nested directory `<dict>`.
     Dict(BTreeMap<String, DictValue>),
-}
-
-/// Nests flat `Contents`-relative paths (`Resources/docs/readme.md`)
-/// into the directory-tree dict shape real `codesign` writes
-/// (`Resources` → `docs` → `readme.md`).
-fn nest<'a, I>(entries: I) -> Result<BTreeMap<String, DictValue>, String>
-where
-    I: Iterator<Item = (&'a str, DictValue)>,
-{
-    let mut root = BTreeMap::new();
-    for (rel, value) in entries {
-        let mut parts: Vec<&str> = rel.split('/').collect();
-        let leaf = parts.pop().ok_or_else(|| rel.to_owned())?;
-        if parts.iter().any(|part| part.is_empty()) || leaf.is_empty() {
-            return Err(rel.to_owned());
-        }
-        let mut cursor = &mut root;
-        for part in parts {
-            let entry = cursor
-                .entry(part.to_owned())
-                .or_insert_with(|| DictValue::Dict(BTreeMap::new()));
-            match entry {
-                DictValue::Dict(nested) => cursor = nested,
-                DictValue::Data(_) => return Err(rel.to_owned()),
-            }
-        }
-        cursor.insert(leaf.to_owned(), value);
-    }
-    Ok(root)
 }
 
 /// Writes one dict node at `depth` with sorted keys (`BTreeMap` order).
@@ -241,6 +328,26 @@ fn write_dict<K: std::fmt::Display>(out: &mut String, dict: &BTreeMap<K, DictVal
                 out.push_str("    <data>");
                 out.push_str(payload);
                 out.push_str("</data>\n");
+            }
+            DictValue::String(text) => {
+                out.push_str(&indent);
+                out.push_str("    <string>");
+                out.push_str(&escape(text));
+                out.push_str("</string>\n");
+            }
+            DictValue::Bool(value) => {
+                out.push_str(&indent);
+                out.push_str(if *value {
+                    "    <true/>\n"
+                } else {
+                    "    <false/>\n"
+                });
+            }
+            DictValue::Real(text) => {
+                out.push_str(&indent);
+                out.push_str("    <real>");
+                out.push_str(text);
+                out.push_str("</real>\n");
             }
             DictValue::Dict(nested) => write_dict(out, nested, depth + 1),
         }
@@ -304,39 +411,61 @@ mod tests {
                 sha256: [0xDD; 32],
             },
         ];
-        let xml = render(&entries, [0x11; 32]).expect("renders");
-        // Top-level keys sorted: legacy `files` before the authoritative
-        // `files2`; inside `files2` the Info.plist entry sorts first.
+        let nested = vec![NestedCode {
+            rel: "Frameworks/FruitKit.framework".to_owned(),
+            cdhash: [0xEE; 20],
+        }];
+        let xml = render(&entries, &nested).expect("renders");
         let legacy_at = xml.find("<key>files</key>").expect("files key");
         let authoritative_at = xml.find("<key>files2</key>").expect("files2 key");
+        let rules_at = xml.find("<key>rules</key>").expect("rules key");
+        let second_rules_at = xml.find("<key>rules2</key>").expect("rules2 key");
         assert!(
-            legacy_at < authoritative_at,
+            legacy_at < authoritative_at
+                && authoritative_at < rules_at
+                && rules_at < second_rules_at,
             "top-level keys are sorted: {xml}"
         );
-        let authoritative_body = &xml[authoritative_at..];
-        let info = authoritative_body
-            .find("<key>Info.plist</key>")
-            .expect("Info.plist key");
-        let resources = authoritative_body
-            .find("<key>Resources</key>")
+        let files2_body = &xml[authoritative_at..rules_at];
+        let frameworks = files2_body
+            .find("<key>Frameworks/FruitKit.framework</key>")
+            .expect("nested code key");
+        let resources = files2_body
+            .find("<key>Resources/carrot.txt</key>")
             .expect("Resources key");
-        assert!(info < resources, "files2 keys are sorted: {xml}");
+        assert!(frameworks < resources, "files2 keys are sorted: {xml}");
         let legacy_body = &xml[legacy_at..authoritative_at];
-        let docs = legacy_body.find("<key>docs</key>").expect("docs key");
         let carrot = legacy_body
-            .find("<key>carrot.txt</key>")
+            .find("<key>Resources/carrot.txt</key>")
             .expect("carrot key");
-        assert!(carrot < docs, "nested keys are sorted: {xml}");
+        let readme = legacy_body
+            .find("<key>Resources/docs/readme.md</key>")
+            .expect("docs key");
+        assert!(carrot < readme, "keys are sorted: {xml}");
         assert!(xml.ends_with("</plist>\n"));
-        let carrot_sha1_payload = base64_standard(&[0xAA; 20]);
         assert!(
-            xml.contains(&carrot_sha1_payload),
+            xml.contains(&base64_standard(&[0xAA; 20])),
             "the legacy dict carries the base64 SHA-1"
         );
-        let info_payload = base64_standard(&[0x11; 32]);
         assert!(
-            xml.contains(&info_payload),
-            "files2 carries the Info.plist SHA-256"
+            xml.contains("<key>hash2</key>"),
+            "files2 entries are the hash2 dict form codesign writes"
+        );
+        assert!(
+            xml.contains(&base64_standard(&[0xBB; 32])),
+            "files2 carries the raw SHA-256"
+        );
+        assert!(
+            xml.contains(&base64_standard(&[0xEE; 20])),
+            "nested code carries its cdhash"
+        );
+        assert!(
+            xml.contains("cdhash H\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\""),
+            "nested code carries its requirement string"
+        );
+        assert!(
+            xml.contains("<key>^(Frameworks|SharedFrameworks|PlugIns|Plug-ins|XPCServices|Helpers|MacOS|Library/(Automator|Spotlight|LoginItems))/</key>"),
+            "the rules2 nested rule rides the manifest"
         );
     }
 
@@ -347,7 +476,7 @@ mod tests {
             sha1: [0; 20],
             sha256: [0; 32],
         }];
-        let xml = render(&entries, [0; 32]).expect("renders");
+        let xml = render(&entries, &[]).expect("renders");
         assert!(xml.contains("a&amp;b&lt;c&gt;.txt"));
         assert!(!xml.contains("a&b<c>"));
     }
