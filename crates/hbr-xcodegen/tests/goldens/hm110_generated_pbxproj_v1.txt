@@ -68,7 +68,6 @@
 			isa = PBXGroup;
 			children = (
 				983da74f4d4e29ea0675f7f1 /* PBXFileSystemSynchronizedRootGroup */,
-				8b608caef969612fb9e1a35b /* PBXNativeTarget */,
 			);
 			name = "Demo";
 			sourceTree = "<group>";
