@@ -73,8 +73,10 @@ pub struct InitializeParams {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InitializeResult {
-    /// The server name (`hobereau-bsp`).
-    #[serde(default)]
+    /// The server name (`hobereau-bsp`), carried as `displayName` on
+    /// the wire (the BSP `build/initialize` result's field — SourceKit-LSP
+    /// decodes `displayName` as a required key).
+    #[serde(default, rename = "displayName")]
     pub name: String,
     /// The server version.
     #[serde(default)]
@@ -85,6 +87,14 @@ pub struct InitializeResult {
     /// The server capabilities.
     #[serde(default)]
     pub capabilities: ServerCapabilities,
+    /// The result data kind (`"sourceKit"` for the SourceKit-LSP
+    /// extensions).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_kind: Option<String>,
+    /// The typed result data (SourceKit-LSP's initialize-build response
+    /// data when `dataKind` is `"sourceKit"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
 }
 
 /// The server capabilities block of the initialize result.
@@ -95,7 +105,11 @@ pub struct ServerCapabilities {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compile_provider: Option<CompileProvider>,
     /// The inverse-source provider (`buildTarget/inverseSources`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "inverseSourcesProvider",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub inverse_source_provider: Option<bool>,
     /// The sources provider (`buildTarget/sources`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -104,6 +118,7 @@ pub struct ServerCapabilities {
 
 /// The languages `buildTarget/compile` covers.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CompileProvider {
     /// The language ids (`swift`, `c`, `cpp`, `objective-c`,
     /// `objective-c++`).
@@ -139,11 +154,12 @@ pub struct BuildTarget {
     /// The target capabilities.
     #[serde(default)]
     pub capabilities: BuildTargetCapabilities,
-    /// The language ids the target compiles.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// The language ids the target compiles (a required BSP field, so
+    /// always serialized — SourceKit-LSP rejects a target that omits it).
+    #[serde(default)]
     pub language_ids: Vec<String>,
-    /// The dependency target handles (sorted).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// The dependency target handles (sorted; a required BSP field).
+    #[serde(default)]
     pub dependencies: Vec<BuildTargetIdentifier>,
 }
 
@@ -154,21 +170,31 @@ pub struct BuildTarget {
 pub struct BuildTargetCapabilities {
     /// The target compiles.
     #[serde(default)]
-    pub can_compile: bool,
+    pub can_compile: CapabilityFlag,
     /// The target tests (not yet — the fence).
     #[serde(default)]
-    pub can_test: bool,
+    pub can_test: CapabilityFlag,
     /// The target runs (not yet — the fence).
     #[serde(default)]
-    pub can_run: bool,
+    pub can_run: CapabilityFlag,
+    /// The target debugs (not yet — the fence; a required BSP field, so
+    /// always serialized).
+    #[serde(default)]
+    pub can_debug: CapabilityFlag,
 }
+
+/// A BSP capability boolean, serialized transparently as a JSON bool.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct CapabilityFlag(pub bool);
 
 impl Default for BuildTargetCapabilities {
     fn default() -> Self {
         BuildTargetCapabilities {
-            can_compile: true,
-            can_test: false,
-            can_run: false,
+            can_compile: CapabilityFlag(true),
+            can_test: CapabilityFlag(false),
+            can_run: CapabilityFlag(false),
+            can_debug: CapabilityFlag(false),
         }
     }
 }
@@ -200,7 +226,27 @@ pub struct SourcesItem {
     pub target: BuildTargetIdentifier,
     /// The files (sorted by URI — determinism).
     #[serde(default)]
-    pub sources: Vec<TextDocument>,
+    pub sources: Vec<SourceItem>,
+}
+
+/// The BSP `SourceItemKind` value for a normal file (`1`; `2` is a
+/// directory). The wire form is the integer, as SourceKit-LSP's Swift
+/// decoder requires.
+pub const SOURCE_ITEM_KIND_FILE: u8 = 1;
+
+/// One source item of a target (`buildTarget/sources`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceItem {
+    /// The file's URI.
+    #[serde(default)]
+    pub uri: String,
+    /// The `SourceItemKind` integer (`1` = file, `2` = directory).
+    #[serde(default)]
+    pub kind: u8,
+    /// `true` when the build generates the source (never here).
+    #[serde(default)]
+    pub generated: bool,
 }
 
 /// `textDocument/sourceKitOptions` params (the SourceKit-LSP extension:
