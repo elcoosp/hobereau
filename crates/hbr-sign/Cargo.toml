@@ -68,8 +68,10 @@ x509-cert = "0.2.5"
 # requirement_parity` (the HM-80 A1/A3 oracles over the real
 # codesign/csreq) + `::t3_real_tsa_network_lane_stamps_the_cms` (the
 # RFC 3161 network edge, operator-provided `HBR_TSA_URL`), and
-# `tests/hm82_pins.rs::a4_t3...` (the hardened-runtime seal under the
-# real verifier).
+# `tests/hm82_pins.rs::a2_t3_live_codesign_code_resources_parity`
+# (the deep CodeResources oracle against a live codesign) and
+# `::a4_t3_codesign_verify_deep_strict_accepts_the_output` (the
+# deep-sealed fixture under the real verifier).
 corpus = []
 
 [dev-dependencies]
