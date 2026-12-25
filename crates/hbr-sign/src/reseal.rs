@@ -9,8 +9,7 @@ use std::path::Path;
 use hbr_fs::{walk_sorted, write_atomic};
 use sha2::{Digest, Sha256};
 
-use crate::code_directory::special_hash;
-use crate::code_resources::{ResourceEntry, render as render_code_resources};
+use crate::code_resources::{NestedCode, ResourceEntry, render as render_code_resources};
 use crate::embedded::SealMechanism;
 use crate::error::{SignError, SignResult};
 use crate::hex;
@@ -137,7 +136,7 @@ pub struct ResealReport {
 /// [`SignError::MachOEdit`] (`HBR-1403`) when the executable image
 /// cannot take the load-command edit.
 pub fn reseal(app_dir: &Path) -> SignResult<ResealReport> {
-    reseal_at(app_dir, Layout::ContentsTree)
+    reseal_at(app_dir, Layout::ContentsTree, &[])
 }
 
 /// Re-seals the assembled FLAT bundle at `app_dir` (the iOS-family
@@ -159,11 +158,23 @@ pub fn reseal(app_dir: &Path) -> SignResult<ResealReport> {
 /// [`SignError::MachOEdit`] (`HBR-1403`) when the executable image
 /// cannot take the load-command edit.
 pub fn reseal_flat(app_dir: &Path) -> SignResult<ResealReport> {
-    reseal_at(app_dir, Layout::Flat)
+    reseal_at(app_dir, Layout::Flat, &[])
+}
+
+/// Re-seals the `Contents`-layout bundle at `app_dir` with the nested
+/// code entries the deep pass already sealed: the plain resource walk
+/// skips every nested component subtree and the nested components ride
+/// `files2` as their `cdhash` + `requirement` pair (HM-82 A2 codesign
+/// parity). `nested` paths are `Contents`-relative.
+pub(crate) fn reseal_with_nested(
+    app_dir: &Path,
+    nested: &[NestedCode],
+) -> SignResult<ResealReport> {
+    reseal_at(app_dir, Layout::ContentsTree, nested)
 }
 
 /// The layout-shared re-seal core of [`reseal`] and [`reseal_flat`].
-fn reseal_at(app_dir: &Path, layout: Layout) -> SignResult<ResealReport> {
+fn reseal_at(app_dir: &Path, layout: Layout, nested: &[NestedCode]) -> SignResult<ResealReport> {
     let info_rel = layout.info_plist();
     let info_plist_path = app_dir.join(info_rel);
     let info_plist =
@@ -187,9 +198,8 @@ fn reseal_at(app_dir: &Path, layout: Layout) -> SignResult<ResealReport> {
             detail: error.to_string(),
         })?;
 
-    let entries = resource_entries(app_dir, layout, &executable_rel)?;
-    let info_hash = special_hash(&info_plist);
-    let resources_xml = render_code_resources(&entries, info_hash)?;
+    let entries = resource_entries(app_dir, layout, &executable_rel, nested)?;
+    let resources_xml = render_code_resources(&entries, nested)?;
     let identity = SigningIdentity {
         identifier: identifier.clone(),
         info_plist: info_plist.clone(),
@@ -273,6 +283,7 @@ fn resource_entries(
     app_dir: &Path,
     layout: Layout,
     executable_rel: &str,
+    nested: &[NestedCode],
 ) -> SignResult<Vec<ResourceEntry>> {
     let tokens = walk_sorted(app_dir).map_err(|error| SignError::InputsUnreadable {
         path: app_dir.display().to_string(),
@@ -290,6 +301,14 @@ fn resource_entries(
             continue;
         }
         let contents_rel = layout.resource_rel(rel)?;
+        if nested.iter().any(|code| {
+            contents_rel == code.rel
+                || contents_rel
+                    .strip_prefix(code.rel.as_str())
+                    .is_some_and(|rest| rest.starts_with('/'))
+        }) {
+            continue;
+        }
         let bytes = std::fs::read(&path).map_err(|error| SignError::InputsUnreadable {
             path: rel.to_owned(),
             detail: error.to_string(),
@@ -297,7 +316,7 @@ fn resource_entries(
         entries.push(ResourceEntry {
             rel: contents_rel.to_owned(),
             sha1: crate::code_resources::sha1(&bytes),
-            sha256: special_hash(&bytes),
+            sha256: Sha256::digest(&bytes).into(),
         });
     }
     Ok(entries)

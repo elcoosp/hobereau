@@ -65,7 +65,7 @@ pub use code_directory::{
     CD_VERSION, CS_ADHOC, CS_EXECSEG_MAIN_BINARY, CS_HASHTYPE_SHA256, CS_RUNTIME, CodeDirectory,
     SpecialSlot, page_hashes, special_hash,
 };
-pub use code_resources::ResourceEntry;
+pub use code_resources::{NestedCode, ResourceEntry};
 pub use deep::{
     ADHOC_IDENTITY_TAG, ComponentKind, ComponentSeal, DeepComponent, DeepSealCache,
     DeepSealOptions, DeepSealReport, SealOutcome, deep_reseal, discover_components,

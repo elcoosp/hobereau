@@ -20,6 +20,25 @@ content-derived, their outputs CAS-tracked. `hobereau why` on a
 signing action shows the identity, entitlements and provisioning
 profile that hashed into the key.
 
+## Deep signing
+
+A bundle's nested code signs inside-out — every framework, dylib,
+extension and XPC service before the app — through
+`hbr_sign::deep_reseal`: the order is dependencies-first and
+deterministic from the discovered component graph, and every component
+is cached by the BLAKE3 digest of its pre-seal inputs plus the signing
+identity, so mutating one resource re-signs only the owning chain (a
+child's re-sealed blob is content under its parent) and the journal
+records the hits and the re-seals. Each component's
+`_CodeSignature/CodeResources` follows real `codesign`'s manifest: the
+`files2` dict carries the raw SHA-256 `hash2` of every resource and the
+`cdhash`/`requirement` pair of every nested component, with the
+`rules`/`rules2` rule sets `codesign` emits (versioned frameworks place
+their manifest at `Versions/A/_CodeSignature`). The deterministic
+render is pinned against recorded `codesign` oracle manifests, and the
+macOS corpus lane verifies the deep-sealed fixture with
+`codesign --verify --deep --strict`.
+
 ## Preflight
 
 `hobereau verify` validates an archive or IPA against the project's
