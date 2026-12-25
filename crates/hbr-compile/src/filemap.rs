@@ -74,21 +74,41 @@ pub fn output_file_map_in(
 }
 
 /// Renders the explicit-module map file passed via
-/// `-explicit-swift-module-map-file`: every internal module of `graph`
-/// maps to its deterministic `.swiftmodule` path
-/// (`build/<module>/<module>.swiftmodule`), serialized with sorted keys.
-/// External (SDK) modules are resolved by the toolchain at compile time
-/// and are not part of the map.
+/// `-explicit-swift-module-map-file`: the Swift frontend's JSON array of
+/// `{moduleName, modulePath, isFramework}` entries (the shape
+/// swift-driver's `ExplicitSwiftModuleMap` writes and the frontend's
+/// `ExplicitModuleLoader` parses). Every source module of `graph` maps to
+/// its deterministic `.swiftmodule` path
+/// (`build/<module>/<module>.swiftmodule`); prebuilt external Swift modules
+/// carry their recorded interface path; clang, placeholder and swift-source
+/// modules are not part of the Swift module map (clang modules ride
+/// `-Xcc -fmodule-file=`, the others have no separate binary). Entries are
+/// sorted by module name.
 #[must_use]
 pub fn module_map_file(graph: &ModuleScanGraph) -> String {
-    let mut map = BTreeMap::new();
-    for name in graph.names() {
-        map.insert(
-            name.to_owned(),
-            format!("{MODULE_OUT_PREFIX}/{name}/{name}.swiftmodule"),
-        );
+    let mut entries = Vec::new();
+    for (name, node) in graph.nodes() {
+        let module_path = match node.kind {
+            crate::scan::ScanModuleKind::Swift => {
+                format!("{MODULE_OUT_PREFIX}/{name}/{name}.swiftmodule")
+            }
+            crate::scan::ScanModuleKind::SwiftPrebuiltExternal => {
+                let Some(path) = &node.module_path else {
+                    continue;
+                };
+                path.clone()
+            }
+            crate::scan::ScanModuleKind::Clang
+            | crate::scan::ScanModuleKind::SwiftPlaceholder
+            | crate::scan::ScanModuleKind::SwiftSource => continue,
+        };
+        entries.push(json!({
+            "moduleName": name,
+            "modulePath": module_path,
+            "isFramework": false,
+        }));
     }
-    serde_json::to_string(&map).unwrap_or_else(|e| format!("{{\"__invalid__\": \"{e}\"}}"))
+    serde_json::to_string(&entries).unwrap_or_else(|e| format!("[{{\"__invalid__\": \"{e}\"}}]"))
 }
 
 #[cfg(test)]
@@ -154,10 +174,57 @@ mod tests {
         ]}"#;
         let graph = crate::parse_scan_dependencies(json).expect("parses");
         let map_text = module_map_file(&graph);
-        let map: serde_json::Map<String, serde_json::Value> =
-            serde_json::from_str(&map_text).expect("the map is valid JSON");
+        let map: Vec<serde_json::Value> =
+            serde_json::from_str(&map_text).expect("the map is the frontend's JSON array");
         assert_eq!(map.len(), 2, "external Foundation is not mapped");
-        assert_eq!(map["app"], "build/app/app.swiftmodule");
-        assert_eq!(map["util"], "build/util/util.swiftmodule");
+        assert_eq!(map[0]["moduleName"], "app");
+        assert_eq!(map[0]["modulePath"], "build/app/app.swiftmodule");
+        assert_eq!(map[0]["isFramework"], false);
+        assert_eq!(map[1]["moduleName"], "util");
+        assert_eq!(map[1]["modulePath"], "build/util/util.swiftmodule");
+    }
+
+    #[test]
+    fn module_map_skips_clang_and_keeps_prebuilt_interface_paths() {
+        let json = r#"{
+          "mainModuleName": "app",
+          "modules": [
+            { "swift": "app" },
+            {
+              "modulePath": "build/app/app.swiftmodule",
+              "sourceFiles": ["Sources/app/main.swift"],
+              "directDependencies": [
+                { "clang": "shared" },
+                { "swiftPrebuiltExternal": "ExtKit" }
+              ],
+              "details": { "swift": {} }
+            },
+            { "clang": "shared" },
+            {
+              "modulePath": "build/shared/shared.pcm",
+              "sourceFiles": ["Include/shared/shared.h"],
+              "details": { "clang": { "moduleMapPath": "Include/shared/module.modulemap" } }
+            },
+            { "swiftPrebuiltExternal": "ExtKit" },
+            {
+              "modulePath": "Vendor/ExtKit/ExtKit.swiftmodule",
+              "directDependencies": [],
+              "details": { "swiftPrebuiltExternal": {} }
+            }
+          ]
+        }"#;
+        let graph = crate::parse_scan_dependencies(json).expect("parses");
+        let map: Vec<serde_json::Value> =
+            serde_json::from_str(&module_map_file(&graph)).expect("valid JSON array");
+        let names: Vec<&str> = map
+            .iter()
+            .map(|entry| entry["moduleName"].as_str().expect("moduleName"))
+            .collect();
+        assert_eq!(names, vec!["ExtKit", "app"], "sorted, clang omitted");
+        let ext = map
+            .iter()
+            .find(|m| m["moduleName"] == "ExtKit")
+            .expect("ExtKit");
+        assert_eq!(ext["modulePath"], "Vendor/ExtKit/ExtKit.swiftmodule");
     }
 }

@@ -1208,8 +1208,7 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
     }
     if let Some(map) = &unit.module_map {
         push_explicit_module_flags(&mut argv);
-        argv.push("-explicit-swift-module-map-file".to_owned());
-        argv.push(map.clone());
+        push_explicit_module_map(&mut argv, map);
     }
     for module in &unit.imported_modules {
         argv.push("-Xcc".to_owned());
@@ -1481,11 +1480,23 @@ pub fn swift_module_actions(
 /// `ExplicitDependencyBuildPlanner.swift`: the flags prohibit the frontend
 /// from implicitly building textual modules into binary modules).
 fn push_explicit_module_flags(argv: &mut Vec<String>) {
+    argv.push("-Xfrontend".to_owned());
     argv.push("-disable-implicit-swift-modules".to_owned());
     argv.push("-Xcc".to_owned());
     argv.push("-fno-implicit-modules".to_owned());
     argv.push("-Xcc".to_owned());
     argv.push("-fno-implicit-module-maps".to_owned());
+}
+
+/// The frontend-only `-explicit-swift-module-map-file` option (swift-driver
+/// marks it `.frontend`, `.noDriver`): the swiftc driver forwards it to
+/// `swift-frontend` through `-Xfrontend`, one `-Xfrontend` per pair, so the
+/// real toolchain accepts the explicit-module argv the module table emits.
+fn push_explicit_module_map(argv: &mut Vec<String>, map: &str) {
+    argv.push("-Xfrontend".to_owned());
+    argv.push("-explicit-swift-module-map-file".to_owned());
+    argv.push("-Xfrontend".to_owned());
+    argv.push(map.to_owned());
 }
 
 /// Builds the explicit-module actions for one or more targets' scan graphs
@@ -1763,8 +1774,7 @@ fn swift_module_action_for(
     }
     let out_rel = format!("build/{name}/{name}.swiftmodule");
     push_explicit_module_flags(&mut argv);
-    argv.push("-explicit-swift-module-map-file".to_owned());
-    argv.push(root.join(map_path_rel).display().to_string());
+    push_explicit_module_map(&mut argv, &root.join(map_path_rel).display().to_string());
     argv.push("-o".to_owned());
     argv.push(root.join(&out_rel).display().to_string());
 
