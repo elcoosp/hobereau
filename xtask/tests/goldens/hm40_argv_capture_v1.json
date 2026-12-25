@@ -14,7 +14,7 @@
         "arm64-apple-macos13.0.0",
         "-sdk",
         "/Applications/Xcode.app/SDKs/MacOSX.sdk",
-        "/repo/Sources/HelloApp/Hello.swift"
+        "/repo/Sources/HelloApp/main.swift"
       ],
       "tool": "swiftc",
       "tu": "HelloApp",

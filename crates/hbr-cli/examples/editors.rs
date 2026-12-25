@@ -87,7 +87,7 @@ fn place_project(root: &Path) {
         "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    name: \"HelloApp\",\n    platforms: [.macOS(.v13)],\n    targets: [\n        .executableTarget(\n            name: \"HelloApp\",\n            path: \"Sources/HelloApp\"\n        ),\n        .testTarget(\n            name: \"HelloAppTests\",\n            dependencies: [\"HelloApp\"],\n            path: \"Tests/HelloAppTests\"\n        )\n    ]\n)\n",
     )
     .expect("the manifest is writable");
-    std::fs::write(root.join("Sources/HelloApp/Hello.swift"), "// the app\n")
+    std::fs::write(root.join("Sources/HelloApp/main.swift"), "// the app\n")
         .expect("the app source is writable");
     std::fs::write(
         root.join("Tests/HelloAppTests/HelloAppTests.swift"),
@@ -142,7 +142,7 @@ fn pipeline_for(root: &Path, developer_dir: &Path, ld: &str) -> Pipeline {
             &["swiftc", "-module-name"],
             ToolResponse::plain(0, Vec::new(), Vec::new()),
         )
-        .creates("build/HelloApp/Sources/HelloApp/Hello.o", object)
+        .creates("build/HelloApp/Sources/HelloApp/main.o", object)
         .creates(
             "build/HelloApp/HelloApp.swiftmodule",
             b"HelloApp interface".to_vec(),

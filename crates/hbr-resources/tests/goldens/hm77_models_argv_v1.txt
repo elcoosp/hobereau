@@ -17,7 +17,7 @@ app intents extraction:
    7 --target-triple
    8 arm64-apple-macos13.5
    9 --swift-const-vals-list
-  10 build/HelloApp/Sources/HelloApp/Hello.swiftconstvalues
+  10 build/HelloApp/Sources/HelloApp/main.swiftconstvalues
   11 --output
   12 build/resources/HelloApp.appintents
   13 --force

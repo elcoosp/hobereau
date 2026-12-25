@@ -172,8 +172,8 @@ fn captured_swiftc_argv(module: &str, extra_flags: &[&str]) -> Vec<String> {
 /// invocation's source files appear in `args`).
 fn captured_sources(module: &str) -> Vec<String> {
     match module {
-        "HelloApp" => vec![String::from("/repo/Sources/HelloApp/Hello.swift")],
-        "HelloPbxproj" => vec![String::from("/repo/Sources/HelloPbxproj/Hello.swift")],
+        "HelloApp" => vec![String::from("/repo/Sources/HelloApp/main.swift")],
+        "HelloPbxproj" => vec![String::from("/repo/Sources/HelloPbxproj/main.swift")],
         other => vec![format!("/repo/Sources/{other}/Main.swift")],
     }
 }
@@ -493,7 +493,7 @@ fn a1_the_planned_side_comes_from_the_real_seams() {
     );
     assert_eq!(
         planned[0].inputs,
-        BTreeSet::from([String::from("@repo/Sources/HelloApp/Hello.swift")]),
+        BTreeSet::from([String::from("@repo/Sources/HelloApp/main.swift")]),
         "the TU's inputs are the target's sources, root-mapped"
     );
 
@@ -520,7 +520,7 @@ fn a1_the_planned_side_comes_from_the_real_seams() {
     assert_eq!(planned[0].tu, "HelloPbxproj");
     assert_eq!(
         planned[0].inputs,
-        BTreeSet::from([String::from("@repo/Sources/HelloPbxproj/Hello.swift")]),
+        BTreeSet::from([String::from("@repo/Sources/HelloPbxproj/main.swift")]),
         "the pbxproj sources lower through the real importer"
     );
 }
@@ -1026,7 +1026,7 @@ fn the_normalizer_maps_paths_spellings_and_equivalent_values() {
         String::from("-F"),
         String::from("/repo/vendor/Frameworks"),
         String::from("-I=/repo/include"),
-        String::from("/repo/Sources/HelloApp/Hello.swift"),
+        String::from("/repo/Sources/HelloApp/main.swift"),
     ];
     let normalized = argv_oracle::normalize_argv(&argv, &roots);
     assert_eq!(
@@ -1061,7 +1061,7 @@ fn the_normalizer_maps_paths_spellings_and_equivalent_values() {
     );
     assert_eq!(
         normalized.inputs,
-        BTreeSet::from([String::from("@repo/Sources/HelloApp/Hello.swift")]),
+        BTreeSet::from([String::from("@repo/Sources/HelloApp/main.swift")]),
         "positional tokens are the TU's inputs"
     );
 

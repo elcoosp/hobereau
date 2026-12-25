@@ -140,7 +140,7 @@ fn scripted_developer_dir(label: &str) -> PathBuf {
         format!(
             "#!/bin/sh\n\
              mkdir -p build/HelloApp/Sources/HelloApp\n\
-             printf '{object}' | base64 -d > build/HelloApp/Sources/HelloApp/Hello.o\n\
+             printf '{object}' | base64 -d > build/HelloApp/Sources/HelloApp/main.o\n\
              printf '{module}' | base64 -d > build/HelloApp/HelloApp.swiftmodule\n\
              exit 0\n"
         ),

@@ -240,7 +240,7 @@ fn main() {
             &["swiftc", "-module-name"],
             hbr_exec::ToolResponse::plain(0, Vec::new(), Vec::new()),
         )
-        .creates("build/HelloApp/Sources/HelloApp/Hello.o", object),
+        .creates("build/HelloApp/Sources/HelloApp/main.o", object),
     ]));
 
     // Build 1 runs both demo actions; build 2 edits the producer's input
@@ -248,7 +248,7 @@ fn main() {
     // `input_changed` and `swiftc:app` re-runs through the cutoff
     // boundary with `dep_output_changed`.
     let cache_dir = scratch.join("cache");
-    let source_rel = "Sources/HelloApp/Hello.swift";
+    let source_rel = "Sources/HelloApp/main.swift";
     let actions = |root: &Path| {
         vec![
             DemoAction::new(

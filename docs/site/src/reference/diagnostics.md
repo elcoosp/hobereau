@@ -1655,7 +1655,7 @@ HBR-xxxx` renders one entry.
 - crate: `hbr-cli`
 - name: `why_unmatched`
 - message: no build evidence matches the query: {query}
-- remediation: run `hobereau build` first — why reads the per-repo state and the build journals; query a target name (HelloApp), a repo-relative file (Sources/HelloApp/Hello.swift) or an action id (swiftc:<module>, scan:<module>, link:<target>, bundle:<target>)
+- remediation: run `hobereau build` first — why reads the per-repo state and the build journals; query a target name (HelloApp), a repo-relative file (Sources/HelloApp/main.swift) or an action id (swiftc:<module>, scan:<module>, link:<target>, bundle:<target>)
 
 ### HBR-0908
 

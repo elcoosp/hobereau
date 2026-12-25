@@ -167,7 +167,7 @@ fn write_fixtures(root: &Path) {
     std::fs::create_dir_all(root.join("build/HelloApp/Sources/HelloApp"))
         .expect("the module dir is creatable");
     std::fs::write(
-        root.join("build/HelloApp/Sources/HelloApp/Hello.swiftconstvalues"),
+        root.join("build/HelloApp/Sources/HelloApp/main.swiftconstvalues"),
         "@AppIntents const values v1\n",
     )
     .expect("the const-values is written");
@@ -182,7 +182,7 @@ fn demo_options() -> ModelsCompileOptions {
         .with_deployment_target("13.5")
         .with_target_triple("arm64-apple-macos13.5")
         .with_app_intents_extraction(
-            vec!["build/HelloApp/Sources/HelloApp/Hello.swiftconstvalues".to_owned()],
+            vec!["build/HelloApp/Sources/HelloApp/main.swiftconstvalues".to_owned()],
             "HelloApp.appintents",
         )
 }

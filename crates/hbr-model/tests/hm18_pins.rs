@@ -274,7 +274,7 @@ fn demo_workspace() -> Workspace {
     let app = Target::new(
         "HelloApp",
         Product::Application,
-        vec!["Sources/HelloApp/Hello.swift".to_owned()],
+        vec!["Sources/HelloApp/main.swift".to_owned()],
     )
     .with_platforms(vec![Platform::MacOs])
     .with_dep(Dependency::target("HelloCore"))

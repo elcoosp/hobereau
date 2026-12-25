@@ -1,0 +1,147 @@
+{
+  "invocations": [
+    {
+      "argv": [
+        "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.4.sdk",
+        "-o",
+        "/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/SDKStatCaches.noindex/macosx26.4-25E236-30f9ca8789b706f8bd3fc906a70d770f.sdkstatcache"
+      ],
+      "tool": "clang-stat-cache",
+      "tu": "ClangStatCache /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.4.sdk /Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/SDKStatCaches.noindex/macosx26.4-25E236-30f9ca8789b706f8bd3fc906a70d770f.sdkstatcache",
+      "working_directory": "/Users/adm/Documents/Repos/hobereau/examples/hello-pbxproj/HelloPbxproj.xcodeproj"
+    },
+    {
+      "argv": [
+        "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsmetadataprocessor",
+        "--toolchain-dir",
+        "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain",
+        "--module-name",
+        "HelloPbxproj",
+        "--sdk-root",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.4.sdk",
+        "--xcode-version",
+        "17E192",
+        "--platform-family",
+        "macOS",
+        "--deployment-target",
+        "13.0",
+        "--output",
+        "/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Products/Debug/HelloPbxproj.app/Contents/Resources",
+        "--target-triple",
+        "arm64-apple-macos13.0",
+        "--binary-file",
+        "/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Products/Debug/HelloPbxproj.app/Contents/MacOS/HelloPbxproj",
+        "--dependency-file",
+        "/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Intermediates.noindex/HelloPbxproj.build/Debug/HelloPbxproj.build/Objects-normal/arm64/HelloPbxproj_dependency_info.dat",
+        "--stringsdata-file",
+        "/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Intermediates.noindex/HelloPbxproj.build/Debug/HelloPbxproj.build/Objects-normal/arm64/ExtractedAppShortcutsMetadata.stringsdata",
+        "--source-file-list",
+        "/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Intermediates.noindex/HelloPbxproj.build/Debug/HelloPbxproj.build/Objects-normal/arm64/HelloPbxproj.SwiftFileList",
+        "--metadata-file-list",
+        "/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Intermediates.noindex/HelloPbxproj.build/Debug/HelloPbxproj.build/HelloPbxproj.DependencyMetadataFileList",
+        "--static-metadata-file-list",
+        "/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Intermediates.noindex/HelloPbxproj.build/Debug/HelloPbxproj.build/HelloPbxproj.DependencyStaticMetadataFileList",
+        "--swift-const-vals-list",
+        "/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Intermediates.noindex/HelloPbxproj.build/Debug/HelloPbxproj.build/Objects-normal/arm64/HelloPbxproj.SwiftConstValuesFileList",
+        "--compile-time-extraction",
+        "--deployment-aware-processing",
+        "--validate-assistant-intents",
+        "--no-app-shortcuts-localization"
+      ],
+      "tool": "appintentsmetadataprocessor",
+      "tu": "ExtractAppIntentsMetadata",
+      "working_directory": "/Users/adm/Documents/Repos/hobereau/examples/hello-pbxproj"
+    },
+    {
+      "argv": [
+        "/usr/bin/derq",
+        "query",
+        "-f",
+        "xml",
+        "-i",
+        "/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Intermediates.noindex/HelloPbxproj.build/Debug/HelloPbxproj.build/HelloPbxproj.app.xcent",
+        "-o",
+        "/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Intermediates.noindex/HelloPbxproj.build/Debug/HelloPbxproj.build/HelloPbxproj.app.xcent.der",
+        "--raw"
+      ],
+      "tool": "derq",
+      "tu": "ProcessProductPackagingDER /Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Intermediates.noindex/HelloPbxproj.build/Debug/HelloPbxproj.build/HelloPbxproj.app.xcent /Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Intermediates.noindex/HelloPbxproj.build/Debug/HelloPbxproj.build/HelloPbxproj.app.xcent.der",
+      "working_directory": "/Users/adm/Documents/Repos/hobereau/examples/hello-pbxproj"
+    },
+    {
+      "argv": [
+        "/usr/bin/touch",
+        "-c",
+        "/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Products/Debug/HelloPbxproj.app"
+      ],
+      "tool": "touch",
+      "tu": "Touch /Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Products/Debug/HelloPbxproj.app",
+      "working_directory": "/Users/adm/Documents/Repos/hobereau/examples/hello-pbxproj"
+    },
+    {
+      "argv": [
+        "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang",
+        "-Xlinker",
+        "-reproducible",
+        "-target",
+        "arm64-apple-macos13.0",
+        "-isysroot",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.4.sdk",
+        "-Os",
+        "-L/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Intermediates.noindex/EagerLinkingTBDs/Debug",
+        "-L/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Products/Debug",
+        "-F/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Intermediates.noindex/EagerLinkingTBDs/Debug",
+        "-F/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Products/Debug",
+        "-filelist",
+        "/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Intermediates.noindex/HelloPbxproj.build/Debug/HelloPbxproj.build/Objects-normal/arm64/HelloPbxproj.LinkFileList",
+        "-Xlinker",
+        "-rpath",
+        "-Xlinker",
+        "/usr/lib/swift",
+        "-Xlinker",
+        "-object_path_lto",
+        "-Xlinker",
+        "/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Intermediates.noindex/HelloPbxproj.build/Debug/HelloPbxproj.build/Objects-normal/arm64/HelloPbxproj_lto.o",
+        "-Xlinker",
+        "-dependency_info",
+        "-Xlinker",
+        "/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Intermediates.noindex/HelloPbxproj.build/Debug/HelloPbxproj.build/Objects-normal/arm64/HelloPbxproj_dependency_info.dat",
+        "-fobjc-link-runtime",
+        "-L/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/macosx",
+        "-L/usr/lib/swift",
+        "-Xlinker",
+        "-add_ast_path",
+        "-Xlinker",
+        "/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Intermediates.noindex/HelloPbxproj.build/Debug/HelloPbxproj.build/Objects-normal/arm64/HelloPbxproj.swiftmodule",
+        "@/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Intermediates.noindex/HelloPbxproj.build/Debug/HelloPbxproj.build/Objects-normal/arm64/HelloPbxproj-linker-args.resp",
+        "-Xlinker",
+        "-no_adhoc_codesign",
+        "-o",
+        "/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Products/Debug/HelloPbxproj.app/Contents/MacOS/HelloPbxproj"
+      ],
+      "tool": "clang",
+      "tu": "Ld /Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug/Build/Products/Debug/HelloPbxproj.app/Contents/MacOS/HelloPbxproj normal",
+      "working_directory": "/Users/adm/Documents/Repos/hobereau/examples/hello-pbxproj"
+    }
+  ],
+  "manifest_path": "Build/Intermediates.noindex/XCBuildData/ca935f00c176f0c9bf2898f2a7f64c26.xcbuilddata/manifest.json",
+  "roots": {
+    "derived": "/Users/adm/Documents/Repos/hobereau/build/oracle-derived/hello-pbxproj-app-debug",
+    "repo": "/Users/adm/Documents/Repos/hobereau",
+    "sdk": "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.4.sdk"
+  },
+  "schema": "argv-oracle-capture-v1",
+  "stamps": {
+    "sdk_version": "26.4",
+    "xcode_build": "17E192",
+    "xcode_version": "Xcode 26.4"
+  },
+  "tuple": {
+    "configuration": "Debug",
+    "id": "hello-pbxproj-app-debug",
+    "project": "examples/hello-pbxproj",
+    "sdk": "macosx",
+    "target": "HelloPbxproj"
+  }
+}

@@ -10,7 +10,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		AA00000000000000000000A2 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Hello.swift"; sourceTree = "<group>"; };
+		AA00000000000000000000A2 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "main.swift"; sourceTree = "<group>"; };
 		AA00000000000000000000B1 = { isa = PBXFileReference; explicitFileType = "wrapper.application"; includeInIndex = 0; path = "HelloPbxproj.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -67,6 +67,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_IDENTITY = "-";
 				SDKROOT = macosx;
 				SWIFT_VERSION = 5.0;
 			};
@@ -76,6 +78,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_IDENTITY = "-";
 				SDKROOT = macosx;
 				SWIFT_VERSION = 5.0;
 			};

@@ -110,7 +110,7 @@ fn argv_capture(stamps: CaptureStamps) -> ArgvCapture {
                 String::from("arm64-apple-macos13.0.0"),
                 String::from("-sdk"),
                 String::from("/Applications/Xcode.app/SDKs/MacOSX.sdk"),
-                String::from("/repo/Sources/HelloApp/Hello.swift"),
+                String::from("/repo/Sources/HelloApp/main.swift"),
             ],
             working_directory: Some(String::from("/repo")),
         }],

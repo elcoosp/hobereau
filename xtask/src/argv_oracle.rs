@@ -1383,22 +1383,22 @@ pub fn refresh(
             String::from("the manifest carries no tuple"),
         )
     })?;
-    let settings_output = run_step(
+    let mut stamp_argv = vec![
+        String::from("xcodebuild"),
+        String::from("-showBuildSettings"),
+        String::from("-json"),
+    ];
+    stamp_argv.extend(crate::oracle::xcodebuild_project_flags(root, first)?);
+    let sdk_version = run_step(
         "xcode-sdk-stamp",
-        &[
-            String::from("xcodebuild"),
-            String::from("-showBuildSettings"),
-            String::from("-json"),
-            String::from("-configuration"),
-            first.configuration.clone(),
-            String::from("-sdk"),
-            first.sdk.clone(),
-        ],
-        root,
+        &stamp_argv,
+        &root.join(&first.project),
         runner,
         String::from("argv-oracle-sdk-stamp"),
-    )?;
-    let sdk_version = captured_sdk_version(&String::from_utf8_lossy(&settings_output.stdout))?;
+    )
+    .ok()
+    .and_then(|response| captured_sdk_version(&String::from_utf8_lossy(&response.stdout)).ok())
+    .map_or_else(|| probe_sdk_version(root, first, runner), Ok)?;
 
     let stamps = CaptureStamps {
         xcode_version: xcode_version.clone(),
@@ -1445,29 +1445,9 @@ pub fn refresh(
 /// [`XtaskError::OracleStep`] when the sample carries neither a
 /// `Package.swift` nor an `.xcodeproj`.
 fn xcodebuild_capture_argv(root: &Path, tuple: &Tuple, derived: &Path) -> XtaskResult<Vec<String>> {
-    let project_dir = root.join(&tuple.project);
-    let package_manifest = project_dir.join("Package.swift");
     let mut argv = vec![String::from("xcodebuild")];
-    if package_manifest.is_file() {
-        argv.extend([String::from("-scheme"), tuple.target.clone()]);
-    } else {
-        let xcodeproj = xcodeproj_of(&project_dir)?;
-        argv.extend([
-            String::from("-project"),
-            xcodeproj
-                .strip_prefix(&project_dir)
-                .unwrap_or(&xcodeproj)
-                .display()
-                .to_string(),
-            String::from("-target"),
-            tuple.target.clone(),
-        ]);
-    }
+    argv.extend(crate::oracle::xcodebuild_project_flags(root, tuple)?);
     argv.extend([
-        String::from("-configuration"),
-        tuple.configuration.clone(),
-        String::from("-sdk"),
-        tuple.sdk.clone(),
         String::from("-derivedDataPath"),
         derived.display().to_string(),
     ]);
@@ -1488,7 +1468,7 @@ fn capture_tuple(
     run_step(
         "capture",
         &argv,
-        root,
+        &root.join(&tuple.project),
         runner,
         format!("capture-{}", tuple.id),
     )?;
@@ -1567,40 +1547,6 @@ fn capture_tuple(
     std::fs::write(&path, format!("{text}\n")).map_err(|source| io_repo(&path, source))
 }
 
-/// Resolves the sample's `.xcodeproj` (exactly one, deterministic sorted
-/// order).
-///
-/// # Errors
-///
-/// [`XtaskError::OracleStep`] when the project directory carries none.
-fn xcodeproj_of(project_dir: &Path) -> XtaskResult<PathBuf> {
-    let mut projects = Vec::new();
-    let entries = std::fs::read_dir(project_dir).map_err(|source| io_repo(project_dir, source))?;
-    for entry in entries {
-        let entry = entry.map_err(|source| io_repo(project_dir, source))?;
-        let path = entry.path();
-        if path.is_dir()
-            && path
-                .extension()
-                .is_some_and(|extension| extension == "xcodeproj")
-        {
-            projects.push(path);
-        }
-    }
-    projects.sort();
-    projects
-        .first()
-        .cloned()
-        .ok_or_else(|| XtaskError::OracleStep {
-            step: String::from("capture"),
-            exit: -1,
-            detail: format!(
-                "the project {} carries no .xcodeproj and no Package.swift (fail closed)",
-                project_dir.display()
-            ),
-        })
-}
-
 /// Locates the build description manifest the build persisted under the
 /// tuple's derived root: files named `manifest.json`, deterministic
 /// sorted order (the newest signature sorts last), fail closed when the
@@ -1632,6 +1578,49 @@ fn locate_manifest(derived: &Path) -> XtaskResult<PathBuf> {
         detail: format!(
             "the build persisted no build description manifest under {} (fail closed)",
             derived.display()
+        ),
+    })
+}
+
+/// Probes the SDK version stamp from `xcodebuild -showsdks` when the
+/// per-tuple `-showBuildSettings -json` probe yields no settings (the
+/// SwiftPM-package shape on Xcode 26.4 prints an empty array): the
+/// `-showsdks` inventory is real xcodebuild output naming the SDK
+/// version, so the stamp stays measured, never invented.
+///
+/// # Errors
+///
+/// [`XtaskError::OracleStep`] when the inventory cannot be read or names
+/// no SDK matching the tuple's `sdk`.
+fn probe_sdk_version(root: &Path, tuple: &Tuple, runner: Runner<'_>) -> XtaskResult<String> {
+    let output = run_step(
+        "xcode-sdk-stamp",
+        &[String::from("xcodebuild"), String::from("-showsdks")],
+        root,
+        runner,
+        String::from("argv-oracle-sdk-inventory"),
+    )?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let sdk_token = format!("-sdk {}", tuple.sdk);
+    for line in stdout.lines() {
+        let Some((label, _)) = line.split_once(&sdk_token) else {
+            continue;
+        };
+        if let Some(version) = label.split_whitespace().next_back()
+            && version
+                .chars()
+                .next()
+                .is_some_and(|character| character.is_ascii_digit())
+        {
+            return Ok(version.to_owned());
+        }
+    }
+    Err(XtaskError::OracleStep {
+        step: String::from("xcode-sdk-stamp"),
+        exit: -1,
+        detail: format!(
+            "the `xcodebuild -showsdks` inventory names no SDK matching {} (fail closed)",
+            tuple.sdk
         ),
     })
 }
