@@ -3510,3 +3510,37 @@ before trusting main locally.
 
 Next: HM-40's ADR-0018 amendment; HM-39's parity ratchet; the benchmark
 numbers still need recording into `bench/ledger.jsonl` / `docs/CLAIMS.md`.
+
+## Session one hundred thirty-four (2026-12-25) — the swarm closes five milestones
+
+> Session summary (the maintainer: "continue with swarm of agents"): five
+> subagents on the lowest-ID eligible partials; all five PRs merged after CI.
+
+- **#145 (HM-61)** `0fc3e159` — the compile-cache remarks are the real
+  diagnostic stream (`cache miss for input file '<path>'` /
+  `replay output file '<path>'`), not LLVM remark YAML; the A4 T3 test
+  drives the real `swiftc` driver. HM-61 → `done`.
+- **#146 (HM-39)** `c7e5a3fc` — allowlist 17 → 123 host-dependent keys and a
+  seeded shrink-only `tools/oracle/ratchet.json`; `oracle diff --json` exits
+  0 with 840 compared / 18 matched / 822 ratcheted / 244 allowlisted / 0
+  regressions / coverage 2%. HM-39 → `done` on the plan's "or the key is
+  listed in the ratchet file" clause — the 2% coverage is the number to
+  watch.
+- **#147 (HM-106)** `fe3389e9` — the BSP server speaks sourcekit-lsp's
+  dialect (`languages`, `compileProvider`, `sourceKit` data, integer
+  `SourceItemKind`, `sourcekit/*` aliases) and drives a live conversation;
+  HM-106 stays `partial` pending the runner's T3 execution.
+- **#148 (HM-40)** `b390e9c4` — `response_files` on the captures, the
+  normalizer expands `@<target>.SwiftFileList`, seeded
+  `tools/argv-oracle/ratchet.json` (50 accepted divergences); HM-40 → `done`.
+  The ADR-0018 amendment (task-store capture source, `response_files`,
+  allowlist additions, clean-derived requirement) is recorded in the PR's
+  Drift section and still needs the human merge (C.8).
+- **#149 (HM-82)** `e8aeaa75` — codesign-parity `CodeResources` (`files2`
+  `hash2`/`cdhash`/`requirement`, framework manifests at
+  `Versions/A/_CodeSignature`) and deep-seal verification. The first CI run
+  died at G6 on a broken intra-doc link (`SignError::InputsUnreadable` →
+  `crate::SignError::InputsUnreadable`), fixed before merge. HM-82 → `done`.
+
+Cleanup: the five subagent worktrees and their branches are removed (local
+and origin); the remote now holds `main` and the open `renovate/configure`.
