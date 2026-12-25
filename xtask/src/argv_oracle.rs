@@ -1469,13 +1469,26 @@ fn capture_tuple(
         "capture",
         &argv,
         &root.join(&tuple.project),
-        runner,
+        &mut *runner,
         format!("capture-{}", tuple.id),
     )?;
-    let manifest_path = locate_manifest(&derived)?;
+    let mut manifest_path = locate_manifest(&derived)?;
+    // On a pristine derived-data root Xcode 26.4 persists the build
+    // description with its task store only on the next (incremental)
+    // build; run it once more when the first build left no task store.
+    if !manifest_path.with_file_name("task-store.msgpack").is_file() {
+        run_step(
+            "capture",
+            &argv,
+            &root.join(&tuple.project),
+            runner,
+            format!("capture-{}", tuple.id),
+        )?;
+        manifest_path = locate_manifest(&derived)?;
+    }
     let manifest_text = std::fs::read_to_string(&manifest_path)
         .map_err(|source| io_repo(&manifest_path, source))?;
-    let invocations =
+    let manifest_invocations =
         hbr_exec::manifest::parse_llbuild_manifest(&manifest_text).map_err(|error| {
             XtaskError::OracleStep {
                 step: String::from("capture"),
@@ -1483,12 +1496,39 @@ fn capture_tuple(
                 detail: error.diagnostic().message().to_owned(),
             }
         })?;
+    // Xcode 26.4 serialises Swift compilations as
+    // `swift-driver-compilation` nodes with no `args`; the SwiftDriver
+    // argv lives in the bundle's sibling task store. When that store
+    // carries a SwiftDriver record it is the recorded oracle (the
+    // non-swiftc shell support commands the planned side never
+    // synthesizes are dropped); an older Xcode without the record keeps
+    // the manifest's shell invocations.
+    let task_store_path = manifest_path.with_file_name("task-store.msgpack");
+    let task_invocations = if task_store_path.is_file() {
+        let task_bytes =
+            std::fs::read(&task_store_path).map_err(|source| io_repo(&task_store_path, source))?;
+        hbr_exec::manifest::parse_task_store_invocations(&task_bytes).map_err(|error| {
+            XtaskError::OracleStep {
+                step: String::from("capture"),
+                exit: -1,
+                detail: error.diagnostic().message().to_owned(),
+            }
+        })?
+    } else {
+        Vec::new()
+    };
+    let invocations = if task_invocations.is_empty() {
+        manifest_invocations
+    } else {
+        task_invocations
+    };
     if invocations.is_empty() {
         return Err(XtaskError::OracleStep {
             step: String::from("capture"),
             exit: -1,
             detail: format!(
-                "the recorded manifest {} carries no shell commands (fail closed)",
+                "the recorded manifest {} and its task store carry no tool invocations (fail \
+                 closed)",
                 manifest_path.display()
             ),
         });
@@ -1572,7 +1612,16 @@ fn locate_manifest(derived: &Path) -> XtaskResult<PathBuf> {
         }
     }
     found.sort();
-    found.pop().ok_or_else(|| XtaskError::OracleStep {
+    // Prefer the bundle that carries its sibling task store (the Xcode
+    // 26.4 SwiftDriver argv source); a stale planning-only bundle left
+    // beside a complete one must not shadow it.
+    let chosen = found
+        .iter()
+        .rev()
+        .find(|path| path.with_file_name("task-store.msgpack").is_file())
+        .or_else(|| found.last())
+        .cloned();
+    chosen.ok_or_else(|| XtaskError::OracleStep {
         step: String::from("capture"),
         exit: -1,
         detail: format!(
