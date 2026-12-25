@@ -249,7 +249,7 @@ fn rule(pairs: &[(&str, DictValue)]) -> DictValue {
 ///
 /// # Errors
 ///
-/// [`SignError::InputsUnreadable`] when an entry path escapes its dict
+/// [`crate::SignError::InputsUnreadable`] when an entry path escapes its dict
 /// (a path-coding defect; the walks that produce entries cannot).
 pub fn render(entries: &[ResourceEntry], nested: &[NestedCode]) -> SignResult<String> {
     let mut files: BTreeMap<String, DictValue> = BTreeMap::new();
