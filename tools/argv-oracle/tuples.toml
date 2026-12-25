@@ -17,6 +17,7 @@ project = "examples/hello-macos"
 target = "HelloApp"
 configuration = "Debug"
 sdk = "macosx"
+destination = "platform=macOS"
 
 [[tuple]]
 id = "hello-pbxproj-app-debug"

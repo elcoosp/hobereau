@@ -911,6 +911,80 @@ pub fn refresh(
     })
 }
 
+/// The `xcodebuild` project-selection flags for one tuple, driven by the
+/// tuple fields and the sample's shape: a SwiftPM package directory
+/// (`Package.swift`) rides `-scheme <target>` (plus the tuple's
+/// `-destination`, when pinned); a pbxproj directory rides
+/// `-project <name>.xcodeproj -scheme <target>`. The tuple's
+/// configuration and SDK complete the selection.
+///
+/// # Errors
+///
+/// [`XtaskError::OracleStep`] when a pbxproj-shaped sample carries no
+/// `.xcodeproj`.
+pub fn xcodebuild_project_flags(root: &Path, tuple: &Tuple) -> XtaskResult<Vec<String>> {
+    let project_dir = root.join(&tuple.project);
+    let mut flags = Vec::new();
+    if project_dir.join("Package.swift").is_file() {
+        flags.extend([String::from("-scheme"), tuple.target.clone()]);
+    } else {
+        let xcodeproj = xcodeproj_of(&project_dir)?;
+        let name = xcodeproj
+            .file_name()
+            .map_or_else(|| xcodeproj.display().to_string(), |name| name.to_string_lossy().into_owned());
+        flags.extend([
+            String::from("-project"),
+            name,
+            String::from("-scheme"),
+            tuple.target.clone(),
+        ]);
+    }
+    if let Some(destination) = &tuple.destination {
+        flags.extend([String::from("-destination"), destination.clone()]);
+    }
+    flags.extend([
+        String::from("-configuration"),
+        tuple.configuration.clone(),
+        String::from("-sdk"),
+        tuple.sdk.clone(),
+    ]);
+    Ok(flags)
+}
+
+/// Resolves the sample's `.xcodeproj` (exactly one, deterministic sorted
+/// order).
+///
+/// # Errors
+///
+/// [`XtaskError::OracleStep`] when the project directory carries none.
+pub(crate) fn xcodeproj_of(project_dir: &Path) -> XtaskResult<PathBuf> {
+    let mut projects = Vec::new();
+    let entries = std::fs::read_dir(project_dir).map_err(|source| io_repo(project_dir, source))?;
+    for entry in entries {
+        let entry = entry.map_err(|source| io_repo(project_dir, source))?;
+        let path = entry.path();
+        if path.is_dir()
+            && path
+                .extension()
+                .is_some_and(|extension| extension == "xcodeproj")
+        {
+            projects.push(path);
+        }
+    }
+    projects.sort();
+    projects
+        .first()
+        .cloned()
+        .ok_or_else(|| XtaskError::OracleStep {
+            step: String::from("capture"),
+            exit: -1,
+            detail: format!(
+                "the project {} carries no .xcodeproj and no Package.swift (fail closed)",
+                project_dir.display()
+            ),
+        })
+}
+
 /// Captures every manifest tuple through the runner seam (the per-tuple
 /// loop of [`refresh`]): builds the `xcodebuild -showBuildSettings -json`
 /// argv, extracts the target's `buildSettings` dict, records the SDK
@@ -937,15 +1011,8 @@ fn capture_tuples(
             String::from("xcodebuild"),
             String::from("-showBuildSettings"),
             String::from("-json"),
-            String::from("-configuration"),
-            tuple.configuration.clone(),
-            String::from("-sdk"),
-            tuple.sdk.clone(),
         ];
-        if let Some(destination) = &tuple.destination {
-            argv.push(String::from("-destination"));
-            argv.push(destination.clone());
-        }
+        argv.extend(xcodebuild_project_flags(root, tuple)?);
         let cwd = root.join(&tuple.project);
         let response = run_step(
             "capture",
