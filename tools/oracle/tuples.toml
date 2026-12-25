@@ -8,18 +8,23 @@
 
 schema = "settings-oracle-tuples-v1"
 
+# On Xcode 26.4 `xcodebuild -showBuildSettings -json` over the SwiftPM
+# package sample (`examples/hello-macos`) exits 0 and prints an empty
+# array `[ ]` for every destination/sdk spelling, so the pinned tuples
+# capture the pbxproj sample (`examples/hello-pbxproj`), whose
+# `-project ... -scheme ...` shape reports the target settings.
 [[tuple]]
-id = "hello-macos-app-debug"
-project = "examples/hello-macos"
-target = "HelloApp"
+id = "hello-pbxproj-app-debug"
+project = "examples/hello-pbxproj"
+target = "HelloPbxproj"
 configuration = "Debug"
 sdk = "macosx"
 destination = "platform=macOS"
 
 [[tuple]]
-id = "hello-macos-app-release"
-project = "examples/hello-macos"
-target = "HelloApp"
+id = "hello-pbxproj-app-release"
+project = "examples/hello-pbxproj"
+target = "HelloPbxproj"
 configuration = "Release"
 sdk = "macosx"
 destination = "platform=macOS"

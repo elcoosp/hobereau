@@ -559,8 +559,8 @@ fn t2_the_orchestration_over_the_pinned_sample_is_golden_pinned() {
     assert!(
         tuples
             .iter()
-            .any(|tuple: &Tuple| tuple.id == "hello-macos-app-debug"),
-        "the sample tuples are checked in: {:?}",
+            .any(|tuple: &Tuple| tuple.id == "hello-pbxproj-app-debug"),
+        "the sample tuple is checked in: {:?}",
         tuples
             .iter()
             .map(|tuple| tuple.id.as_str())
