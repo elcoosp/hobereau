@@ -18,29 +18,19 @@ use hbr_compile::{
 };
 use hbr_events::{BuildId, Event, EventSink, Journal, JournalReader};
 
-/// A representative `-Rcache-compile-job` remark stream (the same shape
-/// `fixtures/llvmcas/remarks.yaml` carries; inlined here so the demo is
-/// hermetic). Two hits and one miss on `App.swift`, one miss on `Other.swift`.
-const REMARKS: &str = "--- !<Passed>\n\
-Pass:               cache-compile-job\n\
-Name:               cache-hit\n\
-DebugLoc:           { File: 'Sources/App/App.swift', Line: 1, Column: 1 }\n\
-...\n\
---- !<Missed>\n\
-Pass:               cache-compile-job\n\
-Name:               cache-miss\n\
-DebugLoc:           { File: 'Sources/App/Other.swift', Line: 4, Column: 1 }\n\
-...\n\
---- !<Passed>\n\
-Pass:               cache-compile-job\n\
-Name:               cache-hit\n\
-DebugLoc:           { File: 'Sources/App/App.swift', Line: 12, Column: 5 }\n\
-...\n\
---- !<Missed>\n\
-Pass:               cache-compile-job\n\
-Name:               cache-miss\n\
-DebugLoc:           { File: 'Sources/App/App.swift', Line: 30, Column: 1 }\n\
-...\n";
+/// A synthetic `-Rcache-compile-job` remark stream in the real compiler
+/// diagnostic shape (the same shape `fixtures/llvmcas/remarks_miss.txt` and
+/// `remarks_hit.txt` record; inlined here so the demo is hermetic). Two
+/// misses and two replayed outputs for `App.swift`, one miss and one
+/// replayed output for `Other.swift`; the `<cached-diagnostics>`
+/// pseudo-output is dropped.
+const REMARKS: &str = "<unknown>:0: remark: cache miss for input file '/__repo__/Sources/App/App.swift': key 'llvmcas://aa'\n\
+<unknown>:0: remark: replay output file '<cached-diagnostics>': key 'llvmcas://ab'\n\
+<unknown>:0: remark: replay output file 'App.o': key 'llvmcas://ab'\n\
+<unknown>:0: remark: cache miss for input file '/__repo__/Sources/App/Other.swift': key 'llvmcas://ac'\n\
+<unknown>:0: remark: replay output file 'Other.o': key 'llvmcas://ad'\n\
+<unknown>:0: remark: cache miss for input file '/__repo__/Sources/App/App.swift': key 'llvmcas://ae'\n\
+<unknown>:0: remark: replay output file 'App.o': key 'llvmcas://af'\n";
 
 /// The cache root the probe namespaces under (`<cache>/llvmcas/<fp>`).
 const CACHE_ROOT: &str = "/tmp/hobereau-llvm-cas-demo";
@@ -104,8 +94,10 @@ fn main() {
     for (file, (hits, misses)) in &counts {
         println!("  {file}: {hits} hit(s), {misses} miss(es)");
     }
-    assert_eq!(counts["Sources/App/App.swift"], (2, 1));
-    assert_eq!(counts["Sources/App/Other.swift"], (0, 1));
+    assert_eq!(counts["/__repo__/Sources/App/App.swift"], (0, 2));
+    assert_eq!(counts["/__repo__/Sources/App/Other.swift"], (0, 1));
+    assert_eq!(counts["App.o"], (2, 0));
+    assert_eq!(counts["Other.o"], (1, 0));
     println!();
 
     // A1 + A3 over a REAL journal: the disable verdict's reason lowers to a

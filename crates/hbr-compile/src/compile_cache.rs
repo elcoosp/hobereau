@@ -28,12 +28,16 @@
 //! ([`should_sample_verify`], `hbr-fs::Digest::of_bytes` — no wall-clock, no
 //! RNG, §C.3); a sampled mismatch lowers to a journaled `Event::Fallback`
 //! (backend `llvm-cas`) and the fresh bytes overwrite the cached blob.
-//! **A3** — the remark parser ([`parse_compile_cache_remarks`]): the
-//! `-Rcache-compile-job` remark stream (LLVM `--- !<Passed>`/`--- !<Missed>`
-//! records over `Pass: cache-compile-job` with a `DebugLoc: { File: ... }`)
-//! parses into per-file [`CacheRemark`] hit/miss verdicts that
-//! [`emit_cache_remarks`] journals as the existing `Event::CacheHit`/
-//! `Event::CacheMiss` (tier `local`), one per file.
+//! **A3** — the remark parser ([`parse_compile_cache_remarks`]): the real
+//! `-Rcache-compile-job` diagnostic remark stream (`cache miss for input
+//! file '<path>'` / `replay output file '<path>'`, recorded in
+//! `fixtures/llvmcas/`) parses into per-file [`CacheRemark`] hit/miss
+//! verdicts that [`emit_cache_remarks`] journals as the existing
+//! `Event::CacheHit`/`Event::CacheMiss` (tier `local`), one per file.
+//! **A4** — the cross-root sharing trace
+//! (`tests/hm61_pins.rs::a4_real_two_checkout_roots_share_cas_cache_hits`)
+//! is the `corpus`-feature-gated T3 pin: the real compiler replays a cache
+//! hit in one checkout root for the sources compiled first in another.
 //!
 //! The toolchain-capability consultation is an injectable probe closure
 //! ([`CompileCacheProbeFn`]), the pattern `hbr-fs::VolumeCache`/`ProbeFn`
@@ -41,9 +45,6 @@
 //! T3 `corpus`-feature-gated seam); tests inject a closure returning known
 //! caps. [`default_probe`] is honest default-off — without a real
 //! toolchain consultation hobereau never claims support it did not verify.
-//!
-//! Out of scope this slice (FENCE, T3): the cross-root sharing trace (A4,
-//! macOS-only T3).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -266,42 +267,81 @@ pub struct CacheRemark {
     pub kind: CacheRemarkKind,
 }
 
-/// The marker that opens a remark document (LLVM remark YAML: `--- !<Passed>`
-/// for a hit, `--- !<Missed>` for a miss).
-const REMARK_DOC_PREFIX: &str = "--- !<";
+/// The remark phrase the real `swift-frontend -Rcache-compile-job` emits when
+/// an input file misses the LLVM CAS (`diag::output_cache_miss`).
+const CACHE_MISS_PHRASE: &str = "cache miss for input file";
+
+/// The remark phrase the compiler uses when an input file hits the LLVM CAS
+/// (`diag::output_cache_hit`).
+const CACHE_HIT_PHRASE: &str = "cache hit for input file";
+
+/// The remark phrase a cache hit emits per replayed output file
+/// (`diag::replay_output`): the observable hit remark of a cached compile
+/// job on the real toolchain.
+const REPLAY_OUTPUT_PHRASE: &str = "replay output file";
 
 /// Parses the `-Rcache-compile-job` remark stream (HM-61 A3) into per-file
-/// [`CacheRemark`] hit/miss verdicts. The stream is the LLVM remark YAML the
-/// frontend emits: one document per remark, opened by `--- !<Passed>` (a
-/// hit) or `--- !<Missed>` (a miss), with a `Pass: cache-compile-job` line
-/// and a `DebugLoc: { File: '<path>', ... }` carrying the file. Records
-/// whose `Pass` is not `cache-compile-job` are ignored (other remarks are
-/// not compile-cache events); a `cache-compile-job` record without a `File`
-/// is malformed and fails closed (`HBR-0630`) — hobereau never silently
-/// drops a per-file hit/miss.
+/// [`CacheRemark`] hit/miss verdicts. The stream is the compiler diagnostic
+/// form the real `swift-frontend -Rcache-compile-job` writes (not LLVM
+/// remark YAML — see `fixtures/llvmcas/PROVENANCE.md` for the recording):
+///
+/// ```text
+/// <unknown>:0: remark: cache miss for input file '<path>': key '<casid>'
+/// <unknown>:0: remark: replay output file '<path>': key '<casid>'
+/// ```
+///
+/// A `cache miss for input file` remark names the input file; a
+/// `replay output file` (or `cache hit for input file`) remark is a hit.
+/// Compiler pseudo-outputs (`<cached-diagnostics>`, `<symbol-graph>`) are
+/// not files and are skipped. Any other remark or diagnostic line is
+/// ignored — only compile-cache remarks become per-file events. A
+/// compile-cache remark without a quoted file path is malformed and fails
+/// closed (`HBR-0630`): hobereau never silently drops a per-file hit/miss.
 ///
 /// # Errors
 ///
 /// [`CompileError::CompileCacheRemarkInvalid`] (`HBR-0630`) when a
-/// `cache-compile-job` remark record carries no `File` in its `DebugLoc`.
+/// compile-cache remark carries no quoted file path.
 pub fn parse_compile_cache_remarks(text: &str) -> CompileResult<Vec<CacheRemark>> {
     let mut remarks = Vec::new();
-    for record in remark_records(text) {
-        let Some(kind) = record.kind else {
+    for line in text.lines() {
+        let Some((_, after_marker)) = line.split_once("remark:") else {
             continue;
         };
-        if record.pass.as_deref() != Some("cache-compile-job") {
+        let remark = after_marker.trim();
+        let (kind, rest, label) = if let Some(rest) = remark.strip_prefix(CACHE_MISS_PHRASE) {
+            (CacheRemarkKind::Miss, rest, CACHE_MISS_PHRASE)
+        } else if let Some(rest) = remark.strip_prefix(CACHE_HIT_PHRASE) {
+            (CacheRemarkKind::Hit, rest, CACHE_HIT_PHRASE)
+        } else if let Some(rest) = remark.strip_prefix(REPLAY_OUTPUT_PHRASE) {
+            (CacheRemarkKind::Hit, rest, REPLAY_OUTPUT_PHRASE)
+        } else {
             continue;
-        }
-        let Some(file) = record.file else {
+        };
+        let Some(file) = parse_quoted_file(rest) else {
             return Err(CompileError::CompileCacheRemarkInvalid {
-                detail: "a cache-compile-job remark record carries no File in its DebugLoc"
-                    .to_owned(),
+                detail: format!("a `{label}` remark carries no quoted file path"),
             });
         };
+        if file.starts_with('<') && file.ends_with('>') {
+            continue;
+        }
         remarks.push(CacheRemark { file, kind });
     }
     Ok(remarks)
+}
+
+/// Extracts the first single-quoted path after a remark phrase
+/// (` '<path>': key '...'`), if present.
+fn parse_quoted_file(rest: &str) -> Option<String> {
+    let rest = rest.trim_start().strip_prefix('\'')?;
+    let end = rest.find('\'')?;
+    let value = &rest[..end];
+    if value.is_empty() {
+        None
+    } else {
+        Some(value.to_owned())
+    }
 }
 
 /// The counts of hit and miss remarks per file (HM-61 A3), sorted by file
@@ -350,78 +390,6 @@ pub fn emit_cache_remarks(sink: &dyn EventSink, action_id: &str, remarks: &[Cach
             },
         };
         sink.emit(event);
-    }
-}
-
-/// One parsed remark document (the lines between two `--- !<...>` markers),
-/// with the kind (`Passed`/`Missed`), the `Pass:` value and the `File:`
-/// extracted from the `DebugLoc`.
-struct RemarkRecord {
-    kind: Option<CacheRemarkKind>,
-    pass: Option<String>,
-    file: Option<String>,
-}
-
-/// Splits the remark stream into [`RemarkRecord`]s (one per `--- !<...>`
-/// document).
-fn remark_records(text: &str) -> Vec<RemarkRecord> {
-    let mut records = Vec::new();
-    let mut current = RemarkRecord {
-        kind: None,
-        pass: None,
-        file: None,
-    };
-    let mut in_record = false;
-    for line in text.lines() {
-        if let Some(rest) = line.trim_start().strip_prefix(REMARK_DOC_PREFIX) {
-            if in_record {
-                records.push(current);
-                current = RemarkRecord {
-                    kind: None,
-                    pass: None,
-                    file: None,
-                };
-            }
-            in_record = true;
-            let tag = rest.trim_end_matches('>');
-            current.kind = match tag {
-                "Passed" => Some(CacheRemarkKind::Hit),
-                "Missed" => Some(CacheRemarkKind::Miss),
-                _ => None,
-            };
-            continue;
-        }
-        if !in_record {
-            continue;
-        }
-        let trimmed = line.trim_start();
-        if let Some(value) = trimmed.strip_prefix("Pass:") {
-            current.pass = Some(value.trim().to_owned());
-        } else if let Some(file) = parse_debug_loc_file(trimmed) {
-            current.file = Some(file);
-        }
-    }
-    if in_record {
-        records.push(current);
-    }
-    records
-}
-
-/// Extracts the `File: '<path>'` value from a `DebugLoc: { File: '...',
-/// ... }` line, if present.
-fn parse_debug_loc_file(line: &str) -> Option<String> {
-    let debug_loc = line.strip_prefix("DebugLoc:")?;
-    let brace_open = debug_loc.find('{')?;
-    let body = &debug_loc[brace_open + 1..];
-    let file_kv = body.split(',').find_map(|kv| {
-        let kv = kv.trim();
-        kv.strip_prefix("File:").map(str::trim)
-    })?;
-    let value = file_kv.trim().trim_matches('\'');
-    if value.is_empty() {
-        None
-    } else {
-        Some(value.to_owned())
     }
 }
 
@@ -945,33 +913,35 @@ mod tests {
 
     #[test]
     fn parse_remarks_extracts_per_file_hit_and_miss() {
-        let text = "--- !<Passed>\nPass:               cache-compile-job\nName:               cache-hit\nDebugLoc:           { File: 'Sources/App/App.swift', Line: 1, Column: 1 }\n...\n--- !<Missed>\nPass:               cache-compile-job\nName:               cache-miss\nDebugLoc:           { File: 'Sources/App/Other.swift', Line: 4, Column: 1 }\n...\n";
+        let text = "<unknown>:0: remark: cache miss for input file '/__repo__/Sources/App/App.swift': key 'llvmcas://aa'\n\
+<unknown>:0: remark: replay output file 'App.o': key 'llvmcas://bb'\n\
+<unknown>:0: remark: replay output file '<cached-diagnostics>': key 'llvmcas://cc'\n";
         let remarks = parse_compile_cache_remarks(text).unwrap();
         assert_eq!(
             remarks,
             vec![
                 CacheRemark {
-                    file: "Sources/App/App.swift".to_owned(),
-                    kind: CacheRemarkKind::Hit,
+                    file: "/__repo__/Sources/App/App.swift".to_owned(),
+                    kind: CacheRemarkKind::Miss,
                 },
                 CacheRemark {
-                    file: "Sources/App/Other.swift".to_owned(),
-                    kind: CacheRemarkKind::Miss,
+                    file: "App.o".to_owned(),
+                    kind: CacheRemarkKind::Hit,
                 },
             ]
         );
     }
 
     #[test]
-    fn parse_remarks_ignores_other_passes() {
-        let text = "--- !<Passed>\nPass:               sil-inliner\nName:               inlined\nDebugLoc:           { File: 'Sources/App/App.swift', Line: 1, Column: 1 }\n...\n";
+    fn parse_remarks_ignores_other_remarks() {
+        let text = "<unknown>:0: remark: eagerly specialized function 'shared'\n<unknown>:0: warning: unused variable 'x'\n";
         let remarks = parse_compile_cache_remarks(text).unwrap();
         assert_eq!(remarks, Vec::<CacheRemark>::new());
     }
 
     #[test]
     fn parse_remarks_fails_closed_when_a_cache_remark_has_no_file() {
-        let text = "--- !<Missed>\nPass:               cache-compile-job\nName:               cache-miss\n...\n";
+        let text = "<unknown>:0: remark: cache miss for input file: key 'llvmcas://abc'\n";
         let err = parse_compile_cache_remarks(text).unwrap_err();
         assert!(matches!(
             err,

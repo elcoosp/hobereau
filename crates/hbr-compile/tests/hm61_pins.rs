@@ -37,10 +37,18 @@ use hbr_compile::{
 use hbr_events::{BuildId, Event, EventSink, Journal, JournalReader};
 use hbr_fixtures::FakeDriver;
 
-/// The path to the representative `-Rcache-compile-job` remark fixture
-/// (`fixtures/llvmcas/remarks.yaml`, see its PROVENANCE.md).
-fn remarks_fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/llvmcas/remarks.yaml")
+/// The path to the real `-Rcache-compile-job` miss recording
+/// (`fixtures/llvmcas/remarks_miss.txt`, see its PROVENANCE.md): a fresh
+/// compile of two files misses the LLVM CAS once per input file.
+fn remarks_miss_fixture() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/llvmcas/remarks_miss.txt")
+}
+
+/// The path to the real `-Rcache-compile-job` hit recording
+/// (`fixtures/llvmcas/remarks_hit.txt`, see its PROVENANCE.md): the same two
+/// files recompiled replay each object from the LLVM CAS.
+fn remarks_hit_fixture() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/llvmcas/remarks_hit.txt")
 }
 
 /// A scratch cache dir for the e2e journal tests (fresh per test).
@@ -208,17 +216,28 @@ fn a1_default_probe_is_honest_default_off() {
 // ===========================================================================
 
 /// A3: "Hit and miss counts parsed from compiler remarks are journaled per
-/// file." — the parse half: the representative `-Rcache-compile-job` remark
-/// fixture parses into per-file hit/miss counts (`Sources/App/App.swift`
-/// carries two hits and one miss; `Sources/App/Other.swift` carries one
-/// miss).
+/// file." — the parse half: the real `-Rcache-compile-job` recordings parse
+/// into per-file hit/miss counts. The miss run names each input file
+/// (`alpha.swift`/`beta.swift`, once each); the hit run names each replayed
+/// output file (`alpha.o`/`beta.o`, once each) and drops the
+/// `<cached-diagnostics>` pseudo-output.
 #[test]
 fn a3_remarks_fixture_parses_to_per_file_hit_and_miss_counts() {
-    let text = std::fs::read_to_string(remarks_fixture()).expect("fixture reads");
-    let remarks = parse_compile_cache_remarks(&text).expect("remarks parse");
-    let counts = cache_remark_counts(&remarks);
-    assert_eq!(counts["Sources/App/App.swift"], (2, 1));
-    assert_eq!(counts["Sources/App/Other.swift"], (0, 1));
+    let miss_text = std::fs::read_to_string(remarks_miss_fixture()).expect("miss fixture reads");
+    let miss = parse_compile_cache_remarks(&miss_text).expect("miss remarks parse");
+    let miss_counts = cache_remark_counts(&miss);
+    assert_eq!(miss_counts["/__repo__/Sources/app/alpha.swift"], (0, 1));
+    assert_eq!(miss_counts["/__repo__/Sources/app/beta.swift"], (0, 1));
+
+    let hit_text = std::fs::read_to_string(remarks_hit_fixture()).expect("hit fixture reads");
+    let hit = parse_compile_cache_remarks(&hit_text).expect("hit remarks parse");
+    let hit_counts = cache_remark_counts(&hit);
+    assert_eq!(hit_counts["alpha.o"], (1, 0));
+    assert_eq!(hit_counts["beta.o"], (1, 0));
+    assert!(
+        !hit_counts.contains_key("<cached-diagnostics>"),
+        "the cached-diagnostics pseudo-output is not a file: {hit_counts:?}"
+    );
 }
 
 /// A3: "Hit and miss counts parsed from compiler remarks are journaled per
@@ -228,12 +247,15 @@ fn a3_remarks_fixture_parses_to_per_file_hit_and_miss_counts() {
 /// the real seam; the per-file counts reconstruct from the events.
 #[test]
 fn a3_hit_and_miss_counts_are_journaled_per_file() {
-    let text = std::fs::read_to_string(remarks_fixture()).expect("fixture reads");
-    let remarks = parse_compile_cache_remarks(&text).expect("remarks parse");
+    let miss_text = std::fs::read_to_string(remarks_miss_fixture()).expect("miss fixture reads");
+    let miss = parse_compile_cache_remarks(&miss_text).expect("miss remarks parse");
+    let hit_text = std::fs::read_to_string(remarks_hit_fixture()).expect("hit fixture reads");
+    let hit = parse_compile_cache_remarks(&hit_text).expect("hit remarks parse");
     let dir = journal_dir("a3-journal");
     let build_id = BuildId::now();
     let journal = Journal::open(&dir, &build_id).expect("journal opens");
-    emit_cache_remarks(&journal, "act-compile-app", &remarks);
+    emit_cache_remarks(&journal, "act-compile-app", &miss);
+    emit_cache_remarks(&journal, "act-compile-app", &hit);
     drop(journal);
     let entries =
         JournalReader::read_all(&journal_path(&dir, &build_id)).expect("journal reads back");
@@ -246,10 +268,12 @@ fn a3_hit_and_miss_counts_are_journaled_per_file() {
             _ => {}
         }
     }
-    assert_eq!(hits["Sources/App/App.swift"], 2);
-    assert_eq!(misses["Sources/App/App.swift"], 1);
-    assert_eq!(misses["Sources/App/Other.swift"], 1);
-    assert!(!hits.contains_key("Sources/App/Other.swift"));
+    assert_eq!(misses["/__repo__/Sources/app/alpha.swift"], 1);
+    assert_eq!(misses["/__repo__/Sources/app/beta.swift"], 1);
+    assert_eq!(hits["alpha.o"], 1);
+    assert_eq!(hits["beta.o"], 1);
+    assert!(!hits.contains_key("/__repo__/Sources/app/alpha.swift"));
+    assert!(!misses.contains_key("alpha.o"));
     // every journaled cache event carries the local tier (the LLVM CAS is
     // the local on-disk CAS under <cache>/llvmcas/<fp>).
     for event in entries.iter().map(|e| &e.event) {
@@ -267,7 +291,7 @@ fn a3_hit_and_miss_counts_are_journaled_per_file() {
 /// hit/miss from the counts.
 #[test]
 fn a3_malformed_remark_fails_closed_as_hbr_0630() {
-    let text = "--- !<Missed>\nPass:               cache-compile-job\nName:               cache-miss\n...\n";
+    let text = "<unknown>:0: remark: cache miss for input file: key 'llvmcas://abc'\n";
     let err = parse_compile_cache_remarks(text).unwrap_err();
     assert!(matches!(
         err,
@@ -279,8 +303,8 @@ fn a3_malformed_remark_fails_closed_as_hbr_0630() {
 /// A3: remarks whose `Pass` is not `cache-compile-job` are ignored — only
 /// compile-cache remarks become per-file hit/miss events.
 #[test]
-fn a3_other_pass_remarks_are_ignored() {
-    let text = "--- !<Passed>\nPass:               sil-inliner\nName:               inlined\nDebugLoc:           { File: 'Sources/App/App.swift', Line: 1, Column: 1 }\n...\n";
+fn a3_other_remarks_are_ignored() {
+    let text = "<unknown>:0: remark: eagerly specialized function 'shared'\n<unknown>:0: warning: unused variable 'x'\n";
     let remarks = parse_compile_cache_remarks(text).expect("remarks parse");
     assert_eq!(remarks, Vec::<CacheRemark>::new());
 }
@@ -289,18 +313,25 @@ fn a3_other_pass_remarks_are_ignored() {
 /// stream so the parser contract is pinned independently of the fixture.
 #[test]
 fn a3_parse_round_trips_a_hand_built_hit_and_miss_stream() {
-    let text = "--- !<Passed>\nPass: cache-compile-job\nDebugLoc: { File: 'a.swift', Line: 1, Column: 1 }\n...\n--- !<Missed>\nPass: cache-compile-job\nDebugLoc: { File: 'b.swift', Line: 2, Column: 1 }\n...\n";
+    let text = "<unknown>:0: remark: replay output file 'a.o': key 'llvmcas://aa'\n\
+<unknown>:0: remark: cache miss for input file 'b.swift': key 'llvmcas://bb'\n\
+<unknown>:0: remark: cache hit for input file 'c.swift': key 'llvmcas://cc'\n\
+<unknown>:0: remark: replay output file '<cached-diagnostics>': key 'llvmcas://dd'\n";
     let remarks = parse_compile_cache_remarks(text).expect("remarks parse");
     assert_eq!(
         remarks,
         vec![
             CacheRemark {
-                file: "a.swift".to_owned(),
+                file: "a.o".to_owned(),
                 kind: CacheRemarkKind::Hit,
             },
             CacheRemark {
                 file: "b.swift".to_owned(),
                 kind: CacheRemarkKind::Miss,
+            },
+            CacheRemark {
+                file: "c.swift".to_owned(),
+                kind: CacheRemarkKind::Hit,
             },
         ]
     );
@@ -702,56 +733,65 @@ fn a2_mismatch_event_carries_the_llvm_cas_backend_and_reason() {
 // A4 — the real-toolchain tier (T3)
 // ===========================================================================
 
-/// The single-file source both checkout roots compile: no imports, so the
-/// real frontend needs no SDK and the compile job is exactly the unit the
+/// The single-file source both checkout roots compile: a declaration only,
+/// so no imports are needed and the compile job is exactly the unit the
 /// compile-cache path keys.
 // Corpus-gated with its only consumer (the A4 T3 pin): the featureless
 // G7 1.90 check would see the constant as dead.
 #[cfg(feature = "corpus")]
-const A4_SOURCE: &str = "let shared = 1\n";
+const A4_SOURCE: &str = "func shared() {}\n";
 
 /// A4, quoted verbatim from `milestones/HM-61.md`:
 ///
 /// > "Two checkout roots share cache hits for the same sources (T3)."
 ///
 /// Real toolchain tier (`#[cfg(feature = "corpus")] #[ignore]` per
-/// ARCHITECTURE A.12, never a session gate): the REAL `swift-frontend`
-/// (through the REAL `hbr_exec::RealDriver`, the `ToolDriver` seam) compiles
-/// the identical source twice — once from checkout root A, once from
-/// checkout root B — with the flags ADR-0023 settles for the compile-cache
-/// tier (`-cache-compile-job`, `-cas-path`, the `-Rcache-compile-job` remark
-/// stream) over ONE shared CAS directory, each root mapped to the `@repo`
-/// anchor (`-file-prefix-map`/`-debug-prefix-map`, ADR-0019) so the per-file
-/// cache key cannot embed the checkout path. The compiler's own remarks are
-/// the oracle: run A records a MISS for the source (a fresh CAS holds
-/// nothing), run B records a HIT for the same source compiled from the other
-/// checkout root — the cross-root share the pin demands, grounded in the
-/// non-empty CAS the run materialized. A toolchain without the CAS flags
-/// fails loudly (unknown argument / no remarks), which is the honest T3
-/// signal spike S1 deferred to this seam — never a skip, never a fake.
+/// ARCHITECTURE A.12, never a session gate): the REAL compiler driver
+/// (`swiftc`, through the REAL `hbr_exec::RealDriver`, the `ToolDriver`
+/// seam) compiles the identical source twice — once from checkout root A,
+/// once from checkout root B — with the flags ADR-0023 settles for the
+/// compile-cache tier (`-cache-compile-job`, `-cas-path`/`<cache>/llvmcas/
+/// <fp>`, `-explicit-module-build`, the `-Rcache-compile-job` remark
+/// stream) over ONE shared CAS directory, each root mapped to a fixed
+/// `/__repo__` anchor by the driver's `-scanner-prefix-map` (ADR-0019) so
+/// the per-file cache key cannot embed the checkout path. The compiler's
+/// own remarks are the oracle: run A records a MISS for the source (a fresh
+/// CAS holds nothing), run B records a HIT (a replayed object) for the same
+/// sources compiled from the other checkout root — the cross-root share the
+/// pin demands, grounded in the non-empty CAS the run materialized. A
+/// toolchain without the CAS flags fails loudly (unknown argument / no
+/// remarks), which is the honest T3 signal spike S1 deferred to this seam —
+/// never a skip, never a fake.
 ///
-/// The ADR-0023 explicit-modules requirement: the source imports nothing,
-/// so no implicit module graph exists to share and the requirement is
-/// satisfied vacuously — the CAS flags ride the argv exactly as the
-/// explicit-module planner emits them, and the per-file key derives from
-/// the source content plus the `@repo`-anchored paths, never the checkout
-/// root.
+/// The ADR-0023 explicit-modules requirement is real: the driver runs
+/// with `-explicit-module-build` and the caching frontend refuses a
+/// `-cache-compile-job` without the explicit-module include tree
+/// (`error_caching_no_cas_fs`), so the CAS flags ride the argv exactly as
+/// the explicit-module planner emits them, and the per-file key derives
+/// from the source content plus the mapped path, never the checkout root.
 ///
-/// NOT-RUN on Linux: `swift-frontend` with the LLVM CAS flags is the
-/// macOS/Xcode tier (C.7); the pinned macOS corpus job
+/// The real remark stream is the compiler's diagnostic form (`remark:
+/// cache miss for input file '<path>'` / `remark: replay output file
+/// '<path>'`), parsed by [`parse_compile_cache_remarks`] — see
+/// `fixtures/llvmcas/PROVENANCE.md` for the primary recording.
+///
+/// NOT-RUN on Linux: `swiftc` with the LLVM CAS flags is the macOS/Xcode
+/// tier (C.7); the pinned macOS corpus job
 /// (`.github/workflows/macos.yml` T3 tier) enables `hbr-compile/corpus`,
 /// so the lane reaches this test.
 #[test]
 #[cfg(feature = "corpus")]
-#[ignore = "T3 real toolchain: needs a host swift-frontend with the LLVM CAS flags; run with --ignored"]
+#[ignore = "T3 real toolchain: needs a host swiftc with the LLVM CAS flags; run with --ignored"]
 fn a4_real_two_checkout_roots_share_cas_cache_hits() {
     // The trait must be in scope for `driver.run` inside this cfg-gated
     // function (a file-level import would be dead on the Linux T2 build).
     use hbr_exec::ToolDriver as _;
 
-    // The tool the lane's macOS tier provides; `HBR_SWIFT_FRONTEND`
-    // overrides for a host with a non-Xcode toolchain (the canary pattern).
-    let tool = std::env::var("HBR_SWIFT_FRONTEND").unwrap_or_else(|_| "swift-frontend".to_owned());
+    // The compiler driver the lane's macOS tier provides (`swiftc` is on
+    // PATH on the macOS runner; it is the real producer of the
+    // `-cache-compile-job` compile job); `HBR_SWIFTC` overrides for a host
+    // with a non-Xcode toolchain (the canary pattern).
+    let tool = std::env::var("HBR_SWIFTC").unwrap_or_else(|_| "swiftc".to_owned());
 
     let root_a = common::scratch("hm61-a4-root-a");
     let root_b = common::scratch("hm61-a4-root-b");
@@ -781,18 +821,20 @@ fn a4_real_two_checkout_roots_share_cas_cache_hits() {
         let obj = obj_dir.join("main.o");
         let source_str = source.to_str().expect("the source path is UTF-8");
         let obj_str = obj.to_str().expect("the object path is UTF-8");
-        let prefix_map = format!("-file-prefix-map={}=​@repo", root.display());
-        let debug_map = format!("-debug-prefix-map={0}=@repo", root.display());
+        let prefix_map = format!("{}=/__repo__", root.display());
         let req = hbr_exec::ToolRequest::new(
             &[
                 tool.as_str(),
+                "-explicit-module-build",
                 "-cache-compile-job",
                 "-cas-path",
                 cas_str.as_str(),
-                "-Rcache-compile-job",
+                "-scanner-prefix-map",
                 prefix_map.as_str(),
-                debug_map.as_str(),
+                "-Xfrontend",
+                "-Rcache-compile-job",
                 "-emit-object",
+                "-parse-as-library",
                 source_str,
                 "-o",
                 obj_str,
@@ -802,16 +844,19 @@ fn a4_real_two_checkout_roots_share_cas_cache_hits() {
         )
         .with_env(env.clone())
         .with_timeout(std::time::Duration::from_secs(300));
-        let resp = driver
-            .run(&req)
-            .expect("the real swift-frontend invocation spawns");
+        let resp = driver.run(&req).expect("the real swiftc invocation spawns");
         assert_eq!(
             resp.exit,
             0,
-            "the real swift-frontend compile succeeds (the T3 toolchain \
+            "the real swiftc compile succeeds (the T3 toolchain \
              carries the ADR-0023 CAS flags): exit {}, stderr:\n{}",
             resp.exit,
             String::from_utf8_lossy(&resp.stderr)
+        );
+        assert!(
+            obj.exists(),
+            "the compile wrote the object file: {}",
+            obj.display()
         );
         let stderr = String::from_utf8_lossy(&resp.stderr).into_owned();
         parse_compile_cache_remarks(&stderr)
@@ -819,26 +864,14 @@ fn a4_real_two_checkout_roots_share_cas_cache_hits() {
     };
 
     let first = compile(&root_a);
-    let source_remarks = |remarks: &[CacheRemark]| {
-        remarks
-            .iter()
-            .filter(|remark| remark.file.ends_with("main.swift"))
-            .cloned()
-            .collect::<Vec<_>>()
-    };
-    let run_a = source_remarks(&first);
     assert!(
-        !run_a.is_empty(),
-        "run A (checkout root A) records a compile-cache remark for the \
-         source — no remarks at all means the toolchain did not run the \
-         cache-compile-job pass"
-    );
-    assert!(
-        run_a
+        first
             .iter()
-            .any(|remark| remark.kind == CacheRemarkKind::Miss),
-        "run A records a MISS for the source (a fresh CAS holds nothing): \
-         {run_a:?}"
+            .any(|remark| remark.kind == CacheRemarkKind::Miss
+                && remark.file.ends_with("main.swift")),
+        "run A (checkout root A) records a MISS for the source (a fresh CAS \
+         holds nothing) — no cache remark means the toolchain did not run \
+         the cache-compile-job pass: {first:?}"
     );
     let cas_entries = std::fs::read_dir(&cas)
         .expect("the shared CAS dir exists")
@@ -849,13 +882,19 @@ fn a4_real_two_checkout_roots_share_cas_cache_hits() {
     );
 
     let second = compile(&root_b);
-    let run_b = source_remarks(&second);
     assert!(
-        run_b
+        second
             .iter()
-            .any(|remark| remark.kind == CacheRemarkKind::Hit),
-        "run B (checkout root B) records a HIT for the same sources — the \
-         cross-root share A4 demands, with only the prefix map separating \
-         the roots: {run_b:?}"
+            .any(|remark| remark.kind == CacheRemarkKind::Hit && remark.file.ends_with("main.o")),
+        "run B (checkout root B) records a HIT (a replayed object) for the \
+         same sources — the cross-root share A4 demands, with only the \
+         scanner prefix map separating the roots: {second:?}"
+    );
+
+    let object_a = std::fs::read(root_a.join("build/main.o")).expect("root A object reads");
+    let object_b = std::fs::read(root_b.join("build/main.o")).expect("root B object reads");
+    assert_eq!(
+        object_a, object_b,
+        "the replayed object from checkout root B is byte-identical to root A's fresh object (R0)"
     );
 }
