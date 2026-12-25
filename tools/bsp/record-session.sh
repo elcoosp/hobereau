@@ -20,7 +20,7 @@ import json, subprocess, sys, os
 root, server_argv = sys.argv[1], sys.argv[2].split()
 sample = os.environ.get(
     "HBR_CORPUS_SAMPLE",
-    "Sources/HelloApp/Hello.swift",
+    "Sources/HelloApp/main.swift",
 )
 
 def frame(obj):

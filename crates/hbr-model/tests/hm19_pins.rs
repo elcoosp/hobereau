@@ -669,7 +669,7 @@ fn demo_fixture() -> (SettingsStack, SettingsContext) {
     let target = Target::new(
         "HelloApp",
         Product::Application,
-        vec!["Sources/HelloApp/Hello.swift".to_owned()],
+        vec!["Sources/HelloApp/main.swift".to_owned()],
     )
     .with_settings(layer(&[
         ("OTHER_LDFLAGS", "$(inherited) -lobjc"),

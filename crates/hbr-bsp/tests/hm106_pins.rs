@@ -160,7 +160,7 @@ fn a2_source_kit_options_equals_the_planned_argv_with_tokens_resolved() {
     let root = sample_root("a2");
     let mut session = session_for(&root);
     let document = TextDocument {
-        uri: String::from("file://@repo/Sources/HelloApp/Hello.swift"),
+        uri: String::from("file://@repo/Sources/HelloApp/main.swift"),
         kind: None,
         generate: None,
     };
@@ -219,7 +219,7 @@ fn a3_a_settings_change_emits_source_kit_options_changed_for_affected_files() {
     let root = sample_root("a3");
     let mut session = session_for(&root);
     let hello = TextDocument {
-        uri: String::from("file://@repo/Sources/HelloApp/Hello.swift"),
+        uri: String::from("file://@repo/Sources/HelloApp/main.swift"),
         kind: None,
         generate: None,
     };
@@ -260,7 +260,7 @@ fn a3_a_settings_change_emits_source_kit_options_changed_for_affected_files() {
         changed.text_document.uri,
         format!(
             "file://{}",
-            root.join("Sources/HelloApp/Hello.swift").to_string_lossy()
+            root.join("Sources/HelloApp/main.swift").to_string_lossy()
         )
     );
     let options = changed.options.expect("the recomputed options ride");
@@ -433,7 +433,7 @@ fn a5_sourcekit_lsp_serves_diagnostics_and_go_to_definition_across_modules() {
         session.handle(&Message::request(
             4,
             "textDocument/sourceKitOptions",
-            serde_json::json!({"textDocument": {"uri": format!("file://{root}/Sources/HelloApp/Hello.swift")}, "target": {"uri": target_uri}}),
+            serde_json::json!({"textDocument": {"uri": format!("file://{root}/Sources/HelloApp/main.swift")}, "target": {"uri": target_uri}}),
         )),
     ];
     for (index, batch) in responses.into_iter().enumerate() {

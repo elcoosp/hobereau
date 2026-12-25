@@ -117,7 +117,7 @@ pub fn driver(ld: &Path) -> Arc<FakeDriver> {
         // `build/<module>/<stem>.o` layout hbr-compile emits, plus the
         // module interface the HM-25 output-file-map declares on the
         // primary source (the action reads both into its bundle payload).
-        .creates("build/HelloApp/Sources/HelloApp/Hello.o", object)
+        .creates("build/HelloApp/Sources/HelloApp/main.o", object)
         .creates(
             "build/HelloApp/HelloApp.swiftmodule",
             b"HelloApp interface".to_vec(),

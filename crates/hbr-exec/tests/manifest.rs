@@ -34,14 +34,14 @@ const SWIFTC_COMMAND: &str = r#"
     "Compile HelloApp (normal arm64)": {
       "tool": "shell",
       "description": "CompileSwift normal arm64 Hello.swift",
-      "inputs": ["/repo/Sources/HelloApp/Hello.swift"],
+      "inputs": ["/repo/Sources/HelloApp/main.swift"],
       "outputs": ["/derived/HelloApp.build/Hello.o"],
       "args": [
         "/Applications/Xcode.app/Developer/usr/bin/swiftc",
         "-module-name", "HelloApp",
         "-target", "arm64-apple-macos13.0.0",
         "-sdk", "/Applications/Xcode.app/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk",
-        "/repo/Sources/HelloApp/Hello.swift"
+        "/repo/Sources/HelloApp/main.swift"
       ],
       "working-directory": "/repo"
     }"#;

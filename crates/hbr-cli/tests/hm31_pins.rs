@@ -405,8 +405,8 @@ fn why_names_the_first_changed_input_token_and_both_digests_for_a_rebuilt_action
 
     // Build 1: the two-level action runs (first build), the state stores
     // its declared input digests.
-    let source = root.join("Sources/HelloApp/Hello.swift");
-    let action = TwoLevelAction::new("clang:Sources/HelloApp/Hello.swift", &root);
+    let source = root.join("Sources/HelloApp/main.swift");
+    let action = TwoLevelAction::new("clang:Sources/HelloApp/main.swift", &root);
     let first_runs = Arc::clone(&action.runs);
     let driver: Arc<dyn ToolDriver> = Arc::clone(&fake) as Arc<dyn ToolDriver>;
     run_scheduler_build(
@@ -426,7 +426,7 @@ fn why_names_the_first_changed_input_token_and_both_digests_for_a_rebuilt_action
     // the scheduler derives input_changed and journals it.
     let text = std::fs::read_to_string(&source).expect("the source is readable");
     std::fs::write(&source, format!("{text}\n// changed\n")).expect("the source is writable");
-    let rebuilt = TwoLevelAction::new("clang:Sources/HelloApp/Hello.swift", &root);
+    let rebuilt = TwoLevelAction::new("clang:Sources/HelloApp/main.swift", &root);
     let rebuild_runs = Arc::clone(&rebuilt.runs);
     run_scheduler_build(
         &cache_dir,
@@ -448,7 +448,7 @@ fn why_names_the_first_changed_input_token_and_both_digests_for_a_rebuilt_action
         developer_dir: &developer_dir,
         driver: Arc::clone(&fake) as Arc<dyn ToolDriver>,
     };
-    let query = "clang:Sources/HelloApp/Hello.swift";
+    let query = "clang:Sources/HelloApp/main.swift";
     let (code, out, err) = cli.run(&["why", query]);
     assert_eq!(
         code,
@@ -478,7 +478,7 @@ fn why_names_the_first_changed_input_token_and_both_digests_for_a_rebuilt_action
     let old = reason["old_digest"].as_str().expect("old digest");
     let new = reason["new_digest"].as_str().expect("new digest");
     assert_eq!(
-        token, "@repo/Sources/HelloApp/Hello.swift",
+        token, "@repo/Sources/HelloApp/main.swift",
         "the changed input token"
     );
     assert_eq!(old.len(), 64, "the previous digest is a BLAKE3 hex");
@@ -487,7 +487,7 @@ fn why_names_the_first_changed_input_token_and_both_digests_for_a_rebuilt_action
 }
 
 /// The two-level rebuild fixture action (the HM-15 pins' Producer shape):
-/// its preimage declares `Sources/HelloApp/Hello.swift` with its current
+/// its preimage declares `Sources/HelloApp/main.swift` with its current
 /// content digest, so a source edit moves the pre-key and the scheduler's
 /// reason derivation sees the input change.
 struct TwoLevelAction {
@@ -498,14 +498,14 @@ struct TwoLevelAction {
 
 impl TwoLevelAction {
     fn new(id: &str, root: &std::path::Path) -> Self {
-        let source = root.join("Sources/HelloApp/Hello.swift");
+        let source = root.join("Sources/HelloApp/main.swift");
         let digest = Digest::of_file(&source).expect("Hello.swift readable");
         let preimage = KeyBuilder::new(Domain::Clang)
             .toolchain_fingerprint("hm31-a2-toolchain")
             .sdk_fingerprint("hm31-a2-sdk")
             .arg(ArgToken::lit("clang"))
             .input(
-                PathToken::new("Sources/HelloApp/Hello.swift").expect("token"),
+                PathToken::new("Sources/HelloApp/main.swift").expect("token"),
                 digest,
             )
             .build();

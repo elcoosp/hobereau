@@ -163,7 +163,7 @@ fn fake_toolchain(developer_dir: &Path) -> (String, Arc<dyn ToolDriver>) {
             &["swiftc", "-module-name"],
             hbr_exec::ToolResponse::plain(0, Vec::new(), Vec::new()),
         )
-        .creates("build/HelloApp/Sources/HelloApp/Hello.o", object)
+        .creates("build/HelloApp/Sources/HelloApp/main.o", object)
         .creates(
             "build/HelloApp/HelloApp.swiftmodule",
             b"HelloApp interface".to_vec(),

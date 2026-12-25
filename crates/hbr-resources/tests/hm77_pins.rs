@@ -82,7 +82,7 @@ fn options() -> ModelsCompileOptions {
         .with_deployment_target("13.5")
         .with_target_triple("arm64-apple-macos13.5")
         .with_app_intents_extraction(
-            vec!["build/HelloApp/Sources/HelloApp/Hello.swiftconstvalues".to_owned()],
+            vec!["build/HelloApp/Sources/HelloApp/main.swiftconstvalues".to_owned()],
             "HelloApp.appintents",
         )
         .with_timeout(Duration::from_secs(60))
@@ -114,7 +114,7 @@ fn fixture_tree(root: &Path) {
     // The const-values output the Swift module compile already emitted
     // (the extraction's graph-order inputs).
     write_file(
-        &root.join("build/HelloApp/Sources/HelloApp/Hello.swiftconstvalues"),
+        &root.join("build/HelloApp/Sources/HelloApp/main.swiftconstvalues"),
         b"@AppIntents const values v1\n",
     );
 }
@@ -175,7 +175,7 @@ fn hm77_a1_models_argv_golden() {
         let _ = writeln!(rendered, "  {index:>2} {segment}");
     }
     let extraction = app_intents_argv(
-        &["build/HelloApp/Sources/HelloApp/Hello.swiftconstvalues".to_owned()],
+        &["build/HelloApp/Sources/HelloApp/main.swiftconstvalues".to_owned()],
         "build/resources/HelloApp.appintents",
         &options(),
     );
@@ -253,7 +253,7 @@ fn hm77_a1_model_compiles_into_bundle_and_generated_sources_feed_the_target() {
 fn hm77_a2_extraction_runs_after_the_compile_with_const_values_as_inputs() {
     let root = scratch("hm77-a2");
     fixture_tree(&root);
-    let const_vals = ["build/HelloApp/Sources/HelloApp/Hello.swiftconstvalues".to_owned()];
+    let const_vals = ["build/HelloApp/Sources/HelloApp/main.swiftconstvalues".to_owned()];
     // The graph-order half: without the const-value outputs the plan
     // refuses (the Swift compile has not run yet) — remove the fixture's
     // output first, then restore it.

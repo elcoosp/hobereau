@@ -14,7 +14,7 @@
 //! - a target name (`HelloApp`) matches every action whose id ends in
 //!   `:<name>` (`swiftc:HelloApp`, `scan:HelloApp`, `link:HelloApp`,
 //!   `bundle:HelloApp`);
-//! - a repo-relative file (`Sources/HelloApp/Hello.swift`) matches every
+//! - a repo-relative file (`Sources/HelloApp/main.swift`) matches every
 //!   state record whose input tokens carry it (`@repo/...`).
 //!
 //! The chain adds each match's dependency closure (the `action_start`

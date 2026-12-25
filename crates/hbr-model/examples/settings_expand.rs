@@ -24,7 +24,7 @@ fn main() {
     let target = Target::new(
         "HelloApp",
         Product::Application,
-        vec!["Sources/HelloApp/Hello.swift".to_owned()],
+        vec!["Sources/HelloApp/main.swift".to_owned()],
     )
     .with_settings(BTreeMap::from([
         // $(inherited) pulls the project layer's flags down; the target

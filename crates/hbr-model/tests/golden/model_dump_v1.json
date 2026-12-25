@@ -46,7 +46,7 @@
           "resources": [],
           "settings": {},
           "sources": [
-            "Sources/HelloApp/Hello.swift"
+            "Sources/HelloApp/main.swift"
           ]
         },
         {

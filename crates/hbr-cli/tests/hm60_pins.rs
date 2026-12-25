@@ -427,7 +427,7 @@ fn a1_single_function_edit_journals_one_frontend_job() {
     );
 
     // The single-function edit: append one line to the one Swift source.
-    let source = pkg.join("Sources/HelloApp/Hello.swift");
+    let source = pkg.join("Sources/HelloApp/main.swift");
     let original = std::fs::read_to_string(&source).expect("source");
     std::fs::write(
         &source,

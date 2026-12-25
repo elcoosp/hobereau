@@ -95,7 +95,7 @@ fn generate_writes_the_project_over_the_real_lowering() {
         .expect("the demo target lowers");
     assert_eq!(
         target.sources,
-        vec!["@repo/Sources/HelloApp/Hello.swift".to_owned()],
+        vec!["@repo/Sources/HelloApp/main.swift".to_owned()],
         "the synchronized folder enumerates the real directory"
     );
     assert_eq!(

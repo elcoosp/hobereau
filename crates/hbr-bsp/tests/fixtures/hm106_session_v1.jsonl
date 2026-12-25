@@ -39,7 +39,7 @@
           "uri": "bsp://HelloApp/HelloApp"
         },
         "textDocument": {
-          "uri": "file://@repo/Sources/HelloApp/Hello.swift"
+          "uri": "file://@repo/Sources/HelloApp/main.swift"
         }
       }
     },
@@ -53,7 +53,7 @@
           "uri": "bsp://HelloApp/HelloApp"
         },
         "textDocument": {
-          "uri": "file://@repo/Sources/HelloApp/Hello.swift"
+          "uri": "file://@repo/Sources/HelloApp/main.swift"
         }
       }
     },
@@ -149,7 +149,7 @@
             "sources": [
               {
                 "kind": "file",
-                "uri": "file://@repo/Sources/HelloApp/Hello.swift"
+                "uri": "file://@repo/Sources/HelloApp/main.swift"
               }
             ],
             "target": {

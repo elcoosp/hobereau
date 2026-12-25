@@ -602,7 +602,7 @@ fn a4_cancelling_an_mcp_build_call_cancels_the_scheduler_run() {
             &["swiftc", "-module-name"],
             ToolResponse::plain(0, Vec::new(), Vec::new()),
         )
-        .creates("build/HelloApp/Sources/HelloApp/Hello.o", object)
+        .creates("build/HelloApp/Sources/HelloApp/main.o", object)
         .creates(
             "build/HelloApp/HelloApp.swiftmodule",
             b"HelloApp interface".to_vec(),

@@ -89,7 +89,7 @@ fn hm19_stack() -> (hbr_model::SettingsStack, hbr_model::SettingsContext) {
     let target = Target::new(
         "HelloApp",
         Product::Application,
-        vec!["Sources/HelloApp/Hello.swift".to_owned()],
+        vec!["Sources/HelloApp/main.swift".to_owned()],
     )
     .with_settings(BTreeMap::from([
         ("OTHER_LDFLAGS".to_owned(), "$(inherited) -lobjc".to_owned()),
