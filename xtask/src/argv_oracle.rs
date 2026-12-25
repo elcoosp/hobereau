@@ -1397,13 +1397,8 @@ pub fn refresh(
         String::from("argv-oracle-sdk-stamp"),
     )
     .ok()
-    .and_then(|response| {
-        captured_sdk_version(&String::from_utf8_lossy(&response.stdout)).ok()
-    })
-    .map_or_else(
-        || probe_sdk_version(root, first, runner),
-        Ok,
-    )?;
+    .and_then(|response| captured_sdk_version(&String::from_utf8_lossy(&response.stdout)).ok())
+    .map_or_else(|| probe_sdk_version(root, first, runner), Ok)?;
 
     let stamps = CaptureStamps {
         xcode_version: xcode_version.clone(),
@@ -1600,10 +1595,7 @@ fn locate_manifest(derived: &Path) -> XtaskResult<PathBuf> {
 fn probe_sdk_version(root: &Path, tuple: &Tuple, runner: Runner<'_>) -> XtaskResult<String> {
     let output = run_step(
         "xcode-sdk-stamp",
-        &[
-            String::from("xcodebuild"),
-            String::from("-showsdks"),
-        ],
+        &[String::from("xcodebuild"), String::from("-showsdks")],
         root,
         runner,
         String::from("argv-oracle-sdk-inventory"),
@@ -1615,7 +1607,11 @@ fn probe_sdk_version(root: &Path, tuple: &Tuple, runner: Runner<'_>) -> XtaskRes
             continue;
         };
         if let Some(version) = label.split_whitespace().next_back() {
-            if version.chars().next().is_some_and(|character| character.is_ascii_digit()) {
+            if version
+                .chars()
+                .next()
+                .is_some_and(|character| character.is_ascii_digit())
+            {
                 return Ok(version.to_owned());
             }
         }

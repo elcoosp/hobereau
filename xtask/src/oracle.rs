@@ -929,9 +929,10 @@ pub fn xcodebuild_project_flags(root: &Path, tuple: &Tuple) -> XtaskResult<Vec<S
         flags.extend([String::from("-scheme"), tuple.target.clone()]);
     } else {
         let xcodeproj = xcodeproj_of(&project_dir)?;
-        let name = xcodeproj
-            .file_name()
-            .map_or_else(|| xcodeproj.display().to_string(), |name| name.to_string_lossy().into_owned());
+        let name = xcodeproj.file_name().map_or_else(
+            || xcodeproj.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
         flags.extend([
             String::from("-project"),
             name,
