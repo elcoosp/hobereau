@@ -75,16 +75,17 @@ schema = "corpus-manifest-v1"
 # generated package project.
 #
 # Provenance bump 2026-12-25 (renovate-style, per the bump policy above):
-# b2104409 → 88569691 (the workspace commit that last touched the
-# fixture's four files — Package.swift, main.swift, carrot.txt,
-# hobereau.toml — verified with `git show 88569691 --name-status --
-# examples/hello-macos`; `cargo xtask corpus report --check` re-pins it).
+# 88569691 → 06ba26d7 (the workspace commit that last touched the
+# fixture's tree — verified with `git show 06ba26d7 --name-status --
+# examples/hello-macos`: the sample's single Swift source was renamed to
+# main.swift so xcodebuild accepts it; the pin tracks the sample's
+# last-touching commit).
 [[entry]]
 id = "hello-macos"
 kind = "swiftpm-app"
 source = "workspace"
 repo = "examples/hello-macos"
-commit = "88569691feee37df5160e4f5ab1cad656e1bba80"
+commit = "06ba26d7288a359d36767027fa2a55ba1805e850"
 license = "MIT OR Apache-2.0"
 tool_expectation = "swift >= 5.9 (swift-tools-version:5.9), Xcode with the macOS 13.0 SDK"
 category = "SwiftPM sample"
