@@ -32,8 +32,9 @@ pub(crate) const CD_HEADER_SIZE: usize = 88;
 
 /// One special slot of the `CodeDirectory`: the hash of everything the
 /// signature covers besides the executable pages. The number is the slot
-/// index Apple's `cs_blobs.h` assigns (the special slots are stored in
-/// reverse order, slot −1 first).
+/// index Apple's `cs_blobs.h` assigns (the encoded hash array stores them
+/// in reverse slot order: slot −n first, slot −1 last before
+/// `hashOffset`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpecialSlot {
     /// Slot −1: the `Contents/Info.plist` bytes.
@@ -90,8 +91,9 @@ impl SpecialSlot {
 }
 
 /// A built `CodeDirectory`: the identity string, the special-slot hashes
-/// (in [`SpecialSlot::carry_order`] order, slot −1 first) and the
-/// code-slot page hashes.
+/// (carried in [`SpecialSlot::carry_order`] order, slot −1 first; the
+/// encoder writes them in reverse slot order as the format requires) and
+/// the code-slot page hashes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CodeDirectory {
     /// The bundle identifier (`CFBundleIdentifier`).
@@ -185,11 +187,15 @@ impl CodeDirectory {
         out.extend_from_slice(ident_bytes);
         out.push(0);
         let zero = [0_u8; 32];
+        // The special-slot hashes are stored in reverse slot order:
+        // slot −nSpecialSlots sits right after the identifier, slot −1
+        // sits immediately before the code-slot hashes at `hashOffset`.
         for position in 0..special_count {
+            let slot_number = special_count - position;
             let hash = self
                 .special
                 .iter()
-                .find(|(slot, _)| slot.slot() == position + 1)
+                .find(|(slot, _)| slot.slot() == slot_number)
                 .map_or(zero, |(_, hash)| *hash);
             out.extend_from_slice(&hash);
         }
@@ -265,7 +271,9 @@ impl CodeDirectory {
         }
         let mut special = Vec::with_capacity(special_count);
         for position in 0..special_count {
-            let Some(slot) = SpecialSlot::from_slot(u32::try_from(position + 1).map_err(|_| {
+            // Reverse slot order: slot −nSpecialSlots first, slot −1 last.
+            let slot_number = special_count - position;
+            let Some(slot) = SpecialSlot::from_slot(u32::try_from(slot_number).map_err(|_| {
                 bad("the special slot count exceeds the 32-bit numbering".to_owned())
             })?) else {
                 continue; // −4 top dir / −6 unused: zero-filled, not carried
@@ -275,6 +283,9 @@ impl CodeDirectory {
             hash.copy_from_slice(&bytes[offset..offset + 32]);
             special.push((slot, hash));
         }
+        // Return the hashes in carry order (slot −1 first), matching the
+        // order callers build them in.
+        special.sort_by_key(|(slot, _)| slot.slot());
         let mut code_slots = Vec::with_capacity(code_slots_count);
         for index in 0..code_slots_count {
             let offset = hash_offset + index * 32;

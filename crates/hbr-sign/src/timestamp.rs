@@ -27,8 +27,9 @@ pub(crate) fn id_aa_time_stamp_token_oid() -> ObjectIdentifier {
     ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.16.2.14")
 }
 
-/// The `id-ct-TSTInfo` content type (RFC 3161 §2.4.2).
-const ID_CT_TST_INFO_OID: &str = "1.2.840.113549.1.7.1.4";
+/// The `id-ct-TSTInfo` content type (RFC 3161 §2.4.2:
+/// `1.2.840.113549.1.9.16.1.4`, id-smime-ct-TSTInfo).
+const ID_CT_TST_INFO_OID: &str = "1.2.840.113549.1.9.16.1.4";
 /// The SHA-256 message-imprint algorithm OID (RFC 3161 §2.4.2).
 const ID_SHA256_OID: &str = "2.16.840.1.101.3.4.2.1";
 /// The `id-smime-modifications-grantedWithMods` `PKIStatus` (RFC 3161
@@ -140,36 +141,28 @@ pub fn timestamp_response(response: &[u8], expected_imprint: &[u8; 32]) -> SignR
              {PKI_STATUS_GRANTED_WITH_MODS}); {PKI_STATUS_REJECTED} and above refuse"
         )));
     }
-    // timeStampToken [1] EXPLICIT ContentInfo — the second element when
-    // granted; its tag is context 1 constructed (0xA1).
+    // timeStampToken ContentInfo — the second element when granted; per
+    // RFC 3161 §2.4.2 the TimeStampResp carries it as a bare SEQUENCE
+    // (there is no [1] tagging on this field).
     let elements = skip_tlv(content);
     let (tag, token_content) = first_tlv(elements)
         .ok_or_else(|| refused("the granted TimeStampResp carries no timeStampToken".to_owned()))?;
-    if tag != 0xA1 {
-        return Err(refused(format!(
-            "the timeStampToken tag {tag:#04x} is not the [1] EXPLICIT wrapper"
-        )));
-    }
-    // The [1] EXPLICIT wraps the ContentInfo TLV verbatim — the token
-    // DER is exactly these bytes.
-    let (tag, ci_content) = first_tlv(token_content)
-        .ok_or_else(|| refused("the timestamp token is empty".to_owned()))?;
     if tag != 0x30 {
         return Err(refused(format!(
-            "the timestamp token tag {tag:#04x} is not a SEQUENCE"
+            "the timeStampToken tag {tag:#04x} is not a ContentInfo SEQUENCE"
         )));
     }
     // The token's imprint must match: ContentInfo → SignedData →
     // encapContentInfo.eContent (the TSTInfo DER) → messageImprint.digest.
-    let imprint = token_imprint(ci_content, &refused)?;
+    let imprint = token_imprint(token_content, &refused)?;
     if imprint != *expected_imprint {
         return Err(refused(
             "the token's messageImprint does not match the requested digest".to_owned(),
         ));
     }
-    // The token rides verbatim: the [1] wrapper's content is the
-    // ContentInfo TLV.
-    Ok(token_content.to_vec())
+    // The token rides verbatim: the ContentInfo TLV bytes.
+    let header_len = elements.len() - token_content.len();
+    Ok(elements[..header_len + token_content.len()].to_vec())
 }
 
 /// Extracts the messageImprint digest from the token's encapsulated
@@ -522,11 +515,9 @@ mod t1_loop {
         tlv(0x02, &[0], &mut status);
         let mut status_seq = Vec::new();
         tlv(0x30, &status, &mut status_seq);
-        let mut token_wrapper = Vec::new();
-        tlv(0xA1, &token_seq, &mut token_wrapper);
         let mut response = Vec::new();
         response.extend_from_slice(&status_seq);
-        response.extend_from_slice(&token_wrapper);
+        response.extend_from_slice(&token_seq);
         let mut out = Vec::new();
         tlv(0x30, &response, &mut out);
         out
@@ -596,11 +587,9 @@ mod t1_loop {
         tlv(0x02, &[0], &mut status);
         let mut status_seq = Vec::new();
         tlv(0x30, &status, &mut status_seq);
-        let mut wrapper = Vec::new();
-        tlv(0xA1, &token, &mut wrapper);
         let mut response = Vec::new();
         response.extend_from_slice(&status_seq);
-        response.extend_from_slice(&wrapper);
+        response.extend_from_slice(&token);
         let mut response_tlv = Vec::new();
         tlv(0x30, &response, &mut response_tlv);
         timestamp_response(&response_tlv, &imprint)

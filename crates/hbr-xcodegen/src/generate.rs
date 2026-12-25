@@ -609,8 +609,7 @@ fn emit_script_phase(
 
 /// Emits one canonical target: its configuration list, script phase,
 /// synchronized folders and the target object itself. Returns the
-/// target's object id. Native targets join the main group's children
-/// (the navigator shows them next to the synchronized folders).
+/// target's object id.
 fn emit_target(
     objects: &mut BTreeMap<String, Vec<Field>>,
     ids: &mut IdAllocator,
@@ -715,9 +714,6 @@ fn emit_target(
         ));
     }
     objects.insert(target_id.clone(), fields);
-    if target.native {
-        group_children.push((target_id.clone(), String::from("PBXNativeTarget")));
-    }
     Ok(target_id)
 }
 
