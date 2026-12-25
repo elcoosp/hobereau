@@ -758,8 +758,38 @@ pub fn resolve_tuple_settings(
 ) -> XtaskResult<BTreeMap<String, String>> {
     let package_dir = root.join(&capture.tuple.project);
     let manifest_path = package_dir.join("Package.swift");
-    let manifest_text = std::fs::read_to_string(&manifest_path)
-        .map_err(|source| io_repo(&manifest_path, source))?;
+    let (project, target) = if manifest_path.is_file() {
+        swiftpm_target(capture, &package_dir, &manifest_path)?
+    } else {
+        pbxproj_target(capture, &package_dir)?
+    };
+    let context = SettingsContext::new(
+        project.name.as_str(),
+        target.name.as_str(),
+        &capture.tuple.configuration,
+        Platform::MacOs,
+    )
+    .with_sdk(&capture.tuple.sdk);
+    let keys: Vec<String> = capture.build_settings.keys().cloned().collect();
+    hbr_model::resolved_settings(&project, &target, &context, &BTreeMap::new(), &keys)
+        .map_err(|error| resolution_error("resolve", &error.diagnostic()))
+}
+
+/// Lowers the capture's tuple through the real `SwiftPM` importer.
+///
+/// # Errors
+///
+/// [`XtaskError::OracleStep`] when the manifest is outside the
+/// declarative subset, the lowering fails, or the tuple names a target
+/// the package does not carry; [`XtaskError::RepoFile`] when a file
+/// cannot be read.
+fn swiftpm_target(
+    capture: &Capture,
+    package_dir: &Path,
+    manifest_path: &Path,
+) -> XtaskResult<(Project, hbr_model::Target)> {
+    let manifest_text =
+        std::fs::read_to_string(manifest_path).map_err(|source| io_repo(manifest_path, source))?;
     let package =
         hbr_swiftpm::parse_manifest(&manifest_text).map_err(|reason| XtaskError::OracleStep {
             step: String::from("resolve"),
@@ -793,18 +823,45 @@ pub fn resolve_tuple_settings(
                 "tuple {} names target {} which the package does not carry",
                 capture.tuple.id, capture.tuple.target
             ),
-        })?;
+        })?
+        .clone();
     let project = Project::new(package.name.clone());
-    let context = SettingsContext::new(
-        package.name.as_str(),
-        target.name.as_str(),
-        &capture.tuple.configuration,
-        Platform::MacOs,
-    )
-    .with_sdk(&capture.tuple.sdk);
-    let keys: Vec<String> = capture.build_settings.keys().cloned().collect();
-    hbr_model::resolved_settings(&project, target, &context, &BTreeMap::new(), &keys)
-        .map_err(|error| resolution_error("resolve", &error.diagnostic()))
+    Ok((project, target))
+}
+
+/// Lowers the capture's tuple through the real pbxproj importer (the
+/// sample's one `.xcodeproj`, resolved deterministically).
+///
+/// # Errors
+///
+/// [`XtaskError::OracleStep`] when the project directory carries no
+/// `.xcodeproj`, the document fails the import, or the tuple names a
+/// target the project does not carry; [`XtaskError::RepoFile`] when a
+/// file cannot be read.
+fn pbxproj_target(
+    capture: &Capture,
+    package_dir: &Path,
+) -> XtaskResult<(Project, hbr_model::Target)> {
+    let xcodeproj = xcodeproj_of(package_dir)?;
+    let pbxproj_path = xcodeproj.join("project.pbxproj");
+    let text =
+        std::fs::read_to_string(&pbxproj_path).map_err(|source| io_repo(&pbxproj_path, source))?;
+    let project = hbr_pbxproj::import_project(&text, package_dir)
+        .map_err(|error| resolution_error("resolve", &error.diagnostic()))?;
+    let target = project
+        .targets
+        .iter()
+        .find(|target| target.name == capture.tuple.target)
+        .ok_or_else(|| XtaskError::OracleStep {
+            step: String::from("resolve"),
+            exit: -1,
+            detail: format!(
+                "tuple {} names target {} which the project does not carry",
+                capture.tuple.id, capture.tuple.target
+            ),
+        })?
+        .clone();
+    Ok((project, target))
 }
 
 /// The refresh verdict: the refusal state, the recorded stamps (A3), the
