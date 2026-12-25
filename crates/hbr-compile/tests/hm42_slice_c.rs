@@ -343,48 +343,119 @@ fn a4_explicit_module_argvs_never_reference_the_implicit_cache() {
     );
 }
 
-/// A4 (T3, real toolchain): the ignored macOS corpus trace — the real
-/// explicit-module build performs zero reads and writes under the
-/// implicit module cache path. Rides the pinned macOS corpus job
-/// (`.github/workflows/macos.yml`); never a session gate.
+/// A4: "Explicit-module builds perform zero reads and writes in the
+/// implicit module cache (T3 trace)."
+///
+/// T3 real toolchain (`#[cfg(feature = "corpus")] #[ignore]` per
+/// ARCHITECTURE A.12, never a session gate): the trace is a `sandbox-exec`
+/// deny rule over the implicit module cache path (`module_cache_path`, the
+/// HM-25 redirect every non-explicit swiftc argv carries through
+/// `-module-cache-path`). The REAL explicit-module build
+/// (`swiftc -explicit-module-build`) runs under the deny rule and succeeds
+/// with the cache directory untouched — any read or write there would
+/// refuse the run. The REAL non-explicit build is the control: under the
+/// same rule it fails in the cache, and unconfined it populates the path,
+/// proving the deny rule intercepts this exact cache.
 #[test]
 #[cfg(feature = "corpus")]
-#[ignore = "T3 real toolchain: needs a host swiftc + FS trace; run with --ignored"]
+#[ignore = "T3 real toolchain: needs a host swiftc + sandbox-exec; run with --ignored"]
 fn a4_real_explicit_module_builds_touch_no_implicit_cache_path() {
-    let root = common::scratch("c-a4-real");
-    fixture(&root);
-    let driver = Arc::new(hbr_exec::RealDriver::new());
-    let config = common::config(&root, Arc::clone(&driver) as Arc<dyn hbr_exec::ToolDriver>);
-    let graph: ModuleScanGraph = parse_scan_dependencies(SCAN_JSON).expect("the scan parses");
-    let cache_rel = hbr_compile::module_cache_path(&config.toolchain_fingerprint);
-    let cache_abs = root.join(&cache_rel);
-    let tu = swiftc_action(
-        &config,
-        &SwiftUnit {
-            swift_module_deps: Vec::new(),
-            module_name: "app".to_owned(),
-            sources: vec!["Sources/app/main.swift".to_owned()],
-            module_map: Some("build/modules/module-map.json".to_owned()),
-            imported_modules: Vec::new(),
-            min_os: "13.0".to_owned(),
-            platform: "macos".to_owned(),
-            settings: BTreeMap::new(),
-            parse_as_library: false,
-            num_threads: None,
-            module_inputs: target_module_inputs(&config, &graph, "app").expect("module inputs"),
+    use hbr_exec::{RealDriver, ToolDriver as _, ToolRequest, ToolResponse};
 
-            bridging_header: None,
-            overlay: None,
-            macro_plugins: Vec::new(),
-        },
-    )
-    .expect("the explicit TU builds");
-    let ctx = exec::exec_ctx(&root);
-    let _ = tu.run(&ctx).expect("the real swift TU compiles");
+    let root = common::scratch("c-a4-real");
+    let root = root.canonicalize().expect("the scratch root resolves");
+    exec::put(&root, "Sources/app/main.swift", "let main = 1\n");
+    std::fs::create_dir_all(root.join("build/app")).expect("app build dir");
+    std::fs::create_dir_all(root.join("build/tmp")).expect("tmp dir");
+    let cache_rel = hbr_compile::module_cache_path("compile-test-toolchain");
+    let cache_abs = root.join(&cache_rel);
+
+    let driver = RealDriver::new();
+    let raw: BTreeMap<String, String> = std::env::vars().collect();
+    let env = hbr_exec::EnvPolicy::from_env(&raw, &root.join("build/tmp")).scrub();
+    let profile = format!(
+        "(version 1)(allow default)(deny file-read* file-write* (subpath \"{}\"))",
+        cache_abs.display()
+    );
+    let run = |argv: &[&str], sandboxed: bool| -> ToolResponse {
+        let mut full: Vec<String> = Vec::new();
+        if sandboxed {
+            full.push("sandbox-exec".to_owned());
+            full.push("-p".to_owned());
+            full.push(profile.clone());
+        }
+        full.extend(argv.iter().map(ToString::to_string));
+        let mut request = ToolRequest::new(&["true"], &root, "compile");
+        request.argv = full;
+        request.env = env.clone();
+        request.timeout = Some(std::time::Duration::from_secs(300));
+        driver
+            .run(&request)
+            .expect("the real swiftc invocation spawns")
+    };
+
+    let explicit_argv = [
+        "swiftc",
+        "-explicit-module-build",
+        "-emit-executable",
+        "-module-name",
+        "app",
+        "-target",
+        "arm64-apple-macos13.0",
+        "Sources/app/main.swift",
+        "-o",
+        "build/app/app-explicit",
+    ];
+    let explicit = run(&explicit_argv, true);
+    assert_eq!(
+        explicit.exit,
+        0,
+        "the explicit-module build succeeds under the implicit-cache deny rule; stderr:\n{}",
+        String::from_utf8_lossy(&explicit.stderr)
+    );
     assert!(
         !cache_abs.exists(),
         "the explicit-module build created nothing under the implicit \
          module cache {cache_rel} (A4 T3 trace)"
+    );
+
+    let implicit_argv = [
+        "swiftc",
+        "-emit-executable",
+        "-module-cache-path",
+        cache_rel.as_str(),
+        "-module-name",
+        "app",
+        "-target",
+        "arm64-apple-macos13.0",
+        "Sources/app/main.swift",
+        "-o",
+        "build/app/app-implicit",
+    ];
+    let denied = run(&implicit_argv, true);
+    assert_ne!(
+        denied.exit, 0,
+        "the control: the deny rule blocks the non-explicit build in the \
+         implicit module cache {cache_rel}"
+    );
+    assert!(
+        !cache_abs.exists(),
+        "the denied control build wrote nothing under {cache_rel}"
+    );
+
+    let populated = run(&implicit_argv, false);
+    assert_eq!(
+        populated.exit,
+        0,
+        "the unconfined control build succeeds; stderr:\n{}",
+        String::from_utf8_lossy(&populated.stderr)
+    );
+    let entries = std::fs::read_dir(&cache_abs)
+        .expect("the control build populated the implicit cache")
+        .count();
+    assert!(
+        entries > 0,
+        "the control build wrote entries under the traced cache {cache_rel}"
     );
 }
 
