@@ -912,7 +912,7 @@ pub fn refresh(
 }
 
 /// The `xcodebuild` project-selection flags for one tuple, driven by the
-/// tuple fields and the sample's shape: a SwiftPM package directory
+/// tuple fields and the sample's shape: a `SwiftPM` package directory
 /// (`Package.swift`) rides `-scheme <target>` (plus the tuple's
 /// `-destination`, when pinned); a pbxproj directory rides
 /// `-project <name>.xcodeproj -scheme <target>`. The tuple's

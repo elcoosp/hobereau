@@ -1606,14 +1606,13 @@ fn probe_sdk_version(root: &Path, tuple: &Tuple, runner: Runner<'_>) -> XtaskRes
         let Some((label, _)) = line.split_once(&sdk_token) else {
             continue;
         };
-        if let Some(version) = label.split_whitespace().next_back() {
-            if version
+        if let Some(version) = label.split_whitespace().next_back()
+            && version
                 .chars()
                 .next()
                 .is_some_and(|character| character.is_ascii_digit())
-            {
-                return Ok(version.to_owned());
-            }
+        {
+            return Ok(version.to_owned());
         }
     }
     Err(XtaskError::OracleStep {
