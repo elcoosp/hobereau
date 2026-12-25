@@ -1,0 +1,4 @@
+<unknown>:0: remark: replay output file '<cached-diagnostics>': key 'llvmcas://83d1c817a2b64c259a36bc039a73d03291c5536d8c597276d1c54018c391e402'
+<unknown>:0: remark: replay output file 'alpha.o': key 'llvmcas://83d1c817a2b64c259a36bc039a73d03291c5536d8c597276d1c54018c391e402'
+<unknown>:0: remark: replay output file '<cached-diagnostics>': key 'llvmcas://2e902670315f638b2e9e5c9253b1ffb638fd9b3be402021b8c97f00d953c7f02'
+<unknown>:0: remark: replay output file 'beta.o': key 'llvmcas://2e902670315f638b2e9e5c9253b1ffb638fd9b3be402021b8c97f00d953c7f02'
