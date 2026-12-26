@@ -23,6 +23,7 @@ use xtask::gates;
 use xtask::gen_monorepo;
 use xtask::mutants;
 use xtask::oracle;
+use xtask::parity;
 use xtask::release::{self, BuildSpec};
 use xtask::scoreboard;
 use xtask::security;
@@ -545,7 +546,8 @@ fn run_corpus(root: &Path, args: &[String]) -> Result<ExitCode, xtask::error::Xt
             } else {
                 Vec::new()
             };
-            let verdict = scoreboard::build_report(&entries, &rows, &gaps, root);
+            let verdict = scoreboard::build_report(&entries, &rows, &gaps, root)
+                .with_parity(parity::collect(root)?);
             let markdown = scoreboard::render_markdown(&verdict);
             let written = scoreboard::write_report(root, flags.out.as_deref(), &markdown)?;
             println!(
