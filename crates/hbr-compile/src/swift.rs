@@ -267,6 +267,18 @@ pub fn swift_compile_argv(
         "-module-name".to_owned(),
         plan.module_name.to_owned(),
     ];
+    // Swift's `package` access level needs the package identity: SwiftPM
+    // always passes `-package-name <identity>`; the importer carries the
+    // package name in the setting (the HM-55 corpus hit the missing flag
+    // on SwiftUIX's `package` declarations).
+    if let Some(package_name) = settings
+        .get("SWIFT_PACKAGE_NAME")
+        .map(String::as_str)
+        .filter(|name| !name.trim().is_empty())
+    {
+        argv.push("-package-name".to_owned());
+        argv.push(package_name.to_owned());
+    }
     if plan.parse_as_library {
         argv.push("-parse-as-library".to_owned());
     }

@@ -802,6 +802,26 @@ pub(crate) fn expect_ok(
     Err(diagnostic)
 }
 
+/// Creates the parent directory of one declared output path before the
+/// tool runs: a source nested under a subdirectory (`Sources/App/Foo.swift`)
+/// lowers to an object below that subdirectory, and the compiler will not
+/// create it itself (clang: "unable to open output file ... No such file
+/// or directory"). The HM-55 corpus exposed this on the first real
+/// external package once the sample's pre-existing `build/` no longer
+/// masked it. `HBR-0607` when the directory cannot be created.
+fn ensure_output_parent(root: &Path, out_path: &Path) -> Result<(), Diagnostic> {
+    if let Some(parent) = root.join(out_path).parent() {
+        std::fs::create_dir_all(parent).map_err(|e| {
+            CompileError::OutputInvalid {
+                path: out_path.display().to_string(),
+                detail: e.to_string(),
+            }
+            .diagnostic()
+        })?;
+    }
+    Ok(())
+}
+
 /// Reads a run product into the CAS payload, `HBR-0607` when missing.
 pub(crate) fn read_output(root: &Path, out_path: &Path) -> Result<Vec<u8>, Diagnostic> {
     std::fs::read(root.join(out_path)).map_err(|e| {
@@ -1907,6 +1927,7 @@ impl Action for ClangAction {
         if let Some(overlay) = &self.overlay {
             write_map(&self.root.join(&overlay.path), &overlay.content)?;
         }
+        ensure_output_parent(&self.root, &self.out_path)?;
         let response = invoke(&self.argv, &self.env_path, &self.root, &*self.driver, ctx)?;
         expect_ok(response, "clang", &self.root)?;
         let payload = read_output(&self.root, &self.out_path)?;
@@ -1935,6 +1956,7 @@ impl Action for PchAction {
         if let Some(overlay) = &self.overlay {
             write_map(&self.root.join(&overlay.path), &overlay.content)?;
         }
+        ensure_output_parent(&self.root, &self.out_path)?;
         let response = invoke(&self.argv, &self.env_path, &self.root, &*self.driver, ctx)?;
         expect_ok(response, "clang", &self.root)?;
         let payload = read_output(&self.root, &self.out_path)?;
@@ -1975,6 +1997,15 @@ impl Action for SwiftcAction {
         // the `-vfsoverlay` path resolves at invocation time.
         if let Some(overlay) = &self.overlay {
             write_map(&self.root.join(&overlay.path), &overlay.content)?;
+        }
+        for path in self.objects.iter().map(String::as_str).chain(
+            self.interface
+                .iter()
+                .map(String::as_str)
+                .chain(self.objc_header.iter().map(String::as_str))
+                .chain(self.swiftdeps.iter().map(String::as_str)),
+        ) {
+            ensure_output_parent(&self.root, Path::new(path))?;
         }
         let response = invoke(&self.argv, &self.env_path, &self.root, &*self.driver, ctx)?;
         expect_ok(response, "swiftc", &self.root)?;
@@ -2045,6 +2076,7 @@ impl Action for SwiftModuleAction {
 
     fn run(&self, ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
         write_map(&self.map_path, &self.map_content)?;
+        ensure_output_parent(&self.root, &self.out_path)?;
         let response = invoke(&self.argv, &self.env_path, &self.root, &*self.driver, ctx)?;
         expect_ok(response, "swiftc", &self.root)?;
         let payload = read_output(&self.root, &self.out_path)?;
@@ -2070,6 +2102,7 @@ impl Action for ClangPcmAction {
     }
 
     fn run(&self, ctx: &ExecCtx) -> Result<ActionOutput, Diagnostic> {
+        ensure_output_parent(&self.root, &self.out_path)?;
         let response = invoke(&self.argv, &self.env_path, &self.root, &*self.driver, ctx)?;
         expect_ok(response, "clang", &self.root)?;
         let payload = read_output(&self.root, &self.out_path)?;
