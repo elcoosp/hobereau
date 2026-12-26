@@ -24,19 +24,34 @@ pub fn serve_stdio<R: BufRead, W: Write>(
     writer: &mut W,
 ) -> crate::error::BspResult<i32> {
     let mut session = BspSession::open(config)?;
+    Ok(serve_session(&mut session, reader, writer))
+}
+
+/// Serves an already-opened session over the given reader/writer until
+/// `exit`, hangup, or a transport error, returning the process exit code
+/// (`0` clean, `1` transport failure).
+///
+/// The CLI opens the session (and lands the discovery files) first, so
+/// this edge lets the server loop reuse that session without lowering the
+/// workspace twice.
+pub fn serve_session<R: BufRead, W: Write>(
+    session: &mut BspSession,
+    reader: &mut R,
+    writer: &mut W,
+) -> i32 {
     loop {
         let message = match read_message(reader) {
             Ok(Some(message)) => message,
-            Ok(None) => return Ok(0),
-            Err(_) => return Ok(1),
+            Ok(None) => return 0,
+            Err(_) => return 1,
         };
         for produced in session.handle(&message) {
             if write_message(writer, &produced).is_err() {
-                return Ok(1);
+                return 1;
             }
         }
         if session.should_exit() {
-            return Ok(0);
+            return 0;
         }
     }
 }

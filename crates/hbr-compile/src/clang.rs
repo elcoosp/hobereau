@@ -36,7 +36,7 @@ pub fn source_language(source: &str) -> Option<&'static str> {
     let extension = std::path::Path::new(source).extension()?.to_str()?;
     match extension {
         "c" => Some("c"),
-        "cc" | "cpp" => Some("c++"),
+        "cc" | "cpp" | "cxx" => Some("c++"),
         "m" => Some("objective-c"),
         "mm" => Some("objective-c++"),
         _ => None,
