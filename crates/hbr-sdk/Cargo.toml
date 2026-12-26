@@ -41,6 +41,10 @@ thiserror = { workspace = true }
 # a Linux swift.org toolchain and a user-supplied SDK; never a session
 # gate — CI with hardware runs `--features sdk-t4 -- --ignored`.
 sdk-t4 = []
+# The T3 real-toolchain corpus tier (A.12): the ignored test that drives
+# Apple's real `/usr/bin/xar` over the import grammar; nightly macOS CI
+# enables it (`.github/workflows/macos.yml`), session gates never do.
+corpus = []
 
 [[example]]
 name = "linux_sdk"
