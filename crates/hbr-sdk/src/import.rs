@@ -132,38 +132,42 @@ pub fn import_archive(archive: &Path, cache_root: &Path) -> SdkResult<ImportRepo
     std::fs::create_dir_all(&staging).map_err(|error| SdkError::ExtractFailed {
         detail: format!("the staging directory could not be created: {error}"),
     })?;
-    let report = extract_into(archive, &staging, &archive_digest, archive_bytes);
-    match report {
-        Ok(mut report) => {
-            // The marker records the fresh-import verdict; the reuse path
-            // flips it on read.
-            let marker_json = report.to_json();
-            let mut marker_file = std::fs::File::create(staging.join(MARKER)).map_err(|error| {
-                SdkError::ExtractFailed {
-                    detail: format!("the import marker could not be written: {error}"),
-                }
-            })?;
-            serde_json::to_writer_pretty(&mut marker_file, &marker_json).map_err(|error| {
-                SdkError::ExtractFailed {
-                    detail: format!("the import marker could not be written: {error}"),
-                }
-            })?;
-            marker_file
-                .flush()
-                .map_err(|error| SdkError::ExtractFailed {
-                    detail: format!("the import marker could not be written: {error}"),
-                })?;
-            std::fs::rename(&staging, &destination).map_err(|error| SdkError::ExtractFailed {
-                detail: format!("the staging tree could not be moved into place: {error}"),
-            })?;
-            report.reused = false;
+    let report =
+        extract_into(archive, &staging, &archive_digest, archive_bytes).and_then(|report| {
+            finalize_import(&staging, &destination, &report)?;
             Ok(report)
-        }
+        });
+    match report {
+        Ok(report) => Ok(report),
         Err(error) => {
             let _ = std::fs::remove_dir_all(&staging);
             Err(error)
         }
     }
+}
+
+/// Writes the import marker into the staging tree and moves the tree into
+/// its fingerprinted destination. The marker records the fresh-import
+/// verdict; the reuse path flips it on read.
+fn finalize_import(staging: &Path, destination: &Path, report: &ImportReport) -> SdkResult<()> {
+    let marker_json = report.to_json();
+    let mut marker_file =
+        std::fs::File::create(staging.join(MARKER)).map_err(|error| SdkError::ExtractFailed {
+            detail: format!("the import marker could not be written: {error}"),
+        })?;
+    serde_json::to_writer_pretty(&mut marker_file, &marker_json).map_err(|error| {
+        SdkError::ExtractFailed {
+            detail: format!("the import marker could not be written: {error}"),
+        }
+    })?;
+    marker_file
+        .flush()
+        .map_err(|error| SdkError::ExtractFailed {
+            detail: format!("the import marker could not be written: {error}"),
+        })?;
+    std::fs::rename(staging, destination).map_err(|error| SdkError::ExtractFailed {
+        detail: format!("the staging tree could not be moved into place: {error}"),
+    })
 }
 
 /// Rebuilds the report from a marker document (the reuse path).
