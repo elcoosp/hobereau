@@ -217,7 +217,10 @@ fn symlink_node(name: &str, target: &str) -> reapi::SymlinkNode {
 /// Fetches a blob from the REAL CAS lane.
 fn fetch(backend: &GrpcCasBackend, digest: &reapi::Digest) -> Vec<u8> {
     backend
-        .fetch(&digest.hash, u64::try_from(digest.size_bytes).expect("size fits"))
+        .fetch(
+            &digest.hash,
+            u64::try_from(digest.size_bytes).expect("size fits"),
+        )
         .expect("the fetch succeeds")
         .expect("the CAS holds the blob")
 }
@@ -265,11 +268,7 @@ fn a2_input_tree_symlinks_are_materialized_with_fidelity() {
     let digest = raw_action(
         &backend,
         root_digest,
-        &[
-            "/bin/sh",
-            "-c",
-            "cat link.txt; echo; cat sub/sibling",
-        ],
+        &["/bin/sh", "-c", "cat link.txt; echo; cat sub/sibling"],
         &[],
     );
     let result = sandbox.run(&digest).expect("the safe tree executes");
@@ -344,7 +343,11 @@ fn a2_hostile_input_symlink_targets_refuse_before_creation() {
             !hostile_escape.exists(),
             "nothing was written outside the sandbox ({label})"
         );
-        assert_eq!(root_is_empty(&pool_root), 0, "the refusal cleans up ({label})");
+        assert_eq!(
+            root_is_empty(&pool_root),
+            0,
+            "the refusal cleans up ({label})"
+        );
     }
 
     // The nested shape: at depth 1, `../../escaped-link` climbs above
@@ -462,7 +465,9 @@ fn a2_a_symlinked_working_directory_stays_inside_the_sandbox() {
         ..reapi::Command::default()
     };
     let digest = raw_action_command(&backend, root_digest, &command);
-    let result = sandbox.run(&digest).expect("the symlinked workdir executes");
+    let result = sandbox
+        .run(&digest)
+        .expect("the symlinked workdir executes");
     assert_eq!(result.exit_code, 0);
     let stdout = String::from_utf8(result.stdout_raw).expect("stdout is text");
     let mut lines = stdout.lines();
@@ -535,7 +540,12 @@ fn a2_declared_directory_outputs_are_collected_as_reapi_trees() {
                   chmod +x out/app/bin/run.sh; \
                   printf 'data\\n' > out/app/sub/data.bin; \
                   ln -s main.txt out/app/link";
-    let digest = raw_action(&backend, empty_root.clone(), &["/bin/sh", "-c", script], &["out/app"]);
+    let digest = raw_action(
+        &backend,
+        empty_root.clone(),
+        &["/bin/sh", "-c", script],
+        &["out/app"],
+    );
     let result = sandbox.run(&digest).expect("the directory output collects");
     assert_eq!(result.exit_code, 0);
     assert_eq!(result.output_directories.len(), 1, "one directory output");
@@ -549,7 +559,11 @@ fn a2_declared_directory_outputs_are_collected_as_reapi_trees() {
     let file_names: Vec<&str> = root.files.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(file_names, vec!["main.txt"], "the root file");
     let dir_names: Vec<&str> = root.directories.iter().map(|d| d.name.as_str()).collect();
-    assert_eq!(dir_names, vec!["bin", "sub"], "the root directories, sorted");
+    assert_eq!(
+        dir_names,
+        vec!["bin", "sub"],
+        "the root directories, sorted"
+    );
     assert_eq!(root.symlinks.len(), 1, "the nested symlink is recorded");
     assert_eq!(root.symlinks[0].name, "link");
     assert_eq!(root.symlinks[0].target, "main.txt");
@@ -562,10 +576,16 @@ fn a2_declared_directory_outputs_are_collected_as_reapi_trees() {
     assert_eq!(bin.files.len(), 1);
     assert_eq!(bin.files[0].name, "run.sh");
     assert!(bin.files[0].is_executable, "the executable bit survives");
-    assert_eq!(fetch(&backend, bin.files[0].digest.as_ref().expect("digest")), b"#!/bin/sh\necho run\n");
+    assert_eq!(
+        fetch(&backend, bin.files[0].digest.as_ref().expect("digest")),
+        b"#!/bin/sh\necho run\n"
+    );
     let sub = tree_child(&tree, "sub");
     assert_eq!(sub.files.len(), 1);
-    assert_eq!(fetch(&backend, sub.files[0].digest.as_ref().expect("digest")), b"data\n");
+    assert_eq!(
+        fetch(&backend, sub.files[0].digest.as_ref().expect("digest")),
+        b"data\n"
+    );
     assert_eq!(root_is_empty(&pool_root), 0, "the sandbox is cleaned up");
 
     // The deprecated `output_directories` vocabulary collects the same
@@ -579,8 +599,7 @@ fn a2_declared_directory_outputs_are_collected_as_reapi_trees() {
         output_directories: vec![String::from("out/legacy")],
         output_paths: Vec::new(),
     };
-    let digest =
-        raw_action_command_bytes(&backend, empty_root.clone(), &command.encode_to_vec());
+    let digest = raw_action_command_bytes(&backend, empty_root.clone(), &command.encode_to_vec());
     let result = sandbox
         .run(&digest)
         .expect("the deprecated directory output collects");
@@ -593,7 +612,10 @@ fn a2_declared_directory_outputs_are_collected_as_reapi_trees() {
     .expect("the Tree blob decodes");
     let root = tree.root.as_ref().expect("the tree carries its root");
     assert_eq!(root.files[0].name, "a.txt");
-    assert_eq!(fetch(&backend, root.files[0].digest.as_ref().expect("digest")), b"legacy\n");
+    assert_eq!(
+        fetch(&backend, root.files[0].digest.as_ref().expect("digest")),
+        b"legacy\n"
+    );
     assert_eq!(root_is_empty(&pool_root), 0, "the sandbox is cleaned up");
 
     // A declared directory output never produced: the typed execution
@@ -813,7 +835,11 @@ fn t3_real_macos_probe_enrolls_the_worker_and_executes_an_action() {
     );
     println!("toolchain fingerprint: {toolchain}");
     if let Some(sdk) = agent.fingerprints().sdk.as_ref() {
-        assert_eq!(sdk.len(), 64, "the real SDK fingerprint is a 64-hex digest: {sdk}");
+        assert_eq!(
+            sdk.len(),
+            64,
+            "the real SDK fingerprint is a 64-hex digest: {sdk}"
+        );
         println!("sdk fingerprint: {sdk}");
     }
 

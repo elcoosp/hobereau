@@ -340,11 +340,13 @@ impl WorkerSandbox {
         }
         for symlink in &directory.symlinks {
             let target = node_target(base, &symlink.name)?;
-            create_symlink(&symlink.target, &target).map_err(|error| RemoteError::WorkerSandbox {
-                detail: format!(
-                    "the input symlink {} cannot be created: {error}",
-                    target.display()
-                ),
+            create_symlink(&symlink.target, &target).map_err(|error| {
+                RemoteError::WorkerSandbox {
+                    detail: format!(
+                        "the input symlink {} cannot be created: {error}",
+                        target.display()
+                    ),
+                }
             })?;
         }
         Ok(())
@@ -371,10 +373,7 @@ impl WorkerSandbox {
             let tree_bytes = tree.encode_to_vec();
             let tree_identity = RemoteDigest::of(self.backend.digest_function(), &tree_bytes);
             self.backend.put(&tree_identity.hash, &tree_bytes)?;
-            let root = tree
-                .root
-                .as_ref()
-                .expect("a collected tree carries a root");
+            let root = tree.root.as_ref().expect("a collected tree carries a root");
             let root_bytes = root.encode_to_vec();
             let root_identity = RemoteDigest::of(self.backend.digest_function(), &root_bytes);
             self.backend.put(&root_identity.hash, &root_bytes)?;
@@ -493,13 +492,9 @@ impl WorkerSandbox {
                     digest: Some(wire_digest(&identity)),
                 });
             } else if metadata.is_file() {
-                let bytes =
-                    std::fs::read(&path).map_err(|error| RemoteError::WorkerSandbox {
-                        detail: format!(
-                            "the output file {} cannot be read: {error}",
-                            path.display()
-                        ),
-                    })?;
+                let bytes = std::fs::read(&path).map_err(|error| RemoteError::WorkerSandbox {
+                    detail: format!("the output file {} cannot be read: {error}", path.display()),
+                })?;
                 let identity = RemoteDigest::of(self.backend.digest_function(), &bytes);
                 self.backend.put(&identity.hash, &bytes)?;
                 files.push(reapi::FileNode {

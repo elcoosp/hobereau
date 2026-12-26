@@ -333,7 +333,11 @@ fn run_tree_fidelity_demo(agent: &WorkerAgent) {
     };
     let raw_action = |root_digest: reapi::Digest, script: &str, output_paths: &[&str]| {
         let command = reapi::Command {
-            arguments: vec![String::from("/bin/sh"), String::from("-c"), script.to_owned()],
+            arguments: vec![
+                String::from("/bin/sh"),
+                String::from("-c"),
+                script.to_owned(),
+            ],
             output_paths: output_paths.iter().map(|path| (*path).to_owned()).collect(),
             ..reapi::Command::default()
         };
