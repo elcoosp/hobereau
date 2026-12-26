@@ -84,6 +84,25 @@ start before spawning the worker — the serial restarts at 1 with every
 manager — and refuses typed (`HBR-1922`) when that path cannot be
 cleared.
 
+Slice h completes the input-tree and output vocabulary. Input-tree
+symlink nodes are materialized (a safe relative target resolves, at the
+root or nested); a symlink target that is absolute or climbs above the
+sandbox root refuses typed (`HBR-1918`) before the link is created, and
+two nodes claiming the same name in one Directory refuse
+(`ResponseInvalid`) rather than shadowing each other. A working
+directory that names an input symlink is resolved and checked against
+the sandbox root before the child starts. A declared output that is a
+directory is collected into the CAS as a REAPI `Tree` (`tree_digest` +
+`root_directory_digest`, every file uploaded, the executable bit kept,
+nested symlinks recorded but never followed) — both from modern
+`output_paths` and from the deprecated `output_directories` field; the
+`worker-execution-v1` document reports the collected directory trees
+alongside the files. A missing directory output refuses typed
+(`HBR-1913`), never silently omitted. The ignored macOS T3 pin
+(`hm129_slice_h.rs`, `--features worker-macos-t3`) probes the real
+host toolchain and drives the real worker binary with the resulting
+advertisement on the nightly macOS lane.
+
 ## The pool root and the image
 
 The pool root is operator provisioning: it must exist before the

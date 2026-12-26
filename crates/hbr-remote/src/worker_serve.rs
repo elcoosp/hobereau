@@ -185,8 +185,9 @@ fn readiness_temp_path(path: &Path) -> PathBuf {
 
 /// The one-shot execution's result document: the schema stamp, the
 /// action digest the worker queued on, the action's exit code (the REAPI
-/// contract: a nonzero command exit is a result, not a refusal) and the
-/// declared outputs with their CAS digests.
+/// contract: a nonzero command exit is a result, not a refusal), the
+/// declared output files and the declared output directories with their
+/// CAS digests.
 #[must_use]
 pub fn execution_document(
     digest: &crate::digest::RemoteDigest,
@@ -204,6 +205,17 @@ pub fn execution_document(
                     "path": file.path,
                     "hash": file.digest.as_ref().map(|d| d.hash.clone()),
                     "size": file.digest.as_ref().map(|d| d.size_bytes),
+                })
+            })
+            .collect::<Vec<_>>(),
+        "output_directories": result
+            .output_directories
+            .iter()
+            .map(|directory| {
+                serde_json::json!({
+                    "path": directory.path,
+                    "hash": directory.tree_digest.as_ref().map(|d| d.hash.clone()),
+                    "size": directory.tree_digest.as_ref().map(|d| d.size_bytes),
                 })
             })
             .collect::<Vec<_>>(),

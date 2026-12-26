@@ -81,6 +81,12 @@ path = "src/bin/hobereau_worker.rs"
 # CI with hardware runs `--features worker-image-t4 -- --ignored` on the
 # macOS worker-image lane.
 worker-image-t4 = []
+# The T3 real-macOS tier (A.12): the ignored live-probe worker proof in
+# `tests/hm129_slice_h.rs::t3_real_macos_probe_enrolls_the_worker_and_executes_an_action`
+# runs the real `hbr-toolchain` probe over the host's Xcode install and
+# drives the real `hobereau-worker` binary; enabled only by the nightly
+# macOS T3 tier in `.github/workflows/macos.yml`.
+worker-macos-t3 = []
 
 [dev-dependencies]
 tempfile = "3"
