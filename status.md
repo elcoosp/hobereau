@@ -3621,3 +3621,24 @@ holds only `main` and the open Renovate onboarding PR.
 
 Cleanup: all worktrees and branch pairs removed; the remote holds only
 `main` and the open Renovate onboarding PR.
+
+## Session one hundred thirty-seven (2026-12-26) — manual: the Swift 6 dump shapes
+
+> Session summary (the maintainer: "swarm of agents never start, cancel and
+> do things manually yourself"): the fourth wave's subagents never left the
+> worker queue (0 turns for 80+ minutes), so the work was done inline.
+
+- **#164** `77a6a267` — `fix(swiftpm)`: the `dump-package` fallback now
+  decodes what Swift 6.3 / Xcode 26.4 prints (positional target-dependency
+  arrays, `sourceControl`/`fileSystem` wrapped package dependencies, range
+  objects, `{"copy": {}}` rules, the `regular` target type); the resolve
+  lane falls back to a blobless dependency mirror under
+  `.hobereau/deps/<identity>` when the package root cannot `git show` a
+  remote revision. Verified against `apple/swift-nio` at its pinned SHA:
+  the manifest parses and lowers (60 targets) where it failed `HBR-0505`.
+- Next corpus blocker, reproduced: candidate manifests such as
+  `swift-atomics` 1.1.0 are imperative (`var`), outside the declarative
+  subset, so the solver cannot read their requirements. HM-55 stays
+  `partial` at 2 of 13.
+- Tests: `cargo test -p hbr-swiftpm` 14 suites green, pedantic clippy,
+  rustfmt and rustdoc clean; CI green on every check including `macos`.
