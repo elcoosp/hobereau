@@ -84,7 +84,7 @@
       "code": null,
       "message": null,
       "name": "secrets",
-      "note": "security 5.9",
+      "note": "security CLI present",
       "remediation": null,
       "status": "ok"
     },

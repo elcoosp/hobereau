@@ -223,17 +223,10 @@ fn extract_into(
     let payload = xar.payload_entry()?.clone();
     // The TOC may store the payload under a named encoding; Apple's XIP
     // packaging stores it raw (the pbzx stream itself is the compression).
-    // A checksum style is not an encoding, but a compression encoding
-    // attribute means this is not the payload grammar the importer decodes.
-    for (style, _) in &payload.checksums {
-        if matches!(
-            style.as_str(),
-            "application/x-gzip" | "application/x-bzip2" | "application/octet-stream+base64"
-        ) {
-            return Err(SdkError::PayloadEncodingUnknown {
-                encoding: style.clone(),
-            });
-        }
+    // A compression encoding attribute means this is not the payload
+    // grammar the importer decodes.
+    if let Some(encoding) = unsupported_payload_encoding(&payload) {
+        return Err(SdkError::PayloadEncodingUnknown { encoding });
     }
     let payload_file = staging.join("payload.cpio");
     let payload_bytes = {
@@ -277,6 +270,73 @@ fn extract_into(
     Ok(report)
 }
 
+/// The payload entry's compression encoding when the TOC names one the
+/// importer does not decode: the raw pbzx stream is the only payload
+/// grammar (a gzip/bzip2/base64 wrapper is a different archive shape).
+/// The `<data><encoding style="...">` attribute is the real xar spelling;
+/// the checksum-style scan keeps the fixture grammar's synthetic
+/// spelling covered.
+fn unsupported_payload_encoding(entry: &crate::xar::XarEntry) -> Option<String> {
+    const UNSUPPORTED: [&str; 3] = [
+        "application/x-gzip",
+        "application/x-bzip2",
+        "application/octet-stream+base64",
+    ];
+    entry
+        .encoding
+        .as_deref()
+        .filter(|encoding| UNSUPPORTED.contains(encoding))
+        .map(str::to_owned)
+        .or_else(|| {
+            entry
+                .checksums
+                .iter()
+                .map(|(style, _)| style)
+                .find(|style| UNSUPPORTED.contains(&style.as_str()))
+                .cloned()
+        })
+}
+
+/// Normalizes one cpio entry path into the relative path under the
+/// staging tree, and returns the tree's top-level component alongside it.
+/// The packager's leading `./` and empty components are dropped; an
+/// absolute path or any `..` component is refused as the zip-slip shape,
+/// and a path that names no entry at all (`./`, `.`) is refused too.
+fn normalize_entry_path(entry_path: &str) -> SdkResult<(PathBuf, String)> {
+    let normalized = entry_path.strip_prefix("./").unwrap_or(entry_path);
+    if normalized.starts_with('/') {
+        return Err(SdkError::ImportRefused {
+            detail: format!("the archive carries an absolute entry path: {entry_path}"),
+        });
+    }
+    let mut relative = PathBuf::new();
+    let mut root: Option<String> = None;
+    for component in normalized.split('/') {
+        match component {
+            "" | "." => {}
+            ".." => {
+                return Err(SdkError::ImportRefused {
+                    detail: format!(
+                        "the archive carries a parent-directory entry path: {entry_path}"
+                    ),
+                });
+            }
+            part => {
+                if root.is_none() {
+                    root = Some(part.to_owned());
+                }
+                relative.push(part);
+            }
+        }
+    }
+    let Some(root) = root else {
+        return Err(SdkError::ImportRefused {
+            detail: format!("the archive carries an empty entry path: {entry_path}"),
+        });
+    };
+    Ok((relative, root))
+}
+
 /// Writes one cpio entry into the staging tree, refusing paths that would
 /// escape it (the zip-slip refusal: an absolute path or a `..` component
 /// is not SDK content, it is an attack shape). The symlink lane validates
@@ -284,43 +344,9 @@ fn extract_into(
 /// tree is the symlink-escape shape), and every write refuses a symlinked
 /// ancestor so a hostile link can never redirect a later entry's bytes.
 fn write_entry(staging: &Path, entry: &CpioEntry, report: &mut ImportReport) -> SdkResult<()> {
-    let normalized = entry.path.strip_prefix("./").unwrap_or(&entry.path);
-    if normalized.starts_with('/') {
-        return Err(SdkError::ImportRefused {
-            detail: format!("the archive carries an absolute entry path: {}", entry.path),
-        });
-    }
-    let mut relative = PathBuf::new();
-    for component in normalized.split('/') {
-        match component {
-            "" | "." => {}
-            ".." => {
-                return Err(SdkError::ImportRefused {
-                    detail: format!(
-                        "the archive carries a parent-directory entry path: {}",
-                        entry.path
-                    ),
-                });
-            }
-            part => relative.push(part),
-        }
-    }
-    if relative.as_os_str().is_empty() {
-        return Err(SdkError::ImportRefused {
-            detail: format!("the archive carries an empty entry path: {}", entry.path),
-        });
-    }
-    let Some(root) = normalized
-        .split('/')
-        .next()
-        .filter(|part| !part.is_empty() && *part != "." && *part != "..")
-    else {
-        return Err(SdkError::ImportRefused {
-            detail: format!("the archive carries a rootless entry path: {}", entry.path),
-        });
-    };
-    if !report.top_level.iter().any(|name| name == root) {
-        report.top_level.push(root.to_owned());
+    let (relative, root) = normalize_entry_path(&entry.path)?;
+    if !report.top_level.iter().any(|name| name == &root) {
+        report.top_level.push(root);
     }
     let target = staging.join(&relative);
     match entry.kind() {
@@ -486,4 +512,112 @@ fn apply_permissions(path: &Path, mode: u32) -> SdkResult<()> {
         let _ = (path, mode);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_entry_path_drops_the_dot_prefix_and_empty_components() {
+        let (relative, root) =
+            normalize_entry_path("./iPhoneOS.sdk/usr//lib/libSystem.tbd").expect("valid");
+        assert_eq!(
+            relative,
+            PathBuf::from("iPhoneOS.sdk/usr/lib/libSystem.tbd")
+        );
+        assert_eq!(root, "iPhoneOS.sdk");
+
+        let (relative, root) = normalize_entry_path("iPhoneOS.sdk").expect("valid");
+        assert_eq!(relative, PathBuf::from("iPhoneOS.sdk"));
+        assert_eq!(root, "iPhoneOS.sdk");
+
+        let (relative, root) = normalize_entry_path("./a/./b").expect("valid");
+        assert_eq!(relative, PathBuf::from("a/b"));
+        assert_eq!(root, "a");
+    }
+
+    #[test]
+    fn normalize_entry_path_refuses_absolute_parent_and_empty_paths() {
+        for hostile in ["/etc/passwd", "./../escape", "a/../b", ".."] {
+            let error = normalize_entry_path(hostile).expect_err("the hostile path refuses");
+            assert!(
+                matches!(error, SdkError::ImportRefused { .. }),
+                "{hostile} is an import refusal: {error:?}"
+            );
+        }
+        for empty in ["./", ".", ""] {
+            let error = normalize_entry_path(empty).expect_err("the empty path refuses");
+            assert!(
+                matches!(error, SdkError::ImportRefused { .. }),
+                "{empty:?} is an import refusal: {error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_symlink_target_accepts_in_tree_and_refuses_escapes() {
+        assert!(validate_symlink_target("x", "libSystem.tbd").is_ok());
+        assert!(validate_symlink_target("x", "usr/lib/libSystem.tbd").is_ok());
+        for hostile in ["", "/etc/passwd", "..", "a/../../b", "../x"] {
+            let error = validate_symlink_target("x", hostile).expect_err("the escape refuses");
+            assert!(
+                matches!(error, SdkError::ImportRefused { .. }),
+                "{hostile:?} is an import refusal: {error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn unsupported_payload_encoding_reads_the_encoding_attribute() {
+        let entry = crate::xar::XarEntry {
+            name: "payload".to_owned(),
+            kind: "file".to_owned(),
+            offset: 0,
+            length: 0,
+            size: 0,
+            checksums: Vec::new(),
+            extracted_checksums: Vec::new(),
+            encoding: Some("application/x-gzip".to_owned()),
+        };
+        assert_eq!(
+            unsupported_payload_encoding(&entry).as_deref(),
+            Some("application/x-gzip")
+        );
+        let stored = crate::xar::XarEntry {
+            encoding: Some("application/octet-stream".to_owned()),
+            ..entry.clone()
+        };
+        assert_eq!(unsupported_payload_encoding(&stored), None);
+        let fixture_style = crate::xar::XarEntry {
+            encoding: None,
+            checksums: vec![("application/x-bzip2".to_owned(), String::new())],
+            ..entry
+        };
+        assert_eq!(
+            unsupported_payload_encoding(&fixture_style).as_deref(),
+            Some("application/x-bzip2")
+        );
+    }
+
+    #[test]
+    fn the_report_json_carries_the_schema_and_fields() {
+        let report = ImportReport {
+            archive_digest: "ab".to_owned(),
+            archive_bytes: 10,
+            payload_bytes: 4,
+            destination: "ab".to_owned(),
+            files: 1,
+            directories: 1,
+            symlinks: 0,
+            extracted_bytes: 3,
+            top_level: vec!["SDK".to_owned()],
+            skipped: Vec::new(),
+            reused: false,
+        };
+        let json = report.to_json();
+        assert_eq!(json["schema"], IMPORT_SCHEMA);
+        assert_eq!(json["reused"], false);
+        assert_eq!(json["top_level"][0], "SDK");
+    }
 }

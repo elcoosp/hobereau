@@ -38,6 +38,9 @@ use crate::oracle::{Capture, CaptureStamps, OracleReport, Ratchet};
 /// first-party schema; the A2/A3 sections joined in HM-127's own JSON.
 pub const REPORT_SCHEMA: &str = "hbr-canary-report/v1";
 
+/// The baseline schema marker ([`Baseline::schema`]).
+pub const BASELINE_SCHEMA: &str = "hbr-canary-baseline-v1";
+
 /// The report files `post` writes into the output directory.
 pub const REPORT_JSON: &str = "canary-report.json";
 /// The human-readable report file `post` writes.
@@ -82,9 +85,9 @@ pub const PROBED_CAPABILITIES: &[Capability] = &[
     },
     Capability {
         feature: "keychain-security-cli",
-        summary: "the macOS Keychain credential CLI (`security --version`, \
-                  HM-79, the doctor secrets check)",
-        argv: &["security", "--version"],
+        summary: "the macOS Keychain credential CLI (`security -h`, HM-79, \
+                  the doctor secrets check)",
+        argv: &["security", "-h"],
         label: "canary-capability-security",
     },
 ];
@@ -251,6 +254,56 @@ pub struct Baseline {
     pub sdks: Vec<String>,
 }
 
+impl Baseline {
+    /// Parses and validates a baseline document: the schema marker must be
+    /// [`BASELINE_SCHEMA`] and every SDK entry must be a safe token
+    /// ([`is_safe_sdk_token`]) — a stale schema or a hostile entry is a
+    /// refusal, never a silently accepted baseline.
+    ///
+    /// # Errors
+    ///
+    /// [`XtaskError::Canary`] (`check: "inputs"`) when the JSON does not
+    /// parse, carries another schema marker, or lists an unsafe SDK entry.
+    pub fn from_json(text: &str) -> XtaskResult<Self> {
+        let baseline: Self = serde_json::from_str(text).map_err(|error| {
+            canary_error("inputs", format!("the baseline does not parse: {error}"))
+        })?;
+        if baseline.schema != BASELINE_SCHEMA {
+            return Err(canary_error(
+                "inputs",
+                format!(
+                    "the baseline schema {:?} is not {BASELINE_SCHEMA:?}",
+                    baseline.schema
+                ),
+            ));
+        }
+        for sdk in &baseline.sdks {
+            if !is_safe_sdk_token(sdk) {
+                return Err(canary_error(
+                    "inputs",
+                    format!("the baseline lists an unsafe SDK entry: {sdk:?}"),
+                ));
+            }
+        }
+        Ok(baseline)
+    }
+}
+
+/// Loads and validates the previous run's baseline file (`canary-baseline.json`).
+///
+/// # Errors
+///
+/// [`XtaskError::RepoFile`] when the file cannot be read,
+/// [`XtaskError::Canary`] when it does not validate (see
+/// [`Baseline::from_json`]).
+pub fn load_baseline(path: &Path) -> XtaskResult<Baseline> {
+    let text = std::fs::read_to_string(path).map_err(|source| XtaskError::RepoFile {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    Baseline::from_json(&text)
+}
+
 /// The canary's inputs: the fresh captures the nightly job (or the
 /// scripted fixtures) recorded, the checked-in ratchets both oracles
 /// compare against, and the validated baseline the drift is measured
@@ -280,6 +333,22 @@ fn canary_error(check: &str, detail: String) -> XtaskError {
     }
 }
 
+/// Makes sure the probe scratch directory exists: the real driver spawns
+/// each tool with `current_dir` set to it, so a missing directory would
+/// turn every probe into a spawn failure (and every capability into a
+/// silent `Absent`).
+fn ensure_probe_dir(tmp_dir: &Path, check: &str) -> XtaskResult<()> {
+    std::fs::create_dir_all(tmp_dir).map_err(|error| {
+        canary_error(
+            check,
+            format!(
+                "the probe scratch dir is not writable: {} ({error})",
+                tmp_dir.display()
+            ),
+        )
+    })
+}
+
 /// Probes one capability through the driver seam: exit 0 = present, a
 /// non-zero exit or a spawn failure = absent (the canary lane never
 /// fails on a probe — the classification is the report).
@@ -305,14 +374,15 @@ fn sdk_family(sdk: &str) -> &str {
 ///
 /// # Errors
 ///
-/// Never in practice: the classification reads only scripted probe
-/// verdicts and the inventory list it is handed (a failing probe is an
-/// `Absent` verdict, not an error).
+/// [`XtaskError::Canary`] when the probe scratch directory cannot be
+/// created (a probe spawned from a missing cwd would misclassify as
+/// `Absent`); a failing probe itself is an `Absent` verdict, not an error.
 pub fn classify_capabilities(
     driver: &dyn ToolDriver,
     tmp_dir: &Path,
     fresh_sdks: &[String],
 ) -> XtaskResult<Vec<CapabilityRow>> {
+    ensure_probe_dir(tmp_dir, "inputs")?;
     let mut rows: Vec<CapabilityRow> = Vec::new();
     for capability in PROBED_CAPABILITIES {
         let verdict = if probe_capability(driver, capability, tmp_dir) {
@@ -361,6 +431,7 @@ pub fn classify_capabilities(
 /// non-zero, or prints no `-sdk` entries (the lane refuses rather than
 /// comparing against an empty inventory).
 pub fn capture_sdk_inventory(driver: &dyn ToolDriver, tmp_dir: &Path) -> XtaskResult<Vec<String>> {
+    ensure_probe_dir(tmp_dir, "sdk-inventory")?;
     let request = ToolRequest::new(&["xcodebuild", "-showsdks"], tmp_dir, "canary-showsdks");
     let response = driver.run(&request).map_err(|diagnostic| {
         canary_error(
@@ -386,7 +457,22 @@ pub fn capture_sdk_inventory(driver: &dyn ToolDriver, tmp_dir: &Path) -> XtaskRe
     for line in stdout.lines() {
         if let Some(index) = line.find("-sdk ") {
             let token = line[index + 5..].split_whitespace().next().unwrap_or("");
-            if !token.is_empty() && !sdks.iter().any(|existing| existing == token) {
+            if token.is_empty() {
+                continue;
+            }
+            // Fail closed on a hostile inventory entry: the token becomes
+            // a feature key and a baseline entry, so a path escape or a
+            // stray separator is refused rather than recorded.
+            if !is_safe_sdk_token(token) {
+                return Err(canary_error(
+                    "sdk-inventory",
+                    format!(
+                        "xcodebuild -showsdks printed an unsafe SDK entry: {token:?} \
+                         (only ASCII letters, digits, '.', '_' and '-' are accepted)"
+                    ),
+                ));
+            }
+            if !sdks.iter().any(|existing| existing == token) {
                 sdks.push(token.to_owned());
             }
         }
@@ -399,6 +485,20 @@ pub fn capture_sdk_inventory(driver: &dyn ToolDriver, tmp_dir: &Path) -> XtaskRe
         ));
     }
     Ok(sdks)
+}
+
+/// `true` when `token` is a safe SDK inventory entry: non-empty, ASCII
+/// letters, digits, `.`, `_` and `-` only, and no `..` segment. The SDK
+/// inventory comes from tool output, so it is validated fail-closed before
+/// it becomes a report feature key or a baseline entry.
+#[must_use]
+pub fn is_safe_sdk_token(token: &str) -> bool {
+    !token.is_empty()
+        && !token.contains("..")
+        && !token.chars().all(|character| character == '.')
+        && token.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-')
+        })
 }
 
 /// The tool-output drift: every stamp line that moved between the
@@ -423,6 +523,7 @@ pub fn tool_drift(baseline: &CaptureStamps, fresh: &CaptureStamps) -> Vec<ToolDr
             });
         }
     }
+    drift.sort_by(|left, right| left.tool.cmp(&right.tool));
     drift
 }
 
@@ -445,6 +546,11 @@ pub fn sdk_drift(baseline: &[String], fresh: &[String]) -> Vec<SdkDrift> {
             change: SdkChange::Removed,
         });
     }
+    drift.sort_by(|left, right| {
+        left.sdk
+            .cmp(&right.sdk)
+            .then_with(|| left.change.name().cmp(right.change.name()))
+    });
     drift
 }
 
@@ -703,6 +809,7 @@ impl DriftReport {
     /// [`XtaskError::Canary`] when the output directory or a report file
     /// cannot be written.
     pub fn post(&self, out_dir: &Path) -> XtaskResult<PathBuf> {
+        refuse_symlink(out_dir, "the report dir")?;
         std::fs::create_dir_all(out_dir).map_err(|error| {
             canary_error(
                 "post",
@@ -715,39 +822,450 @@ impl DriftReport {
         let json_path = out_dir.join(REPORT_JSON);
         let json = serde_json::to_string_pretty(&self.to_json_value())
             .expect("the drift report serializes");
-        std::fs::write(&json_path, json).map_err(|error| {
-            canary_error(
-                "post",
-                format!("{} is not writable ({error})", json_path.display()),
-            )
-        })?;
+        write_report_file(&json_path, json.as_bytes())?;
         let md_path = out_dir.join(REPORT_MD);
-        std::fs::write(&md_path, self.render_report_table()).map_err(|error| {
-            canary_error(
-                "post",
-                format!("{} is not writable ({error})", md_path.display()),
-            )
-        })?;
+        write_report_file(&md_path, self.render_report_table().as_bytes())?;
         let baseline = Baseline {
-            schema: String::from("hbr-canary-baseline-v1"),
+            schema: String::from(BASELINE_SCHEMA),
             stamps: self.fresh_stamps.clone(),
             sdks: self.fresh_sdks.clone(),
         };
         let baseline_path = out_dir.join(BASELINE_JSON);
-        std::fs::write(
-            &baseline_path,
-            serde_json::to_string_pretty(&baseline).expect("the baseline serializes"),
-        )
-        .map_err(|error| {
-            canary_error(
-                "post",
-                format!("{} is not writable ({error})", baseline_path.display()),
-            )
-        })?;
+        let baseline_json =
+            serde_json::to_string_pretty(&baseline).expect("the baseline serializes");
+        write_report_file(&baseline_path, baseline_json.as_bytes())?;
         Ok(json_path)
     }
 }
 
+/// Refuses a destination that already exists as a symlink: a report write
+/// must never follow a hostile link out of the output directory.
+fn refuse_symlink(path: &Path, label: &str) -> XtaskResult<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => Err(canary_error(
+            "post",
+            format!("{label} is a symlink; refusing to follow it"),
+        )),
+        Ok(metadata) if metadata.is_dir() && label != "the report dir" => Err(canary_error(
+            "post",
+            format!("{label} is a directory, not a report file"),
+        )),
+        Ok(_) | Err(_) => Ok(()),
+    }
+}
+
+/// Writes one report file after refusing a symlinked destination (the
+/// hostile-path-escape guard); the write goes through a sibling temp file
+/// and a rename so a failed write never leaves a truncated report behind.
+fn write_report_file(path: &Path, contents: &[u8]) -> XtaskResult<()> {
+    refuse_symlink(path, &path.display().to_string())?;
+    let mut temp = path.as_os_str().to_os_string();
+    temp.push(".tmp");
+    let temp_path = PathBuf::from(temp);
+    refuse_symlink(&temp_path, &temp_path.display().to_string())?;
+    std::fs::write(&temp_path, contents).map_err(|error| {
+        canary_error(
+            "post",
+            format!("{} is not writable ({error})", path.display()),
+        )
+    })?;
+    std::fs::rename(&temp_path, path).map_err(|error| {
+        let _ = std::fs::remove_file(&temp_path);
+        canary_error(
+            "post",
+            format!("{} is not writable ({error})", path.display()),
+        )
+    })
+}
+
 fn settings_parity(settings: &OracleReport) -> &'static str {
     if settings.parity { "ok" } else { "drift" }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use hbr_exec::ToolResponse;
+    use hbr_fixtures::{FakeDriver, ScriptStep};
+
+    use super::{
+        BASELINE_SCHEMA, Baseline, CapabilityVerdict, CaptureStamps, GateVerdict, XtaskError,
+        capture_sdk_inventory, classify_capabilities, is_safe_sdk_token, load_baseline, sdk_drift,
+        sdk_family, tool_drift, version_gates,
+    };
+
+    static SCRATCH_SEQ: AtomicU32 = AtomicU32::new(0);
+
+    fn scratch(label: &str) -> std::path::PathBuf {
+        let seq = SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("xtask-hm127-{label}-{}-{seq}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    fn stamps(xcode_version: &str, xcode_build: &str, sdk_version: &str) -> CaptureStamps {
+        CaptureStamps {
+            xcode_version: xcode_version.to_owned(),
+            xcode_build: xcode_build.to_owned(),
+            sdk_version: sdk_version.to_owned(),
+        }
+    }
+
+    fn showsdks_driver(stdout: &[u8], exit: i32) -> FakeDriver {
+        FakeDriver::new(vec![ScriptStep::new(
+            &["xcodebuild", "-showsdks"],
+            ToolResponse::plain(exit, stdout.to_vec(), b"stderr".to_vec()),
+        )])
+    }
+
+    #[test]
+    fn sdk_family_strips_the_version_suffix() {
+        assert_eq!(sdk_family("macosx"), "macosx");
+        assert_eq!(sdk_family("iphoneos26.2"), "iphoneos");
+        assert_eq!(sdk_family("appletvsimulator26.4"), "appletvsimulator");
+        assert_eq!(
+            sdk_family("13.0"),
+            "13.0",
+            "a digit-first token keeps its shape"
+        );
+    }
+
+    #[test]
+    fn safe_sdk_tokens_refuse_path_escapes_and_separators() {
+        for good in ["macosx", "iphoneos26.2", "xros-simulator_1"] {
+            assert!(is_safe_sdk_token(good), "{good} is a safe token");
+        }
+        for bad in [
+            "",
+            ".",
+            "..",
+            "../etc/passwd",
+            "a/b",
+            "a\\b",
+            "mac os",
+            "mac:os",
+        ] {
+            assert!(!is_safe_sdk_token(bad), "{bad:?} is unsafe");
+        }
+    }
+
+    #[test]
+    fn tool_drift_is_sorted_and_lists_only_moved_stamps() {
+        let same = stamps("Xcode 26.2", "20C75", "26.2");
+        assert!(tool_drift(&same, &same).is_empty(), "unchanged → no drift");
+        let fresh = stamps("Xcode 26.3", "20D1", "26.3");
+        let rows = tool_drift(&same, &fresh);
+        let tools: Vec<&str> = rows.iter().map(|row| row.tool.as_str()).collect();
+        assert_eq!(
+            tools,
+            vec!["sdk_version", "xcode_build", "xcode_version"],
+            "rows are sorted by stamp name"
+        );
+        assert_eq!(rows[2].baseline, "Xcode 26.2");
+        assert_eq!(rows[2].fresh, "Xcode 26.3");
+    }
+
+    #[test]
+    fn sdk_drift_merges_added_and_removed_sorted_by_sdk() {
+        let baseline = vec![
+            String::from("iphoneos17.0"),
+            String::from("macosx"),
+            String::from("watchos"),
+        ];
+        let fresh = vec![
+            String::from("iphoneos18.0"),
+            String::from("macosx"),
+            String::from("watchos"),
+        ];
+        let rows = sdk_drift(&baseline, &fresh);
+        let rendered: Vec<(&str, &str)> = rows
+            .iter()
+            .map(|row| (row.sdk.as_str(), row.change.name()))
+            .collect();
+        assert_eq!(
+            rendered,
+            vec![("iphoneos17.0", "removed"), ("iphoneos18.0", "added"),]
+        );
+    }
+
+    #[test]
+    fn version_gates_are_undecided_for_an_unreadable_version_line() {
+        let (rows, verdict) = version_gates(&stamps("not a version", "", ""));
+        assert!(!rows.is_empty(), "the table rows still render");
+        match verdict {
+            GateVerdict::Undecided { detail } => {
+                assert!(detail.contains("no readable version line"), "{detail}");
+            }
+            other => panic!("expected Undecided, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn version_gates_name_the_policy_and_behavior_outside() {
+        let (_, verdict) = version_gates(&stamps("Xcode 24.9", "", ""));
+        match verdict {
+            GateVerdict::Outside { behaviors } => {
+                let expected: Vec<&str> = hbr_toolchain::version_gate::VALIDATED_BEHAVIORS
+                    .iter()
+                    .filter(|gate| (24, 9) < gate.min)
+                    .map(|gate| gate.behavior)
+                    .collect();
+                assert_eq!(behaviors, expected, "below the 26+ floors: {behaviors:?}");
+            }
+            other => panic!("expected Outside, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn classify_capabilities_lists_each_unprobed_family_once() {
+        let driver = FakeDriver::new(vec![
+            ScriptStep::new(
+                &["metal", "--version"],
+                ToolResponse::plain(1, Vec::new(), b"missing".to_vec()),
+            ),
+            ScriptStep::new(
+                &["pgr", "--version"],
+                ToolResponse::plain(1, Vec::new(), b"missing".to_vec()),
+            ),
+            ScriptStep::new(
+                &["security", "-h"],
+                ToolResponse::plain(1, Vec::new(), b"missing".to_vec()),
+            ),
+        ]);
+        let tmp = scratch("classify");
+        let sdks = vec![
+            String::from("macosx"),
+            String::from("iphoneos26.2"),
+            String::from("iphoneos26.2"),
+            String::from("iphonesimulator26.2"),
+        ];
+        let rows = classify_capabilities(&driver, &tmp, &sdks).expect("classification");
+        for feature in [
+            "metal-toolchain-component",
+            "peregrine-linker",
+            "keychain-security-cli",
+        ] {
+            let row = rows
+                .iter()
+                .find(|row| row.feature == feature)
+                .expect("probe row");
+            assert_eq!(row.verdict, CapabilityVerdict::Absent, "{feature}");
+        }
+        let unprobed: Vec<&str> = rows
+            .iter()
+            .filter(|row| row.verdict == CapabilityVerdict::Unprobed)
+            .map(|row| row.feature.as_str())
+            .collect();
+        assert_eq!(
+            unprobed.len(),
+            2,
+            "one row per distinct SDK entry: {unprobed:?}"
+        );
+    }
+
+    #[test]
+    fn capture_sdk_inventory_parses_dedups_and_sorts() {
+        let driver = showsdks_driver(
+            b"macOS SDKs:\n    macOS 26.4 -sdk macosx26.4\n    macOS 26.4 -sdk macosx26.4\n\
+              iOS SDKs:\n    iOS 26.4 -sdk iphoneos26.4\n",
+            0,
+        );
+        let sdks = capture_sdk_inventory(&driver, &scratch("inv")).expect("inventory");
+        assert_eq!(sdks, vec!["iphoneos26.4", "macosx26.4"]);
+    }
+
+    #[test]
+    fn probe_scratch_dir_is_created_before_spawning() {
+        let dir = scratch("probe-dir").join("nested").join("cwd");
+        let driver = showsdks_driver(b"macOS SDKs:\n -sdk macosx\n", 0);
+        capture_sdk_inventory(&driver, &dir).expect("the probe dir is created");
+        assert!(
+            dir.is_dir(),
+            "the probe scratch dir exists before the spawn"
+        );
+    }
+
+    #[test]
+    fn capture_sdk_inventory_fails_closed_on_bad_probes() {
+        let tmp = scratch("inv-bad");
+        for (label, driver) in [
+            ("non-zero", showsdks_driver(b"", 65)),
+            ("empty", showsdks_driver(b"no sdks here\n", 0)),
+            (
+                "hostile",
+                showsdks_driver(b"macOS SDKs:\n    -sdk ../../etc/passwd\n", 0),
+            ),
+            ("spawn", FakeDriver::new(Vec::new())),
+        ] {
+            let error =
+                capture_sdk_inventory(&driver, &tmp).expect_err(&format!("{label} probe refuses"));
+            match error {
+                XtaskError::Canary { check, .. } => assert_eq!(check, "sdk-inventory", "{label}"),
+                other => panic!("{label}: expected Canary, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn baseline_validation_rejects_bad_schema_malformed_json_and_hostile_sdks() {
+        let good = format!(
+            r#"{{"schema":"{BASELINE_SCHEMA}","stamps":{{"xcode_version":"Xcode 26.1","xcode_build":"20B71","sdk_version":"26.1"}},"sdks":["macosx"]}}"#
+        );
+        let baseline = Baseline::from_json(&good).expect("a valid baseline parses");
+        assert_eq!(baseline.sdks, vec!["macosx"]);
+        for (label, text) in [
+            ("malformed", "not json"),
+            (
+                "schema",
+                r#"{"schema":"other","stamps":{"xcode_version":"","xcode_build":"","sdk_version":""},"sdks":[]}"#,
+            ),
+            (
+                "hostile",
+                r#"{"schema":"hbr-canary-baseline-v1","stamps":{"xcode_version":"","xcode_build":"","sdk_version":""},"sdks":["../etc/passwd"]}"#,
+            ),
+        ] {
+            let error = Baseline::from_json(text).expect_err(label);
+            match error {
+                XtaskError::Canary { check, .. } => assert_eq!(check, "inputs", "{label}"),
+                other => panic!("{label}: expected Canary, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn load_baseline_maps_a_missing_file_to_repo_file() {
+        let path = scratch("missing").join("canary-baseline.json");
+        let error = load_baseline(&path).expect_err("missing baseline refuses");
+        assert!(
+            matches!(error, XtaskError::RepoFile { .. }),
+            "expected RepoFile, got {error:?}"
+        );
+    }
+
+    #[test]
+    fn post_reports_the_unwritable_directory_as_a_canary_error() {
+        let dir = scratch("post-file");
+        let not_a_dir = dir.join("blocker");
+        std::fs::write(&not_a_dir, b"x").expect("blocker written");
+        let report = minimal_report();
+        let error = report
+            .post(&not_a_dir)
+            .expect_err("a file is not a report dir");
+        match error {
+            XtaskError::Canary { check, .. } => assert_eq!(check, "post"),
+            other => panic!("expected Canary, got {other:?}"),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn post_refuses_symlinked_targets_and_leaves_the_victim_untouched() {
+        let dir = scratch("post-symlink");
+        let victim = dir.join("victim.txt");
+        std::fs::write(&victim, b"do not overwrite").expect("victim written");
+        let out = dir.join("out");
+        std::fs::create_dir_all(&out).expect("out dir");
+        std::os::unix::fs::symlink(&victim, out.join(super::REPORT_JSON)).expect("symlink created");
+        let report = minimal_report();
+        let error = report
+            .post(&out)
+            .expect_err("a symlinked report target refuses");
+        match error {
+            XtaskError::Canary { check, detail } => {
+                assert_eq!(check, "post");
+                assert!(detail.contains("symlink"), "{detail}");
+            }
+            other => panic!("expected Canary, got {other:?}"),
+        }
+        assert_eq!(
+            std::fs::read(&victim).expect("victim readable"),
+            b"do not overwrite",
+            "the symlink target is never followed"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn post_refuses_a_symlinked_output_directory() {
+        let dir = scratch("post-dir-symlink");
+        let real = dir.join("real");
+        std::fs::create_dir_all(&real).expect("real dir");
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&real, &link).expect("dir symlink");
+        let error = minimal_report()
+            .post(&link)
+            .expect_err("a symlinked output dir refuses");
+        match error {
+            XtaskError::Canary { check, .. } => assert_eq!(check, "post"),
+            other => panic!("expected Canary, got {other:?}"),
+        }
+        assert!(
+            !real.join(super::REPORT_JSON).exists(),
+            "nothing was written through the symlink"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn post_reports_an_unwritable_directory() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let out = scratch("post-readonly");
+        let perms = std::fs::Permissions::from_mode(0o555);
+        std::fs::set_permissions(&out, perms).expect("chmod");
+        let result = minimal_report().post(&out);
+        let restore = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(&out, restore).expect("chmod restore");
+        let error = result.expect_err("a read-only directory refuses");
+        match error {
+            XtaskError::Canary { check, .. } => assert_eq!(check, "post"),
+            other => panic!("expected Canary, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn post_creates_the_output_directory_and_writes_the_trio() {
+        let out = scratch("post-ok").join("nested/report");
+        let posted = minimal_report().post(&out).expect("post succeeds");
+        assert_eq!(posted, out.join(super::REPORT_JSON));
+        for name in [super::REPORT_JSON, super::REPORT_MD, super::BASELINE_JSON] {
+            assert!(out.join(name).is_file(), "{name} is written");
+        }
+        assert!(
+            !out.join(format!("{}.tmp", super::REPORT_JSON)).exists(),
+            "no temp file survives a successful post"
+        );
+    }
+
+    fn minimal_report() -> super::DriftReport {
+        serde_json::from_str(
+            r#"{
+              "schema": "hbr-canary-report/v1",
+              "command": "canary",
+              "baseline_stamps": {"xcode_version": "Xcode 26.1", "xcode_build": "20B71", "sdk_version": "26.1"},
+              "fresh_stamps": {"xcode_version": "Xcode 26.2", "xcode_build": "20C75", "sdk_version": "26.2"},
+              "tool_drift": [],
+              "sdk_drift": [],
+              "settings": {
+                "schema": "hbr-oracle-report/v1", "command": "oracle-diff",
+                "tuples_checked": 0, "tuples": [], "keys_compared": 0, "matched": 0,
+                "ratcheted": 0, "allowlisted": 0, "regressions": [], "improvements": [],
+                "coverage_percent": 100, "parity": true
+              },
+              "argv": {
+                "schema": "hbr-argv-oracle-report/v1", "command": "argv-oracle-diff",
+                "tuples_checked": 0, "tus_checked": 0, "tuples": [],
+                "oracle_only": [], "ours_only": [], "improvements": [], "conformance": true
+              },
+              "capabilities": [],
+              "version_gates": [],
+              "gate_verdict": "Inside",
+              "fresh_sdks": [],
+              "drift": false
+            }"#,
+        )
+        .expect("the minimal report fixture parses")
+    }
 }

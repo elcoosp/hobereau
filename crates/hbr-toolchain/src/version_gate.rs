@@ -192,4 +192,63 @@ mod tests {
         );
         assert!(behaviors_outside((26, 2)).is_empty(), "N is fully inside");
     }
+
+    #[test]
+    fn parse_refuses_malformed_versions_never_guesses() {
+        for text in [
+            "",
+            "   \n\n",
+            "Xcode 26",
+            "Xcode 26.x",
+            "Xcode 26.2.1",
+            "Xcode",
+            "Build version 20C75",
+            "Xcode 99999999999999999999.0",
+        ] {
+            assert_eq!(parse_xcode_version(text), None, "{text:?} has no version");
+        }
+        assert_eq!(
+            parse_xcode_version("Xcode 27.2 (22B47)\nBuild version 22B47\n"),
+            Some((27, 2)),
+            "the parenthesised build suffix is ignored"
+        );
+        assert_eq!(
+            parse_xcode_version("\n  Xcode 25.4  \n"),
+            Some((25, 4)),
+            "leading blanks and padding do not matter"
+        );
+    }
+
+    #[test]
+    fn policy_window_boundaries_are_inclusive() {
+        assert!(!policy_outside((SUPPORTED_MIN_MAJOR, 0)), "N-1 floor");
+        assert!(!policy_outside((SUPPORTED_MAX_MAJOR, 99)), "N ceiling");
+        assert!(policy_outside((SUPPORTED_MIN_MAJOR - 1, 99)), "below N-1");
+        assert!(policy_outside((SUPPORTED_MAX_MAJOR + 1, 0)), "above N");
+    }
+
+    #[test]
+    fn behavior_windows_are_inclusive_at_both_ends() {
+        assert!(
+            behaviors_outside((26, 99)).is_empty(),
+            "the synchronized-folder ceiling (26.99) includes 26.99"
+        );
+        assert_eq!(
+            behaviors_outside((27, 0)),
+            VALIDATED_BEHAVIORS
+                .iter()
+                .filter(|gate| gate.max.is_some())
+                .map(|gate| gate.behavior)
+                .collect::<Vec<_>>(),
+            "27.0 crosses every bounded ceiling and no floor"
+        );
+        assert!(
+            !behaviors_outside((16, 0)).contains(&"pbxproj-synchronized-folders"),
+            "the row's floor (16.0) is inclusive"
+        );
+        assert!(
+            behaviors_outside((15, 99)).contains(&"pbxproj-synchronized-folders"),
+            "below the floor is outside"
+        );
+    }
 }

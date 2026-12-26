@@ -128,3 +128,107 @@ fn decode_rest(input: &mut impl Read, output: &mut impl Write) -> Result<u64, Sd
     }
     Ok(written)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn xz_chunk(payload: &[u8]) -> Vec<u8> {
+        let mut compressed = Vec::new();
+        lzma_rs::xz_compress(&mut std::io::Cursor::new(payload), &mut compressed)
+            .expect("xz compresses");
+        let mut out = Vec::new();
+        out.extend_from_slice(&(compressed.len() as u64).to_be_bytes());
+        out.extend_from_slice(&(payload.len() as u64).to_be_bytes());
+        out.extend_from_slice(&compressed);
+        out
+    }
+
+    fn framed(chunks: &[&[u8]]) -> Vec<u8> {
+        let mut stream = b"pbzx".to_vec();
+        stream.extend_from_slice(&[0, 0, 0, 0]);
+        for chunk in chunks {
+            stream.extend_from_slice(&xz_chunk(chunk));
+        }
+        stream
+    }
+
+    #[test]
+    fn decodes_a_magic_framed_stream() {
+        let stream = framed(&[b"hello ", b"world"]);
+        let mut out = Vec::new();
+        let written = decode(&mut stream.as_slice(), &mut out).expect("the stream decodes");
+        assert_eq!(out, b"hello world");
+        assert_eq!(written, 11);
+    }
+
+    #[test]
+    fn decodes_a_legacy_stream_without_the_magic() {
+        let stream = xz_chunk(b"legacy");
+        let mut out = Vec::new();
+        let written =
+            decode(&mut std::io::Cursor::new(stream), &mut out).expect("the legacy stream decodes");
+        assert_eq!(out, b"legacy");
+        assert_eq!(written, 6);
+    }
+
+    #[test]
+    fn a_trailing_zero_pair_ends_the_stream() {
+        let mut stream = framed(&[b"x"]);
+        stream.extend_from_slice(&[0u8; 16]);
+        let mut out = Vec::new();
+        let written = decode(&mut stream.as_slice(), &mut out).expect("the padded stream decodes");
+        assert_eq!(out, b"x");
+        assert_eq!(written, 1);
+    }
+
+    #[test]
+    fn an_empty_stream_is_corrupt() {
+        let mut out = Vec::new();
+        let error = decode(&mut &b""[..], &mut out).expect_err("the empty stream refuses");
+        assert!(matches!(error, SdkError::PayloadCorrupt { .. }));
+    }
+
+    #[test]
+    fn an_absurd_chunk_header_refuses() {
+        let mut stream = b"pbzx".to_vec();
+        stream.extend_from_slice(&[0, 0, 0, 0]);
+        stream.extend_from_slice(&(CHUNK_CEILING + 1).to_be_bytes());
+        stream.extend_from_slice(&1u64.to_be_bytes());
+        let mut out = Vec::new();
+        let error = decode(&mut stream.as_slice(), &mut out).expect_err("the ceiling refuses");
+        assert!(matches!(error, SdkError::PayloadCorrupt { .. }));
+        assert!(
+            error.diagnostic().message().contains("sanity ceiling"),
+            "the diagnostic names the ceiling: {}",
+            error.diagnostic().message()
+        );
+    }
+
+    #[test]
+    fn a_truncated_chunk_refuses() {
+        let mut stream = b"pbzx".to_vec();
+        stream.extend_from_slice(&[0, 0, 0, 0]);
+        stream.extend_from_slice(&4u64.to_be_bytes());
+        stream.extend_from_slice(&1u64.to_be_bytes());
+        stream.extend_from_slice(&[0u8; 2]);
+        let mut out = Vec::new();
+        let error = decode(&mut stream.as_slice(), &mut out).expect_err("the truncation refuses");
+        assert!(matches!(error, SdkError::PayloadCorrupt { .. }));
+    }
+
+    #[test]
+    fn a_disagreeing_uncompressed_length_refuses() {
+        let mut stream = b"pbzx".to_vec();
+        stream.extend_from_slice(&[0, 0, 0, 0]);
+        let mut compressed = Vec::new();
+        lzma_rs::xz_compress(&mut std::io::Cursor::new(b"tiny"), &mut compressed)
+            .expect("xz compresses");
+        stream.extend_from_slice(&(compressed.len() as u64).to_be_bytes());
+        stream.extend_from_slice(&100u64.to_be_bytes());
+        stream.extend_from_slice(&compressed);
+        let mut out = Vec::new();
+        let error = decode(&mut stream.as_slice(), &mut out).expect_err("the lie refuses");
+        assert!(matches!(error, SdkError::PayloadCorrupt { .. }));
+    }
+}

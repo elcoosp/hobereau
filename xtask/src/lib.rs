@@ -72,6 +72,7 @@ pub mod gates;
 pub mod gen_monorepo;
 pub mod mutants;
 pub mod oracle;
+pub mod parity;
 pub mod release;
 pub mod scoreboard;
 pub mod security;

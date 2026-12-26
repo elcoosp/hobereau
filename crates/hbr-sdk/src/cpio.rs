@@ -192,3 +192,26 @@ impl<R: Read> CpioReader<R> {
         }))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kind_of_maps_the_mode_format_bits() {
+        assert_eq!(kind_of(MODE_REGULAR | 0o644), CpioKind::File);
+        assert_eq!(kind_of(MODE_DIRECTORY | 0o755), CpioKind::Directory);
+        assert_eq!(kind_of(MODE_SYMLINK | 0o777), CpioKind::Symlink);
+        assert_eq!(kind_of(0o010_644), CpioKind::Other, "a fifo is Other");
+        assert_eq!(kind_of(0), CpioKind::Other, "no format bits is Other");
+    }
+
+    #[test]
+    fn an_empty_stream_yields_no_entry() {
+        let mut reader = CpioReader::new(std::io::Cursor::new(Vec::new()));
+        assert_eq!(
+            reader.next_entry().expect("a clean EOF is not an error"),
+            None
+        );
+    }
+}
