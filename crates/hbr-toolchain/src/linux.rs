@@ -81,7 +81,13 @@ pub fn probe_linux(
             missing.push(tool.to_owned());
             continue;
         };
-        let request = ToolRequest::new(&[tool, "--version"], tmp_dir, "linux-probe");
+        let mut request = ToolRequest::new(&[tool, "--version"], tmp_dir, "linux-probe");
+        // The version call rides the same PATH the walk read: the driver
+        // clears the parent environment (A.6), so without it the spawned
+        // binary search falls back to the libc default path and a tool
+        // resolved outside it (e.g. /opt/homebrew/bin on macOS) fails to
+        // spawn even though the walk found it.
+        request.env.insert("PATH".to_owned(), path.clone());
         let version = match driver.run(&request) {
             Ok(response) => String::from_utf8_lossy(&response.stdout)
                 .lines()
@@ -219,4 +225,93 @@ fn sdk_major(version: &str) -> Option<u64> {
         .unwrap_or(trimmed);
     let digits: String = base.chars().take_while(char::is_ascii_digit).collect();
     digits.parse().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hit(tool: &str, path: &str, version: &str) -> ToolHit {
+        ToolHit {
+            tool: tool.to_owned(),
+            path: PathBuf::from(path),
+            version: version.to_owned(),
+        }
+    }
+
+    #[test]
+    fn swift_major_reads_the_version_line() {
+        assert_eq!(
+            swift_major("Swift version 6.2.1 (swift-6.2.1-RELEASE) Target: x86_64"),
+            Some(6)
+        );
+        assert_eq!(swift_major("Swift version 6"), Some(6));
+        assert_eq!(swift_major("swift 6.2.1"), None, "the marker is required");
+        assert_eq!(swift_major(""), None);
+    }
+
+    #[test]
+    fn sdk_major_reads_both_version_spellings() {
+        assert_eq!(sdk_major("26.4"), Some(26));
+        assert_eq!(sdk_major("iPhoneOS26.4.sdk"), Some(26));
+        assert_eq!(sdk_major("MacOSX26.4.sdk"), Some(26));
+        assert_eq!(sdk_major(" 26.4 "), Some(26));
+        assert_eq!(sdk_major("26"), Some(26));
+        assert_eq!(sdk_major("SDK 26.4"), Some(26));
+        assert_eq!(sdk_major("not-a-version"), None);
+        assert_eq!(sdk_major(""), None);
+    }
+
+    #[test]
+    fn compatibility_accepts_the_exact_floors_and_refuses_below_them() {
+        for (swift, sdk) in [("Swift version 6", "26.0"), ("Swift version 6.0.0", "26")] {
+            let verdict = swift_sdk_compatibility(swift, sdk);
+            assert!(
+                verdict.supported && verdict.decided,
+                "{swift} with {sdk} is go"
+            );
+        }
+        let old_swift = swift_sdk_compatibility("Swift version 5.99", "26.4");
+        assert!(!old_swift.supported && old_swift.decided);
+        let old_sdk = swift_sdk_compatibility("Swift version 6.2.1", "25.99");
+        assert!(!old_sdk.supported && old_sdk.decided);
+    }
+
+    #[test]
+    fn compatibility_is_undecided_on_unreadable_input() {
+        for (swift, sdk) in [("", "26.4"), ("Swift version 6.2.1", ""), ("swift", "26.4")] {
+            let verdict = swift_sdk_compatibility(swift, sdk);
+            assert!(
+                !verdict.supported && !verdict.decided,
+                "{swift:?} with {sdk:?} is undecided, never invented"
+            );
+        }
+    }
+
+    #[test]
+    fn the_fingerprint_is_path_independent_and_skips_unreadable_versions() {
+        let one = LinuxProbe {
+            tools: vec![hit("swift", "/one/swift", "Swift version 6.2.1")],
+            missing: Vec::new(),
+        };
+        let two = LinuxProbe {
+            tools: vec![hit("swift", "/somewhere/else/swift", "Swift version 6.2.1")],
+            missing: Vec::new(),
+        };
+        assert_eq!(
+            linux_fingerprint(&one),
+            linux_fingerprint(&two),
+            "relocating the toolchain keeps the identity"
+        );
+
+        let unreadable = LinuxProbe {
+            tools: vec![hit("swift", "/one/swift", "")],
+            missing: Vec::new(),
+        };
+        assert_eq!(
+            linux_fingerprint(&unreadable),
+            hbr_fs::Digest::domain(FINGERPRINT_DOMAIN, b"").to_hex(),
+            "an empty version is skipped, never hashed as text"
+        );
+    }
 }
