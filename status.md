@@ -3544,3 +3544,39 @@ numbers still need recording into `bench/ledger.jsonl` / `docs/CLAIMS.md`.
 
 Cleanup: the five subagent worktrees and their branches are removed (local
 and origin); the remote now holds `main` and the open `renovate/configure`.
+
+## Session one hundred thirty-five (2026-12-26) — the second swarm
+
+> Session summary (the maintainer: "continue swarming more the fuck out of
+> the project so that it's production ready and heavily tested"): seven
+> subagents on the remaining eligible milestones; every PR merged.
+
+- **#151 (HM-55)** `bbb9f11c` — the scoreboard publishes the per-project
+  parity table (`xtask/src/parity.rs`, `corpus-parity-v1`), own golden +
+  example; stays `partial` (the T3 corpus run of 13 external clones was not
+  run — nightly-scale).
+- **#155 (HM-62)** `1a42dc0a` — the real Xcode 26.4 casproxy conversation
+  closed (A2/A3 T3, `4 hits / 4 cacheable` on the second clean build),
+  `CASDBService.Get` reference drop fixed, daemon glue for the recorded
+  wire shapes; HM-62 → `done`. Two CI reds fixed before merge: a stale
+  generated `docs/site/src/versions.md` and a docs link the site could not
+  resolve.
+- **#153 (HM-85)** `ea2d0eaf` — the stapled ticket location recorded in
+  ADR-0033 and read fail-closed (`HBR-1532`), real `xcrun stapler validate`
+  in the T3 body; stays `partial` (T4 Developer ID notarization).
+- **#154 (HM-101)** `587e519a` — real-`xar` TOC parsing (frame stack, `ea`,
+  `<encoding>`), Linux-lane PATH/SDKSettings fixes, 25+14 unit tests, two
+  new goldens, 14 fail-closed cases; stays `partial` (the Linux-host T4).
+- **#156 (HM-127)** `1b344b53` — the canary lane's baseline handoff fixed
+  (cache restored but nothing wrote it), fail-closed baseline/probe
+  hardening, real `security --version` defect fixed; stays `partial`
+  (nightly beta host).
+- **#150 (HM-129)** `4aaa5d6d` — worker sandbox containment (`HBR-1918`),
+  atomically written readiness (`HBR-1919`), stale readiness cleared
+  (`HBR-1922`); HM-129 stays `partial`.
+- **#152 (HM-106)** `11691c22` — a real sourcekit-lsp session recorded and
+  replayed, canonical/symlink workspace resolution fixed, 26 unit + 12
+  fail-closed tests; stays `partial` (hosted macOS nightly).
+
+Cleanup: the seven worktrees and their branch pairs are gone; the remote
+holds only `main` and the open Renovate onboarding PR.
