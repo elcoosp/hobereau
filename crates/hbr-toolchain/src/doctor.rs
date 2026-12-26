@@ -642,41 +642,26 @@ fn metal_check(context: &DoctorContext<'_>) -> DoctorCheck {
     }
 }
 
-/// The secrets check (HM-79): one scripted `security --version` call
-/// through the driver. The macOS Keychain CLI is what the Keychain
+/// The secrets check (HM-79): one scripted `security -h` call through
+/// the driver (`security` has no `--version`; `-h` prints usage and
+/// exits 0, the presence probe). The macOS Keychain CLI is what the Keychain
 /// credential source resolves through; where it is missing the check is
 /// a WARN (`HBR-0316`) — the file (mode 0600 enforced) and env sources
 /// need no host tool, so a missing Keychain CLI never blocks a build,
 /// it only narrows the usable credential sources.
 fn secrets_check(context: &DoctorContext<'_>) -> DoctorCheck {
-    let request = ToolRequest::new(
-        &["security", "--version"],
-        context.tmp_dir,
-        "doctor-security",
-    );
+    let request = ToolRequest::new(&["security", "-h"], context.tmp_dir, "doctor-security");
     match context.driver.run(&request) {
-        Ok(response) if response.exit == 0 => {
-            let version = String::from_utf8_lossy(&response.stdout)
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .trim()
-                .to_owned();
-            DoctorCheck {
-                name: "secrets".to_owned(),
-                status: CheckStatus::Ok,
-                note: if version.is_empty() {
-                    "security CLI present (no version line)".to_owned()
-                } else {
-                    version
-                },
-                diagnostic: None,
-            }
-        }
+        Ok(response) if response.exit == 0 => DoctorCheck {
+            name: "secrets".to_owned(),
+            status: CheckStatus::Ok,
+            note: "security CLI present".to_owned(),
+            diagnostic: None,
+        },
         Ok(response) => {
             let error = ToolchainError::KeychainCli {
                 detail: format!(
-                    "security --version exited {} (stderr: {})",
+                    "security -h exited {} (stderr: {})",
                     response.exit,
                     String::from_utf8_lossy(&response.stderr).trim()
                 ),
