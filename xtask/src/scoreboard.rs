@@ -36,6 +36,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::corpus::{CorpusEntry, LedgerRow};
 use crate::error::{XtaskError, XtaskResult, io_repo};
+use crate::parity::{self, ParityReport};
 
 /// The reference-build claim (`xcodebuild-ref`), re-exported from the
 /// corpus ledger (the scoreboard classifies the rows by it).
@@ -140,9 +141,28 @@ pub struct ReportVerdict {
     /// The gap milestone references without a `milestones/HM-NN.md` file
     /// (A4: the reference is a real milestone ID or nothing).
     pub ghost_milestones: Vec<String>,
+    /// The per-project oracle parity table (HM-55) when the report was
+    /// built over the oracle inputs ([`ReportVerdict::with_parity`]);
+    /// `None` over the ledger rows alone (the HM-120 pins).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parity: Option<ParityReport>,
     /// The overall check verdict (`true` when all three finding lists are
-    /// empty — the `--check` exit code carries this).
+    /// empty and no parity regression exists — the `--check` exit code
+    /// carries this).
     pub ok: bool,
+}
+
+impl ReportVerdict {
+    /// Attaches the per-project parity table (HM-55) to the verdict: the
+    /// table rides the published markdown and the JSON verdict, and a
+    /// parity regression breaks the check exactly like an unassigned
+    /// failure.
+    #[must_use]
+    pub fn with_parity(mut self, parity: ParityReport) -> Self {
+        self.ok = self.ok && parity.ok;
+        self.parity = Some(parity);
+        self
+    }
 }
 
 /// The gaps-file failure: the registered front-matter code with the gaps
@@ -298,6 +318,7 @@ pub fn build_report(
         unassigned_failures,
         stale_gaps,
         ghost_milestones,
+        parity: None,
         ok,
     }
 }
@@ -344,6 +365,10 @@ pub fn render_markdown(verdict: &ReportVerdict) -> String {
             speedup,
             project.assigned
         );
+    }
+    if let Some(parity) = &verdict.parity {
+        markdown.push('\n');
+        markdown.push_str(&parity::render_markdown(parity));
     }
     markdown
 }
