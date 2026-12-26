@@ -40,9 +40,19 @@ pub struct XarEntry {
     pub length: u64,
     /// The extracted size the TOC `data/size` element names.
     pub size: u64,
-    /// The TOC checksum styles and hex values: `archived-checksum` and
-    /// `extracted-checksum` entries as `(style, value)` pairs.
+    /// The `<data>` block's `archived-checksum` entries as `(style, hex)`
+    /// pairs: the checksum over the stored heap bytes.
     pub checksums: Vec<(String, String)>,
+    /// The `<data>` block's `extracted-checksum` entries as
+    /// `(style, hex)` pairs: the checksum over the decoded bytes, which
+    /// equals [`Self::checksums`] only for a stored-raw entry.
+    pub extracted_checksums: Vec<(String, String)>,
+    /// The `<data>` block's `<encoding style="...">` attribute when the
+    /// TOC names one (`application/octet-stream` for stored bytes,
+    /// `application/x-gzip` for a compressed entry, ...). Real `xar`
+    /// output always writes the element; `None` means the TOC carried
+    /// none (the fixture builder's minimal TOC).
+    pub encoding: Option<String>,
 }
 
 /// The parsed xar container: the TOC entries and where the heap begins.
@@ -207,19 +217,26 @@ impl XarArchive {
         Ok(bytes)
     }
 
-    /// The `payload` file entry, or [`SdkError::ImportRefused`] when the
-    /// xar carries none (an Xcode.xip and an SDK archive both carry one;
-    /// anything else is not an archive the importer accepts).
+    /// The payload file entry, or [`SdkError::ImportRefused`] when the
+    /// xar carries none. An SDK archive (and the fixture grammar) names
+    /// the entry `payload`; a real `Xcode.xip` names it `Content` — both
+    /// are the pbzx stream the importer decodes, and the first one found
+    /// wins. Anything else is not an archive the importer accepts.
     ///
     /// # Errors
     ///
     /// [`SdkError::ImportRefused`] per the not-an-Apple-archive contract.
     pub fn payload_entry(&self) -> Result<&XarEntry, SdkError> {
-        self.entries
-            .iter()
-            .find(|entry| entry.name == "payload" && entry.kind == "file")
+        ["payload", "Content"]
+            .into_iter()
+            .find_map(|name| {
+                self.entries
+                    .iter()
+                    .find(|entry| entry.name == name && entry.kind == "file")
+            })
             .ok_or_else(|| SdkError::ImportRefused {
-                detail: "the xar table of contents names no `payload` file entry".to_owned(),
+                detail: "the xar table of contents names no `payload` or `Content` file entry"
+                    .to_owned(),
             })
     }
 
@@ -263,7 +280,11 @@ impl XarArchive {
     /// Verifies every entry's stored checksums against the heap bytes.
     /// An entry may name no verifiable style (then nothing is checked) or
     /// several; a stored value that does not match its bytes refuses the
-    /// whole archive before any extraction begins.
+    /// whole archive before any extraction begins. An `archived-checksum`
+    /// is over the stored bytes; an `extracted-checksum` is over the
+    /// decoded bytes and is only comparable to the stored range when the
+    /// entry is stored raw (a compressed entry's extracted checksum is
+    /// checked by the decoder that decompresses it, not here).
     ///
     /// # Errors
     ///
@@ -273,8 +294,24 @@ impl XarArchive {
             if entry.length == 0 {
                 continue;
             }
+            let stored_raw = entry
+                .encoding
+                .as_deref()
+                .is_none_or(|encoding| matches!(encoding, "application/octet-stream" | "none"));
             let bytes = self.read_range(entry.offset, entry.length, &entry.name)?;
-            for (style, stored) in &entry.checksums {
+            let archived = entry
+                .checksums
+                .iter()
+                .map(|(style, stored)| (style, stored, "archived-checksum"));
+            let extracted = entry
+                .extracted_checksums
+                .iter()
+                // A compressed entry's extracted checksum is over the
+                // decoded bytes: the stored range cannot match it, and
+                // the importer refuses a compressed payload anyway.
+                .filter(|_| stored_raw)
+                .map(|(style, stored)| (style, stored, "extracted-checksum"));
+            for (style, stored, kind) in archived.chain(extracted) {
                 let computed = match style.as_str() {
                     "sha1" => {
                         let mut hasher = Sha1::new();
@@ -295,7 +332,7 @@ impl XarArchive {
                 if !computed.eq_ignore_ascii_case(stored) {
                     return Err(SdkError::XarMalformed {
                         detail: format!(
-                            "the entry {} fails its stored {style} checksum",
+                            "the entry {} fails its stored {kind} ({style})",
                             entry.name
                         ),
                     });
@@ -370,118 +407,246 @@ fn xml_text(text: &BytesText<'_>) -> Result<String, SdkError> {
         })
 }
 
+/// The `style` attribute of a TOC element (`<encoding style="...">`,
+/// `<archived-checksum style="...">`), or an empty string when absent.
+fn style_attribute(element: &quick_xml::events::BytesStart<'_>) -> String {
+    element
+        .attributes()
+        .find_map(|attribute| {
+            let attribute = attribute.ok()?;
+            (attribute.key.as_ref() == b"style")
+                .then(|| String::from_utf8_lossy(&attribute.value).into_owned())
+        })
+        .unwrap_or_default()
+}
+
+/// One open `<file>` frame while the TOC is parsed. Real `xar` TOCs nest
+/// `<file>` elements (directories contain their children) and carry
+/// `<ea>` extended-attribute blocks whose `<name>`, `<size>`, `<offset>`,
+/// `<length>` and checksum elements share tag names with the entry's own
+/// fields — the frame records which section is open so the extended
+/// attribute never overwrites the entry's identity or data checksums.
+/// The TOC section a `<file>` frame is currently inside.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum TocSection {
+    /// The entry's own fields (`<name>`, `<type>`).
+    #[default]
+    Fields,
+    /// The `<data>` block (the entry's heap range and checksums).
+    Data,
+    /// An `<ea>` extended-attribute block (ignored).
+    Ea,
+}
+
+/// The checksum element a `<data>` block currently has open.
+#[derive(Clone, Debug)]
+struct OpenChecksum {
+    /// True for `<extracted-checksum>`, false for `<archived-checksum>`.
+    extracted: bool,
+    /// The element's `style` attribute.
+    style: String,
+}
+
+/// One open `<file>` frame while the TOC is parsed.
+#[derive(Default)]
+struct TocFrame {
+    /// The entry's own `<name>` (not an `<ea>`'s `<name>`).
+    name: Option<String>,
+    /// The entry's `<type>` (`file`, `directory`, ...).
+    kind: Option<String>,
+    /// The `<data>` block's `<offset>`.
+    offset: u64,
+    /// The `<data>` block's `<length>`.
+    length: u64,
+    /// The `<data>` block's `<size>`.
+    size: u64,
+    /// The `<data>` block's archived checksum pairs.
+    checksums: Vec<(String, String)>,
+    /// The `<data>` block's extracted checksum pairs.
+    extracted_checksums: Vec<(String, String)>,
+    /// The `<data>` block's `<encoding style="...">` attribute.
+    encoding: Option<String>,
+    /// The section the frame is currently inside.
+    section: TocSection,
+    /// Which text field a pending text node belongs to.
+    pending: Option<&'static str>,
+    /// The open `<data>` checksum element, when one is being read.
+    open_checksum: Option<OpenChecksum>,
+}
+
+impl TocFrame {
+    /// Records one checksum pair in the archived or extracted list.
+    fn push_checksum(&mut self, value: String) {
+        let Some(open) = self.open_checksum.take() else {
+            return;
+        };
+        let pair = (open.style, value);
+        if open.extracted {
+            self.extracted_checksums.push(pair);
+        } else {
+            self.checksums.push(pair);
+        }
+    }
+}
+
 /// Parses the xar TOC XML document into entries. The walker tracks the
 /// `<file>` nesting (a directory entry contains child `<file>` elements),
 /// joining names into slash-paths so nested archives stay unambiguous.
+/// Only the entry's own `<name>`/`<type>` and its `<data>` block feed the
+/// entry; an `<ea>` extended attribute is not part of the extracted
+/// tree and its fields are ignored.
 ///
 /// # Errors
 ///
-/// [`SdkError::XarMalformed`] when the document is not well-formed or an
-/// entry misses a field the heap addressing needs.
+/// [`SdkError::XarMalformed`] when the document is not well-formed, an
+/// entry misses a field the heap addressing needs, or a `</file>` closes
+/// no open entry.
 fn parse_toc(toc: &[u8]) -> Result<Vec<XarEntry>, SdkError> {
     let mut reader = Reader::from_reader(toc);
     reader.config_mut().trim_text(true);
     let mut entries = Vec::new();
     let mut path: Vec<String> = Vec::new();
-    // The per-entry accumulators, reset at each <file> start.
-    let mut name: Option<String> = None;
-    let mut kind: Option<String> = None;
-    let mut offset = 0u64;
-    let mut length = 0u64;
-    let mut size = 0u64;
-    let mut checksums: Vec<(String, String)> = Vec::new();
-    // Which top-level field the pending text belongs to.
-    let mut pending: Option<&'static str> = None;
-    // True while inside a checksum element (its text is the hex value).
-    let mut in_checksum = false;
-    let mut checksum_style = String::new();
+    let mut frames: Vec<TocFrame> = Vec::new();
     loop {
         match reader.read_event() {
-            Ok(Event::Start(start)) => match start.name().as_ref() {
-                b"file" => {
-                    name = None;
-                    kind = None;
-                    offset = 0;
-                    length = 0;
-                    size = 0;
-                    checksums = Vec::new();
-                }
-                b"name" | b"type" | b"offset" | b"length" | b"size" => {
-                    pending = Some(match start.name().as_ref() {
-                        b"name" => "name",
-                        b"type" => "type",
-                        b"offset" => "offset",
-                        b"length" => "length",
-                        _ => "size",
-                    });
-                }
-                b"archived-checksum" | b"extracted-checksum" => {
-                    in_checksum = true;
-                    checksum_style = start
-                        .attributes()
-                        .find_map(|attribute| {
-                            let attribute = attribute.ok()?;
-                            (attribute.key.as_ref() == b"style")
-                                .then(|| String::from_utf8_lossy(&attribute.value).into_owned())
-                        })
-                        .unwrap_or_default();
-                }
-                _ => {}
-            },
-            Ok(Event::Text(text)) => {
-                if in_checksum {
-                    checksums.push((checksum_style.clone(), xml_text(&text)?));
+            Ok(Event::Start(start)) => {
+                let tag = start.name();
+                if tag.as_ref() == b"file" {
+                    frames.push(TocFrame::default());
                     continue;
                 }
-                let Some(field) = pending.take() else {
+                let Some(frame) = frames.last_mut() else {
+                    continue;
+                };
+                let in_data = frame.section == TocSection::Data;
+                match tag.as_ref() {
+                    b"data" => {
+                        frame.section = TocSection::Data;
+                        frame.pending = None;
+                    }
+                    b"ea" => {
+                        frame.section = TocSection::Ea;
+                        frame.pending = None;
+                    }
+                    b"name" if frame.section == TocSection::Fields => {
+                        frame.pending = Some("name");
+                    }
+                    b"type" if frame.section == TocSection::Fields => {
+                        frame.pending = Some("type");
+                    }
+                    b"offset" | b"length" | b"size" if in_data => {
+                        frame.pending = Some(match tag.as_ref() {
+                            b"offset" => "offset",
+                            b"length" => "length",
+                            _ => "size",
+                        });
+                    }
+                    b"archived-checksum" | b"extracted-checksum" if in_data => {
+                        frame.open_checksum = Some(OpenChecksum {
+                            extracted: tag.as_ref() == b"extracted-checksum",
+                            style: style_attribute(&start),
+                        });
+                    }
+                    b"encoding" if in_data => {
+                        let style = style_attribute(&start);
+                        if !style.is_empty() {
+                            frame.encoding = Some(style);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Text(text)) => {
+                let Some(frame) = frames.last_mut() else {
+                    continue;
+                };
+                if frame.open_checksum.is_some() {
+                    let value = xml_text(&text)?;
+                    frame.push_checksum(value);
+                    continue;
+                }
+                let Some(field) = frame.pending.take() else {
                     continue;
                 };
                 let value = xml_text(&text)?;
                 match field {
-                    "name" => name = Some(value),
-                    "type" => kind = Some(value),
-                    "offset" => offset = value.parse().unwrap_or(0),
-                    "length" => length = value.parse().unwrap_or(0),
-                    "size" => size = value.parse().unwrap_or(0),
+                    "name" => {
+                        // The name is on the path while the entry's child
+                        // `<file>` elements are parsed, so nested entries
+                        // join their ancestors' names.
+                        path.push(value.clone());
+                        frame.name = Some(value);
+                    }
+                    "type" => frame.kind = Some(value),
+                    "offset" => frame.offset = value.parse().unwrap_or(0),
+                    "length" => frame.length = value.parse().unwrap_or(0),
+                    "size" => frame.size = value.parse().unwrap_or(0),
                     _ => {}
                 }
             }
             Ok(Event::Empty(empty)) => {
-                // A self-closing checksum element (`<archived-checksum
-                // style="none"/>`): record the style with an empty value.
-                if empty.name().as_ref() == b"archived-checksum"
-                    || empty.name().as_ref() == b"extracted-checksum"
-                {
-                    let style = empty
-                        .attributes()
-                        .find_map(|attribute| {
-                            let attribute = attribute.ok()?;
-                            (attribute.key.as_ref() == b"style")
-                                .then(|| String::from_utf8_lossy(&attribute.value).into_owned())
-                        })
-                        .unwrap_or_default();
-                    checksums.push((style, String::new()));
+                let Some(frame) = frames.last_mut() else {
+                    continue;
+                };
+                if frame.section != TocSection::Data {
+                    continue;
+                }
+                match empty.name().as_ref() {
+                    b"archived-checksum" | b"extracted-checksum" => {
+                        // A self-closing checksum element (`<archived-checksum
+                        // style="none"/>`): record the style with an empty value.
+                        frame.open_checksum = Some(OpenChecksum {
+                            extracted: empty.name().as_ref() == b"extracted-checksum",
+                            style: style_attribute(&empty),
+                        });
+                        frame.push_checksum(String::new());
+                    }
+                    b"encoding" => {
+                        let style = style_attribute(&empty);
+                        if !style.is_empty() {
+                            frame.encoding = Some(style);
+                        }
+                    }
+                    _ => {}
                 }
             }
             Ok(Event::End(end)) => match end.name().as_ref() {
                 b"file" => {
-                    let entry_name = name.take().ok_or_else(|| SdkError::XarMalformed {
-                        detail: "a TOC file entry names no name".to_owned(),
+                    let frame = frames.pop().ok_or_else(|| SdkError::XarMalformed {
+                        detail: "a TOC </file> closes no open entry".to_owned(),
                     })?;
-                    path.push(entry_name);
+                    if frame.name.is_none() {
+                        return Err(SdkError::XarMalformed {
+                            detail: "a TOC file entry names no name".to_owned(),
+                        });
+                    }
                     entries.push(XarEntry {
                         name: path.join("/"),
-                        kind: kind.take().unwrap_or_default(),
-                        offset,
-                        length,
-                        size,
-                        checksums: std::mem::take(&mut checksums),
+                        kind: frame.kind.unwrap_or_default(),
+                        offset: frame.offset,
+                        length: frame.length,
+                        size: frame.size,
+                        checksums: frame.checksums,
+                        extracted_checksums: frame.extracted_checksums,
+                        encoding: frame.encoding,
                     });
                     path.pop();
                 }
+                b"data" | b"ea" => {
+                    if let Some(frame) = frames.last_mut() {
+                        frame.section = TocSection::Fields;
+                        frame.open_checksum = None;
+                    }
+                }
                 b"archived-checksum" | b"extracted-checksum" => {
-                    in_checksum = false;
-                    checksum_style = String::new();
+                    if let Some(frame) = frames.last_mut() {
+                        frame.open_checksum = None;
+                    }
+                }
+                b"name" | b"type" | b"offset" | b"length" | b"size" => {
+                    if let Some(frame) = frames.last_mut() {
+                        frame.pending = None;
+                    }
                 }
                 _ => {}
             },
@@ -494,5 +659,160 @@ fn parse_toc(toc: &[u8]) -> Result<Vec<XarEntry>, SdkError> {
             Ok(_) => {}
         }
     }
+    if !frames.is_empty() {
+        return Err(SdkError::XarMalformed {
+            detail: "the TOC ends with an unclosed <file> entry".to_owned(),
+        });
+    }
     Ok(entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_the_minimal_fixture_toc() {
+        let toc = br#"<xar><toc><file id="1"><name>payload</name><type>file</type><data>
+            <offset>0</offset><length>4</length><size>4</size>
+            <archived-checksum style="sha256">aa</archived-checksum>
+            <extracted-checksum style="sha256">bb</extracted-checksum>
+            </data></file></toc></xar>"#;
+        let entries = parse_toc(toc).expect("the TOC parses");
+        assert_eq!(entries.len(), 1);
+        let entry = &entries[0];
+        assert_eq!(entry.name, "payload");
+        assert_eq!(entry.kind, "file");
+        assert_eq!(entry.offset, 0);
+        assert_eq!(entry.length, 4);
+        assert_eq!(entry.size, 4);
+        assert_eq!(
+            entry.checksums,
+            vec![("sha256".to_owned(), "aa".to_owned())]
+        );
+        assert_eq!(
+            entry.extracted_checksums,
+            vec![("sha256".to_owned(), "bb".to_owned())]
+        );
+        assert_eq!(entry.encoding, None);
+    }
+
+    #[test]
+    fn an_extended_attribute_never_overwrites_the_entry() {
+        // The real xar TOC shape (`/usr/bin/xar -cf`): an <ea> block
+        // precedes <data>, carries its own <name>, size/offset/length and
+        // checksums, and must not feed the entry's identity or data.
+        let toc = br#"<xar><toc>
+            <checksum style="sha1"><size>20</size><offset>0</offset></checksum>
+            <file id="1">
+              <name>Content</name>
+              <type>file</type>
+              <ea id="0">
+                <name>com.apple.provenance</name>
+                <archived-checksum style="sha1">ea-archived</archived-checksum>
+                <extracted-checksum style="sha1">ea-extracted</extracted-checksum>
+                <encoding style="application/x-gzip"/>
+                <size>11</size><offset>20</offset><length>19</length>
+              </ea>
+              <data>
+                <archived-checksum style="sha1">data-archived</archived-checksum>
+                <extracted-checksum style="sha1">data-extracted</extracted-checksum>
+                <encoding style="application/octet-stream"/>
+                <size>23</size><offset>39</offset><length>31</length>
+              </data>
+            </file>
+          </toc></xar>"#;
+        let entries = parse_toc(toc).expect("the TOC parses");
+        assert_eq!(entries.len(), 1);
+        let entry = &entries[0];
+        assert_eq!(entry.name, "Content");
+        assert_eq!(entry.kind, "file");
+        assert_eq!(entry.offset, 39);
+        assert_eq!(entry.length, 31);
+        assert_eq!(entry.size, 23);
+        assert_eq!(
+            entry.checksums,
+            vec![("sha1".to_owned(), "data-archived".to_owned())]
+        );
+        assert_eq!(
+            entry.extracted_checksums,
+            vec![("sha1".to_owned(), "data-extracted".to_owned())]
+        );
+        assert_eq!(entry.encoding.as_deref(), Some("application/octet-stream"));
+    }
+
+    #[test]
+    fn nested_directories_join_their_path() {
+        let toc = br#"<xar><toc>
+            <file id="1"><name>tree</name><type>directory</type>
+              <file id="2"><name>sub</name><type>directory</type>
+                <file id="3"><name>b.txt</name><type>file</type>
+                  <data><offset>10</offset><length>3</length><size>3</size></data>
+                </file>
+              </file>
+            </file>
+            <file id="4"><name>a.txt</name><type>file</type>
+              <data><offset>20</offset><length>3</length><size>3</size></data>
+            </file>
+          </toc></xar>"#;
+        let entries = parse_toc(toc).expect("the TOC parses");
+        let names: Vec<(&str, &str)> = entries
+            .iter()
+            .map(|entry| (entry.name.as_str(), entry.kind.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                ("tree/sub/b.txt", "file"),
+                ("tree/sub", "directory"),
+                ("tree", "directory"),
+                ("a.txt", "file"),
+            ],
+            "nested entries carry their ancestor path"
+        );
+    }
+
+    #[test]
+    fn a_self_closing_checksum_records_an_empty_value() {
+        let toc = br#"<xar><toc><file><name>payload</name><type>file</type><data>
+            <offset>0</offset><length>1</length><size>1</size>
+            <archived-checksum style="none"/>
+            </data></file></toc></xar>"#;
+        let entries = parse_toc(toc).expect("the TOC parses");
+        assert_eq!(
+            entries[0].checksums,
+            vec![("none".to_owned(), String::new())]
+        );
+    }
+
+    #[test]
+    fn a_nameless_file_entry_is_malformed() {
+        let toc = br#"<xar><toc><file id="1"><type>file</type></file></toc></xar>"#;
+        let error = parse_toc(toc).expect_err("the nameless entry refuses");
+        assert!(
+            matches!(error, SdkError::XarMalformed { .. }),
+            "the refusal is a xar malformation: {error:?}"
+        );
+    }
+
+    #[test]
+    fn malformed_xml_is_a_xar_malformed() {
+        let error =
+            parse_toc(b"<xar><toc><file><name>x</name>").expect_err("the truncated XML refuses");
+        assert!(matches!(error, SdkError::XarMalformed { .. }));
+    }
+
+    #[test]
+    fn an_unbalanced_file_close_is_malformed() {
+        let error =
+            parse_toc(b"<xar><toc></file></toc></xar>").expect_err("the stray close refuses");
+        assert!(matches!(error, SdkError::XarMalformed { .. }));
+    }
+
+    #[test]
+    fn an_unclosed_file_entry_is_malformed() {
+        let error = parse_toc(b"<xar><toc><file><name>payload</name></file><file>")
+            .expect_err("the unclosed entry refuses");
+        assert!(matches!(error, SdkError::XarMalformed { .. }));
+    }
 }
