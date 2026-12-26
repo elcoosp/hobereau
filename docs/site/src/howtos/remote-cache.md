@@ -46,5 +46,5 @@ by the same `hbr-cas` store. Run the daemon with
 `hobereau cas serve --socket <path>`, print the `COMPILATION_CACHE_*`
 build settings with `hobereau xcode-env`, and build twice: the second
 clean build reports the compile-cache hits the proxy served (proven on
-Xcode 26.4). See [the casproxy entry](../../../../casproxy.md) for the
-storage, GC and quota notes.
+Xcode 26.4). See `docs/casproxy.md` in the repository for the storage, GC and
+quota notes.
