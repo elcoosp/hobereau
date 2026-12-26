@@ -3580,3 +3580,44 @@ and origin); the remote now holds `main` and the open `renovate/configure`.
 
 Cleanup: the seven worktrees and their branch pairs are gone; the remote
 holds only `main` and the open Renovate onboarding PR.
+
+## Session one hundred thirty-six (2026-12-26) — the third swarm
+
+> Session summary (the maintainer: "continue swarming more the fuck out of
+> the project so that it's production ready and heavily tested"): six
+> subagents; every PR merged.
+
+- **#157 (HM-101)** `03e8f9f8` — a real staging leak fixed (an
+  `import_archive` finalize failure left `.staging-<digest>` behind), the
+  macOS triple fixed to `arm64-apple-macos13.0` (swiftc 6.3 refuses the
+  bare triple), order-independent `linux_fingerprint`, a real-`xar` T3
+  body wired into `macos.yml`, deeper T1/T2/T4 coverage.
+- **#158 (HM-86)** `1e4dbc89` — the flat pkg now passes real macOS
+  `pkgutil --check-signature` and `installer` (member blobs copied into the
+  rebuilt heap, modern `<x-signature style="CMS">` shape, `odc` cpio
+  payload, component `PackageInfo`); A2's trusted-container install stays
+  credential-gated (T4).
+- **#160 (HM-102)** `755a31f8` — the T4 host halves split by
+  `cfg(target_os)` so the Linux step can no longer clobber the macOS
+  reference digest; the real Linux probe recorded verbatim
+  (`HBR-2608`: the Linux Swift toolchain lacks the Darwin platform support
+  files; lld also rejects the SDK's `arm64e-ios` stubs without an OS
+  version).
+- **#161 (HM-106)** `50d2aa1b` — HM-106 → `done`: the live sourcekit-lsp
+  T3 proof on the real toolchain, discovery files land on startup without
+  clobbering client-owned files, `.cxx` added to the compdb languages.
+- **#162 (HM-55)** `6a5cf72c` — the real A4 T3 corpus run on this host
+  (release build + 13 external clones at pinned SHAs + double verify,
+  516 s) reproduced 2 of 13 external projects (`afnetworking`,
+  `sdwebimage`) plus `hello-macos`; A4 needs ≥ 3, so the gate is RED and
+  HM-55 stays `partial`. Six corpus-exposed gaps fixed with pins (output
+  parent dirs, `CLANG_ENABLE_OBJC_ARC`, `headerSearchPath`, `-package-name`,
+  link-hit `build/bin`, Progress log).
+- **#163 (HM-129 slice h)** `9e9974ab` — input-tree symlink
+  materialization with `HBR-1918` containment, directory outputs as REAPI
+  `Tree`s, `output_directories` reported; real macOS T3 proof. (Its first
+  PR, #159, produced zero workflow runs — a conflicting PR gets no
+  `pull_request` run at all — and was re-opened on a merged branch.)
+
+Cleanup: all worktrees and branch pairs removed; the remote holds only
+`main` and the open Renovate onboarding PR.
