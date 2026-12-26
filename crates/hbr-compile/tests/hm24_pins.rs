@@ -716,6 +716,7 @@ fn scope_source_language_routes_the_extension_set() {
     assert_eq!(source_language("src/a.c"), Some("c"));
     assert_eq!(source_language("src/a.cc"), Some("c++"));
     assert_eq!(source_language("src/a.cpp"), Some("c++"));
+    assert_eq!(source_language("src/a.cxx"), Some("c++"));
     assert_eq!(source_language("src/a.m"), Some("objective-c"));
     assert_eq!(source_language("src/a.mm"), Some("objective-c++"));
     assert_eq!(
