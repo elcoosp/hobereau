@@ -18,7 +18,7 @@
 //! (fetch, materialize, spawn, remove) is exercised end-to-end by the
 //! pin suite over the mock REAPI transport (the HM-98/99 T2 convention).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -156,6 +156,13 @@ impl WorkerSandbox {
                 });
             }
         }
+        for output in legacy_output_directories(&command) {
+            if output.is_empty() || !is_inside_sandbox(&output) {
+                return Err(RemoteError::WorkerSandboxEscape {
+                    detail: format!("the output directory path {output} escapes the sandbox"),
+                });
+            }
+        }
 
         let timeout = duration_of(action.timeout.as_ref())?;
         let sandbox = self.fresh_dir()?;
@@ -191,7 +198,7 @@ impl WorkerSandbox {
                 .ok_or_else(|| RemoteError::ResponseInvalid {
                     detail: "the action names no input root digest".to_owned(),
                 })?;
-        self.materialize(sandbox, root_digest)?;
+        self.materialize(sandbox, 0, root_digest)?;
 
         let working_directory = &command.working_directory;
         let cwd = if working_directory.is_empty() {
@@ -204,6 +211,10 @@ impl WorkerSandbox {
                     joined.display()
                 ),
             })?;
+            // An input symlink may name the working directory: resolve it
+            // and verify the real directory stays inside the sandbox
+            // before the child is allowed to chdir there.
+            ensure_inside_sandbox(sandbox, &joined, working_directory)?;
             joined
         };
 
@@ -231,26 +242,34 @@ impl WorkerSandbox {
             })?;
 
         // The declared outputs: every one must exist after the run (the
-        // REAPI contract — a worker fails the action otherwise), the
-        // bytes upload into the CAS under their digests.
+        // REAPI contract — a worker fails the action otherwise); files
+        // upload under their digests, directories collect as a REAPI
+        // `Tree`. Both the modern `output_paths` (files OR directories)
+        // and the deprecated `output_directories` vocabulary are honored.
         let mut output_files = Vec::new();
+        let mut output_directories = Vec::new();
+        let mut collected: BTreeSet<String> = BTreeSet::new();
         for path in &command.output_paths {
-            let target = contained_output(sandbox, path)?;
-            let bytes = std::fs::read(&target).map_err(|error| RemoteError::WorkerSandbox {
-                detail: format!("the output {path} cannot be read: {error}"),
-            })?;
-            let identity = RemoteDigest::of(self.backend.digest_function(), &bytes);
-            self.backend.put(&identity.hash, &bytes)?;
-            output_files.push(reapi::OutputFile {
-                path: path.clone(),
-                digest: Some(reapi::Digest {
-                    hash: identity.hash,
-                    size_bytes: i64::try_from(identity.size).unwrap_or(i64::MAX),
-                }),
-                is_executable: is_executable(&target),
-                contents: Vec::new(),
-                node_properties: None,
-            });
+            match self.collect_declared_output(sandbox, path, false)? {
+                CollectedOutput::File(file) => output_files.push(file),
+                CollectedOutput::Directory(directory) => {
+                    collected.insert(path.clone());
+                    output_directories.push(directory);
+                }
+            }
+        }
+        for path in legacy_output_directories(command) {
+            if collected.contains(&path) {
+                continue;
+            }
+            match self.collect_declared_output(sandbox, &path, true)? {
+                CollectedOutput::Directory(directory) => output_directories.push(directory),
+                CollectedOutput::File(_) => {
+                    return Err(RemoteError::ResponseInvalid {
+                        detail: format!("the declared output directory {path} is a file"),
+                    });
+                }
+            }
         }
 
         Ok(reapi::ActionResult {
@@ -258,6 +277,7 @@ impl WorkerSandbox {
             stdout_raw: response.stdout,
             stderr_raw: response.stderr,
             output_files,
+            output_directories,
             ..reapi::ActionResult::default()
         })
     }
@@ -265,15 +285,24 @@ impl WorkerSandbox {
     /// Materializes the input tree under `base`: each `Directory` proto
     /// is fetched by digest, its files written (the executable bit
     /// restored where the tree carries it), its child directories
-    /// recursed. The backend verifies every fetch against its digest
-    /// (the cache lane's A1 discipline).
-    fn materialize(&self, base: &Path, directory_digest: &reapi::Digest) -> RemoteResult<()> {
+    /// recursed, and its symlink nodes created with their declared
+    /// target. Every node name is a plain basename, no two nodes claim
+    /// the same name, and every symlink target stays inside the sandbox
+    /// — validated before a byte is written. The backend verifies every
+    /// fetch against its digest (the cache lane's A1 discipline).
+    fn materialize(
+        &self,
+        base: &Path,
+        rel_depth: usize,
+        directory_digest: &reapi::Digest,
+    ) -> RemoteResult<()> {
         let bytes = self.fetch_blob(directory_digest)?;
         let directory = reapi::Directory::decode(bytes.as_slice()).map_err(|source| {
             RemoteError::ResponseInvalid {
                 detail: format!("a directory proto does not decode: {source}"),
             }
         })?;
+        validate_directory_nodes(&directory, rel_depth)?;
         for file in &directory.files {
             let digest = file
                 .digest
@@ -301,15 +330,197 @@ impl WorkerSandbox {
                     detail: format!("the directory node {} names no digest", child.name),
                 })?;
             let target = node_target(base, &child.name)?;
-            std::fs::create_dir_all(&target).map_err(|error| RemoteError::WorkerSandbox {
+            std::fs::create_dir(&target).map_err(|error| RemoteError::WorkerSandbox {
                 detail: format!(
                     "the input directory {} cannot be created: {error}",
                     target.display()
                 ),
             })?;
-            self.materialize(&target, digest)?;
+            self.materialize(&target, rel_depth + 1, digest)?;
+        }
+        for symlink in &directory.symlinks {
+            let target = node_target(base, &symlink.name)?;
+            create_symlink(&symlink.target, &target).map_err(|error| {
+                RemoteError::WorkerSandbox {
+                    detail: format!(
+                        "the input symlink {} cannot be created: {error}",
+                        target.display()
+                    ),
+                }
+            })?;
         }
         Ok(())
+    }
+
+    /// Collects one declared output into the CAS: a regular file uploads
+    /// its bytes under their digest; a directory collects as a REAPI
+    /// `Tree`. `require_directory` is true for the deprecated
+    /// `output_directories` vocabulary (a file there is an invalid
+    /// action, never silently reported as a file).
+    fn collect_declared_output(
+        &self,
+        sandbox: &Path,
+        path: &str,
+        require_directory: bool,
+    ) -> RemoteResult<CollectedOutput> {
+        let target = contained_node(sandbox, path)?;
+        let metadata =
+            std::fs::symlink_metadata(&target).map_err(|error| RemoteError::WorkerSandbox {
+                detail: format!("the output {path} cannot be inspected: {error}"),
+            })?;
+        if metadata.is_dir() {
+            let tree = self.collect_directory_tree(&target)?;
+            let tree_bytes = tree.encode_to_vec();
+            let tree_identity = RemoteDigest::of(self.backend.digest_function(), &tree_bytes);
+            self.backend.put(&tree_identity.hash, &tree_bytes)?;
+            let root = tree.root.as_ref().expect("a collected tree carries a root");
+            let root_bytes = root.encode_to_vec();
+            let root_identity = RemoteDigest::of(self.backend.digest_function(), &root_bytes);
+            self.backend.put(&root_identity.hash, &root_bytes)?;
+            Ok(CollectedOutput::Directory(reapi::OutputDirectory {
+                path: path.to_owned(),
+                tree_digest: Some(wire_digest(&tree_identity)),
+                is_topologically_sorted: false,
+                root_directory_digest: Some(wire_digest(&root_identity)),
+            }))
+        } else if metadata.is_file() && !require_directory {
+            let bytes = std::fs::read(&target).map_err(|error| RemoteError::WorkerSandbox {
+                detail: format!("the output {path} cannot be read: {error}"),
+            })?;
+            let identity = RemoteDigest::of(self.backend.digest_function(), &bytes);
+            self.backend.put(&identity.hash, &bytes)?;
+            Ok(CollectedOutput::File(reapi::OutputFile {
+                path: path.to_owned(),
+                digest: Some(wire_digest(&identity)),
+                is_executable: is_executable(&target),
+                contents: Vec::new(),
+                node_properties: None,
+            }))
+        } else if metadata.is_file() {
+            Err(RemoteError::ResponseInvalid {
+                detail: format!("the declared output directory {path} is a file"),
+            })
+        } else {
+            Err(RemoteError::ExecFailed {
+                detail: format!("the declared output {path} was not produced"),
+            })
+        }
+    }
+
+    /// Collects one produced directory into a REAPI `Tree`: every file
+    /// uploads under its digest, every child directory recurses (and
+    /// embeds its proto into `children`), and every nested symlink is
+    /// RECORDED by name and target — never followed, so the worker can
+    /// not read host bytes through an output symlink.
+    fn collect_directory_tree(&self, directory: &Path) -> RemoteResult<reapi::Tree> {
+        let mut children = Vec::new();
+        let root = self.collect_directory_node(directory, &mut children)?;
+        Ok(reapi::Tree {
+            root: Some(root),
+            children,
+        })
+    }
+
+    /// Recurses one produced directory, appending each non-root child
+    /// directory to `children` (the `Tree.children` list).
+    fn collect_directory_node(
+        &self,
+        directory: &Path,
+        children: &mut Vec<reapi::Directory>,
+    ) -> RemoteResult<reapi::Directory> {
+        let read_error = |error: std::io::Error| RemoteError::WorkerSandbox {
+            detail: format!(
+                "the output directory {} cannot be read: {error}",
+                directory.display()
+            ),
+        };
+        let mut entries: Vec<std::fs::DirEntry> = std::fs::read_dir(directory)
+            .map_err(read_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(read_error)?;
+        entries.sort_by_key(std::fs::DirEntry::file_name);
+        let mut files = Vec::new();
+        let mut directories = Vec::new();
+        let mut symlinks = Vec::new();
+        for entry in entries {
+            let path = entry.path();
+            let name = entry
+                .file_name()
+                .into_string()
+                .map_err(|_| RemoteError::WorkerSandbox {
+                    detail: format!(
+                        "an output entry name under {} is not UTF-8",
+                        directory.display()
+                    ),
+                })?;
+            let metadata =
+                std::fs::symlink_metadata(&path).map_err(|error| RemoteError::WorkerSandbox {
+                    detail: format!(
+                        "the output entry {} cannot be inspected: {error}",
+                        path.display()
+                    ),
+                })?;
+            if metadata.file_type().is_symlink() {
+                let target = std::fs::read_link(&path)
+                    .map_err(|error| RemoteError::WorkerSandbox {
+                        detail: format!(
+                            "the output symlink {} cannot be read: {error}",
+                            path.display()
+                        ),
+                    })?
+                    .to_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| RemoteError::WorkerSandbox {
+                        detail: format!(
+                            "the output symlink {} has a non-UTF-8 target",
+                            path.display()
+                        ),
+                    })?;
+                symlinks.push(reapi::SymlinkNode {
+                    name,
+                    target,
+                    node_properties: None,
+                });
+            } else if metadata.is_dir() {
+                let child = self.collect_directory_node(&path, children)?;
+                let child_bytes = child.encode_to_vec();
+                let identity = RemoteDigest::of(self.backend.digest_function(), &child_bytes);
+                self.backend.put(&identity.hash, &child_bytes)?;
+                children.push(child);
+                directories.push(reapi::DirectoryNode {
+                    name,
+                    digest: Some(wire_digest(&identity)),
+                });
+            } else if metadata.is_file() {
+                let bytes = std::fs::read(&path).map_err(|error| RemoteError::WorkerSandbox {
+                    detail: format!("the output file {} cannot be read: {error}", path.display()),
+                })?;
+                let identity = RemoteDigest::of(self.backend.digest_function(), &bytes);
+                self.backend.put(&identity.hash, &bytes)?;
+                files.push(reapi::FileNode {
+                    name,
+                    digest: Some(wire_digest(&identity)),
+                    is_executable: is_executable(&path),
+                    node_properties: None,
+                });
+            } else {
+                return Err(RemoteError::WorkerSandbox {
+                    detail: format!(
+                        "the output entry {} is neither a file, a directory nor a symlink",
+                        path.display()
+                    ),
+                });
+            }
+        }
+        files.sort_by(|first, second| first.name.cmp(&second.name));
+        directories.sort_by(|first, second| first.name.cmp(&second.name));
+        symlinks.sort_by(|first, second| first.name.cmp(&second.name));
+        Ok(reapi::Directory {
+            files,
+            directories,
+            symlinks,
+            node_properties: None,
+        })
     }
 
     /// Fetches one blob through the real backend seam. An honest miss is
@@ -379,8 +590,9 @@ fn node_target(base: &Path, name: &str) -> RemoteResult<PathBuf> {
 /// Resolves one declared output inside the sandbox, fail-closed: a
 /// symlinked output (or a path traversing a symlinked directory) is an
 /// `HBR-1918` escape — the worker never reads host bytes into the CAS;
-/// a missing output stays the execution failure it always was.
-fn contained_output(sandbox: &Path, path: &str) -> RemoteResult<PathBuf> {
+/// a missing output stays the execution failure it always was. The
+/// node kind (file or directory) is the caller's decision.
+fn contained_node(sandbox: &Path, path: &str) -> RemoteResult<PathBuf> {
     let target = sandbox.join(path);
     let metadata = match std::fs::symlink_metadata(&target) {
         Ok(metadata) => metadata,
@@ -420,12 +632,193 @@ fn contained_output(sandbox: &Path, path: &str) -> RemoteResult<PathBuf> {
             detail: format!("the output path {path} escapes the sandbox"),
         });
     }
-    if !metadata.is_file() {
-        return Err(RemoteError::ExecFailed {
-            detail: format!("the declared output {path} was not produced"),
+    Ok(target)
+}
+
+/// One declared output the worker collected: a file result or a
+/// directory `Tree` result.
+enum CollectedOutput {
+    File(reapi::OutputFile),
+    Directory(reapi::OutputDirectory),
+}
+
+/// Verifies that `target` (a working directory resolved after input
+/// materialization, symlinks included) really resolves inside the
+/// sandbox root.
+fn ensure_inside_sandbox(sandbox: &Path, target: &Path, label: &str) -> RemoteResult<()> {
+    let root = std::fs::canonicalize(sandbox).map_err(|error| RemoteError::WorkerSandbox {
+        detail: format!(
+            "the sandbox {} cannot be resolved: {error}",
+            sandbox.display()
+        ),
+    })?;
+    let resolved = std::fs::canonicalize(target).map_err(|error| RemoteError::WorkerSandbox {
+        detail: format!("the working directory {label} cannot be resolved: {error}"),
+    })?;
+    if !resolved.starts_with(&root) {
+        return Err(RemoteError::WorkerSandboxEscape {
+            detail: format!("the working directory {label} escapes the sandbox"),
         });
     }
-    Ok(target)
+    Ok(())
+}
+
+/// Validates every node of one input `Directory` BEFORE a byte is
+/// written: each name is a plain basename, no two nodes claim the same
+/// name, and every symlink target stays inside the sandbox given the
+/// directory's depth below the sandbox root.
+fn validate_directory_nodes(directory: &reapi::Directory, rel_depth: usize) -> RemoteResult<()> {
+    let mut names: BTreeSet<&str> = BTreeSet::new();
+    for file in &directory.files {
+        claim_node_name(&mut names, &file.name)?;
+    }
+    for child in &directory.directories {
+        claim_node_name(&mut names, &child.name)?;
+    }
+    for symlink in &directory.symlinks {
+        claim_node_name(&mut names, &symlink.name)?;
+        if !symlink_target_is_contained(rel_depth, &symlink.target) {
+            return Err(RemoteError::WorkerSandboxEscape {
+                detail: format!(
+                    "the input symlink {} -> {} escapes the sandbox",
+                    symlink.name, symlink.target
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Claims one input-tree node name in the directory's name set: a safe
+/// basename, never a duplicate.
+fn claim_node_name<'a>(names: &mut BTreeSet<&'a str>, name: &'a str) -> RemoteResult<()> {
+    if !is_safe_node_name(name) {
+        return Err(RemoteError::WorkerSandboxEscape {
+            detail: format!("the input tree node {name:?} escapes the sandbox"),
+        });
+    }
+    if !names.insert(name) {
+        return Err(RemoteError::ResponseInvalid {
+            detail: format!("the input tree names {name:?} twice in one directory"),
+        });
+    }
+    Ok(())
+}
+
+/// Whether a symlink target stays inside the sandbox: given the depth of
+/// the directory holding the link (0 = the sandbox root), a relative
+/// target may climb with `..` but never above the sandbox root, and an
+/// absolute target always escapes. Pure, so the shapes are T1-tested.
+fn symlink_target_is_contained(link_dir_depth: usize, target: &str) -> bool {
+    if target.is_empty() {
+        return false;
+    }
+    let path = Path::new(target);
+    if path.is_absolute() {
+        return false;
+    }
+    let mut depth = isize::try_from(link_dir_depth).unwrap_or(isize::MAX);
+    for component in path.components() {
+        match component {
+            std::path::Component::Normal(_) => depth = depth.saturating_add(1),
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            std::path::Component::RootDir | std::path::Component::Prefix(_) => return false,
+        }
+    }
+    true
+}
+
+/// Creates one input symlink (Unix); elsewhere the node is a typed
+/// refusal rather than a silent skip.
+#[cfg(unix)]
+fn create_symlink(target: &str, path: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, path)
+}
+
+#[cfg(not(unix))]
+fn create_symlink(_target: &str, _path: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "input symlink nodes are not supported on this platform",
+    ))
+}
+
+/// The REAPI wire digest of a computed identity.
+fn wire_digest(identity: &RemoteDigest) -> reapi::Digest {
+    reapi::Digest {
+        hash: identity.hash.clone(),
+        size_bytes: i64::try_from(identity.size).unwrap_or(i64::MAX),
+    }
+}
+
+/// The deprecated `Command.output_directories` field (REAPI v2 tag 4),
+/// read from the encoded command: the generated proto marks the field
+/// with `#[deprecated]`, but honoring it keeps an older client's
+/// directory outputs from being silently dropped. Pure, so the wire
+/// scan is T1-tested.
+fn legacy_output_directories(command: &reapi::Command) -> Vec<String> {
+    let bytes = command.encode_to_vec();
+    let mut directories = Vec::new();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        let Some((tag, next)) = varint(&bytes, index) else {
+            break;
+        };
+        index = next;
+        match tag & 7 {
+            0 => {
+                let Some((_, after)) = varint(&bytes, index) else {
+                    break;
+                };
+                index = after;
+            }
+            1 => index = index.saturating_add(8),
+            2 => {
+                let Some((length, after)) = varint(&bytes, index) else {
+                    break;
+                };
+                let Ok(length) = usize::try_from(length) else {
+                    break;
+                };
+                let Some(end) = after.checked_add(length).filter(|end| *end <= bytes.len()) else {
+                    break;
+                };
+                if tag >> 3 == 4
+                    && let Ok(text) = std::str::from_utf8(&bytes[after..end])
+                {
+                    directories.push(text.to_owned());
+                }
+                index = end;
+            }
+            5 => index = index.saturating_add(4),
+            _ => break,
+        }
+    }
+    directories
+}
+
+/// Reads one protobuf varint starting at `index`.
+fn varint(bytes: &[u8], mut index: usize) -> Option<(u64, usize)> {
+    let mut value: u64 = 0;
+    let mut shift = 0u32;
+    loop {
+        let byte = *bytes.get(index)?;
+        index += 1;
+        value |= u64::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return Some((value, index));
+        }
+        shift += 7;
+        if shift >= 64 {
+            return None;
+        }
+    }
 }
 
 /// The containment check (the `HBR-1918` gate): a path stays inside the
@@ -615,5 +1008,54 @@ mod tests {
                 "{hostile:?} is not a single basename"
             );
         }
+    }
+
+    /// T1 (pure logic): a symlink target stays inside the sandbox only
+    /// when it is relative and never climbs above the sandbox root —
+    /// the depth of the directory holding the link bounds the `..`
+    /// components.
+    #[test]
+    fn the_symlink_target_containment_refuses_every_escape_shape() {
+        assert!(symlink_target_is_contained(0, "real.txt"));
+        assert!(symlink_target_is_contained(0, "sub/real.txt"));
+        assert!(symlink_target_is_contained(1, "../real.txt"));
+        assert!(symlink_target_is_contained(2, "../sibling/file"));
+        assert!(symlink_target_is_contained(0, "."));
+        for escape in [
+            "",
+            "..",
+            "../escape",
+            "a/../../escape",
+            "/etc/passwd",
+            "sub/../../../escape",
+        ] {
+            assert!(
+                !symlink_target_is_contained(0, escape),
+                "{escape:?} escapes the sandbox root"
+            );
+        }
+        assert!(!symlink_target_is_contained(1, "../../escape"));
+        assert!(!symlink_target_is_contained(1, "/absolute"));
+    }
+
+    /// T1 (pure logic): the deprecated `output_directories` field (tag
+    /// 4) is read from the encoded command; modern `output_paths` (tag
+    /// 7) is never mistaken for it.
+    #[test]
+    fn the_legacy_output_directories_scan_reads_field_four() {
+        let raw = b"\x0a\x04/bin\x22\x03dir\x22\x04dir2";
+        let command = reapi::Command::decode(&raw[..]).expect("the raw command decodes");
+        assert_eq!(
+            legacy_output_directories(&command),
+            vec![String::from("dir"), String::from("dir2")]
+        );
+        let modern = reapi::Command {
+            output_paths: vec![String::from("modern")],
+            ..reapi::Command::default()
+        };
+        assert!(
+            legacy_output_directories(&modern).is_empty(),
+            "the modern output_paths field is not the deprecated one"
+        );
     }
 }
