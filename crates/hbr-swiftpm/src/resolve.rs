@@ -242,6 +242,26 @@ fn parse_version(text: &str) -> SwiftpmResult<SemVer> {
     })
 }
 
+/// Strips a leading requirement-kind word the dumped-manifest lane renders
+/// (`range 1.1.0..<2.0.0`): the declarative parser already records the
+/// kind in `requirement_kind`, and the version parser reads the bare value.
+fn strip_requirement_kind(value: &str) -> &str {
+    const KINDS: [&str; 8] = [
+        "range",
+        "ranges",
+        "exact",
+        "branch",
+        "revision",
+        "upToNextMajor",
+        "upToNextMinor",
+        "any",
+    ];
+    match value.split_once(' ') {
+        Some((kind, rest)) if KINDS.contains(&kind) => rest.trim_start(),
+        _ => value,
+    }
+}
+
 /// Parses a `lower..<upper` range text into a
 /// [`VersionRequirement::Range`].
 fn parse_range(text: &str) -> SwiftpmResult<VersionRequirement> {
@@ -1201,7 +1221,10 @@ fn requests_from_manifest(
         };
         let requirement = VersionRequirement::from_manifest_requirement(
             dependency.requirement_kind,
-            dependency.requirement.as_deref(),
+            dependency
+                .requirement
+                .as_deref()
+                .map(strip_requirement_kind),
         )?;
         requests.push(DependencyRequest {
             identity: identity_for_url(url),
@@ -1453,4 +1476,28 @@ pub fn registry_release_listing(
     }
     parsed.sort_by(|a, b| a.version.cmp(&b.version));
     Ok(parsed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{VersionRequirement, strip_requirement_kind};
+
+    #[test]
+    fn the_dumped_kind_prefix_is_stripped_before_the_version_parse() {
+        // The dump lane renders `{"range": [{"lowerBound": ..}]}` as
+        // `range 1.1.0..<2.0.0`; the requirement parser reads the bare
+        // value because the kind rides `requirement_kind`.
+        assert_eq!(
+            strip_requirement_kind("range 1.1.0..<2.0.0"),
+            "1.1.0..<2.0.0"
+        );
+        assert_eq!(strip_requirement_kind("1.1.0..<2.0.0"), "1.1.0..<2.0.0");
+        assert_eq!(strip_requirement_kind("exact 1.2.3"), "1.2.3");
+        let parsed = VersionRequirement::from_manifest_requirement(
+            Some(crate::manifest::DependencyRequirementKind::Range),
+            Some(strip_requirement_kind("range 1.1.0..<2.0.0")),
+        )
+        .expect("the stripped range parses");
+        assert_eq!(parsed.render(), "1.1.0..<2.0.0");
+    }
 }
