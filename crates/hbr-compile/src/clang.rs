@@ -191,6 +191,12 @@ pub fn clang_compile_argv(
         argv.push("-isysroot".to_owned());
         argv.push(sdk.display().to_string());
     }
+    // SwiftPM and Xcode define the RFC 3542 socket options the Darwin
+    // headers gate behind `__APPLE_USE_RFC_3542`; without it sources like
+    // swift-nio's CNIODarwin shim do not compile.
+    if plan.triple.contains("apple") {
+        argv.push("-D__APPLE_USE_RFC_3542=1".to_owned());
+    }
     for definition in words(plan.settings.get("GCC_PREPROCESSOR_DEFINITIONS")) {
         argv.push(format!("-D{definition}"));
     }
