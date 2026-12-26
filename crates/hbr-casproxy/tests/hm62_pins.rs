@@ -153,6 +153,11 @@ fn assert_put_get_object_roundtrip(proxy: &Casproxy) {
         panic!("Get response shape: {resp:?}");
     };
     assert!(get.found, "Get hit after Put");
+    assert_eq!(
+        get.references,
+        vec![ref_digest],
+        "Get serves the object's recorded references (in order, domain-separated)"
+    );
 }
 
 /// HM-62 A1's second clause: a request carrying an unknown protocol

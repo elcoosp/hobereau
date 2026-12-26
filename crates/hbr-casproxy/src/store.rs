@@ -282,7 +282,7 @@ impl Casproxy {
             hbr_cas::Get::Hit(bytes) => GetResponse {
                 found: true,
                 blob_hex: Some(hex_lower(&bytes)),
-                references: Vec::new(),
+                references: self.served_references(&req.digest)?,
             },
             hbr_cas::Get::Miss => GetResponse {
                 found: false,
@@ -548,13 +548,17 @@ impl Casproxy {
             mode: 0o644,
         });
         for (i, reference) in references.iter().enumerate() {
-            if let Some(hex) = reference
-                .strip_prefix(crate::proto::OBJECT_PREFIX)
-                .or_else(|| reference.strip_prefix(crate::proto::BLOB_PREFIX))
-                && let Some(digest) = decode_digest_hex(hex)
+            let (kind, hex) = if let Some(hex) = reference.strip_prefix(crate::proto::OBJECT_PREFIX)
             {
+                ("object", hex)
+            } else if let Some(hex) = reference.strip_prefix(crate::proto::BLOB_PREFIX) {
+                ("blob", hex)
+            } else {
+                continue;
+            };
+            if let Some(digest) = decode_digest_hex(hex) {
                 manifest.push(hbr_cas::ManifestEntry {
-                    path: format!("cas-ref/{i}"),
+                    path: format!("cas-ref/{kind}/{i}"),
                     digest,
                     mode: 0o644,
                 });
@@ -567,6 +571,47 @@ impl Casproxy {
                 detail: e.to_string(),
             })?;
         Ok(())
+    }
+
+    /// The references a `Put` recorded for `client_digest`, rendered back
+    /// as the domain-separated digest strings the client sent, in their
+    /// original order. An object `Get` serves the recorded references (the
+    /// wire `CASObject.references`); a blob or unknown entry serves none.
+    /// The kind prefix is preserved through the manifest path
+    /// (`cas-ref/{blob|object}/{i}`), so a blob reference stays a
+    /// `cas-build-cache:blob:v1:` id and an object reference stays a
+    /// `cas-build-cache:object:v1:` id.
+    fn served_references(&self, client_digest: &str) -> CasproxyResult<Vec<String>> {
+        let key = Self::cas_index_key(client_digest);
+        let manifest = self
+            .action_cache
+            .get(&key)
+            .map_err(|e| CasproxyError::StoreFailed {
+                detail: e.to_string(),
+            })?;
+        let Some(manifest) = manifest else {
+            return Ok(Vec::new());
+        };
+        let mut indexed: Vec<(usize, String)> = Vec::new();
+        for entry in manifest.entries() {
+            let Some(rest) = entry.path.strip_prefix("cas-ref/") else {
+                continue;
+            };
+            let Some((kind, index)) = rest.split_once('/') else {
+                continue;
+            };
+            let Ok(index) = index.parse::<usize>() else {
+                continue;
+            };
+            let prefix = match kind {
+                "object" => crate::proto::OBJECT_PREFIX,
+                "blob" => crate::proto::BLOB_PREFIX,
+                _ => continue,
+            };
+            indexed.push((index, format!("{prefix}{}", entry.digest.to_hex())));
+        }
+        indexed.sort_by_key(|(index, _)| *index);
+        Ok(indexed.into_iter().map(|(_, digest)| digest).collect())
     }
 
     /// Resolves the client's domain-separated digest to the content
