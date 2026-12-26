@@ -37,3 +37,14 @@ REAPI-compatible service (the v0.7 train) is what large CI fleets
 point at. Journal events record which tier served each hit —
 `cache_hit` with `tier: "local"` or `tier: "remote"` — so a cache
 audit is a journal read, not a guess.
+
+## The Xcode compile-cache proxy
+
+For teams that stay on `xcodebuild`, `hbr-casproxy` speaks Xcode's own
+LLVM compilation-cache remote protocol over a local Unix socket, backed
+by the same `hbr-cas` store. Run the daemon with
+`hobereau cas serve --socket <path>`, print the `COMPILATION_CACHE_*`
+build settings with `hobereau xcode-env`, and build twice: the second
+clean build reports the compile-cache hits the proxy served (proven on
+Xcode 26.4). See [the casproxy entry](../../../../casproxy.md) for the
+storage, GC and quota notes.

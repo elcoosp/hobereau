@@ -74,9 +74,9 @@ tempfile = "3"
 # docs/ARCHITECTURE.md A.12; never a session gate — the sandbox has no
 # macOS toolchain, the tests ride .github/workflows/macos.yml, whose T3
 # tier enables `hbr-casproxy/corpus` so the bodies compile in and run).
-# The remaining T3 noun — the real `xcodebuild` exchange over the LLVM
-# gRPC Unix socket (ADR-0024 §"Decision" 3) — waits on the daemon slice;
-# the bodies name it and never fake it (C.7).
+# The real `xcodebuild` exchange over the LLVM gRPC Unix socket
+# (ADR-0024 §"Decision" 3) is the third body (`hm62_t3.rs`, recorded on
+# Xcode 26.4: `fixtures/casproxy/XCODE-26.4-RECORDING.md`).
 corpus = []
 
 [[example]]

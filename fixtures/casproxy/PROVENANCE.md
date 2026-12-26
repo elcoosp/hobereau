@@ -44,6 +44,14 @@ recording is the deferred T3 primary (ADR-0024).
   Xcode 26 / swift-frontend version, the exact proto schema version) lands
   with the T3 macOS corpus recording (the `corpus`-feature-gated,
   `#[ignore]`d test that rides `.github/workflows/macos.yml`).
+- Primary recording (landed with HM-62 slice e):
+  [`XCODE-26.4-RECORDING.md`](XCODE-26.4-RECORDING.md) — the real
+  `xcodebuild` 26.4 exchange on macOS 26.6.2 through the daemon socket
+  (`0 hits / 4` cold, `4 hits / 4` on the second clean build). It records
+  the three shapes where the real wire differs from this representative
+  file (opaque 65-byte ids/keys, opaque `Value` maps, `CASBytes.file_path`
+  on `Save`); the daemon glue translates them and the T2 handler contract
+  in this fixture stays as-is.
 - The digests/keys are 64-char hex placeholders (BLAKE3-sized), NOT real
   content digests — the frame SHAPE is the fixture, not the bytes. The
   `version` field carries the protocol version the proxy rejects when
