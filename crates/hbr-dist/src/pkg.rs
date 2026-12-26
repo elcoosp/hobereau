@@ -1,5 +1,5 @@
 //! The flat .pkg builder (HM-86 slice b): the xar container, the
-//! Distribution XML, the cpio payload and the Bom assembled in Rust so
+//! `PackageInfo` XML, the cpio payload and the Bom assembled in Rust so
 //! identical payloads yield identical bytes — sorted members, fixed
 //! timestamps and ownership, stored-deflate wrappers, SHA-256
 //! checksums — plus the Developer ID Installer signing that rides the
@@ -15,13 +15,14 @@
 //!
 //! The `pkgutil`/`installer` acceptance is the macOS T3 lane; the T2
 //! pins prove the bytes deterministic and the parse-back exact, and the
-//! signing closed loop (CMS emission over the compressed-TOC digest,
-//! verification through `hbr_sign::verify_cms`) runs everywhere. The
-//! xar header (28 bytes, big-endian: magic, size, version, compressed
-//! and uncompressed TOC lengths, checksum-algorithm id — `3` names
-//! SHA-256) and the "the signature covers the TOC checksum of the
-//! compressed TOC" contract follow the format the xar tooling
-//! documents.
+//! signing closed loop (CMS emission over the TOC checksum, verification
+//! through `hbr_sign::verify_cms`) runs everywhere. The xar header (28
+//! bytes, big-endian: magic, size, version, compressed and uncompressed
+//! TOC lengths, checksum-algorithm id — `3` names SHA-256), the
+//! `<x-signature style="CMS">` element with the inline `<KeyInfo>`
+//! certificates and the "the signature covers the TOC checksum of the
+//! compressed TOC" contract follow the format `pkgutil
+//! --check-signature` reads.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -48,17 +49,20 @@ const XAR_CKSUM_SHA256: u32 = 3;
 /// (which the digest covers) is written once, so no signing pass
 /// changes it.
 const SIGNATURE_SPACE: usize = 4096;
-/// The signature element's style: the dotted OID of
-/// `ecdsa-with-SHA256`, mirroring the xar tooling's style-OID
-/// convention (the verifier-side metadata; the CMS inside is the
-/// contract).
-const SIGNATURE_STYLE: &str = "ECDSA-SHA256-1.2.840.10045.4.3.2";
+/// The signature element's style: the CMS `SignedData` the modern xar
+/// tooling writes in the `<x-signature>` element. `pkgutil
+/// --check-signature` reads this element (and ignores the legacy raw
+/// `<signature>` shape for a CMS blob).
+const SIGNATURE_STYLE: &str = "CMS";
+/// The XML Signature namespace the `<KeyInfo>` certificate carrier uses
+/// (the shape the xar tooling writes for the signer's chain).
+const XSLT_KEYINFO_NS: &str = "http://www.w3.org/2000/09/xmldsig#";
 /// The fixed member order the flat pkg writes (the order the
-/// `productbuild` tooling lists them).
-const MEMBERS: [&str; 3] = ["Distribution", "Payload", "Bom"];
+/// `pkgbuild` component package lists them).
+const MEMBERS: [&str; 3] = ["PackageInfo", "Payload", "Bom"];
 
-/// The flat package specification: the Distribution XML's bundle
-/// identifier, version and title.
+/// The flat package specification: the bundle identifier and version
+/// (`PackageInfo`'s `identifier` and `version`) plus the human title.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PkgSpec {
     /// The package's bundle identifier (`pkg-ref id`).
@@ -83,7 +87,8 @@ pub struct PkgSignature {
     /// The CMS DER length (the signature slot is zero-padded to the
     /// fixed reservation around it).
     pub cms_len: usize,
-    /// The number of `x509cert` entries (the chain, leaf first).
+    /// The number of `<X509Certificate>` entries the inline `<KeyInfo>`
+    /// carries (the chain, leaf first).
     pub cert_count: usize,
 }
 
@@ -100,7 +105,7 @@ pub struct PkgVerification {
 }
 
 /// Builds the flat .pkg over `payload_root` and writes it to
-/// `pkg_path`: the Distribution XML from `spec`, the gzip cpio payload
+/// `pkg_path`: the `PackageInfo` XML from `spec`, the gzip cpio payload
 /// and the Bom over the tree (sorted, fixed timestamps, fixed
 /// ownership), the three members in the deterministic TOC order inside
 /// a SHA-256-checksummed xar.
@@ -164,9 +169,10 @@ pub fn build_pkg(spec: &PkgSpec, payload_root: &Path, pkg_path: &Path) -> DistRe
     }
     let payload = render_cpio_gzip(&entries);
     let bom = build_bom(payload_root)?;
-    let distribution = render_distribution_xml(spec);
+    let payload_bytes: usize = entries.iter().map(|entry| entry.data.len()).sum();
+    let package_info = render_package_info(spec, entries.len(), payload_bytes);
     let member_blobs: Vec<(&str, Vec<u8>)> = vec![
-        ("Distribution", distribution.into_bytes()),
+        ("PackageInfo", package_info.into_bytes()),
         ("Payload", payload),
         ("Bom", bom),
     ];
@@ -186,26 +192,27 @@ pub fn build_pkg(spec: &PkgSpec, payload_root: &Path, pkg_path: &Path) -> DistRe
     })
 }
 
-/// Renders the Distribution XML for `spec` (the `installer-gui-script`
-/// shape the `productbuild` tooling writes: the title, the never-custom
-/// options, the outline, the choice and the pkg-ref over the payload).
-fn render_distribution_xml(spec: &PkgSpec) -> String {
+/// Renders the `PackageInfo` XML for `spec` (the `pkgbuild` component
+/// package shape `installer` reads: the bundle identifier, version, the
+/// `format-version="2"` marker and the payload file/byte counts). A
+/// top-level `Distribution` would make the archive a product archive
+/// whose `pkg-ref` must address an embedded component package; a
+/// component flat package carries `PackageInfo` directly and installs
+/// on its own.
+fn render_package_info(spec: &PkgSpec, file_count: usize, payload_bytes: usize) -> String {
+    let install_kbytes = payload_bytes.div_ceil(1024);
     format!(
         r#"<?xml version="1.0" encoding="utf-8"?>
-<installer-gui-script minSpecVersion="1">
-    <title>{title}</title>
-    <options customize="never" required="true"/>
-    <pkg-ref id="{id}"/>
-    <choices-outline>
-        <line choice="default"/>
-    </choices-outline>
-    <choice id="default" title="{title}">
-        <pkg-ref id="{id}"/>
-    </choice>
-    <pkg-ref id="{id}" version="{version}" onConclusion="none">Payload</pkg-ref>
-</installer-gui-script>
+<pkg-info overwrite-permissions="true" relocatable="false" identifier="{id}" postinstall-action="none" version="{version}" format-version="2" install-location="/" auth="root">
+    <payload numberOfFiles="{file_count}" installKBytes="{install_kbytes}"/>
+    <bundle-version/>
+    <upgrade-bundle/>
+    <update-bundle/>
+    <atomic-update-bundle/>
+    <strict-identifier/>
+    <relocate/>
+</pkg-info>
 "#,
-        title = spec.title,
         id = spec.identifier,
         version = spec.version,
     )
@@ -230,25 +237,43 @@ fn render_xar_unsigned(member_blobs: &[(&str, Vec<u8>)]) -> (String, Vec<u8>) {
     let mut toc = String::from("<xar><toc>");
     toc.push_str("<checksum style=\"sha256\"><offset>0</offset><size>32</size></checksum>");
     for (id, (name, offset, length, archived)) in slots.iter().enumerate() {
-        let _ = write!(
-            toc,
-            "<file id=\"{}\"><name>{}</name><type>file</type><data>\
-             <length>{}</length><offset>{}</offset><size>{}</size>\
-             <encoding style=\"application/octet-stream\"/>\
-             <archived-checksum style=\"sha256\">{}</archived-checksum>\
-             <extracted-checksum style=\"sha256\">{}</extracted-checksum>\
-             </data><mode>0644</mode><uid>0</uid><gid>0</gid></file>",
+        toc.push_str(&render_member_xml(
             id + 1,
             name,
-            length,
-            offset,
-            length,
+            *offset,
+            *length,
             archived,
             archived,
-        );
+        ));
     }
     toc.push_str("</toc></xar>");
     (toc, heap)
+}
+
+/// Renders one `<file>` member element: the data slot (offset, size, the
+/// stored-encoding checksum pair) plus the metadata `installer`'s xar
+/// reader expects (`ctime`/`mtime`/`atime`, `user`/`group`, the numeric
+/// ownership, mode, device and inode). The timestamps and ownership are
+/// fixed so the container stays deterministic across hosts and roots.
+fn render_member_xml(
+    id: usize,
+    name: &str,
+    offset: usize,
+    length: usize,
+    archived: &str,
+    extracted: &str,
+) -> String {
+    format!(
+        "<file id=\"{id}\"><name>{name}</name><type>file</type><data>\
+         <length>{length}</length><offset>{offset}</offset><size>{length}</size>\
+         <encoding style=\"application/octet-stream\"/>\
+         <archived-checksum style=\"sha256\">{archived}</archived-checksum>\
+         <extracted-checksum style=\"sha256\">{extracted}</extracted-checksum>\
+         </data><ctime>1970-01-01T00:00:00Z</ctime>\
+         <mtime>1970-01-01T00:00:00Z</mtime><atime>1970-01-01T00:00:00Z</atime>\
+         <group>wheel</group><gid>0</gid><user>root</user><uid>0</uid>\
+         <mode>0644</mode><deviceno>0</deviceno><inode>{id}</inode></file>"
+    )
 }
 
 /// Renders the full xar bytes: the 28-byte header, the zlib-wrapped
@@ -325,12 +350,14 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 /// Signs `pkg_path` in place: the identity rides the `hbr-sign` CMS
-/// seam (a file-loaded identity — no Keychain), the signed data is the
-/// SHA-256 of the compressed TOC (the xar tooling's data-to-sign
-/// contract), the CMS lands in the fixed heap reservation the
-/// `<signature>` element names and the chain rides the `<x509cert>`
-/// entries. The TOC XML is written once, so the bytes are
-/// deterministic for a fixed identity and clock.
+/// seam (a file-loaded identity — no Keychain), the CMS is a detached
+/// `SignedData` over the TOC checksum (the SHA-256 of the compressed
+/// TOC, the xar tooling's data-to-sign contract), it lands in the fixed
+/// heap reservation the `<x-signature style="CMS">` element names and
+/// the chain rides the inline `<KeyInfo>` base64 certificate entries.
+/// The member blobs are copied through unchanged at their new offsets.
+/// The TOC XML is written once, so the bytes are deterministic for a
+/// fixed identity and clock.
 ///
 /// # Errors
 ///
@@ -351,69 +378,61 @@ pub fn sign_pkg(
         ))
     })?;
     let parsed = parse_xar(&bytes)?;
-    // The certs: the chain, leaf first, DER-encoded.
-    let mut certs: Vec<Vec<u8>> = Vec::new();
+    let heap_start = 28 + parsed.toc_compressed_len;
+    // The member blobs as they stand in the heap — the signer copies them
+    // through unchanged, so the signed pkg keeps its payload.
+    let mut member_blobs: Vec<Vec<u8>> = Vec::with_capacity(parsed.members.len());
+    for member in &parsed.members {
+        let start = heap_start + member.offset;
+        let blob = bytes
+            .get(start..start + member.length)
+            .ok_or_else(|| bad_container(format!("the {} member ends early", member.name)))?;
+        member_blobs.push(blob.to_vec());
+    }
+    // The certificate chain: DER, leaf first, in the inline base64
+    // `<KeyInfo>` the x-signature element carries.
+    let mut certs_der: Vec<Vec<u8>> = Vec::with_capacity(identity.chain.len());
     for certificate in &identity.chain {
         let der = certificate
             .to_der()
             .map_err(|error| sign_failed(format!("the certificate does not encode: {error}")))?;
-        certs.push(der);
+        certs_der.push(der);
     }
-    // The heap after signing: [0..32] digest slot, [32..32+SPACE) the
-    // signature, then the certs — every offset known before the TOC is
-    // written, so the TOC (and the digest it covers) never moves.
-    let cert_slots: Vec<(usize, usize)> = {
-        let mut at = 32 + SIGNATURE_SPACE;
-        certs
-            .iter()
-            .map(|der| {
-                let slot = (at, der.len());
-                at += der.len();
-                slot
-            })
-            .collect()
-    };
-    // The signed TOC: the unsigned members, then the signature and
-    // cert entries.
+    let key_info = render_key_info(&certs_der);
+    // The signed heap layout: the 32-byte TOC-checksum slot, the fixed
+    // CMS reservation, then the member blobs at their new offsets.
     let mut toc = String::from("<xar><toc>");
     toc.push_str("<checksum style=\"sha256\"><offset>0</offset><size>32</size></checksum>");
-    for (at, member) in parsed.members.iter().enumerate() {
-        let _ = write!(
-            toc,
-            "<file id=\"{}\"><name>{}</name><type>file</type><data>\
-             <length>{}</length><offset>{}</offset><size>{}</size>\
-             <encoding style=\"application/octet-stream\"/>\
-             <archived-checksum style=\"sha256\">{}</archived-checksum>\
-             <extracted-checksum style=\"sha256\">{}</extracted-checksum>\
-             </data><mode>0644</mode><uid>0</uid><gid>0</gid></file>",
-            at + 1,
-            member.name,
-            member.length,
-            member.offset,
-            member.length,
-            member.archived_checksum,
-            member.extracted_checksum,
-        );
-    }
     let _ = write!(
         toc,
-        "<signature style=\"{SIGNATURE_STYLE}\"><offset>32</offset>\
-         <size>{SIGNATURE_SPACE}</size></signature>"
+        "<x-signature style=\"{SIGNATURE_STYLE}\"><offset>32</offset>\
+         <size>{SIGNATURE_SPACE}</size>{key_info}</x-signature>"
     );
-    for (offset, length) in &cert_slots {
-        let _ = write!(
-            toc,
-            "<x509cert><offset>{offset}</offset><size>{length}</size></x509cert>"
-        );
+    let mut member_offset = 32 + SIGNATURE_SPACE;
+    for (at, (member, blob)) in parsed.members.iter().zip(&member_blobs).enumerate() {
+        let checksum = sha256_hex(blob);
+        toc.push_str(&render_member_xml(
+            at + 1,
+            &member.name,
+            member_offset,
+            blob.len(),
+            &checksum,
+            &checksum,
+        ));
+        member_offset += blob.len();
     }
     toc.push_str("</toc></xar>");
     let uncompressed = toc.as_bytes();
     let compressed = zlib_stored(uncompressed);
-    let digest: [u8; 32] = Sha256::digest(&compressed).into();
-    // The CMS over the compressed-TOC digest — the signer abstraction
+    // The xar contract: the checksum is the SHA-256 of the *compressed*
+    // TOC; the detached CMS content is that checksum, so the signed
+    // `messageDigest` attribute is its SHA-256.
+    let toc_digest: [u8; 32] = Sha256::digest(&compressed).into();
+    let cms_digest: [u8; 32] = Sha256::digest(toc_digest).into();
+    // The CMS over the detached TOC checksum — the signer abstraction
     // (`hbr_sign`'s CMS emission), the file identity's key, no
     // Keychain.
-    let cms = emit_cms(identity, &digest, signing_time_unix)
+    let cms = emit_cms(identity, &cms_digest, signing_time_unix)
         .map_err(|error| sign_failed(format!("the CMS emission failed: {error}")))?;
     if cms.len() > SIGNATURE_SPACE {
         return Err(sign_failed(format!(
@@ -421,14 +440,13 @@ pub fn sign_pkg(
             cms.len()
         )));
     }
-    let certs_len: usize = certs.iter().map(Vec::len).sum();
-    let mut heap = vec![0u8; 32 + SIGNATURE_SPACE + certs_len];
-    heap[0..32].copy_from_slice(&digest);
+    let member_bytes: usize = member_blobs.iter().map(Vec::len).sum();
+    let mut heap = Vec::with_capacity(32 + SIGNATURE_SPACE + member_bytes);
+    heap.resize(32 + SIGNATURE_SPACE, 0);
+    heap[0..32].copy_from_slice(&toc_digest);
     heap[32..32 + cms.len()].copy_from_slice(&cms);
-    for (der, slot) in certs.iter().zip(&cert_slots) {
-        let (offset, _) = *slot;
-        let end = offset + der.len();
-        heap[offset..end].copy_from_slice(der);
+    for blob in &member_blobs {
+        heap.extend_from_slice(blob);
     }
     let mut out = Vec::with_capacity(28 + compressed.len() + heap.len());
     out.extend_from_slice(&XAR_MAGIC.to_be_bytes());
@@ -455,8 +473,55 @@ pub fn sign_pkg(
     })?;
     Ok(PkgSignature {
         cms_len: cms.len(),
-        cert_count: certs.len(),
+        cert_count: certs_der.len(),
     })
+}
+
+/// Renders the inline `<KeyInfo>` XML Signature carrier for the xar
+/// `<x-signature>` element: the DER certificates base64-encoded, 64
+/// columns to the line, leaf first — the shape `pkgutil` reads.
+fn render_key_info(certs_der: &[Vec<u8>]) -> String {
+    let mut xml = format!("<KeyInfo xmlns=\"{XSLT_KEYINFO_NS}\"><X509Data>");
+    for der in certs_der {
+        let encoded = base64_standard(der);
+        xml.push_str("<X509Certificate>");
+        for (line, chunk) in encoded.as_bytes().chunks(64).enumerate() {
+            if line > 0 {
+                xml.push('\n');
+            }
+            xml.push_str(std::str::from_utf8(chunk).expect("base64 is ASCII"));
+        }
+        xml.push_str("</X509Certificate>");
+    }
+    xml.push_str("</X509Data></KeyInfo>");
+    xml
+}
+
+/// The standard base64 alphabet (RFC 4648 §4, padded) — the XML
+/// Signature certificate carrier uses it, unlike the unpadded
+/// base64url the JWS token path rides.
+fn base64_standard(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = chunk.get(1).map_or(0, |byte| u32::from(*byte));
+        let b2 = chunk.get(2).map_or(0, |byte| u32::from(*byte));
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(ALPHABET[(triple >> 18) as usize & 0x3f] as char);
+        out.push(ALPHABET[(triple >> 12) as usize & 0x3f] as char);
+        if chunk.len() > 1 {
+            out.push(ALPHABET[(triple >> 6) as usize & 0x3f] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(ALPHABET[triple as usize & 0x3f] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
 }
 
 /// Verifies the signature of `pkg_path`: the compressed-TOC digest is
@@ -495,8 +560,21 @@ pub fn verify_pkg_signature(pkg_path: &Path) -> DistResult<PkgVerification> {
     let cms = space
         .get(..cms_len)
         .ok_or_else(|| bad("the signature slot ends early".to_owned()))?;
-    let digest: [u8; 32] = Sha256::digest(&bytes[28..28 + parsed.toc_compressed_len]).into();
-    let verification = verify_cms(cms, &digest)
+    // The TOC checksum is the SHA-256 of the compressed TOC; the CMS
+    // signs that checksum as its detached content, so its signed
+    // `messageDigest` attribute is the checksum's own SHA-256.
+    let toc_digest: [u8; 32] = Sha256::digest(&bytes[28..28 + parsed.toc_compressed_len]).into();
+    let heap_start = 28 + parsed.toc_compressed_len;
+    let stored_checksum = bytes
+        .get(heap_start..heap_start + 32)
+        .ok_or_else(|| bad("the TOC checksum slot ends early".to_owned()))?;
+    if stored_checksum != toc_digest.as_slice() {
+        return Err(bad(
+            "the TOC checksum slot disagrees with the compressed TOC".to_owned(),
+        ));
+    }
+    let cms_digest: [u8; 32] = Sha256::digest(toc_digest).into();
+    let verification = verify_cms(cms, &cms_digest)
         .map_err(|error| bad(format!("the CMS does not verify: {error}")))?;
     Ok(PkgVerification {
         signature_valid: verification.signature_valid,
@@ -534,14 +612,11 @@ fn der_sequence_len(bytes: &[u8]) -> Option<usize> {
     (total <= bytes.len()).then_some(total)
 }
 
-/// One member the TOC lists: its name, heap offset, length and the two
-/// SHA-256 checksums (the same bytes for the stored encoding).
+/// One member the TOC lists: its name, heap offset and length.
 struct TocMember {
     name: String,
     offset: usize,
     length: usize,
-    archived_checksum: String,
-    extracted_checksum: String,
 }
 
 /// The parsed xar: the header fields, the TOC members, the signature
@@ -612,45 +687,52 @@ fn parse_xar(bytes: &[u8]) -> DistResult<ParsedXar> {
         let length = xml_element(element, "length")
             .and_then(|text| text.parse().ok())
             .ok_or_else(|| bad("the TOC file element carries no length".to_owned()))?;
-        let archived_checksum = xml_element(element, "archived-checksum").unwrap_or_default();
-        let extracted_checksum = xml_element(element, "extracted-checksum").unwrap_or_default();
         members.push(TocMember {
             name,
             offset,
             length,
-            archived_checksum,
-            extracted_checksum,
         });
         cursor = start + end;
     }
     if members.is_empty() {
         return Err(bad("the TOC lists no members".to_owned()));
     }
-    // The signature element, when present.
-    let signature = toc.find("<signature").map(|at| {
-        let Some(end) = toc[at..].find("</signature>") else {
-            return Err(bad("the signature element ends early".to_owned()));
-        };
-        let element = &toc[at..at + end];
-        let offset: usize = xml_element(element, "offset")
-            .and_then(|text| text.parse().ok())
-            .ok_or_else(|| bad("the signature element carries no offset".to_owned()))?;
-        let size: usize = xml_element(element, "size")
-            .and_then(|text| text.parse().ok())
-            .ok_or_else(|| bad("the signature element carries no size".to_owned()))?;
-        Ok((offset, size))
-    });
-    let signature = match signature {
-        Some(Ok(slot)) => Some(slot),
-        Some(Err(error)) => return Err(error),
-        None => None,
-    };
+    // The signature element, when present: the modern `<x-signature>`
+    // carries the CMS, the legacy `<signature>` the raw shape.
+    let signature = parse_signature_slot(&toc, &bad)?;
     Ok(ParsedXar {
         toc_compressed_len: compressed,
         members,
         signature,
         signed: signature.is_some(),
     })
+}
+
+/// Parses the `<x-signature>` (preferred, the CMS carrier the writer
+/// emits) or the legacy `<signature>` element's `(offset, size)` heap
+/// slot.
+fn parse_signature_slot(
+    toc: &str,
+    bad: &dyn Fn(String) -> DistError,
+) -> DistResult<Option<(usize, usize)>> {
+    let (at, close) = if let Some(at) = toc.find("<x-signature") {
+        (at, "</x-signature>")
+    } else if let Some(at) = toc.find("<signature") {
+        (at, "</signature>")
+    } else {
+        return Ok(None);
+    };
+    let Some(end) = toc[at..].find(close) else {
+        return Err(bad("the signature element ends early".to_owned()));
+    };
+    let element = &toc[at..at + end];
+    let offset: usize = xml_element(element, "offset")
+        .and_then(|text| text.parse().ok())
+        .ok_or_else(|| bad("the signature element carries no offset".to_owned()))?;
+    let size: usize = xml_element(element, "size")
+        .and_then(|text| text.parse().ok())
+        .ok_or_else(|| bad("the signature element carries no size".to_owned()))?;
+    Ok(Some((offset, size)))
 }
 
 /// The text of `<tag>…</tag>` inside `element` (first occurrence).
@@ -789,4 +871,51 @@ fn pkg_member(pkg_path: &Path, name: &str) -> DistResult<Vec<u8>> {
         .get(start..start + member.length)
         .map(Vec::from)
         .ok_or_else(|| bad(format!("the {name} member ends early")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{base64_standard, render_key_info};
+
+    #[test]
+    fn base64_standard_matches_rfc4648_vectors() {
+        let vectors: [(&[u8], &str); 7] = [
+            (b"", ""),
+            (b"f", "Zg=="),
+            (b"fo", "Zm8="),
+            (b"foo", "Zm9v"),
+            (b"foob", "Zm9vYg=="),
+            (b"fooba", "Zm9vYmE="),
+            (b"foobar", "Zm9vYmFy"),
+        ];
+        for (bytes, expected) in vectors {
+            assert_eq!(
+                base64_standard(bytes),
+                expected,
+                "RFC 4648 vector {bytes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn render_key_info_wraps_certificates_at_64_columns_leaf_first() {
+        let certs = vec![vec![0xabu8; 100], vec![0xcd_u8; 3]];
+        let xml = render_key_info(&certs);
+        assert!(xml.starts_with(
+            "<KeyInfo xmlns=\"http://www.w3.org/2000/09/xmldsig#\"><X509Data>\
+             <X509Certificate>"
+        ));
+        assert!(xml.contains("</X509Certificate><X509Certificate>"));
+        assert!(xml.ends_with("</X509Certificate></X509Data></KeyInfo>"));
+        for certificate in xml.split("<X509Certificate>").skip(1) {
+            let body = certificate
+                .split("</X509Certificate>")
+                .next()
+                .expect("the certificate body closes");
+            assert!(
+                body.lines().all(|line| line.len() <= 64),
+                "a base64 line exceeds 64 columns: {body}"
+            );
+        }
+    }
 }

@@ -1,5 +1,5 @@
 //! The pkg-build demo (HM-86): builds a fixture payload tree in a
-//! scratch directory, assembles the flat .pkg (Distribution XML, gzip
+//! scratch directory, assembles the flat .pkg (`PackageInfo` XML, gzip
 //! cpio payload, mkbom-shaped Bom, SHA-256-checksummed xar), then loads
 //! the in-repo test PKCS#12 identity (a file — no Keychain), signs the
 //! package through the `hbr-sign` CMS seam and verifies the signature
