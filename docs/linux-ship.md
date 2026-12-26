@@ -21,6 +21,16 @@ where the lane still ends.
 - A (Swift version, SDK version) pair inside the go matrix of
   `docs/adr/0031-linux-sdk-go-no-go.md`.
 
+> Observed on real hardware (2026-12-26, HM-102 progress log): a Linux swift.org
+> 6.2.1 toolchain carries no Darwin Swift platform support files — the
+> cross-compile reads `usr/lib/swift/iphoneos/layouts-arm64.yaml` (and the
+> `libswiftCompatibility*` shims) from the toolchain, not the SDK — and
+> `swiftc` links with GNU `ld` unless `lld` is selected. The current T4
+> invocation fails at `HBR-2608` with `Cannot read legacy layout file at
+> '/usr/lib/swift/iphoneos/layouts-arm64.yaml'`; the Linux T4 half stays open
+> until the host and the compile plan carry those pieces (the xtool "Swift SDK
+> for Darwin" class).
+
 Check the host first:
 
 ```console
