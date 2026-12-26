@@ -16,10 +16,10 @@
 //! > and require --allow-writes."
 
 use hbr_dist::{
-    AscAuth, AscMethod, DistError, NotaryIssueSeverity, NotaryReplayServer, NotarySubmissionSpec,
-    NotarySubmissionStatus, NotaryTransport, StaplerDelegate, WriteMode, issue_diagnostics,
-    parse_error_response, parse_log_url_response, parse_notary_log, parse_status_response,
-    parse_submission_response,
+    AscAuth, AscMethod, BUNDLE_TICKET_LOCATION, DistError, NotaryIssueSeverity, NotaryReplayServer,
+    NotarySubmissionSpec, NotarySubmissionStatus, NotaryTransport, StaplerDelegate, WriteMode,
+    issue_diagnostics, parse_error_response, parse_log_url_response, parse_notary_log,
+    parse_status_response, parse_submission_response, read_stapled_ticket, ticket_path,
 };
 use hbr_model::Secret;
 
@@ -520,9 +520,232 @@ fn a4_t2_the_stapler_validate_reports_acceptance_as_an_outcome() {
     assert!(verdict.detail.contains("ticket is missing"));
 }
 
+/// A synthetic ticket container in the recorded `s8ch` layout
+/// (header: magic, version, CMS length, record length; then the CMS
+/// payload; then the `g8tk` record) — the bytes are synthetic, the
+/// layout is the one the spike recorded against real stapler output
+/// (ADR-0033).
+fn synthetic_ticket(cms: &[u8], record_len: usize) -> Vec<u8> {
+    let mut record = vec![0u8; record_len];
+    record[..4].copy_from_slice(b"g8tk");
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"s8ch");
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.extend_from_slice(&u32::try_from(cms.len()).expect("the synthetic CMS fits").to_le_bytes());
+    bytes.extend_from_slice(
+        &u32::try_from(record.len())
+            .expect("the synthetic record fits")
+            .to_le_bytes(),
+    );
+    bytes.extend_from_slice(cms);
+    bytes.extend_from_slice(&record);
+    bytes
+}
+
+/// The synthetic CMS payload: a DER SEQUENCE header (the shape every
+/// signed ticket payload starts with) plus fixed bytes.
+const SYNTHETIC_CMS: &[u8] = b"\x30\x82\x00\x02\x05\x00";
+
+/// A fresh scratch bundle directory with its `Contents` directory.
+fn scratch_bundle(label: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("hbr-dist-hm85-{label}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("Contents")).expect("the scratch bundle is creatable");
+    dir
+}
+
+/// **A4** "A stapled bundle contains the ticket at the documented
+/// location and stapler validate accepts it (T3/T4)." (T2 half, the
+/// location): the documented location is `Contents/CodeResources` — the
+/// spike against real stapler output (ADR-0033) — and a bundle whose
+/// ticket sits there reads back typed; the resource seal at
+/// `Contents/_CodeSignature/CodeResources` is not the ticket location
+/// and refuses when it is the only file present.
+#[test]
+fn a4_t2_the_stapled_ticket_sits_at_the_documented_location() {
+    assert_eq!(
+        ticket_path(std::path::Path::new("My.app")),
+        std::path::PathBuf::from("My.app/Contents/CodeResources")
+    );
+    assert_eq!(BUNDLE_TICKET_LOCATION, "Contents/CodeResources");
+
+    let bundle = scratch_bundle("ticket-location");
+    let ticket = synthetic_ticket(SYNTHETIC_CMS, 150);
+    std::fs::write(ticket_path(&bundle), &ticket).expect("the synthetic ticket writes");
+
+    let read = read_stapled_ticket(&bundle).expect("the ticket at the documented location reads");
+    assert!(read.location.ends_with("Contents/CodeResources"));
+    assert_eq!(read.header.version, 1);
+    assert_eq!(
+        read.header.cms_len,
+        u32::try_from(SYNTHETIC_CMS.len()).expect("the synthetic CMS fits")
+    );
+    assert_eq!(read.header.record_len, 150);
+    assert_eq!(read.size, ticket.len() as u64);
+
+    // The resource seal (`_CodeSignature/CodeResources`) is a different
+    // file: a bundle that carries only the seal has no stapled ticket.
+    let seal_only = scratch_bundle("seal-only");
+    std::fs::create_dir_all(seal_only.join("Contents/_CodeSignature")).expect("the seal dir");
+    std::fs::write(
+        seal_only.join("Contents/_CodeSignature/CodeResources"),
+        b"<plist>resource seal</plist>",
+    )
+    .expect("the seal writes");
+    let refused = read_stapled_ticket(&seal_only).expect_err("the seal is not the ticket");
+    assert!(matches!(refused, DistError::TicketUnreadable { .. }));
+    assert_eq!(refused.diagnostic().code().to_string(), "HBR-1532");
+
+    let _ = std::fs::remove_dir_all(&bundle);
+    let _ = std::fs::remove_dir_all(&seal_only);
+}
+
+/// **A4** (T2, the fail-closed half): the ticket reader refuses typed
+/// (`HBR-1532`) on a missing ticket, a directory in its place, a
+/// malformed container (bad magic, truncated header, wrong version,
+/// overrunning payload, missing `g8tk` record) and on a hostile path
+/// escape (a symlinked ticket file or a symlinked `Contents` directory
+/// pointing outside the bundle).
+#[test]
+fn a4_t2_the_ticket_reader_fails_closed_on_missing_malformed_and_escaping_tickets() {
+    let refuse = |bundle: &std::path::Path, case: &str| {
+        let error = read_stapled_ticket(bundle).expect_err(case);
+        assert!(
+            matches!(error, DistError::TicketUnreadable { .. }),
+            "{case} refuses typed, got {error:?}"
+        );
+        let diagnostic = error.diagnostic();
+        assert_eq!(diagnostic.code().to_string(), "HBR-1532", "{case}");
+        let remediation = diagnostic.remediation();
+        let first = remediation.chars().next().expect("a remediation verb");
+        assert!(
+            first.is_lowercase(),
+            "{case}: the remediation starts with a lowercase verb"
+        );
+    };
+
+    // Missing: a bundle whose Contents exists but carries no ticket.
+    let missing = scratch_bundle("ticket-missing");
+    refuse(&missing, "a missing ticket");
+
+    // Missing bundle entirely.
+    let absent = std::env::temp_dir().join(format!(
+        "hbr-dist-hm85-absent-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&absent);
+    refuse(&absent, "an absent bundle");
+
+    // A directory where the ticket file belongs.
+    let dir_at_ticket = scratch_bundle("ticket-dir");
+    std::fs::create_dir(ticket_path(&dir_at_ticket)).expect("the directory creates");
+    refuse(&dir_at_ticket, "a directory at the ticket path");
+
+    let malformed = |label: &str, bytes: &[u8]| {
+        let bundle = scratch_bundle(label);
+        std::fs::write(ticket_path(&bundle), bytes).expect("the malformed ticket writes");
+        refuse(&bundle, label);
+        let _ = std::fs::remove_dir_all(&bundle);
+    };
+    let mut bad_magic = synthetic_ticket(SYNTHETIC_CMS, 150);
+    bad_magic[0] = b'x';
+    malformed("bad magic", &bad_magic);
+    malformed("truncated header", b"s8ch\x01");
+    let mut wrong_version = synthetic_ticket(SYNTHETIC_CMS, 150);
+    wrong_version[4] = 2;
+    malformed("wrong version", &wrong_version);
+    let mut overrun = synthetic_ticket(SYNTHETIC_CMS, 150);
+    overrun[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
+    malformed("overrunning payload", &overrun);
+    let mut no_record = synthetic_ticket(SYNTHETIC_CMS, 150);
+    let record_at = 16 + SYNTHETIC_CMS.len();
+    no_record[record_at] = b'g';
+    no_record[record_at + 1] = b'8';
+    no_record[record_at + 2] = b't';
+    no_record[record_at + 3] = b'z';
+    malformed("missing record magic", &no_record);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+
+        // Hostile path escape: the ticket is a symlink out of the bundle.
+        let outside = scratch_bundle("ticket-outside");
+        std::fs::write(
+            outside.join("outside-ticket"),
+            synthetic_ticket(SYNTHETIC_CMS, 150),
+        )
+        .expect("the outside ticket writes");
+        let escaped = scratch_bundle("ticket-symlink");
+        symlink(
+            outside.join("outside-ticket"),
+            ticket_path(&escaped),
+        )
+        .expect("the symlink creates");
+        refuse(&escaped, "a symlinked ticket file");
+
+        // Hostile path escape: the whole `Contents` directory is a
+        // symlink to a directory outside the bundle.
+        let escaped_contents = std::env::temp_dir().join(format!(
+            "hbr-dist-hm85-escaped-contents-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&escaped_contents);
+        std::fs::create_dir_all(&escaped_contents).expect("the escaped dir creates");
+        std::fs::write(
+            escaped_contents.join("CodeResources"),
+            synthetic_ticket(SYNTHETIC_CMS, 150),
+        )
+        .expect("the escaped ticket writes");
+        let escaped_bundle = std::env::temp_dir().join(format!(
+            "hbr-dist-hm85-contents-symlink-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&escaped_bundle);
+        std::fs::create_dir_all(&escaped_bundle).expect("the bundle dir creates");
+        symlink(&escaped_contents, escaped_bundle.join("Contents"))
+            .expect("the contents symlink creates");
+        refuse(&escaped_bundle, "a symlinked Contents directory");
+
+        let _ = std::fs::remove_dir_all(&outside);
+        let _ = std::fs::remove_dir_all(&escaped);
+        let _ = std::fs::remove_dir_all(&escaped_contents);
+        let _ = std::fs::remove_dir_all(&escaped_bundle);
+    }
+
+    let _ = std::fs::remove_dir_all(&missing);
+    let _ = std::fs::remove_dir_all(&dir_at_ticket);
+}
+
+/// **A4** (T2, the golden): the ticket container summary (the
+/// documented location plus the recorded `s8ch` header fields) is
+/// golden-stable. Regenerate with `HBR_UPDATE_GOLDENS=1`.
+#[test]
+fn a4_t2_the_ticket_container_summary_is_golden_stable() {
+    let bundle = scratch_bundle("ticket-golden");
+    std::fs::write(
+        ticket_path(&bundle),
+        synthetic_ticket(SYNTHETIC_CMS, 150),
+    )
+    .expect("the synthetic ticket writes");
+    let read = read_stapled_ticket(&bundle).expect("the ticket reads");
+    let summary = read.summary();
+    let golden_path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/goldens/hm85_ticket_summary.txt"
+    );
+    if std::env::var("HBR_UPDATE_GOLDENS").as_deref() == Ok("1") {
+        std::fs::write(golden_path, &summary).expect("the golden updates");
+    }
+    let golden = std::fs::read_to_string(golden_path).expect("the ticket golden is present");
+    assert_eq!(summary, golden, "the ticket summary matches the golden");
+    let _ = std::fs::remove_dir_all(&bundle);
+}
+
 /// **A4** (T3, the macOS lane): the real `xcrun stapler validate`
 /// accepts the stapled bundle the operator points at
-/// (`HBR_STAPLE_BUNDLE`). Never a session gate; the bundle must be
+/// (`HBR_STAPLE_BUNDLE`) and that bundle carries the ticket at the
+/// documented location. Never a session gate; the bundle must be
 /// Developer ID-signed and stapled (the T4 notarization flow).
 #[cfg(feature = "corpus")]
 #[ignore = "T3 real toolchain: needs a stapled bundle (HBR_STAPLE_BUNDLE) on macOS"]
@@ -531,9 +754,23 @@ fn a4_t3_stapler_validate_accepts_the_stapled_bundle() {
     let Some(path) = std::env::var_os("HBR_STAPLE_BUNDLE") else {
         panic!("set HBR_STAPLE_BUNDLE to a stapled .app/.dmg/.pkg path");
     };
+    let bundle = std::path::Path::new(&path);
+
+    // The documented location half: the ticket sits at
+    // Contents/CodeResources and reads back in the recorded s8ch shape.
+    let ticket = read_stapled_ticket(bundle)
+        .expect("the stapled bundle carries its ticket at the documented location");
+    assert!(
+        ticket.location.ends_with("Contents/CodeResources"),
+        "the ticket sits at the documented location: {}",
+        ticket.location.display()
+    );
+    assert_eq!(ticket.header.version, 1, "the recorded container version");
+
+    // The tool half: the real stapler accepts the stapled bundle.
     let delegate = StaplerDelegate::new(hbr_exec::RealDriver::new());
     let verdict = delegate
-        .validate(std::path::Path::new(&path))
+        .validate(bundle)
         .expect("the real stapler runs on the macOS lane");
     assert!(
         verdict.accepted,

@@ -2734,6 +2734,17 @@ crate = "hbr-dist"
 message = "the zip carries an unsafe entry: {detail}"
 remediation = "the container carries a traversal, absolute or symlink-escape entry and is refused before any extraction; check the archive's source — an honest container never carries these shapes"
 
+# Note (HM-85): the notarization ticket reader (the A4 ticket-location
+# spike) refuses a bundle whose ticket at Contents/CodeResources is
+# missing, malformed or escapes the bundle by symlink. Append-only:
+# nothing renumbered or reused.
+[[diag]]
+code = "HBR-1532"
+name = "ticket_unreadable"
+crate = "hbr-dist"
+message = "the stapled ticket does not read: {detail}"
+remediation = "staple the notarized bundle with xcrun stapler staple and keep its ticket at the documented Contents/CodeResources location; the reader refuses a missing, malformed or symlink-escaping ticket before trusting it"
+
 # Note (HM-88): the milestone front matter allocates hbr-device the
 # "HBR-16xx" block — the numerically free 1601..1699 range follows
 # hbr-dist's 15xx block. Append-only: nothing renumbered or reused.

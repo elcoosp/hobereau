@@ -113,4 +113,23 @@ fn main() {
         );
         println!("    fix: {}", diagnostic.remediation());
     }
+
+    // The stapled ticket (A4): the ticket lives at the documented
+    // location inside a bundle. When the operator points the demo at a
+    // real stapled .app (`HBR_STAPLE_BUNDLE`), the reader checks it.
+    println!("ticket location: {}", hbr_dist::BUNDLE_TICKET_LOCATION);
+    if let Some(bundle) = std::env::var_os("HBR_STAPLE_BUNDLE") {
+        match hbr_dist::read_stapled_ticket(std::path::Path::new(&bundle)) {
+            Ok(ticket) => println!("stapled ticket: {}", ticket.summary()),
+            Err(error) => {
+                let diagnostic = error.diagnostic();
+                println!(
+                    "ticket refused [{}]: {}",
+                    diagnostic.code(),
+                    diagnostic.message()
+                );
+                println!("  fix: {}", diagnostic.remediation());
+            }
+        }
+    }
 }

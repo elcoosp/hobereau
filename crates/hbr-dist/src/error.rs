@@ -68,6 +68,8 @@ pub(crate) mod codes {
     pub const IDENTITY_SOURCE_UNREADABLE: u16 = 1529;
     /// `HBR-1530`: the Linux pre-signature digest differs from the macOS reference.
     pub const SHIP_IDENTITY_MISMATCH: u16 = 1530;
+    /// `HBR-1532`: the stapled ticket at the documented location does not read.
+    pub const TICKET_UNREADABLE: u16 = 1532;
 }
 
 /// Errors raised by `hbr-dist` while building or sending App Store Connect
@@ -162,6 +164,14 @@ pub enum DistError {
         /// The tool's exit status.
         exit: i32,
         /// The tool's captured diagnostics text.
+        detail: String,
+    },
+    /// The stapled ticket at the documented bundle location
+    /// (`Contents/CodeResources`) is missing, malformed or escapes the
+    /// bundle by symlink.
+    #[error("the stapled ticket does not read: {detail}")]
+    TicketUnreadable {
+        /// The refusal detail text.
         detail: String,
     },
     /// The zip writer's source tree is unreadable (the walk failed, an
@@ -337,8 +347,10 @@ impl DistError {
     /// error (code preserved), `HBR-1525` the upload response
     /// unparseable, `HBR-1526` the chunk upload failed, `HBR-1527`
     /// the transporter delegation unavailable on this host,
-    /// `HBR-1528` the transporter tool failed (HM-81 slice d, HM-83
-    /// slice c, HM-84, HM-85 slices a/b/c, HM-86 slices a/b/c, HM-87).
+    /// `HBR-1528` the transporter tool failed, `HBR-1532` the stapled
+    /// ticket at the documented location does not read (HM-81 slice d,
+    /// HM-83 slice c, HM-84, HM-85 slices a/b/c and the ticket-location
+    /// slice, HM-86 slices a/b/c, HM-87).
     ///
     /// # Panics
     ///
@@ -449,6 +461,13 @@ impl DistError {
                 "read the tool's own diagnostics in the detail (the stapler exits with \
                  sysexits codes: 65 invalid ticket data, 66 missing or invalid ticket, \
                  77 revoked ticket), fix the bundle and staple again",
+            ),
+            DistError::TicketUnreadable { detail } => (
+                codes::TICKET_UNREADABLE,
+                format!("the stapled ticket does not read: {detail}"),
+                "staple the notarized bundle with xcrun stapler staple and keep its ticket \
+                 at the documented Contents/CodeResources location; the reader refuses a \
+                 missing, malformed or symlink-escaping ticket before trusting it",
             ),
             _ => return None,
         };

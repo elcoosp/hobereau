@@ -28,7 +28,13 @@
 //! severity and doc URL. Slice c adds the stapler delegation
 //! ([`StaplerDelegate`]): the staple and validate flow rides Apple's
 //! `xcrun stapler` through the sanctioned `hbr-exec` spawn seam — real
-//! on the macOS lane, typed-refusing elsewhere.
+//! on the macOS lane, typed-refusing elsewhere. The ticket-location
+//! slice adds the stapled-ticket reader ([`read_stapled_ticket`]):
+//! the ticket at the spike-verified `Contents/CodeResources` location
+//! ([`BUNDLE_TICKET_LOCATION`]) reads back in the recorded `s8ch`
+//! container shape ([`parse_ticket_container`]) or refuses typed
+//! (`HBR-1532`), with the credential-free `stapler validate` verdict
+//! remaining the cryptographic oracle.
 //!
 //! Plan pins, quoted verbatim:
 //!
@@ -114,6 +120,7 @@ pub mod pkg;
 pub mod preflight;
 pub mod staple;
 pub mod testflight;
+pub mod ticket;
 pub mod transport;
 pub mod upload;
 pub mod upload_replay;
@@ -164,6 +171,10 @@ pub use preflight::{
     PreflightSeverity, preflight,
 };
 pub use staple::{StapleOutcome, StapleValidation, StaplerDelegate};
+pub use ticket::{
+    BUNDLE_TICKET_LOCATION, StapledTicket, TICKET_CONTAINER_MAGIC, TICKET_CONTAINER_VERSION,
+    TICKET_RECORD_MAGIC, TicketHeader, parse_ticket_container, read_stapled_ticket, ticket_path,
+};
 pub use testflight::TestFlightClient;
 pub use transport::{AscResponse, AscTransport, ResourceRef, parse_resource_refs};
 pub use upload::{
