@@ -61,5 +61,5 @@ pub use proto::{
 };
 pub use replay::{normalize_roots, replay_session};
 pub use rpc::{Message, RequestId, ResponseError};
-pub use serve::serve_stdio;
+pub use serve::{serve_session, serve_stdio};
 pub use session::{BspSession, BspSessionConfig};

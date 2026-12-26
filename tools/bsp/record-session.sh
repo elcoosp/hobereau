@@ -67,7 +67,13 @@ with open(wrapper, "w") as handle:
     handle.write("exec " + " ".join(shlex.quote(argument) for argument in server_argv) + "\n")
 os.chmod(wrapper, 0o755)
 connection["argv"] = [wrapper]
+os.makedirs(os.path.join(root, ".bsp"), exist_ok=True)
 with open(os.path.join(root, "buildServer.json"), "w") as handle:
+    json.dump(connection, handle, indent=2)
+# SourceKit-LSP also reads the BSP-spec `.bsp/<server>.json`; both
+# discovery files must point at the spawn-marker wrapper so the
+# conversation cannot fall back to SwiftPM.
+with open(os.path.join(root, ".bsp", "hobereau.json"), "w") as handle:
     json.dump(connection, handle, indent=2)
 os.makedirs(os.path.join(root, ".sourcekit-lsp"), exist_ok=True)
 with open(os.path.join(root, ".sourcekit-lsp", "config.json"), "w") as handle:
