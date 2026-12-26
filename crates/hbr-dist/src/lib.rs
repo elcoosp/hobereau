@@ -171,11 +171,11 @@ pub use preflight::{
     PreflightSeverity, preflight,
 };
 pub use staple::{StapleOutcome, StapleValidation, StaplerDelegate};
+pub use testflight::TestFlightClient;
 pub use ticket::{
     BUNDLE_TICKET_LOCATION, StapledTicket, TICKET_CONTAINER_MAGIC, TICKET_CONTAINER_VERSION,
     TICKET_RECORD_MAGIC, TicketHeader, parse_ticket_container, read_stapled_ticket, ticket_path,
 };
-pub use testflight::TestFlightClient;
 pub use transport::{AscResponse, AscTransport, ResourceRef, parse_resource_refs};
 pub use upload::{
     AscProcessingError, AscUploadBackend, ChunkJournal, ChunkOperation, ChunkResumeReport,

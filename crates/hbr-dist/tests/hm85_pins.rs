@@ -531,7 +531,11 @@ fn synthetic_ticket(cms: &[u8], record_len: usize) -> Vec<u8> {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(b"s8ch");
     bytes.extend_from_slice(&1u32.to_le_bytes());
-    bytes.extend_from_slice(&u32::try_from(cms.len()).expect("the synthetic CMS fits").to_le_bytes());
+    bytes.extend_from_slice(
+        &u32::try_from(cms.len())
+            .expect("the synthetic CMS fits")
+            .to_le_bytes(),
+    );
     bytes.extend_from_slice(
         &u32::try_from(record.len())
             .expect("the synthetic record fits")
@@ -629,10 +633,7 @@ fn a4_t2_the_ticket_reader_fails_closed_on_missing_malformed_and_escaping_ticket
     refuse(&missing, "a missing ticket");
 
     // Missing bundle entirely.
-    let absent = std::env::temp_dir().join(format!(
-        "hbr-dist-hm85-absent-{}",
-        std::process::id()
-    ));
+    let absent = std::env::temp_dir().join(format!("hbr-dist-hm85-absent-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&absent);
     refuse(&absent, "an absent bundle");
 
@@ -677,11 +678,8 @@ fn a4_t2_the_ticket_reader_fails_closed_on_missing_malformed_and_escaping_ticket
         )
         .expect("the outside ticket writes");
         let escaped = scratch_bundle("ticket-symlink");
-        symlink(
-            outside.join("outside-ticket"),
-            ticket_path(&escaped),
-        )
-        .expect("the symlink creates");
+        symlink(outside.join("outside-ticket"), ticket_path(&escaped))
+            .expect("the symlink creates");
         refuse(&escaped, "a symlinked ticket file");
 
         // Hostile path escape: the whole `Contents` directory is a
@@ -723,11 +721,8 @@ fn a4_t2_the_ticket_reader_fails_closed_on_missing_malformed_and_escaping_ticket
 #[test]
 fn a4_t2_the_ticket_container_summary_is_golden_stable() {
     let bundle = scratch_bundle("ticket-golden");
-    std::fs::write(
-        ticket_path(&bundle),
-        synthetic_ticket(SYNTHETIC_CMS, 150),
-    )
-    .expect("the synthetic ticket writes");
+    std::fs::write(ticket_path(&bundle), synthetic_ticket(SYNTHETIC_CMS, 150))
+        .expect("the synthetic ticket writes");
     let read = read_stapled_ticket(&bundle).expect("the ticket reads");
     let summary = read.summary();
     let golden_path = concat!(

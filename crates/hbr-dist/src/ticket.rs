@@ -137,18 +137,14 @@ pub fn parse_ticket_container(bytes: &[u8]) -> DistResult<TicketHeader> {
     let record_magic_end = cms_end
         .checked_add(TICKET_RECORD_MAGIC.len())
         .filter(|end| *end <= bytes.len())
-        .ok_or_else(|| {
-            unreadable("the ticket container ends before the trailing g8tk record")
-        })?;
+        .ok_or_else(|| unreadable("the ticket container ends before the trailing g8tk record"))?;
     if bytes[cms_end..record_magic_end] != TICKET_RECORD_MAGIC {
         return Err(unreadable(
             "the ticket container does not carry the recorded g8tk record after the CMS payload",
         ));
     }
     if record_len == 0 {
-        return Err(unreadable(
-            "the ticket container declares an empty record",
-        ));
+        return Err(unreadable("the ticket container declares an empty record"));
     }
     cms_end
         .checked_add(record_len as usize)
@@ -242,8 +238,8 @@ fn read_u32(bytes: &[u8], offset: usize) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        BUNDLE_TICKET_LOCATION, TICKET_CONTAINER_MAGIC, TICKET_CONTAINER_VERSION, ticket_path,
-        parse_ticket_container,
+        BUNDLE_TICKET_LOCATION, TICKET_CONTAINER_MAGIC, TICKET_CONTAINER_VERSION,
+        parse_ticket_container, ticket_path,
     };
     use crate::error::DistError;
     use std::path::Path;
