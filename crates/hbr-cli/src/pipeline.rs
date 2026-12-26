@@ -2089,6 +2089,17 @@ fn link_targets(
                 }
             };
             let destination = pipeline.root.join(&output_rel);
+            // The cache hit materializes the binary itself: `build/bin`
+            // must exist before the atomic write (the uncached path's
+            // directory creation does not run here).
+            if let Some(parent) = destination.parent() {
+                std::fs::create_dir_all(parent).map_err(|error| CliError::Orchestration {
+                    detail: format!(
+                        "cannot create the link output directory {}: {error}",
+                        parent.display()
+                    ),
+                })?;
+            }
             write_atomic(&destination, &bytes)
                 .map_err(|error| CliError::Failure(error.diagnostic()))?;
             journal.emit(Event::CacheHit {
