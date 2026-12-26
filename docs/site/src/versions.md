@@ -11,6 +11,7 @@ tagged source tree.
 | v0.3 | 10 | [reference set](reference/config.md) |
 | v0.4 | 12 | [reference set](reference/config.md) |
 | v0.6 | 9 | [reference set](reference/config.md) |
+| v0.8 | 14 | [reference set](reference/config.md) |
 | v0.9 | 8 | [reference set](reference/config.md) |
 | v1.0 | 1 | [reference set](reference/config.md) |
 
