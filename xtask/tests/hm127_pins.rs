@@ -175,8 +175,8 @@ fn canary_driver() -> FakeDriver {
             ToolResponse::plain(0, b"peregrine 0.22.0\n".to_vec(), Vec::new()),
         ),
         ScriptStep::new(
-            &["security", "--version"],
-            ToolResponse::plain(0, b"security 5.9\n".to_vec(), Vec::new()),
+            &["security", "-h"],
+            ToolResponse::plain(0, b"Usage: security [-h] [-i] [-l]\n".to_vec(), Vec::new()),
         ),
     ])
 }
@@ -480,4 +480,237 @@ fn a3_version_gate_rows_render_and_flip_outside() {
         }
         other => panic!("the 27.2 beta is outside the range, got {other:?}"),
     }
+}
+
+/// The fixture canary run shared by the golden and negative pins: the
+/// real oracle engines over the scripted newest-Xcode captures.
+fn fixture_report() -> xtask::canary::DriftReport {
+    let root = repo_root();
+    let (settings_ratchet, argv_ratchet, baseline) = canary_state();
+    let fresh = fresh_stamps();
+    canary::run(
+        &root,
+        &canary_driver(),
+        &root.join("build/hm127-pins-probe"),
+        &CanaryInputs {
+            settings_captures: &[settings_capture(fresh.clone())],
+            argv_captures: &[argv_capture(fresh)],
+            settings_ratchet: &settings_ratchet,
+            argv_ratchet: &argv_ratchet,
+            fingerprint: "hm127-pins",
+            baseline_stamps: &baseline.stamps,
+            baseline_sdks: &baseline.sdks,
+        },
+    )
+    .expect("the fixture canary run succeeds")
+}
+
+/// HM-127 A1, quoted verbatim: "The canary job runs the settings and
+/// argv oracles against the newest Xcode and posts a drift report
+/// without failing the main pipeline." — the golden half: the drift
+/// report JSON and the human render are deterministic and pinned
+/// (compare-or-update behind `HBR_UPDATE_GOLDENS`).
+#[test]
+fn a1_canary_drift_report_is_golden_pinned() {
+    println!("pin: {PIN_A1}");
+    let report = fixture_report();
+    let golden_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/goldens");
+    let json_golden = golden_dir.join("hm127_canary_report_v1.json");
+    hbr_fixtures::golden_check_pretty_json(
+        &json_golden,
+        &report.to_json_value(),
+        hbr_fixtures::GoldenMode::from_env(),
+    )
+    .expect("the canary report JSON golden");
+    let md_golden = golden_dir.join("hm127_canary_report_v1.md");
+    hbr_fixtures::golden_check_str(&md_golden, &report.render_report_table())
+        .expect("the canary report render golden");
+}
+
+/// HM-127 A1, quoted verbatim: "The canary job runs the settings and
+/// argv oracles against the newest Xcode and posts a drift report
+/// without failing the main pipeline." — the baseline handoff half: the
+/// nightly workflow restores the previous run's baseline from its cache
+/// and passes it back, and stages the fresh baseline into the cache path
+/// (a job that never feeds the baseline forward reports every run as a
+/// fresh bootstrap). The lane stays report-only (`continue-on-error`).
+#[test]
+fn a1_canary_workflow_round_trips_the_baseline() {
+    println!("pin: {PIN_A1}");
+    let workflow = fs::read_to_string(repo_root().join(".github/workflows/canary.yml"))
+        .expect("the canary workflow exists");
+    assert!(
+        workflow.contains("continue-on-error: true"),
+        "the lane never fails the main pipeline"
+    );
+    assert!(
+        workflow.contains("path: canary-state"),
+        "the cache restores the baseline state dir"
+    );
+    assert!(
+        workflow.contains("--baseline canary-state/canary-baseline.json"),
+        "the run compares against the restored baseline"
+    );
+    assert!(
+        workflow
+            .contains("cp canary-report/canary-baseline.json canary-state/canary-baseline.json"),
+        "the fresh baseline is staged into the cache path"
+    );
+}
+
+/// HM-127 A1, quoted verbatim: "The canary job runs the settings and
+/// argv oracles against the newest Xcode and posts a drift report
+/// without failing the main pipeline." — the fail-closed half: a
+/// missing, malformed, wrong-schema or hostile baseline refuses instead
+/// of silently bootstrapping; a hostile SDK inventory entry refuses
+/// instead of becoming a report/baseline key.
+#[test]
+fn a1_canary_refuses_bad_baselines_and_hostile_sdk_entries() {
+    println!("pin: {PIN_A1}");
+    let scratch = std::env::temp_dir().join(format!("hm127-baseline-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&scratch);
+    fs::create_dir_all(&scratch).expect("scratch dir");
+
+    let missing = scratch.join("missing.json");
+    assert!(
+        matches!(
+            canary::load_baseline(&missing),
+            Err(xtask::error::XtaskError::RepoFile { .. })
+        ),
+        "a missing baseline is a RepoFile refusal"
+    );
+
+    let malformed = scratch.join("malformed.json");
+    fs::write(&malformed, b"{not json").expect("malformed written");
+    assert!(matches!(
+        canary::load_baseline(&malformed),
+        Err(xtask::error::XtaskError::Canary { check, .. }) if check == "inputs"
+    ));
+
+    let wrong_schema = scratch.join("schema.json");
+    fs::write(
+        &wrong_schema,
+        r#"{"schema":"other","stamps":{"xcode_version":"Xcode 26.1","xcode_build":"20B71","sdk_version":"26.1"},"sdks":["macosx"]}"#,
+    )
+    .expect("schema baseline written");
+    assert!(matches!(
+        canary::load_baseline(&wrong_schema),
+        Err(xtask::error::XtaskError::Canary { check, .. }) if check == "inputs"
+    ));
+
+    let hostile = scratch.join("hostile.json");
+    fs::write(
+        &hostile,
+        r#"{"schema":"hbr-canary-baseline-v1","stamps":{"xcode_version":"Xcode 26.1","xcode_build":"20B71","sdk_version":"26.1"},"sdks":["../../etc/passwd"]}"#,
+    )
+    .expect("hostile baseline written");
+    assert!(matches!(
+        canary::load_baseline(&hostile),
+        Err(xtask::error::XtaskError::Canary { check, .. }) if check == "inputs"
+    ));
+
+    let root = repo_root();
+    let (settings_ratchet, argv_ratchet, baseline) = canary_state();
+    let fresh = fresh_stamps();
+    let hostile_driver = FakeDriver::new(vec![
+        ScriptStep::new(
+            &["xcodebuild", "-showsdks"],
+            ToolResponse::plain(
+                0,
+                b"macOS SDKs:\n    macOS 26.2 -sdk ../escape\n".to_vec(),
+                Vec::new(),
+            ),
+        ),
+        ScriptStep::new(
+            &["metal", "--version"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        ),
+        ScriptStep::new(
+            &["pgr", "--version"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        ),
+        ScriptStep::new(
+            &["security", "-h"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        ),
+    ]);
+    let error = canary::run(
+        &root,
+        &hostile_driver,
+        &root.join("build/hm127-pins-probe"),
+        &CanaryInputs {
+            settings_captures: &[settings_capture(fresh.clone())],
+            argv_captures: &[argv_capture(fresh)],
+            settings_ratchet: &settings_ratchet,
+            argv_ratchet: &argv_ratchet,
+            fingerprint: "hm127-pins",
+            baseline_stamps: &baseline.stamps,
+            baseline_sdks: &baseline.sdks,
+        },
+    )
+    .expect_err("a hostile SDK entry refuses the run");
+    match error {
+        xtask::error::XtaskError::Canary { check, detail } => {
+            assert_eq!(check, "sdk-inventory");
+            assert!(detail.contains("unsafe SDK entry"), "{detail}");
+        }
+        other => panic!("expected the Canary refusal, got {other:?}"),
+    }
+    let _ = fs::remove_dir_all(&scratch);
+}
+
+/// HM-127 A1, quoted verbatim: "The canary job runs the settings and
+/// argv oracles against the newest Xcode and posts a drift report
+/// without failing the main pipeline." — the T3 proof body: on a real
+/// macOS host the REAL `RealDriver` answers the SDK inventory and the
+/// capability probes, and the two real oracle engines run over the
+/// checked-in captures. `#[ignore]` + the `corpus` feature gate (A.12):
+/// never a session gate, run explicitly on a macOS host.
+#[cfg(feature = "corpus")]
+#[test]
+#[ignore = "T3: needs a macOS host with Xcode (HM-127 canary against the real toolchain)"]
+fn t3_real_xcode_canary_probe_on_the_host() {
+    println!("pin: {PIN_A1}");
+    let root = repo_root();
+    let settings_captures =
+        oracle::load_captures(&root.join(oracle::DEFAULT_CAPTURES_DIR)).expect("settings captures");
+    let argv_captures = argv_oracle::load_captures(&root.join(argv_oracle::DEFAULT_CAPTURES_DIR))
+        .expect("argv captures");
+    let settings_ratchet =
+        oracle::load_ratchet(&root.join(oracle::DEFAULT_RATCHET)).expect("settings ratchet");
+    let argv_ratchet =
+        argv_oracle::load_ratchet(&root.join(argv_oracle::DEFAULT_RATCHET)).expect("argv ratchet");
+    let driver = hbr_exec::RealDriver::new();
+    let tmp = std::env::temp_dir().join(format!("hm127-t3-probe-{}", std::process::id()));
+    let baseline_sdks =
+        canary::capture_sdk_inventory(&driver, &tmp).expect("the real xcodebuild answers");
+    let baseline_stamps = settings_captures.first().map_or_else(
+        || argv_captures[0].stamps.clone(),
+        |capture| capture.stamps.clone(),
+    );
+    let report = canary::run(
+        &root,
+        &driver,
+        &tmp,
+        &CanaryInputs {
+            settings_captures: &settings_captures,
+            argv_captures: &argv_captures,
+            settings_ratchet: &settings_ratchet,
+            argv_ratchet: &argv_ratchet,
+            fingerprint: "hm127-t3",
+            baseline_stamps: &baseline_stamps,
+            baseline_sdks: &baseline_sdks,
+        },
+    )
+    .expect("the real canary run succeeds");
+    println!("{}", report.render_report_table());
+    assert_eq!(report.schema, canary::REPORT_SCHEMA);
+    assert!(
+        !report.fresh_sdks.is_empty(),
+        "the real SDK inventory probe returned entries"
+    );
+    assert!(
+        !report.capabilities.is_empty(),
+        "the registered probes classified the real toolchain"
+    );
 }

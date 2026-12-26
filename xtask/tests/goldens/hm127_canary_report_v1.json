@@ -1,0 +1,178 @@
+{
+  "argv": {
+    "command": "argv-oracle-diff",
+    "conformance": false,
+    "improvements": [],
+    "oracle_only": [
+      {
+        "flag": "(inputs)",
+        "ours_present": true,
+        "tu": "HelloApp",
+        "tuple": "hello-macos-app-debug"
+      }
+    ],
+    "ours_only": [
+      {
+        "flag": "-c",
+        "ours_present": true,
+        "tu": "HelloApp",
+        "tuple": "hello-macos-app-debug"
+      },
+      {
+        "flag": "-emit-module",
+        "ours_present": true,
+        "tu": "HelloApp",
+        "tuple": "hello-macos-app-debug"
+      },
+      {
+        "flag": "-emit-module-path",
+        "ours_present": true,
+        "tu": "HelloApp",
+        "tuple": "hello-macos-app-debug"
+      }
+    ],
+    "schema": "argv-oracle-report-v1",
+    "tuples": [
+      {
+        "allowlisted": 0,
+        "flags_compared": 8,
+        "matched": 6,
+        "oracle_only": 1,
+        "ours_only": 3,
+        "planned_present": true,
+        "ratcheted": 1,
+        "tool": "swiftc",
+        "tu": "HelloApp",
+        "tuple": "hello-macos-app-debug"
+      }
+    ],
+    "tuples_checked": 1,
+    "tus_checked": 1
+  },
+  "baseline_stamps": {
+    "sdk_version": "26.1",
+    "xcode_build": "20B71",
+    "xcode_version": "Xcode 26.1"
+  },
+  "capabilities": [
+    {
+      "feature": "metal-toolchain-component",
+      "summary": "the Metal toolchain component (`metal --version`, ADR-0025, the doctor metal check)",
+      "verdict": "Present"
+    },
+    {
+      "feature": "peregrine-linker",
+      "summary": "the peregrine linker cache (`pgr --version`, the doctor peregrine check)",
+      "verdict": "Present"
+    },
+    {
+      "feature": "keychain-security-cli",
+      "summary": "the macOS Keychain credential CLI (`security -h`, HM-79, the doctor secrets check)",
+      "verdict": "Present"
+    },
+    {
+      "feature": "iphoneos (SDK iphoneos26.2)",
+      "summary": "the fresh SDK inventory lists the iphoneos (SDK iphoneos26.2) platform; no capability probe covers it (the registered probes cover the macOS lane)",
+      "verdict": "Unprobed"
+    }
+  ],
+  "command": "canary",
+  "drift": true,
+  "fresh_sdks": [
+    "iphoneos26.2",
+    "macosx"
+  ],
+  "fresh_stamps": {
+    "sdk_version": "26.2",
+    "xcode_build": "20C75",
+    "xcode_version": "Xcode 26.2"
+  },
+  "gate_verdict": "Inside",
+  "schema": "hbr-canary-report/v1",
+  "sdk_drift": [
+    {
+      "change": "Added",
+      "sdk": "iphoneos26.2"
+    }
+  ],
+  "settings": {
+    "allowlisted": 1,
+    "command": "oracle-diff",
+    "coverage_percent": 50,
+    "improvements": [],
+    "keys_compared": 4,
+    "matched": 2,
+    "parity": true,
+    "ratcheted": 2,
+    "regressions": [],
+    "schema": "settings-oracle-report-v1",
+    "tuples": [
+      {
+        "allowlisted": 1,
+        "keys_compared": 4,
+        "matched": 2,
+        "ratcheted": 2,
+        "tuple": "hello-macos-app-debug"
+      }
+    ],
+    "tuples_checked": 1
+  },
+  "tool_drift": [
+    {
+      "baseline": "26.1",
+      "fresh": "26.2",
+      "tool": "sdk_version"
+    },
+    {
+      "baseline": "20B71",
+      "fresh": "20C75",
+      "tool": "xcode_build"
+    },
+    {
+      "baseline": "Xcode 26.1",
+      "fresh": "Xcode 26.2",
+      "tool": "xcode_version"
+    }
+  ],
+  "version_gates": [
+    {
+      "behavior": "compilation-caching",
+      "max": null,
+      "min": [
+        26,
+        0
+      ],
+      "summary": "Xcode 26 LLVM-CAS compilation caching (docs/ARCHITECTURE.md, ADR-0024)"
+    },
+    {
+      "behavior": "metal-toolchain-component",
+      "max": null,
+      "min": [
+        26,
+        0
+      ],
+      "summary": "the Metal toolchain is a separately downloadable component since Xcode 26 (ADR-0025); the doctor metal check probes it"
+    },
+    {
+      "behavior": "pbxproj-synchronized-folders",
+      "max": [
+        26,
+        99
+      ],
+      "min": [
+        16,
+        0
+      ],
+      "summary": "synchronized-folder lowering validated Xcode 16.0 through 26 (ADR-0017 row 77); Xcode 27.2's JSON project format is outside the validated range"
+    },
+    {
+      "behavior": "swift-build-default-engine",
+      "max": null,
+      "min": [
+        26,
+        0
+      ],
+      "summary": "SwiftPM builds on Swift Build across the Xcode 26 line (swift.org SwiftPM-on-Swift-Build update, ROADMAP Appendix B); the minor pin tightens with the first canary T3 run"
+    }
+  ]
+}
