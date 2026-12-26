@@ -1,0 +1,16 @@
+{
+  "archive_bytes": 1132,
+  "archive_digest": "d86ef06c07e4004a338d73f16788f9e45e2bf057ecfcfdd074992f969a9641e1",
+  "destination": "d86ef06c07e4004a338d73f16788f9e45e2bf057ecfcfdd074992f969a9641e1",
+  "directories": 1,
+  "extracted_bytes": 130,
+  "files": 2,
+  "payload_bytes": 832,
+  "reused": false,
+  "schema": "sdk-import-v1",
+  "skipped": [],
+  "symlinks": 1,
+  "top_level": [
+    "iPhoneOS.sdk"
+  ]
+}
