@@ -11,23 +11,31 @@
 //!
 //! What the bodies drive (all real, no stand-ins):
 //!
-//! - the builds: the REAL `swift-frontend` (`HBR_SWIFT_FRONTEND` overrides,
-//!   the canary pattern) with the ADR-0023 compile-cache flags
-//!   (`-cache-compile-job`, `-cas-path`, `-Rcache-compile-job`, the `@repo`
-//!   prefix maps ADR-0019 fixes) over two checkout roots — the HM-61 A4
-//!   mechanics at the compiler tier;
+//! - the builds: the REAL `swiftc` driver (`HBR_SWIFTC` overrides, the
+//!   canary pattern) with the ADR-0023 compile-cache flags
+//!   (`-explicit-module-build`, `-cache-compile-job`, `-cas-path`,
+//!   `-Xfrontend -Rcache-compile-job`, the `-scanner-prefix-map <root>=@repo`
+//!   ADR-0019 fixes) over two checkout roots — the HM-61 A4 mechanics at
+//!   the compiler tier;
 //! - the proxy: the REAL `Casproxy` handler (the LLVM `RemoteCacheProto`
 //!   decision core, ADR-0024 §"Decision" 1-2) over the REAL `hbr-cas`
 //!   store, through the recorded `SetSession` / `CASDBService` /
-//!   `KeyValueDB` frame shapes.
+//!   `KeyValueDB` frame shapes;
+//! - the xcodebuild exchange (the daemon-slice T3 noun, ADR-0024
+//!   §"Decision" 3): the REAL `xcodebuild` (Xcode 26.4) builds a minimal
+//!   `SwiftPM` package with the `COMPILATION_CACHE_*` settings the
+//!   `hobereau xcode-env` surface prints, over the REAL `LlvmCacheServer`
+//!   bound on a Unix socket — the first clean build cold, the second
+//!   clean build reporting the compile-cache hits the proxy served
+//!   (`CompilationCacheMetrics`).
 //!
-//! The remaining T3 noun — the real `xcodebuild` exchange over the LLVM
-//! gRPC Unix socket (ADR-0024 §"Decision" 3, the
-//! `COMPILATION_CACHE_REMOTE_SERVICE_PATH` wiring) — waits on the daemon
-//! slice; these bodies name it and never fake it (C.7). NOT-RUN on the
-//! Linux sandbox: `swift-frontend` with the CAS flags is the macOS/Xcode
-//! tier; the pinned macOS corpus job (`.github/workflows/macos.yml` T3
-//! tier) enables `hbr-casproxy/corpus`, so the lane reaches these bodies.
+//! NOT-RUN on the Linux sandbox: `swiftc` with the CAS flags and
+//! `xcodebuild` are the macOS/Xcode tier; the pinned macOS corpus job
+//! (`.github/workflows/macos.yml` T3 tier) enables `hbr-casproxy/corpus`,
+//! so the lane reaches these bodies. Recorded on the real host:
+//! macOS 26.6.2 (25G83) / Xcode 26.4 (17E192) / Apple Swift 6.3
+//! (swiftlang-6.3.0.123.5) — 2 passed (A2/A3 swiftc bodies) + the
+//! xcodebuild A2 body (`4 hits / 4 cacheable tasks (100%)`).
 
 #[cfg(feature = "corpus")]
 mod t3 {
@@ -37,8 +45,8 @@ mod t3 {
     use std::sync::Arc;
 
     use hbr_casproxy::{
-        BLOB_PREFIX, CasRequest, Casproxy, KeyValueRequest, OBJECT_PREFIX, PROTO_VERSION, Request,
-        Response, SetSessionRequest,
+        BLOB_PREFIX, CasRequest, Casproxy, KeyValueRequest, LlvmCacheServer, OBJECT_PREFIX,
+        PROTO_VERSION, Request, Response, SetSessionRequest,
     };
     // Every spawn outside `hbr-exec` is an HM-07 A1 violation: the compile
     // and the version probes ride the REAL `RealDriver` over the
@@ -75,7 +83,7 @@ mod t3 {
         absolute
             .display()
             .to_string()
-            .replace(root_str.as_str(), "@repo")
+            .replace(root_str.as_str(), "/__repo__")
     }
 
     /// The action fingerprint the compile job registers at the proxy's
@@ -129,36 +137,48 @@ mod t3 {
         hbr_exec::EnvPolicy::from_env(&raw, tmp).scrub()
     }
 
-    /// One REAL compile: `swift-frontend` with the ADR-0023 CAS flags over
-    /// `root`, the object emitted into `root/build`, spawned through the
-    /// REAL `RealDriver` (the `ToolDriver` seam, HM-07 A1). Returns the
-    /// emitted object bytes. A toolchain without the CAS flags fails
-    /// loudly here (non-zero exit) — the honest T3 signal, never a skip.
+    /// One REAL compile: the `swiftc` driver with the ADR-0023 CAS flags
+    /// over `root`, the object emitted into `root/build`, spawned through
+    /// the REAL `RealDriver` (the `ToolDriver` seam, HM-07 A1). Returns
+    /// the emitted object bytes and the compiler's remark stream.
+    ///
+    /// The argv is the HM-61 A4 real-toolchain form (the HM-61 slice e
+    /// repair): the `swiftc` driver (not `swift-frontend`, which is not on
+    /// a macOS runner's `PATH`), `-explicit-module-build` (the caching
+    /// frontend refuses `-cache-compile-job` without the explicit-module
+    /// include tree: `error_caching_no_cas_fs`), the driver's
+    /// `-scanner-prefix-map <root>=@repo` (ADR-0019, so the per-file cache
+    /// key cannot embed the checkout root) and the remark stream behind
+    /// `-Xfrontend -Rcache-compile-job`. A toolchain without the CAS flags
+    /// fails loudly here (non-zero exit) — the honest T3 signal, never a
+    /// skip.
     fn real_compile(
         driver: &Arc<hbr_exec::RealDriver>,
         env: &BTreeMap<String, String>,
         root: &Path,
         cas_path: &str,
         tool: &str,
-    ) -> Vec<u8> {
+    ) -> (Vec<u8>, String) {
         let obj_dir = root.join("build");
         std::fs::create_dir_all(&obj_dir).expect("the object dir is creatable");
         let source = root.join("Sources/app/main.swift");
         let obj = obj_dir.join("main.o");
-        let prefix_map = format!("-file-prefix-map={}=@repo", root.display());
-        let debug_map = format!("-debug-prefix-map={}=@repo", root.display());
+        let prefix_map = format!("{}=/__repo__", root.display());
         let source_str = source.to_str().expect("the source path is UTF-8");
         let obj_str = obj.to_str().expect("the object path is UTF-8");
         let req = hbr_exec::ToolRequest::new(
             &[
                 tool,
+                "-explicit-module-build",
                 "-cache-compile-job",
                 "-cas-path",
                 cas_path,
-                "-Rcache-compile-job",
+                "-scanner-prefix-map",
                 prefix_map.as_str(),
-                debug_map.as_str(),
+                "-Xfrontend",
+                "-Rcache-compile-job",
                 "-emit-object",
+                "-parse-as-library",
                 source_str,
                 "-o",
                 obj_str,
@@ -179,7 +199,10 @@ mod t3 {
             resp.exit,
             String::from_utf8_lossy(&resp.stderr)
         );
-        std::fs::read(&obj).expect("the compile emitted the object")
+        (
+            std::fs::read(&obj).expect("the compile emitted the object"),
+            String::from_utf8_lossy(&resp.stderr).into_owned(),
+        )
     }
 
     /// The version line of the real tool (through the same REAL driver),
@@ -290,8 +313,7 @@ mod t3 {
         env: &BTreeMap<String, String>,
         label: &str,
     ) -> Measurement {
-        let tool =
-            std::env::var("HBR_SWIFT_FRONTEND").unwrap_or_else(|_| "swift-frontend".to_owned());
+        let tool = std::env::var("HBR_SWIFTC").unwrap_or_else(|_| "swiftc".to_owned());
 
         let root_a = scratch(&format!("{label}-root-a"));
         let root_b = scratch(&format!("{label}-root-b"));
@@ -314,8 +336,12 @@ mod t3 {
 
         // Build A (root A): a real compile on the fresh CAS, and a cold
         // proxy — the miss the first build suffers at the service tier.
-        let object_a = real_compile(driver, env, &root_a, &cas_path, &tool);
+        let (object_a, remarks_a) = real_compile(driver, env, &root_a, &cas_path, &tool);
         assert!(!object_a.is_empty(), "build A emitted a real object");
+        assert!(
+            remarks_a.contains("cache miss for input file"),
+            "build A's own -Rcache-compile-job remark stream records the MISS on the fresh CAS: {remarks_a}"
+        );
         let cold = proxy
             .handle(&Request::GetValue(KeyValueRequest {
                 version: PROTO_VERSION.to_owned(),
@@ -337,8 +363,16 @@ mod t3 {
 
         // Build B (root B): a SECOND CLEAN build (its own fresh object
         // dir) that consults the proxy — the A2 hit the proxy serves.
-        let object_b = real_compile(driver, env, &root_b, &cas_path, &tool);
+        let (object_b, remarks_b) = real_compile(driver, env, &root_b, &cas_path, &tool);
         assert!(!object_b.is_empty(), "build B emitted a real object");
+        assert!(
+            remarks_b.contains("replay output file"),
+            "build B's own -Rcache-compile-job remark stream records the HIT (a replayed object) for the clean build from the other root: {remarks_b}"
+        );
+        assert_eq!(
+            object_a, object_b,
+            "the object build B receives is byte-identical to build A's (R0)"
+        );
 
         let resp = proxy
             .handle(&Request::GetValue(KeyValueRequest {
@@ -412,7 +446,7 @@ mod t3 {
     /// > "With xcodebuild configured for the proxy (T3), a second clean
     /// > build reports compile-cache hits served by the proxy."
     ///
-    /// Real tier: the REAL `swift-frontend` compiles the identical source
+    /// Real tier: the REAL `swiftc` driver compiles the identical source
     /// from two checkout roots with the ADR-0023 flags; the second clean
     /// build's key lookup and content read HIT through the REAL proxy
     /// handler over the REAL store, served byte-identical to what the
@@ -422,7 +456,7 @@ mod t3 {
     /// socket exchange (C.7). The compiler-tier hit remark stream is
     /// HM-61 A4's noun, pinned there.
     #[test]
-    #[ignore = "T3 real toolchain: needs a host swift-frontend with the ADR-0023 CAS flags; run with --ignored"]
+    #[ignore = "T3 real toolchain: needs a host swiftc with the ADR-0023 CAS flags; run with --ignored"]
     fn a2_real_second_clean_build_reports_hits_served_by_the_proxy() {
         let env_tmp = scratch("a2-env-tmp");
         let env = driver_env(&env_tmp);
@@ -466,10 +500,9 @@ mod t3 {
     /// identity included — into the lane's captured T3 log, which is where
     /// the measurement is documented.
     #[test]
-    #[ignore = "T3 real toolchain: needs a host swift-frontend with the ADR-0023 CAS flags; run with --ignored"]
+    #[ignore = "T3 real toolchain: needs a host swiftc with the ADR-0023 CAS flags; run with --ignored"]
     fn a3_real_entries_cross_roots_measured_and_documented() {
-        let tool =
-            std::env::var("HBR_SWIFT_FRONTEND").unwrap_or_else(|_| "swift-frontend".to_owned());
+        let tool = std::env::var("HBR_SWIFTC").unwrap_or_else(|_| "swiftc".to_owned());
         let env_tmp = scratch("a3-env-tmp");
         let env = driver_env(&env_tmp);
         let driver = Arc::new(hbr_exec::RealDriver::new());
@@ -490,5 +523,178 @@ mod t3 {
             measurement.served_calls, 2,
             "the second build made exactly the two serving reads"
         );
+    }
+
+    /// Extracts the `CompilationCacheMetrics` note the real xcodebuild
+    /// prints at the end of a cached build (`N hits / M cacheable tasks
+    /// (P%)`). `None` when the build did not print the metrics line.
+    fn parse_cache_metrics(output: &str) -> Option<(u32, u32)> {
+        let marker = " hits / ";
+        let line = output.lines().find(|line| line.contains(marker))?;
+        let before = line.split(marker).next()?;
+        let hits: u32 = before
+            .rsplit(|c: char| !c.is_ascii_digit())
+            .next()?
+            .parse()
+            .ok()?;
+        let tasks: u32 = line
+            .split(marker)
+            .nth(1)?
+            .split_whitespace()
+            .next()?
+            .parse()
+            .ok()?;
+        Some((hits, tasks))
+    }
+
+    /// The §6-scrubbed environment plus a scratch `HOME`, so the real
+    /// xcodebuild never reads the session's `$HOME` state (C.3: no host
+    /// state in the proof).
+    fn xcode_env(base: &BTreeMap<String, String>, home: &Path) -> BTreeMap<String, String> {
+        let mut env = base.clone();
+        env.insert("HOME".to_owned(), home.display().to_string());
+        env
+    }
+
+    /// One real `xcodebuild` build of the minimal `SwiftPM` package with the
+    /// exact `COMPILATION_CACHE_*` build settings `hobereau xcode-env`
+    /// prints (ADR-0024 §"Decision" 4), pointing at the daemon's Unix
+    /// socket. The `-derivedDataPath` is wiped first, so every call is a
+    /// clean build. Spawned through the REAL `RealDriver` seam (HM-07 A1);
+    /// returns the combined tool output; a non-zero exit fails loudly.
+    fn xcodebuild_compile(
+        driver: &Arc<hbr_exec::RealDriver>,
+        env: &BTreeMap<String, String>,
+        package: &Path,
+        derived: &Path,
+        socket: &Path,
+        home: &Path,
+    ) -> String {
+        let _ = std::fs::remove_dir_all(derived);
+        let remote = format!("COMPILATION_CACHE_REMOTE_SERVICE_PATH={}", socket.display());
+        let derived_str = derived.to_str().expect("the derived path is UTF-8");
+        let request = hbr_exec::ToolRequest::new(
+            &[
+                "xcodebuild",
+                "-scheme",
+                "Probe",
+                "-destination",
+                "platform=macOS,arch=arm64",
+                "-derivedDataPath",
+                derived_str,
+                "COMPILATION_CACHE_ENABLE_CACHING=YES",
+                "COMPILATION_CACHE_ENABLE_PLUGIN=YES",
+                remote.as_str(),
+                "SWIFT_ENABLE_COMPILE_CACHE=YES",
+                "CLANG_ENABLE_COMPILE_CACHE=YES",
+                "SWIFT_ENABLE_EXPLICIT_MODULES=YES",
+                "build",
+            ],
+            package,
+            "xcodebuild",
+        )
+        .with_env(xcode_env(env, home))
+        .with_timeout(std::time::Duration::from_secs(600));
+        let response = driver.run(&request).unwrap_or_else(|error| {
+            panic!("the real xcodebuild spawns on the T3 host (a Linux sandbox honestly cannot run it): {error:?}")
+        });
+        let output = format!(
+            "{}{}",
+            String::from_utf8_lossy(&response.stdout),
+            String::from_utf8_lossy(&response.stderr)
+        );
+        assert_eq!(
+            response.exit, 0,
+            "the real xcodebuild build succeeds: exit {}, output:\n{output}",
+            response.exit
+        );
+        assert!(
+            !output.contains("CAS error"),
+            "the daemon served the exchange without a refusal: {output}"
+        );
+        output
+    }
+
+    /// HM-62 A2, quoted verbatim from `milestones/HM-62.md`:
+    ///
+    /// > "With xcodebuild configured for the proxy (T3), a second clean
+    /// > build reports compile-cache hits served by the proxy."
+    ///
+    /// The primary T3 proof (the daemon-slice noun): the REAL `xcodebuild`
+    /// (Xcode 26.4) builds a minimal `SwiftPM` package against the REAL
+    /// daemon over the REAL Unix socket with the exact `COMPILATION_CACHE_*`
+    /// settings `hobereau xcode-env` prints. The first clean build is cold
+    /// (`0 hits`), uploads through the REAL wire (`GetValue` miss,
+    /// `CASDBService.Save`/`Put` with the opaque 65-byte ids and the
+    /// `file_path` leaf-link shape, `PutValue` with the opaque `{"value":
+    /// ...}` map); the `DerivedData` is wiped and the SECOND clean build
+    /// reports the hits the proxy served (`CompilationCacheMetrics:
+    /// N hits / M cacheable tasks`), with the proxy's real `hbr-cas`
+    /// store holding the uploaded content.
+    #[test]
+    #[ignore = "T3 real toolchain: needs a host xcodebuild with compilation caching; run with --ignored"]
+    fn a2_real_xcodebuild_second_clean_build_reports_hits_served_by_the_proxy() {
+        let package = scratch("a2-xcode-package");
+        put_file(
+            &package,
+            "Package.swift",
+            "// swift-tools-version:5.9\nimport PackageDescription\n\nlet package = Package(name: \"Probe\", targets: [.executableTarget(name: \"Probe\", path: \"Sources/Probe\")])\n",
+        );
+        put_file(
+            &package,
+            "Sources/Probe/main.swift",
+            "print(\"hello probe\")\n",
+        );
+        let derived = scratch("a2-xcode-derived");
+        let home = scratch("a2-xcode-home");
+        let cache_dir = scratch("a2-xcode-proxy");
+        let socket_dir = scratch("a2-xcode-socket");
+        let socket = socket_dir.join("cache.sock");
+        let env_tmp = scratch("a2-xcode-env-tmp");
+        let env = driver_env(&env_tmp);
+        let driver = Arc::new(hbr_exec::RealDriver::new());
+
+        let server =
+            LlvmCacheServer::bind(&socket, &cache_dir).expect("the daemon binds the socket");
+
+        let cold = xcodebuild_compile(&driver, &env, &package, &derived, &socket, &home);
+        let (cold_hits, cold_tasks) = parse_cache_metrics(&cold)
+            .expect("the cold xcodebuild prints its CompilationCacheMetrics note");
+        assert_eq!(
+            cold_hits, 0,
+            "the first clean build is cold — nothing served: {cold}"
+        );
+        assert!(cold_tasks > 0, "the cold build had cacheable tasks: {cold}");
+
+        let warm = xcodebuild_compile(&driver, &env, &package, &derived, &socket, &home);
+        let (warm_hits, warm_tasks) = parse_cache_metrics(&warm)
+            .expect("the second clean xcodebuild prints its CompilationCacheMetrics note");
+        assert!(
+            warm_tasks > 0,
+            "the second clean build had cacheable tasks: {warm}"
+        );
+        assert!(
+            warm_hits > 0,
+            "a second clean build reports compile-cache hits served by the proxy: {warm}"
+        );
+        assert_eq!(
+            warm_hits, warm_tasks,
+            "every cacheable task of the second clean build hit the proxy: {warm}"
+        );
+
+        drop(server);
+        let stored = Casproxy::open(&cache_dir).expect("the proxy store reopens");
+        let stats = stored.cas_store().stats().expect("the store stats read");
+        assert!(
+            stats.blobs > 0 && stats.bytes > 0,
+            "the proxy's real hbr-cas store holds the uploaded content: {stats:?}"
+        );
+
+        let _ = std::fs::remove_dir_all(&package);
+        let _ = std::fs::remove_dir_all(&derived);
+        let _ = std::fs::remove_dir_all(&home);
+        let _ = std::fs::remove_dir_all(&cache_dir);
+        let _ = std::fs::remove_dir_all(&socket_dir);
+        let _ = std::fs::remove_dir_all(&env_tmp);
     }
 }
