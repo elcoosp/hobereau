@@ -25,18 +25,22 @@ pub enum AppleTarget {
     IosDevice,
     /// iOS simulator (`arm64-apple-ios-simulator`).
     IosSimulator,
-    /// macOS (`arm64-apple-macos`).
+    /// macOS (`arm64-apple-macos13.0`).
     MacOS,
 }
 
 impl AppleTarget {
-    /// The LLVM triple the plan hands to `swiftc -target`.
+    /// The LLVM triple the plan hands to `swiftc -target`. The macOS row
+    /// spells the deployment target the HM-67 convention uses
+    /// (`arm64-apple-macos13.0`): swiftc refuses the bare
+    /// `arm64-apple-macos` triple ("Swift requires a minimum deployment
+    /// target of macOS 10.9.0") on the real toolchain.
     #[must_use]
     pub const fn triple(self) -> &'static str {
         match self {
             Self::IosDevice => "arm64-apple-ios",
             Self::IosSimulator => "arm64-apple-ios-simulator",
-            Self::MacOS => "arm64-apple-macos",
+            Self::MacOS => "arm64-apple-macos13.0",
         }
     }
 }
@@ -243,7 +247,7 @@ mod tests {
             AppleTarget::IosSimulator.triple(),
             "arm64-apple-ios-simulator"
         );
-        assert_eq!(AppleTarget::MacOS.triple(), "arm64-apple-macos");
+        assert_eq!(AppleTarget::MacOS.triple(), "arm64-apple-macos13.0");
     }
 
     #[test]
@@ -285,6 +289,27 @@ mod tests {
         )
         .expect("the JSON settings write");
         assert_eq!(sdk_version(dir.path()).as_deref(), Some("26.4"));
+    }
+
+    #[test]
+    fn sdk_version_prefers_the_json_settings_over_the_xml_plist() {
+        let dir = tempfile::tempdir().expect("the dir creates");
+        std::fs::write(
+            dir.path().join("SDKSettings.plist"),
+            b"<?xml version=\"1.0\"?><plist><dict><key>Version</key>\
+              <string>15.0</string></dict></plist>",
+        )
+        .expect("the plist writes");
+        std::fs::write(
+            dir.path().join("SDKSettings.json"),
+            br#"{"Version":"26.4"}"#,
+        )
+        .expect("the JSON settings write");
+        assert_eq!(
+            sdk_version(dir.path()).as_deref(),
+            Some("26.4"),
+            "the JSON settings are the preferred source when both exist"
+        );
     }
 
     #[test]

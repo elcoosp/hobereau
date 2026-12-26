@@ -35,12 +35,17 @@ pub fn build_server_json(version: &str) -> serde_json::Value {
 }
 
 /// Writes both discovery files under the workspace root and returns the
-/// paths written (`<root>/buildServer.json`, `<root>/.bsp/hobereau.json`).
+/// paths (`<root>/buildServer.json`, `<root>/.bsp/hobereau.json`).
+///
+/// A discovery file that already exists is left untouched: a client (or
+/// the recording harness) may own it with a different argv, and the
+/// atomic-write seam never clobbers it. A missing file lands
+/// deterministically from [`build_server_json`].
 ///
 /// # Errors
 ///
-/// [`BspError::DiscoveryWriteFailed`] when the atomic write fails — the
-/// root is read-only or the path is not creatable.
+/// [`BspError::DiscoveryWriteFailed`] when a missing file cannot be
+/// written — the root is read-only or the path is not creatable.
 pub fn write_discovery(
     root: &std::path::Path,
     version: &str,
@@ -52,18 +57,25 @@ pub fn write_discovery(
         })?;
     let build_server = root.join("buildServer.json");
     let dot_bsp = root.join(".bsp").join("hobereau.json");
-    write_atomic(&build_server, &bytes).map_err(|error| BspError::DiscoveryWriteFailed {
-        detail: error.diagnostic().message().to_owned(),
-    })?;
+    write_discovery_file(&build_server, &bytes)?;
     if let Some(parent) = dot_bsp.parent() {
         std::fs::create_dir_all(parent).map_err(|error| BspError::DiscoveryWriteFailed {
             detail: error.to_string(),
         })?;
     }
-    write_atomic(&dot_bsp, &bytes).map_err(|error| BspError::DiscoveryWriteFailed {
-        detail: error.diagnostic().message().to_owned(),
-    })?;
+    write_discovery_file(&dot_bsp, &bytes)?;
     Ok(vec![build_server, dot_bsp])
+}
+
+/// Writes one discovery file when it does not exist yet; an existing file
+/// is the client's and stays byte-for-byte untouched.
+fn write_discovery_file(path: &std::path::Path, bytes: &[u8]) -> crate::error::BspResult<()> {
+    if path.is_file() {
+        return Ok(());
+    }
+    write_atomic(path, bytes).map_err(|error| BspError::DiscoveryWriteFailed {
+        detail: error.diagnostic().message().to_owned(),
+    })
 }
 
 #[cfg(test)]
@@ -97,6 +109,31 @@ mod tests {
         }
         let second = std::fs::read_to_string(&written[1]).expect("reads");
         assert_eq!(text, second, "both files carry identical bytes");
+    }
+
+    /// An existing discovery file belongs to the client and is never
+    /// clobbered: the server's startup write preserves its bytes while
+    /// still landing the missing sibling file.
+    #[test]
+    fn existing_discovery_files_are_never_clobbered() {
+        let dir = std::env::temp_dir().join(format!("hm106-discovery-keep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let client_owned = br#"{"name":"client","argv":["./custom-server"]}"#;
+        std::fs::write(dir.join("buildServer.json"), client_owned).expect("seed client file");
+
+        let written = write_discovery(&dir, env!("CARGO_PKG_VERSION")).expect("writes");
+        assert_eq!(written.len(), 2);
+        assert_eq!(
+            std::fs::read_to_string(&written[0]).expect("reads"),
+            String::from_utf8_lossy(client_owned),
+            "a client-owned buildServer.json is preserved byte-for-byte"
+        );
+        assert!(
+            written[1].is_file(),
+            "the missing .bsp/hobereau.json still lands"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The discovery document is deterministic and never carries the

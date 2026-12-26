@@ -940,3 +940,121 @@ fn a3_intra_project_edges_order_the_plan_and_the_link_takes_the_closure() {
         link.argv
     );
 }
+
+/// The real T3 corpus run over the external `SwiftPM` packages surfaced
+/// the project-loading half of the compiler-parity gaps: a target's
+/// `headerSearchPath` is relative to the target's own directory, `SwiftPM`
+/// exposes the target's and its C dependencies' public `include` directory
+/// to clang, and Swift's `package` access level needs the package name.
+/// The loaded project carries all three.
+#[test]
+fn corpus_swiftpm_header_search_paths_and_package_name_lower_into_the_targets() {
+    let root = FixtureGuard::new("corpus-settings");
+    let pkg = root.path("pkg");
+    for dir in [
+        "Core/Private",
+        "Core/include/Core",
+        "App/include/App",
+        "App/Sources",
+    ] {
+        std::fs::create_dir_all(pkg.join(dir)).expect("fixture dir");
+    }
+    std::fs::write(
+        pkg.join("Package.swift"),
+        "// swift-tools-version:5.9\nimport PackageDescription\n\
+         let package = Package(\n    name: \"CorpusFix\",\n    targets: [\n        \
+         .target(name: \"Core\", path: \"Core\", cSettings: [.headerSearchPath(\"Private\")]),\n        \
+         .target(name: \"App\", dependencies: [\"Core\"], path: \"App\")\n    ]\n)\n",
+    )
+    .expect("manifest");
+    std::fs::write(pkg.join("Core/Foo.m"), "@implementation Foo @end\n").expect("core source");
+    std::fs::write(pkg.join("Core/Private/Secret.h"), "#define SECRET 1\n")
+        .expect("private header");
+    std::fs::write(pkg.join("Core/include/Core/Core.h"), "#define CORE 1\n").expect("core header");
+    std::fs::write(pkg.join("App/Sources/main.swift"), "print(1)\n").expect("app source");
+    std::fs::write(pkg.join("App/include/App/App.h"), "#define APP 1\n").expect("app header");
+    let env = std::collections::BTreeMap::new();
+    let driver = std::sync::Arc::new(hbr_fixtures::FakeDriver::new(Vec::new()))
+        as std::sync::Arc<dyn hbr_exec::ToolDriver>;
+    let loaded = hbr_cli::project::load_project(&pkg, &env, &driver).expect("the package loads");
+    let settings_of = |name: &str| -> std::collections::BTreeMap<String, String> {
+        loaded
+            .targets
+            .iter()
+            .find(|target| target.name == name)
+            .unwrap_or_else(|| panic!("target {name} is loaded"))
+            .settings
+            .clone()
+    };
+    let core = settings_of("Core");
+    let search = core.get("HEADER_SEARCH_PATHS").cloned().unwrap_or_default();
+    let entries: Vec<&str> = search.split_whitespace().collect();
+    assert!(
+        entries.contains(&"Core/Private"),
+        "the declared headerSearchPath joins the target path: {search:?}"
+    );
+    assert!(
+        entries.contains(&"Core/include"),
+        "the target's public include dir joins the search path: {search:?}"
+    );
+    assert_eq!(
+        core.get("CLANG_ENABLE_OBJC_ARC").map(String::as_str),
+        Some("YES"),
+        "the SwiftPM ARC default reaches the target settings"
+    );
+    let app = settings_of("App");
+    let app_search = app.get("HEADER_SEARCH_PATHS").cloned().unwrap_or_default();
+    let app_entries: Vec<&str> = app_search.split_whitespace().collect();
+    assert!(
+        app_entries.contains(&"App/include"),
+        "the target's own public include dir is searchable: {app_search:?}"
+    );
+    assert!(
+        app_entries.contains(&"Core/include"),
+        "a C dependency's public include dir is searchable: {app_search:?}"
+    );
+    assert_eq!(
+        core.get("SWIFT_PACKAGE_NAME").map(String::as_str),
+        Some("CorpusFix")
+    );
+    assert_eq!(
+        app.get("SWIFT_PACKAGE_NAME").map(String::as_str),
+        Some("CorpusFix")
+    );
+}
+
+/// The cached link path materializes the linked binary itself: after the
+/// build output directory is removed, the cache-hit rebuild must recreate
+/// `build/bin` before the atomic write (the real T3 corpus run hit the
+/// missing directory creation on `hello-macos` with a warm cache).
+#[test]
+fn cached_link_hit_creates_the_missing_build_bin_directory() {
+    let root = FixtureGuard::new("corpus-link-dir");
+    let developer_dir = fake_developer_dir("corpus-link-dir-dev");
+    let pkg = demo_app_at(&root, "AppPkg");
+    let fake = driver(&ld_path(&developer_dir));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = root.path(".").to_str().expect("utf8").to_owned();
+    let argv = vec![
+        "hobereau",
+        "--json",
+        "--repo",
+        repo.as_str(),
+        "build",
+        "--project",
+        "AppPkg",
+    ];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the first build: {err} {out}");
+    assert!(pkg.join("build/bin/HelloApp").is_file());
+    std::fs::remove_dir_all(pkg.join("build/bin")).expect("the binary directory is cleared");
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(
+        exit, 0,
+        "the cache-hit rebuild recreates the directory: {err} {out}"
+    );
+    assert!(
+        pkg.join("build/bin/HelloApp").is_file(),
+        "the cached binary materializes into the recreated directory"
+    );
+}
