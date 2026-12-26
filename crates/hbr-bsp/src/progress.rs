@@ -184,3 +184,113 @@ fn tier_data(tier: CacheTier, cost_ms: Option<u64>) -> serde_json::Value {
     };
     serde_json::json!({ "tier": tier_name, "costMs": cost_ms })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hbr_events::{BuildId, Entry};
+
+    fn entry(ts_ms: u64, event: Event) -> Entry {
+        Entry::at(
+            ts_ms,
+            BuildId::parse("hm106-unit").expect("build id"),
+            event,
+        )
+    }
+
+    /// The full fold: every documented event kind maps to its task
+    /// notification, in order, with the task ids and verdicts.
+    #[test]
+    fn journal_events_fold_into_ordered_task_notifications() {
+        let entries = [
+            entry(1, Event::BuildStart),
+            entry(
+                2,
+                Event::ActionStart {
+                    action_id: String::from("a1"),
+                    domain: String::from("swiftc"),
+                    key: String::from("hbr:v1:swiftc:beef"),
+                    deps: Vec::new(),
+                },
+            ),
+            entry(
+                3,
+                Event::CacheMiss {
+                    action_id: String::from("a1"),
+                    key: String::from("hbr:v1:swiftc:beef"),
+                    tier: CacheTier::Local,
+                },
+            ),
+            entry(
+                4,
+                Event::CacheHit {
+                    action_id: String::from("a1"),
+                    key: String::from("hbr:v1:swiftc:beef"),
+                    tier: CacheTier::Remote,
+                    cost_ms: Some(42),
+                },
+            ),
+            entry(
+                5,
+                Event::ActionEnd {
+                    action_id: String::from("a2"),
+                    domain: String::from("clang"),
+                    key: String::from("hbr:v1:clang:feed"),
+                    dur_ms: 9,
+                },
+            ),
+            entry(
+                6,
+                Event::Diagnostic {
+                    action_id: String::from("a1"),
+                    code: String::from("HBR-0601"),
+                    message: String::from("warning: unused variable"),
+                },
+            ),
+            entry(7, Event::BuildEnd { ok: false }),
+        ];
+        let notifications = task_progress_from_journal(&entries);
+        let methods: Vec<&str> = notifications
+            .iter()
+            .map(|message| message.method().expect("notification method"))
+            .collect();
+        assert_eq!(
+            methods,
+            vec![
+                "build/taskStart",
+                "build/taskStart",
+                "build/taskProgress",
+                "build/taskProgress",
+                "build/taskFinish",
+                "build/taskFinish",
+                "build/taskProgress",
+                "build/taskFinish",
+            ]
+        );
+        let values: Vec<serde_json::Value> = notifications
+            .iter()
+            .map(|message| match message {
+                Message::Notification { params, .. } => params.clone(),
+                other => panic!("notification expected, got {other:?}"),
+            })
+            .collect();
+        assert_eq!(values[0]["taskId"]["id"], "build");
+        assert_eq!(values[1]["taskId"]["id"], "build:a1");
+        assert_eq!(values[1]["taskId"]["parent"], "build");
+        assert_eq!(values[1]["data"]["key"], "hbr:v1:swiftc:beef");
+        assert_eq!(values[2]["data"]["tier"], "L1");
+        assert_eq!(values[3]["data"]["tier"], "L2");
+        assert_eq!(values[3]["data"]["costMs"], 42);
+        assert_eq!(values[4]["status"], "succeeded");
+        assert_eq!(values[5]["data"]["durationMs"], 9);
+        assert_eq!(values[6]["taskId"]["id"], "build");
+        assert_eq!(values[6]["data"]["code"], "HBR-0601");
+        assert_eq!(values[7]["status"], "failed", "BuildEnd ok=false fails");
+    }
+
+    /// An empty journal folds to nothing (no fabricated tasks).
+    #[test]
+    fn empty_journal_folds_to_nothing() {
+        assert_eq!(task_progress_from_journal(&[]), Vec::<Message>::new());
+    }
+}

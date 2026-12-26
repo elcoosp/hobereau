@@ -134,10 +134,43 @@ fn a1_recorded_session_replays_and_produces_the_recorded_responses() {
     hbr_bsp::replay::assert_golden(&golden, "hm106_replay_v1.txt").expect("golden matches");
 }
 
-/// The recorded-session fixture: scripted sourcekit-lsp frames (the real
-/// capture rides the nightly macOS job — the sandbox carries no
-/// sourcekit-lsp; the fixture is labeled as such and fails closed if the
-/// replay diverges).
+/// **A1** "Recorded BSP sessions from sourcekit-lsp replay against
+/// hobereau bsp and produce the recorded responses (goldens)."
+///
+/// The real capture: `sourcekit-lsp` (Apple Swift 6.3) drove
+/// `hobereau bsp` over a scratch copy of the sample through a framing
+/// proxy; the transcript was normalized to `@repo`/`@sdk` and checked in
+/// as `tests/fixtures/hm106_session_real_v1.json` (provenance in its
+/// `recorded_by` stamp). Replaying the recorded client frames through
+/// the session must reproduce every recorded server frame and land the
+/// golden. This is the real tool's conversation, not the scripted
+/// stand-in below.
+#[test]
+fn a1_real_sourcekit_lsp_recording_replays_and_produces_the_recorded_responses() {
+    let root = sample_root("a1-real");
+    let recorded = hbr_bsp::replay::RecordedSession::load(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hm106_session_real_v1.json"),
+    )
+    .expect("the real capture loads");
+    let mut config = config(&root);
+    config.toolchain_fingerprint = String::from("cli-serve");
+    let mut session = BspSession::open(&config).expect("session opens");
+    let produced = replay_session(&mut session, &recorded);
+    let actual: Vec<Message> = produced
+        .iter()
+        .map(|message| normalize_roots(message, &root, Some(Path::new("/fake-sdk/MacOSX.sdk"))))
+        .collect();
+    hbr_bsp::replay::compare_replay(&actual, &recorded.server)
+        .expect("the real sourcekit-lsp recording replays against the session");
+    let golden = hbr_bsp::replay::render_transcript(&recorded, &actual);
+    hbr_bsp::replay::assert_golden(&golden, "hm106_replay_real_v1.txt")
+        .expect("the real-capture golden matches");
+}
+
+/// The recorded-session fixture: scripted sourcekit-lsp frames (kept as
+/// the deterministic dialect fixture — the real capture above is the
+/// recorded sourcekit-lsp conversation; both fail closed if the replay
+/// diverges).
 fn recorded_session_fixture() -> hbr_bsp::replay::RecordedSession {
     hbr_bsp::replay::RecordedSession::load(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hm106_session_v1.jsonl"),
