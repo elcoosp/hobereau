@@ -32,7 +32,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use hbr_exec::{EnvPolicy, ToolDriver, ToolRequest};
 
@@ -240,6 +240,26 @@ fn parse_version(text: &str) -> SwiftpmResult<SemVer> {
     SemVer::parse(text).ok_or_else(|| SwiftpmError::RequirementInvalid {
         detail: format!("{text:?} is not a semantic version"),
     })
+}
+
+/// Strips a leading requirement-kind word the dumped-manifest lane renders
+/// (`range 1.1.0..<2.0.0`): the declarative parser already records the
+/// kind in `requirement_kind`, and the version parser reads the bare value.
+fn strip_requirement_kind(value: &str) -> &str {
+    const KINDS: [&str; 8] = [
+        "range",
+        "ranges",
+        "exact",
+        "branch",
+        "revision",
+        "upToNextMajor",
+        "upToNextMinor",
+        "any",
+    ];
+    match value.split_once(' ') {
+        Some((kind, rest)) if KINDS.contains(&kind) => rest.trim_start(),
+        _ => value,
+    }
 }
 
 /// Parses a `lower..<upper` range text into a
@@ -821,12 +841,19 @@ impl ResolveSeam<'_> {
     /// env (the fetch lane's contract: the child sees exactly the
     /// whitelist; TMPDIR is redirected under the package state root).
     fn run(&self, argv: &[&str]) -> SwiftpmResult<String> {
+        self.run_in(argv, self.package_root)
+    }
+
+    /// Runs one git invocation through the seam from an explicit working
+    /// directory (the dependency mirrors under `.hobereau/deps` read their
+    /// own repository).
+    fn run_in(&self, argv: &[&str], cwd: &Path) -> SwiftpmResult<String> {
         let tmp_dir = self.package_root.join(".hobereau").join("tmp");
         let env = EnvPolicy::from_env(self.raw_env, &tmp_dir).scrub();
         let request = ToolRequest {
             argv: argv.iter().map(ToString::to_string).collect(),
             env,
-            cwd: self.package_root.to_path_buf(),
+            cwd: cwd.to_path_buf(),
             tag: RESOLVE_TAG.to_owned(),
             ..ToolRequest::default()
         };
@@ -1164,7 +1191,12 @@ impl<'a> GraphBuilder<'a> {
                 if !self.manifest_shas.insert(revision.clone()) {
                     return Ok(());
                 }
-                let manifest = manifest_at_revision(seam, &revision)?;
+                let url = identity
+                    .as_ref()
+                    .and_then(|identity| self.locations.get(identity))
+                    .cloned();
+                let manifest =
+                    manifest_at_revision(seam, identity.as_deref(), url.as_deref(), &revision)?;
                 let (requests, manifest_paths) = requests_from_manifest(&manifest)?;
                 for (path_identity, path) in manifest_paths {
                     self.paths.entry(path_identity).or_insert(path);
@@ -1201,7 +1233,10 @@ fn requests_from_manifest(
         };
         let requirement = VersionRequirement::from_manifest_requirement(
             dependency.requirement_kind,
-            dependency.requirement.as_deref(),
+            dependency
+                .requirement
+                .as_deref()
+                .map(strip_requirement_kind),
         )?;
         requests.push(DependencyRequest {
             identity: identity_for_url(url),
@@ -1216,15 +1251,60 @@ fn requests_from_manifest(
 /// `git show <revision>:Package.swift`, then the declarative-subset
 /// parser. A manifest outside the subset cannot feed resolution (there
 /// is no checkout to dump from) and fails closed.
-fn manifest_at_revision(seam: &ResolveSeam<'_>, revision: &str) -> SwiftpmResult<PackageManifest> {
+fn manifest_at_revision(
+    seam: &ResolveSeam<'_>,
+    identity: Option<&str>,
+    url: Option<&str>,
+    revision: &str,
+) -> SwiftpmResult<PackageManifest> {
     let reference = format!("{revision}:Package.swift");
-    let text = seam.run(&["git", "show", &reference])?;
+    let text = match (identity, url) {
+        (Some(identity), Some(url)) => {
+            // A remote dependency's revision object lives in its own
+            // repository, not in the package root: when the root cannot
+            // show it, mirror the dependency under the state root on first
+            // use (blobless, so only the manifest blob is fetched) and read
+            // the manifest from the mirror.
+            if let Ok(text) = seam.run(&["git", "show", &reference]) {
+                text
+            } else {
+                let mirror = dependency_mirror(seam, identity, url)?;
+                seam.run_in(&["git", "show", &reference], &mirror)?
+            }
+        }
+        _ => seam.run(&["git", "show", &reference])?,
+    };
     parse_manifest(&text).map_err(|reason| SwiftpmError::RequirementInvalid {
         detail: format!(
             "the manifest at {revision} is outside the declarative subset: {} ({}): {}",
             reason.construct, reason.span.start, reason.detail
         ),
     })
+}
+
+/// The dependency mirror under `<package_root>/.hobereau/deps/<identity>`,
+/// cloned blobless on first use so the manifests at candidate revisions
+/// can be read without touching the package's own repository.
+fn dependency_mirror(seam: &ResolveSeam<'_>, identity: &str, url: &str) -> SwiftpmResult<PathBuf> {
+    let mirror = seam
+        .package_root
+        .join(".hobereau")
+        .join("deps")
+        .join(identity);
+    if !mirror.join(".git").exists() {
+        let mirror_dir = mirror.display().to_string();
+        seam.run(&[
+            "git",
+            "clone",
+            "--quiet",
+            "--no-checkout",
+            "--filter=blob:none",
+            "--",
+            url,
+            &mirror_dir,
+        ])?;
+    }
+    Ok(mirror)
 }
 
 /// Builds the offline resolution plan from the recorded pins (HM-51
@@ -1453,4 +1533,28 @@ pub fn registry_release_listing(
     }
     parsed.sort_by(|a, b| a.version.cmp(&b.version));
     Ok(parsed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{VersionRequirement, strip_requirement_kind};
+
+    #[test]
+    fn the_dumped_kind_prefix_is_stripped_before_the_version_parse() {
+        // The dump lane renders `{"range": [{"lowerBound": ..}]}` as
+        // `range 1.1.0..<2.0.0`; the requirement parser reads the bare
+        // value because the kind rides `requirement_kind`.
+        assert_eq!(
+            strip_requirement_kind("range 1.1.0..<2.0.0"),
+            "1.1.0..<2.0.0"
+        );
+        assert_eq!(strip_requirement_kind("1.1.0..<2.0.0"), "1.1.0..<2.0.0");
+        assert_eq!(strip_requirement_kind("exact 1.2.3"), "1.2.3");
+        let parsed = VersionRequirement::from_manifest_requirement(
+            Some(crate::manifest::DependencyRequirementKind::Range),
+            Some(strip_requirement_kind("range 1.1.0..<2.0.0")),
+        )
+        .expect("the stripped range parses");
+        assert_eq!(parsed.render(), "1.1.0..<2.0.0");
+    }
 }
