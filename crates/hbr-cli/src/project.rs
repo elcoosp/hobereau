@@ -150,6 +150,28 @@ pub fn load_project_scoped(
             });
         };
         target.sources = materialize_sources(root, target_dir)?;
+        // Swift's `package` access level needs the package identity
+        // (SwiftPM always passes `-package-name <name>`); the importer
+        // carries the package name so the swift argv synthesis emits it.
+        target
+            .settings
+            .insert("SWIFT_PACKAGE_NAME".to_owned(), package.name.clone());
+        // SwiftPM resolves a c/cxx `headerSearchPath` relative to the
+        // target's own directory; the lowered setting keeps the declared
+        // relative text (HM-23 A4), and the compile stage emits each
+        // entry verbatim as `-I`, so the repo-relative join happens here
+        // (the HM-55 corpus hit the missing join on SDWebImage's
+        // `headerSearchPath("Private")`).
+        if let Some(search_paths) = target.settings.get("HEADER_SEARCH_PATHS").cloned() {
+            let joined = search_paths
+                .split_whitespace()
+                .map(|entry| join_rel(target_dir, entry))
+                .collect::<Vec<_>>()
+                .join(" ");
+            target
+                .settings
+                .insert("HEADER_SEARCH_PATHS".to_owned(), joined);
+        }
         target.resources = target
             .resources
             .iter()
@@ -178,6 +200,50 @@ pub fn load_project_scoped(
             }
         }
         targets.push(target);
+    }
+    // Clang module visibility (the HM-55 corpus hit the hole on
+    // SDWebImageMapKit's `<SDWebImage/SDWebImage.h>`): SwiftPM passes
+    // `-I <target>/<publicHeadersPath>` for the target itself and every C
+    // dependency. The compile stage emits HEADER_SEARCH_PATHS entries
+    // verbatim as `-I`, so the repo-relative include directories join the
+    // setting here (after the declared search paths).
+    let include_dirs: BTreeMap<String, String> = targets
+        .iter()
+        .filter_map(|target| {
+            let dir = paths.get(&target.name)?;
+            let public = target.headers.first().map_or("include", String::as_str);
+            let candidate = join_rel(dir, public);
+            root.join(&candidate)
+                .is_dir()
+                .then(|| (target.name.clone(), candidate))
+        })
+        .collect();
+    let declared = hbr_model::declared_edges(&targets);
+    for target in &mut targets {
+        let mut extra: Vec<String> = Vec::new();
+        if let Some(dir) = include_dirs.get(&target.name) {
+            extra.push(dir.clone());
+        }
+        if let Some(deps) = declared.get(&target.name) {
+            for dep in deps {
+                if let Some(dir) = include_dirs.get(dep) {
+                    extra.push(dir.clone());
+                }
+            }
+        }
+        if extra.is_empty() {
+            continue;
+        }
+        let existing = target
+            .settings
+            .get("HEADER_SEARCH_PATHS")
+            .cloned()
+            .unwrap_or_default();
+        let mut entries: Vec<String> = existing.split_whitespace().map(ToOwned::to_owned).collect();
+        entries.extend(extra);
+        target
+            .settings
+            .insert("HEADER_SEARCH_PATHS".to_owned(), entries.join(" "));
     }
     Ok(LoadedProject {
         load_stats: selection.map(|selection| hbr_model::LoadReport {
