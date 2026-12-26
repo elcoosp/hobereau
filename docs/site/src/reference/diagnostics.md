@@ -2553,6 +2553,13 @@ HBR-xxxx` renders one entry.
 - message: the zip carries an unsafe entry: {detail}
 - remediation: the container carries a traversal, absolute or symlink-escape entry and is refused before any extraction; check the archive's source — an honest container never carries these shapes
 
+### HBR-1532
+
+- crate: `hbr-dist`
+- name: `ticket_unreadable`
+- message: the stapled ticket does not read: {detail}
+- remediation: staple the notarized bundle with xcrun stapler staple and keep its ticket at the documented Contents/CodeResources location; the reader refuses a missing, malformed or symlink-escaping ticket before trusting it
+
 ### HBR-1601
 
 - crate: `hbr-device`

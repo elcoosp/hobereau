@@ -2005,6 +2005,11 @@ pub const DIST_ZIP_ENTRY_UNSAFE: u16 = 1531;
 /// The message template of `HBR-1531` from the registry.
 pub const DIST_ZIP_ENTRY_UNSAFE_MESSAGE: &str = "the zip carries an unsafe entry: {detail}";
 
+/// `HBR-1532` message template.
+pub const DIST_TICKET_UNREADABLE: u16 = 1532;
+/// The message template of `HBR-1532` from the registry.
+pub const DIST_TICKET_UNREADABLE_MESSAGE: &str = "the stapled ticket does not read: {detail}";
+
 /// `HBR-1601` message template.
 pub const DEVICE_DEVICE_LIST_UNREADABLE: u16 = 1601;
 /// The message template of `HBR-1601` from the registry.
