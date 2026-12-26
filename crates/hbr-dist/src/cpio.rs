@@ -1,8 +1,9 @@
-//! The deterministic cpio payload (HM-86 slice b): the `newc`-format
-//! cpio archive the flat .pkg's `Payload` member carries, gzip-wrapped
+//! The deterministic cpio payload (HM-86 slice b): the old-style ASCII
+//! (`odc`, `070707`) cpio archive Apple's flat-package payloads carry —
+//! the format `pkgutil --payload-files` and `installer` read — gzip-wrapped
 //! with a stored (uncompressed) deflate stream so identical trees yield
-//! identical bytes — sorted entries, fixed timestamps, sequential
-//! inodes, fixed ownership.
+//! identical bytes: sorted entries, fixed timestamps, sequential inodes,
+//! fixed ownership.
 //!
 //! Plan pin, quoted verbatim from `milestones/HM-86.md`:
 //!
@@ -18,13 +19,15 @@
 use crate::error::{DistError, DistResult};
 use crate::zip::crc32;
 
-/// The fixed ownership and timestamps every payload entry carries (the
-/// C.3 rule: no wall clock, no metadata-derived identity inside a
+/// The fixed ownership, device and timestamp every payload entry carries
+/// (the C.3 rule: no wall clock, no metadata-derived identity inside a
 /// deterministic artifact; the installer's ownership comes from the
 /// spec, not the build host).
 const FIX_UID: u32 = 0;
 const FIX_GID: u32 = 0;
 const FIX_MTIME: u32 = 0;
+const FIX_DEV: u32 = 0;
+const FIX_RDEV: u32 = 0;
 
 /// One payload entry: the archive-relative name (`./`-prefixed, the
 /// convention Apple's own payloads use), the full Unix mode, the file
@@ -35,13 +38,23 @@ pub(crate) struct CpioEntry {
     pub(crate) data: Vec<u8>,
 }
 
-/// Renders the gzip-wrapped newc cpio of `entries` (the caller walks
+/// Renders one `odc` header: the 6-byte `070707` magic, then the
+/// fixed-width octal fields — `dev`, `ino`, `mode`, `uid`, `gid`,
+/// `nlink`, `rdev` (6 digits each), `mtime` (11), `namesize` (6) and
+/// `filesize` (11). Total 76 bytes, the shape Apple's payloads carry.
+fn odc_header(ino: u32, mode: u32, nlink: u32, namesize: usize, filesize: usize) -> String {
+    format!(
+        "070707{FIX_DEV:06o}{ino:06o}{mode:06o}{FIX_UID:06o}{FIX_GID:06o}{nlink:06o}\
+         {FIX_RDEV:06o}{FIX_MTIME:011o}{namesize:06o}{filesize:011o}"
+    )
+}
+
+/// Renders the gzip-wrapped `odc` cpio of `entries` (the caller walks
 /// the tree sorted and includes the `.` root — the order the writer
-/// emits is the order the bytes carry). The stream: the 110-byte ASCII
-/// `newc` header per entry (`070701`, thirteen 8-digit lowercase hex
-/// fields), the name (`namesize` includes the NUL), the data, every
-/// field aligned to 4; the `TRAILER!!!` entry; the whole stream padded
-/// to a 512-byte block like `cpio -o` writes it.
+/// emits is the order the bytes carry). Each entry: the 76-byte ASCII
+/// header, the NUL-terminated name, the data — no padding (the `odc`
+/// format is character-oriented); the `TRAILER!!!` entry; the whole
+/// stream padded to a 512-byte block like `cpio -o` writes it.
 pub(crate) fn render_cpio_gzip(entries: &[CpioEntry]) -> Vec<u8> {
     let mut cpio = Vec::new();
     let mut ino = 0u32;
@@ -64,46 +77,17 @@ pub(crate) fn render_cpio_gzip(entries: &[CpioEntry]) -> Vec<u8> {
             1
         };
         let name = entry.name.as_bytes();
-        let header = format!(
-            "070701{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}",
-            ino,
-            entry.mode,
-            FIX_UID,
-            FIX_GID,
-            nlink,
-            FIX_MTIME,
-            entry.data.len(),
-            0, // devmajor
-            0, // devminor
-            0, // rdevmajor
-            0, // rdevminor
-            name.len() + 1,
-            0, // check
-        );
+        let header = odc_header(ino, entry.mode, nlink, name.len() + 1, entry.data.len());
         cpio.extend_from_slice(header.as_bytes());
         cpio.extend_from_slice(name);
         cpio.push(0);
-        while cpio.len() % 4 != 0 {
-            cpio.push(0);
-        }
         cpio.extend_from_slice(&entry.data);
-        while cpio.len() % 4 != 0 {
-            cpio.push(0);
-        }
     }
-    // The trailer entry: eleven zero fields, then the `TRAILER!!!`
-    // name's own length (11) and check, then the NUL-terminated name —
-    // the shape real `cpio -o` writes.
-    cpio.extend_from_slice(b"070701");
-    for _ in 0..11 {
-        cpio.extend_from_slice(b"00000000");
-    }
-    cpio.extend_from_slice(b"0000000b"); // namesize
-    cpio.extend_from_slice(b"00000000"); // check
+    // The trailer entry: the zero-mode header whose name is
+    // `TRAILER!!!` (namesize 11 including the NUL).
+    let trailer = odc_header(0, 0, 0, "TRAILER!!!".len() + 1, 0);
+    cpio.extend_from_slice(trailer.as_bytes());
     cpio.extend_from_slice(b"TRAILER!!!\0");
-    while cpio.len() % 4 != 0 {
-        cpio.push(0);
-    }
     // The classic `cpio -o` block padding: the stream ends on a
     // 512-byte boundary.
     while cpio.len() % 512 != 0 {
@@ -201,9 +185,9 @@ pub(crate) fn gzip_stored_inflate(bytes: &[u8]) -> DistResult<Vec<u8>> {
     Ok(out)
 }
 
-/// Parses a `newc` cpio stream back: every non-trailer entry's name
-/// (without the NUL) and bytes. The `070701`/`070702` magics are the
-/// newc ones; entries whose name is `TRAILER!!!` end the walk.
+/// Parses an `odc` (`070707`) cpio stream back: every non-trailer
+/// entry's name (without the NUL), mode and bytes. Entries whose name is
+/// `TRAILER!!!` end the walk.
 ///
 /// # Errors
 ///
@@ -216,14 +200,14 @@ pub(crate) fn gzip_stored_inflate(bytes: &[u8]) -> DistResult<Vec<u8>> {
 /// fixed-width slices are infallible by construction.
 pub(crate) fn parse_cpio(bytes: &[u8]) -> DistResult<Vec<(String, u32, Vec<u8>)>> {
     let bad = |detail: String| DistError::PkgContainerUnreadable { detail };
-    let field = |at: usize| -> DistResult<u32> {
+    let field = |at: usize, width: usize| -> DistResult<u32> {
         let text = bytes
-            .get(at..at + 8)
+            .get(at..at + width)
             .ok_or_else(|| bad("the cpio header ends mid-field".to_owned()))?;
         let text = std::str::from_utf8(text)
-            .map_err(|_| bad("the cpio header field is not hex ASCII".to_owned()))?;
-        u32::from_str_radix(text, 16)
-            .map_err(|_| bad("the cpio header field is not hex".to_owned()))
+            .map_err(|_| bad("the cpio header field is not octal ASCII".to_owned()))?;
+        u32::from_str_radix(text, 8)
+            .map_err(|_| bad("the cpio header field is not octal".to_owned()))
     };
     let mut found = Vec::new();
     let mut at = 0usize;
@@ -231,21 +215,23 @@ pub(crate) fn parse_cpio(bytes: &[u8]) -> DistResult<Vec<(String, u32, Vec<u8>)>
         let Some(magic) = bytes.get(at..at + 6) else {
             return Err(bad("the cpio stream ends without a trailer".to_owned()));
         };
-        if magic != b"070701" && magic != b"070702" {
+        if magic != b"070707" {
             return Err(bad("the cpio entry magic does not match".to_owned()));
         }
-        let mode = field(at + 14)?;
-        let filesize = field(at + 54)? as usize;
-        let namesize = field(at + 94)? as usize;
-        let name_at = at + 110;
+        // The odc header: dev, ino, mode, uid, gid, nlink, rdev, mtime,
+        // namesize, filesize — 6-byte fields at 6..48, 11-byte mtime at
+        // 48..59, 6-byte namesize at 59..65, 11-byte filesize at 65..76.
+        let mode = field(at + 18, 6)?;
+        let namesize = field(at + 59, 6)? as usize;
+        let filesize = field(at + 65, 11)? as usize;
+        let name_at = at + 76;
         let name = bytes
             .get(name_at..name_at + namesize.saturating_sub(1))
             .ok_or_else(|| bad("the cpio entry name ends early".to_owned()))?;
         let name = String::from_utf8(name.to_vec())
             .map_err(|_| bad("the cpio entry name is not UTF-8".to_owned()))?;
-        // Header + name, then the data, both aligned to 4.
-        let data_at = (name_at + namesize + 3) & !3;
-        let next = (data_at + filesize + 3) & !3;
+        let data_at = name_at + namesize;
+        let next = data_at + filesize;
         if name == "TRAILER!!!" {
             break;
         }
@@ -257,4 +243,60 @@ pub(crate) fn parse_cpio(bytes: &[u8]) -> DistResult<Vec<(String, u32, Vec<u8>)>
         at = next;
     }
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CpioEntry, gzip_stored_inflate, parse_cpio, render_cpio_gzip};
+    use crate::error::DistError;
+
+    fn fixture_entries() -> [CpioEntry; 4] {
+        [
+            CpioEntry {
+                name: ".".to_owned(),
+                mode: 0o40_755,
+                data: Vec::new(),
+            },
+            CpioEntry {
+                name: "./bin".to_owned(),
+                mode: 0o40_750,
+                data: Vec::new(),
+            },
+            CpioEntry {
+                name: "./bin/run".to_owned(),
+                mode: 0o100_755,
+                data: b"#!/bin/sh\n".to_vec(),
+            },
+            CpioEntry {
+                name: "./link".to_owned(),
+                mode: 0o120_777,
+                data: b"bin/run".to_vec(),
+            },
+        ]
+    }
+
+    #[test]
+    fn odc_round_trip_preserves_names_modes_and_bytes() {
+        let entries = fixture_entries();
+        let gz = render_cpio_gzip(&entries);
+        assert_eq!(gz[..3], [0x1f, 0x8b, 0x08], "the gzip magic");
+        let raw = gzip_stored_inflate(&gz).expect("the gzip inflates");
+        assert_eq!(&raw[..6], b"070707", "the payload is the odc cpio shape");
+        let parsed = parse_cpio(&raw).expect("the cpio parses");
+        assert_eq!(parsed.len(), entries.len(), "every entry round-trips");
+        for (parsed, expected) in parsed.iter().zip(&entries) {
+            assert_eq!(parsed.0, expected.name, "the name");
+            assert_eq!(parsed.1, expected.mode, "the mode");
+            assert_eq!(parsed.2, expected.data, "the data");
+        }
+    }
+
+    #[test]
+    fn parse_cpio_refuses_a_non_odc_magic() {
+        let refused = parse_cpio(b"07070100000000").expect_err("the newc magic is refused");
+        assert!(
+            matches!(refused, DistError::PkgContainerUnreadable { .. }),
+            "the refusal is the typed container diagnostic: {refused}"
+        );
+    }
 }
