@@ -992,20 +992,7 @@ fn run_canary(root: &Path, args: &[String]) -> Result<ExitCode, xtask::error::Xt
     // measures the oracles, the capabilities and the gates, not drift.
     let driver = RealDriver::new();
     let (baseline_stamps, baseline_sdks) = if let Some(baseline_path) = flags.baseline.clone() {
-        let text = std::fs::read_to_string(&baseline_path).map_err(|source| {
-            xtask::error::XtaskError::RepoFile {
-                path: baseline_path.clone(),
-                source,
-            }
-        })?;
-        let baseline: canary::Baseline =
-            serde_json::from_str(&text).map_err(|error| xtask::error::XtaskError::Canary {
-                check: "inputs".to_owned(),
-                detail: format!(
-                    "the baseline does not parse: {} ({error})",
-                    baseline_path.display()
-                ),
-            })?;
+        let baseline = canary::load_baseline(&baseline_path)?;
         (baseline.stamps, baseline.sdks)
     } else {
         if settings_captures.is_empty() && argv_captures.is_empty() {

@@ -49,7 +49,7 @@ fn doctor_driver() -> FakeDriver {
             ToolResponse::plain(0, b"metal toolchain 26.0\n".to_vec(), Vec::new()),
         ),
         ScriptStep::new(
-            &["security", "--version"],
+            &["security", "-h"],
             ToolResponse::plain(0, b"security 5.9\n".to_vec(), Vec::new()),
         ),
         ScriptStep::new(

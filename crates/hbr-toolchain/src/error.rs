@@ -145,7 +145,7 @@ pub enum ToolchainError {
     /// unaffected.
     #[error("the macOS security CLI is unavailable: {detail}")]
     KeychainCli {
-        /// The scripted `security --version` probe's failure detail.
+        /// The scripted `security -h` probe's failure detail.
         detail: String,
     },
     /// The (Swift, SDK) pair is not in ADR-0031's supported matrix
