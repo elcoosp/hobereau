@@ -169,7 +169,8 @@ jobs:
         run: |
           swift --version
           cargo test -p hbr-sdk --features sdk-t4 -- --ignored 2>&1 | tee "$RUNNER_TEMP/hbr-lane-sdk-t4.log"
-          cargo test -p hbr-cli --features ship-t4 --test hm102_pins -- --ignored 2>&1 | tee "$RUNNER_TEMP/hbr-lane-ship-t4.log"
+          cargo test -p hbr-cli --features ship-t4 --test hm102_pins -- --ignored a2_t4_the_real_toolchain_ships_the_fixture_app 2>&1 | tee "$RUNNER_TEMP/hbr-lane-ship-t4.log"
+          cargo test -p hbr-cli --features ship-t4 --test hm102_pins -- --ignored a1_t4_the_linux_digest_equals_the_macos_reference 2>&1 | tee "$RUNNER_TEMP/hbr-lane-a1-t4.log"
 
       - name: Failure diagnostics into the public summary
         # The runner-side step logs are visible only to signed-in users;

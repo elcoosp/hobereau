@@ -1002,6 +1002,7 @@ fn ship_with_the_real_toolchain(label: &str) -> hbr_cli::ship::LinuxShipReport {
 /// host's real toolchain and writes the pre-signature digest to
 /// `HBR_REFERENCE_DIGEST` — the artifact the Linux job compares against.
 #[cfg(feature = "ship-t4")]
+#[cfg(target_os = "macos")]
 #[test]
 #[ignore = "T4: the macOS reference job of linux-ship-t4.yml only (HBR_REFERENCE_DIGEST names the output file)"]
 fn a1_t4_the_macos_reference_digest() {
@@ -1018,6 +1019,7 @@ fn a1_t4_the_macos_reference_digest() {
 /// swift.org toolchain digests, through the real
 /// `hbr_dist::identity::require_identity` gate, to the macOS reference.
 #[cfg(feature = "ship-t4")]
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "T4: needs HBR_REFERENCE_DIGEST (the macOS job's artifact), HBR_SDK_ROOT and a swift.org toolchain"]
 fn a1_t4_the_linux_digest_equals_the_macos_reference() {
