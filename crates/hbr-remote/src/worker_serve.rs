@@ -16,7 +16,7 @@
 //! trust refuses typed (`HBR-1917`) — a worker never enrolls with a
 //! guessed fingerprint.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -144,6 +144,45 @@ pub fn startup_document(
     })
 }
 
+/// Writes the startup document to `path` atomically: the sibling
+/// temporary document lands first and the rename makes it visible
+/// whole, so the pool never reads a half-written advertisement. The
+/// temporary file is removed on every failure; an unwritable path is
+/// the typed `HBR-1919` refusal.
+///
+/// # Errors
+///
+/// [`RemoteError::WorkerSandbox`] (`HBR-1919`) when the temporary
+/// document cannot be written or the rename cannot install it.
+pub fn write_readiness(path: &Path, document: &Value) -> RemoteResult<()> {
+    let bytes =
+        serde_json::to_vec_pretty(document).map_err(|error| RemoteError::WorkerSandbox {
+            detail: format!("the readiness document does not serialize: {error}"),
+        })?;
+    let temporary = readiness_temp_path(path);
+    std::fs::write(&temporary, &bytes).map_err(|error| RemoteError::WorkerSandbox {
+        detail: format!(
+            "the readiness file {} cannot be written: {error}",
+            path.display()
+        ),
+    })?;
+    std::fs::rename(&temporary, path).map_err(|error| {
+        let _ = std::fs::remove_file(&temporary);
+        RemoteError::WorkerSandbox {
+            detail: format!(
+                "the readiness file {} cannot be installed: {error}",
+                path.display()
+            ),
+        }
+    })
+}
+
+/// The sibling temporary path the atomic readiness write lands before
+/// the rename (pure, so the shape is T1-tested).
+fn readiness_temp_path(path: &Path) -> PathBuf {
+    path.with_extension("tmp")
+}
+
 /// The one-shot execution's result document: the schema stamp, the
 /// action digest the worker queued on, the action's exit code (the REAPI
 /// contract: a nonzero command exit is a result, not a refusal) and the
@@ -169,4 +208,64 @@ pub fn execution_document(
             })
             .collect::<Vec<_>>(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// T1: the readiness write is atomic — the document appears whole,
+    /// an overwrite replaces it, no temporary sibling survives, and an
+    /// unwritable path (a directory, a missing parent) refuses typed.
+    #[test]
+    fn the_readiness_write_is_atomic_and_fails_closed() {
+        let dir = tempfile::tempdir().expect("tempdir created");
+        let readiness = dir.path().join("worker-1-readiness.json");
+        let first = serde_json::json!({ "schema": STARTUP_SCHEMA, "round": 1 });
+        write_readiness(&readiness, &first).expect("the readiness document writes");
+        let parsed: Value =
+            serde_json::from_slice(&std::fs::read(&readiness).expect("readiness reads"))
+                .expect("the document is one JSON object");
+        assert_eq!(parsed, first);
+        let temporary = readiness_temp_path(&readiness);
+        assert!(
+            !temporary.exists(),
+            "no temporary document survives the atomic rename"
+        );
+        assert_eq!(
+            std::fs::read_dir(dir.path())
+                .expect("tempdir readable")
+                .count(),
+            1,
+            "the directory holds exactly the readiness document"
+        );
+
+        let second = serde_json::json!({ "schema": STARTUP_SCHEMA, "round": 2 });
+        write_readiness(&readiness, &second).expect("the readiness document is replaced");
+        let parsed: Value =
+            serde_json::from_slice(&std::fs::read(&readiness).expect("readiness reads"))
+                .expect("the document is one JSON object");
+        assert_eq!(parsed, second);
+
+        let blocking = dir.path().join("occupied");
+        std::fs::create_dir(&blocking).expect("blocking dir created");
+        let error = write_readiness(&blocking, &first).expect_err("a directory refuses");
+        assert_eq!(
+            error.diagnostic().code().raw(),
+            1919,
+            "the refusal is the typed sandbox diagnostic: {error}"
+        );
+        assert!(
+            !readiness_temp_path(&blocking).exists(),
+            "the failed install removes its temporary document"
+        );
+
+        let missing_parent = dir.path().join("absent").join("readiness.json");
+        let error = write_readiness(&missing_parent, &first).expect_err("a missing parent refuses");
+        assert_eq!(
+            error.diagnostic().code().raw(),
+            1919,
+            "the refusal is the typed sandbox diagnostic: {error}"
+        );
+    }
 }

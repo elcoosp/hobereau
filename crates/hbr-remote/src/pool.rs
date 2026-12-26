@@ -247,6 +247,11 @@ impl PoolManager {
             .spec
             .state_dir
             .join(format!("worker-{serial}-readiness.json"));
+        // The serial restarts at 1 with every manager: a readiness
+        // document left behind by an earlier manager (or a crash) must
+        // never be mistaken for the advertisement of the worker starting
+        // NOW. Refuse typed when the stale path cannot be cleared.
+        clear_stale_readiness(&readiness)?;
         let request = hbr_exec::ToolRequest {
             argv: vec![
                 self.spec.worker_bin.display().to_string(),
@@ -436,6 +441,24 @@ fn reap_workers(workers: Vec<PoolWorker>) -> RemoteResult<()> {
     first_error.map_or(Ok(()), Err)
 }
 
+/// Clears a stale readiness document before a worker claims its serial
+/// path (`NotFound` is the honest clean case). A path that cannot be
+/// removed — a directory occupying it, an unwritable state dir — is the
+/// typed `HBR-1922` refusal: the pool never proceeds over an untrusted
+/// document.
+fn clear_stale_readiness(readiness: &Path) -> RemoteResult<()> {
+    match std::fs::remove_file(readiness) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(RemoteError::PoolStart {
+            detail: format!(
+                "a stale readiness document {} cannot be cleared: {error}",
+                readiness.display()
+            ),
+        }),
+    }
+}
+
 /// Kills a half-started worker and removes its readiness document: no
 /// half-started process is left behind (the start refusal's leak half).
 fn discard_start(child: hbr_exec::StreamingChild, readiness: &Path, detail: String) -> RemoteError {
@@ -547,6 +570,31 @@ mod tests {
             retirement_victims(&[], 1),
             None,
             "an empty pool refuses any retirement"
+        );
+    }
+
+    /// T1: a stale readiness document is cleared before the worker
+    /// claims its serial path — a missing path is clean, an existing
+    /// file is removed, and a directory occupying the path refuses the
+    /// typed `HBR-1922`.
+    #[test]
+    fn a_stale_readiness_document_is_cleared_or_refused() {
+        let dir = tempfile::tempdir().expect("tempdir created");
+        let missing = dir.path().join("missing.json");
+        clear_stale_readiness(&missing).expect("a missing document is already clean");
+
+        let stale = dir.path().join("worker-1-readiness.json");
+        std::fs::write(&stale, b"stale").expect("stale document written");
+        clear_stale_readiness(&stale).expect("an existing document is removed");
+        assert!(!stale.exists(), "the stale document is gone");
+
+        let blocking = dir.path().join("worker-2-readiness.json");
+        std::fs::create_dir(&blocking).expect("blocking dir created");
+        let error = clear_stale_readiness(&blocking).expect_err("a directory refuses");
+        assert_eq!(
+            error.diagnostic().code().raw(),
+            1922,
+            "the refusal is the typed pool-start diagnostic: {error}"
         );
     }
 

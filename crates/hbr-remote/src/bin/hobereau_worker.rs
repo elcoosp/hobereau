@@ -42,7 +42,9 @@ use hbr_remote::digest::RemoteDigest;
 use hbr_remote::grpc::GrpcCasBackend;
 use hbr_remote::sandbox::WorkerSandbox;
 use hbr_remote::worker::WorkerAgent;
-use hbr_remote::worker_serve::{enroll_from_record, execution_document, startup_document};
+use hbr_remote::worker_serve::{
+    enroll_from_record, execution_document, startup_document, write_readiness,
+};
 
 /// The usage line printed on argv misuse (exit 2).
 const USAGE: &str = "usage: hobereau-worker --enrollment <record.json> --cas <ip:port> \
@@ -199,14 +201,9 @@ fn main() {
     println!("{line}");
     let _ = std::io::stdout().flush();
     if let Some(readiness) = args.readiness.as_ref()
-        && let Err(error) = std::fs::write(
-            readiness,
-            serde_json::to_vec_pretty(&document).expect("the document serializes"),
-        )
+        && let Err(error) = write_readiness(readiness, &document)
     {
-        refuse(&RemoteError::WorkerSandbox {
-            detail: format!("the readiness file cannot be written: {error}"),
-        });
+        refuse(&error);
     }
     park();
 }
