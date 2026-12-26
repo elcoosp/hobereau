@@ -315,6 +315,57 @@ mod tests {
         assert!(read_message(&mut reader).is_err());
     }
 
+    /// Unknown headers are skipped (the base protocol allows Content-Type),
+    /// an unparseable Content-Length and a non-JSON body both refuse.
+    #[test]
+    fn headers_and_bodies_fail_closed() {
+        let body = br#"{"jsonrpc":"2.0","method":"exit"}"#;
+        let mut wire = format!(
+            "Content-Type: application/vscode-jsonrpc\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        wire.extend_from_slice(body);
+        let mut reader = std::io::BufReader::new(&wire[..]);
+        let message = read_message(&mut reader)
+            .expect("unknown headers skipped")
+            .expect("frame");
+        assert!(matches!(message, Message::Notification { .. }));
+
+        let bad_length = b"Content-Length: not-a-number\r\n\r\n{}";
+        let mut reader = std::io::BufReader::new(&bad_length[..]);
+        assert!(read_message(&mut reader).is_err());
+
+        let bad_body = b"Content-Length: 4\r\n\r\n{nop";
+        let mut reader = std::io::BufReader::new(&bad_body[..]);
+        let error = read_message(&mut reader).expect_err("non-JSON body refused");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    }
+
+    /// The error builders carry the registry code and remediation in
+    /// `data`, and an unknown method uses the JSON-RPC method-not-found
+    /// code.
+    #[test]
+    fn error_builders_carry_the_registry_contract() {
+        let from_diagnostic = ResponseError::from_diagnostic(
+            &crate::error::BspError::TargetUnknown {
+                detail: String::from("bsp://x/Ghost"),
+            }
+            .diagnostic(),
+        );
+        assert_eq!(from_diagnostic.code, RPC_SERVER_ERROR);
+        assert_eq!(from_diagnostic.data.as_ref().expect("data")["code"], 2102);
+        assert!(
+            from_diagnostic.data.as_ref().expect("data")["remediation"]
+                .as_str()
+                .is_some_and(|text| text.starts_with("refresh")),
+            "remediation carries the lowercase-verb contract"
+        );
+        let unknown = ResponseError::method_not_found("no/such");
+        assert_eq!(unknown.code, RPC_METHOD_NOT_FOUND);
+        assert_eq!(unknown.data.as_ref().expect("data")["code"], 2105);
+    }
+
     /// The three JSON-RPC shapes decode to their enum arms, and a
     /// notification without params stays a notification.
     #[test]

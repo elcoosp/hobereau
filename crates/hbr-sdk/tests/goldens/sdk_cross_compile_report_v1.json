@@ -1,0 +1,17 @@
+{
+  "argv": [
+    "swiftc",
+    "-target",
+    "arm64-apple-ios",
+    "-sdk",
+    "<cache>/d86ef06c07e4004a338d73f16788f9e45e2bf057ecfcfdd074992f969a9641e1/iPhoneOS.sdk",
+    "-emit-executable",
+    "-o",
+    "<work>/hello-ios",
+    "<work>/hello.swift"
+  ],
+  "output_bytes": 215,
+  "output_digest": "1184ed4b27a480e9b6facf8c89976ad6e223f3f58e04d6b2e5c4e85cae7e9f4a",
+  "schema": "sdk-cross-compile-v1",
+  "target": "arm64-apple-ios"
+}

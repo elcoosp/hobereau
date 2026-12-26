@@ -91,7 +91,7 @@ fn doctor_driver() -> FakeDriver {
             ToolResponse::plain(0, b"metal toolchain 26.0\n".to_vec(), Vec::new()),
         ),
         ScriptStep::new(
-            &["security", "--version"],
+            &["security", "-h"],
             ToolResponse::plain(0, b"security 5.9\n".to_vec(), Vec::new()),
         ),
         ScriptStep::new(
@@ -249,7 +249,7 @@ fn a1_license_rejection_fails_its_check_with_a_registered_code() {
             ToolResponse::plain(0, b"metal toolchain 26.0\n".to_vec(), Vec::new()),
         ),
         ScriptStep::new(
-            &["security", "--version"],
+            &["security", "-h"],
             ToolResponse::plain(0, b"security 5.9\n".to_vec(), Vec::new()),
         ),
     ]);

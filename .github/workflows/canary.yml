@@ -60,9 +60,18 @@ jobs:
           cargo xtask argv-oracle refresh
       - name: Run the canary and post the drift report
         run: |
+          baseline_flag=""
+          if [ -f canary-state/canary-baseline.json ]; then
+            baseline_flag="--baseline canary-state/canary-baseline.json"
+          fi
           cargo xtask canary \
             --out canary-report \
-            --fingerprint canary-nightly
+            --fingerprint canary-nightly \
+            $baseline_flag
+      - name: Stage the next run's baseline for the cache
+        run: |
+          mkdir -p canary-state
+          cp canary-report/canary-baseline.json canary-state/canary-baseline.json
       - name: Upload the drift report
         uses: actions/upload-artifact@v4
         with:

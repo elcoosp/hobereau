@@ -46,7 +46,7 @@ fn main() {
             ToolResponse::plain(0, b"peregrine 0.22.0\n".to_vec(), Vec::new()),
         ),
         ScriptStep::new(
-            &["security", "--version"],
+            &["security", "-h"],
             ToolResponse::plain(0, b"security 5.9\n".to_vec(), Vec::new()),
         ),
     ]);

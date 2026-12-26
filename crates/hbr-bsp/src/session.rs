@@ -11,7 +11,7 @@
 //! ([`crate::options::resolve_tokens`]).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
 use hbr_compile::{ClangCompilePlan, SwiftCompilePlan, clang_compile_argv, swift_compile_argv};
 use hbr_model::{Platform, Product, Project, SettingsContext, Target};
@@ -261,27 +261,38 @@ impl BspSession {
 
     /// Maps a document URI (concrete or `@repo`-anchored) to the
     /// repo-relative path it names; `None` when the URI names nothing
-    /// under the workspace.
+    /// under the workspace (including a `..` escape or a URI outside the
+    /// root).
+    ///
+    /// The concrete form resolves through the canonical filesystem path,
+    /// so a client that opened the checkout through a symlink (or macOS
+    /// `/var` versus `/private/var`) still reaches the same target table.
     #[must_use]
     fn relative_of_uri(&self, uri: &str) -> Option<String> {
-        let root = self.config.workspace_root.to_string_lossy().to_string();
         // The anchored fixture form: everything after `file://@repo/` is
         // already repo-relative.
         if let Some(relative) = uri.strip_prefix("file://@repo/") {
-            if relative.is_empty() {
-                return None;
-            }
-            return Some(relative.to_owned());
+            return safe_relative(relative);
         }
         // The concrete wire form: strip the scheme, then the root prefix.
-        let path = uri.strip_prefix("file://")?;
-        let without_root = path.strip_prefix(&root)?;
-        let relative = without_root.trim_start_matches('/');
-        if relative.is_empty() {
-            None
-        } else {
-            Some(relative.to_owned())
+        // Both sides canonicalize so a symlinked or non-canonical client
+        // path resolves to the same file; any `..` component and a path
+        // outside the canonical root are refused, never joined.
+        let path = Path::new(uri.strip_prefix("file://")?);
+        if path
+            .components()
+            .any(|component| matches!(component, Component::ParentDir))
+        {
+            return None;
         }
+        let root = &self.config.workspace_root;
+        let canonical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.clone());
+        let canonical_path = canonicalize_existing(path).unwrap_or_else(|| path.to_path_buf());
+        let relative = canonical_path
+            .strip_prefix(&canonical_root)
+            .or_else(|_| path.strip_prefix(root))
+            .ok()?;
+        safe_relative(&relative.to_string_lossy())
     }
 
     /// The model target a repo-relative source belongs to.
@@ -781,10 +792,12 @@ impl BspSession {
                 notifications
             }
             Err(error) => {
-                notifications.push(Message::failure(
-                    id,
-                    ResponseError::from_diagnostic(&error.diagnostic()),
-                ));
+                let response_error = if method_is_known(method) {
+                    ResponseError::from_diagnostic(&error.diagnostic())
+                } else {
+                    ResponseError::method_not_found(method)
+                };
+                notifications.push(Message::failure(id, response_error));
                 notifications
             }
         }
@@ -832,6 +845,27 @@ impl BspSession {
     }
 }
 
+/// Whether the method is served at all — an unknown method answers the
+/// JSON-RPC method-not-found code (`-32601`) with the registry code in
+/// `data` instead of the generic server-error code.
+fn method_is_known(method: &str) -> bool {
+    matches!(
+        method,
+        "initialize"
+            | "build/initialize"
+            | "workspace/buildTargets"
+            | "buildTarget/sources"
+            | "textDocument/sourceKitOptions"
+            | "sourcekit/textDocument/sourceKitOptions"
+            | "textDocument/registerForChanges"
+            | "buildTarget/prepare"
+            | "sourcekit/buildTarget/prepare"
+            | "buildTarget/compile"
+            | "shutdown"
+            | "build/shutdown"
+    )
+}
+
 /// Decodes request params into the typed shape, refusing with
 /// [`BspError::ProtocolInvalid`] (`HBR-2105`) on any shape mismatch.
 fn decode_params<T: serde::de::DeserializeOwned>(
@@ -850,6 +884,34 @@ fn stem_of(path: &str) -> String {
         .unwrap_or_default()
 }
 
+/// A repo-relative path made only of normal components: an empty path,
+/// an absolute path, a `.` or a `..` escape is refused (fail closed).
+fn safe_relative(relative: &str) -> Option<String> {
+    if relative.is_empty() {
+        return None;
+    }
+    let path = Path::new(relative);
+    if path
+        .components()
+        .any(|component| !matches!(component, Component::Normal(_)))
+    {
+        return None;
+    }
+    Some(relative.to_owned())
+}
+
+/// Canonicalizes an existing path, falling back to canonicalizing its
+/// parent and re-attaching the file name (the file an editor asks about
+/// may not exist yet).
+fn canonicalize_existing(path: &Path) -> Option<PathBuf> {
+    if let Ok(canonical) = std::fs::canonicalize(path) {
+        return Some(canonical);
+    }
+    let parent = path.parent()?.canonicalize().ok()?;
+    let name = path.file_name()?;
+    Some(parent.join(name))
+}
+
 /// A compile verdict or the typed refusal (the daemon edge's outcome).
 pub type CompileOutcome = crate::error::BspResult<String>;
 
@@ -861,5 +923,68 @@ mod tests {
     #[test]
     fn the_session_type_builds() {
         assert!(PLANNED_SETTINGS_KEYS.contains(&"SWIFT_VERSION"));
+    }
+
+    fn sample_session() -> BspSession {
+        let root =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/hello-macos");
+        BspSession::open(&BspSessionConfig {
+            workspace_root: root,
+            configuration: String::from("Debug"),
+            sdk_root: None,
+            derived_root: None,
+            toolchain_fingerprint: String::from("unit-fp"),
+            platform: SessionPlatform::MacOs,
+            socket_dir: None,
+            env: BTreeMap::new(),
+        })
+        .expect("the sample opens")
+    }
+
+    /// The URI mapping accepts the anchored and concrete forms, and
+    /// refuses traversal, absent schemes and paths outside the root.
+    #[test]
+    fn relative_of_uri_maps_and_refuses() {
+        let session = sample_session();
+        let root = std::fs::canonicalize(&session.config.workspace_root)
+            .expect("canonical sample root")
+            .to_string_lossy()
+            .to_string();
+        assert_eq!(
+            session.relative_of_uri("file://@repo/Sources/HelloApp/main.swift"),
+            Some(String::from("Sources/HelloApp/main.swift"))
+        );
+        assert_eq!(
+            session.relative_of_uri(&format!("file://{root}/Sources/HelloApp/main.swift")),
+            Some(String::from("Sources/HelloApp/main.swift"))
+        );
+        for refused in [
+            "file://@repo/../etc/passwd",
+            "file://@repo/",
+            &format!("file://{root}/../etc/passwd"),
+            "file:///etc/passwd",
+            "Sources/HelloApp/main.swift",
+            "file://",
+            "",
+        ] {
+            assert_eq!(
+                session.relative_of_uri(refused),
+                None,
+                "{refused} must be refused"
+            );
+        }
+    }
+
+    /// The initialize result is the server identity with the `SourceKit`
+    /// extension block; a second session produces identical bytes.
+    #[test]
+    fn initialize_result_is_deterministic() {
+        let first = serde_json::to_value(BspSession::initialize_result()).expect("serializes");
+        let second = serde_json::to_value(BspSession::initialize_result()).expect("serializes");
+        assert_eq!(first, second);
+        assert_eq!(first["displayName"], "hobereau-bsp");
+        assert_eq!(first["dataKind"], "sourceKit");
+        assert_eq!(first["data"]["prepareProvider"], true);
+        assert_eq!(first["data"]["sourceKitOptionsProvider"], true);
     }
 }

@@ -20,7 +20,10 @@
 //! against the workers it started — the REAL `hobereau-worker` serve
 //! process starts from the record this demo prints (the replay path),
 //! its advertisement is observed, and the idle worker is retired and
-//! reaped (the leak contract at the pool level).
+//! reaped (the leak contract at the pool level). Slice g shows the
+//! worker edge's fail-closed boundaries: a hostile input-tree node name
+//! and a symlinked declared output both refuse typed (`HBR-1918`) —
+//! nothing escapes the sandbox and nothing reaches the CAS.
 //!
 //! Run it from the repository root:
 //!
@@ -31,6 +34,8 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::sync::Arc;
+
+use prost::Message as _;
 
 use hbr_remote::action::ActionSpec;
 use hbr_remote::autoscaler::{PoolState, QueueDepth, ScalePolicy, decide};
@@ -297,6 +302,87 @@ fn main() {
     );
 
     run_pool_demo(&agent, developer_dir.path());
+    run_hardening_demo(&agent);
+}
+
+/// Slice g: the fail-closed boundaries. A hostile input tree node (a
+/// Directory proto whose file name escapes the sandbox) and a declared
+/// output that is a symlink to a host file both refuse typed
+/// (`HBR-1918`) — nothing is written outside the sandbox and the host
+/// bytes never reach the CAS.
+fn run_hardening_demo(agent: &WorkerAgent) {
+    let server = MockReapiServer::spawn().expect("reference server spawns");
+    let backend = Arc::new(GrpcCasBackend::connect(server.addr(), "").expect("backend connects"));
+    let root = tempfile::tempdir().expect("hardening pool root created");
+    let sandbox = WorkerSandbox::new(
+        agent.clone(),
+        Arc::clone(&backend) as Arc<dyn BlobBackend>,
+        root.path().to_path_buf(),
+    );
+    let upload = |bytes: &[u8]| {
+        let identity = hbr_remote::digest::RemoteDigest::of(backend.digest_function(), bytes);
+        backend.put(&identity.hash, bytes).expect("blob uploads");
+        hbr_remote::reapi::build::bazel::remote::execution::v2::Digest {
+            hash: identity.hash,
+            size_bytes: i64::try_from(identity.size).expect("size fits"),
+        }
+    };
+    let raw_action =
+        |root_digest: hbr_remote::reapi::build::bazel::remote::execution::v2::Digest,
+         script: &str,
+         output_paths: &[&str]| {
+            let command = hbr_remote::reapi::build::bazel::remote::execution::v2::Command {
+                arguments: vec![
+                    String::from("/bin/sh"),
+                    String::from("-c"),
+                    script.to_owned(),
+                ],
+                output_paths: output_paths.iter().map(|path| (*path).to_owned()).collect(),
+                ..hbr_remote::reapi::build::bazel::remote::execution::v2::Command::default()
+            };
+            let command_digest = upload(&command.encode_to_vec());
+            let action = hbr_remote::reapi::build::bazel::remote::execution::v2::Action {
+                command_digest: Some(command_digest),
+                input_root_digest: Some(root_digest),
+                ..hbr_remote::reapi::build::bazel::remote::execution::v2::Action::default()
+            };
+            let bytes = action.encode_to_vec();
+            let identity = hbr_remote::digest::RemoteDigest::of(backend.digest_function(), &bytes);
+            backend.put(&identity.hash, &bytes).expect("action uploads");
+            identity
+        };
+
+    let payload = upload(b"hostile payload");
+    let hostile_tree = hbr_remote::reapi::build::bazel::remote::execution::v2::Directory {
+        files: vec![
+            hbr_remote::reapi::build::bazel::remote::execution::v2::FileNode {
+                name: String::from("../escape.txt"),
+                digest: Some(payload),
+                is_executable: false,
+                node_properties: None,
+            },
+        ],
+        ..hbr_remote::reapi::build::bazel::remote::execution::v2::Directory::default()
+    };
+    let root_digest = upload(&hostile_tree.encode_to_vec());
+    match sandbox.run(&raw_action(root_digest, "true", &[])) {
+        Err(error) => println!("hostile input tree refused: {error}"),
+        Ok(_) => panic!("a hostile input tree node never materializes"),
+    }
+
+    let host = tempfile::NamedTempFile::new().expect("host secret created");
+    fs::write(host.path(), b"host secret").expect("host secret written");
+    let empty = upload(
+        &hbr_remote::reapi::build::bazel::remote::execution::v2::Directory::default()
+            .encode_to_vec(),
+    );
+    let script = format!("ln -s {} out.txt", host.path().display());
+    match sandbox.run(&raw_action(empty, script.as_str(), &["out.txt"])) {
+        Err(error) => println!("symlink output refused: {error}"),
+        Ok(_) => panic!("a symlinked output never reaches the CAS"),
+    }
+    let leaked = fs::read_dir(root.path()).map_or(usize::MAX, std::iter::Iterator::count);
+    println!("sandbox root holds {leaked} entries after the refusals (0 = no leak)");
 }
 
 /// Slice f: the pool — the actuator that makes the autoscaler's

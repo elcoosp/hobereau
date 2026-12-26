@@ -156,4 +156,61 @@ mod tests {
         assert_eq!(resolved[1], "@sdk/MacOSX.sdk");
         assert!(!tokens_resolved(&resolved));
     }
+
+    /// The `@derived` anchor resolves under the workspace; absolute path
+    /// values are never re-rooted; every documented path-value flag is
+    /// resolved.
+    #[test]
+    fn derived_anchor_and_absolute_paths_are_preserved() {
+        let argv = vec![
+            String::from("-derived-data"),
+            String::from("@derived/Build"),
+            String::from("-I"),
+            String::from("/usr/include"),
+            String::from("-module-cache-path"),
+            String::from("/absolute/cache"),
+            String::from("-index-store-path"),
+            String::from("build/App/index"),
+            String::from("-import-objc-header"),
+            String::from("Sources/App/Bridge.h"),
+            String::from("-include-pch"),
+            String::from("build/App/App.pch"),
+            String::from("-emit-module-interface-path"),
+            String::from("build/App/App.swiftinterface"),
+            String::from("-emit-private-module-interface-path"),
+            String::from("build/App/App.private.swiftinterface"),
+            String::from("-emit-objc-header-path"),
+            String::from("build/App/App-Swift.h"),
+        ];
+        let resident = resolve_tokens(&argv, Path::new("/checkout"), None);
+        assert_eq!(resident[1], "/checkout/build/DerivedData/Build");
+        assert_eq!(resident[3], "/usr/include", "absolute -I path unchanged");
+        assert_eq!(
+            resident[5], "/absolute/cache",
+            "an absolute path value is never re-rooted"
+        );
+        assert_eq!(resident[7], "/checkout/build/App/index");
+        assert_eq!(resident[9], "/checkout/Sources/App/Bridge.h");
+        assert_eq!(resident[11], "/checkout/build/App/App.pch");
+        assert_eq!(resident[13], "/checkout/build/App/App.swiftinterface");
+        assert_eq!(
+            resident[15],
+            "/checkout/build/App/App.private.swiftinterface"
+        );
+        assert_eq!(resident[17], "/checkout/build/App/App-Swift.h");
+        assert!(tokens_resolved(&resident));
+    }
+
+    /// `tokens_resolved` is false for a bare relative path even without an
+    /// anchor, and true for an empty argv.
+    #[test]
+    fn tokens_resolved_detects_relative_paths() {
+        assert!(tokens_resolved(&[]));
+        assert!(!tokens_resolved(&[String::from("Sources/App/Hello.swift")]));
+        assert!(tokens_resolved(&[
+            String::from("swiftc"),
+            String::from("-o"),
+            String::from("/absolute/out")
+        ]));
+    }
 }

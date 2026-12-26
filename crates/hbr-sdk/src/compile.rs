@@ -99,7 +99,9 @@ impl CrossCompileReport {
 
 /// Lowers the request to the deterministic plan, gating on ADR-0031's
 /// matrix FIRST: `swift_version` is the probe's `swift --version` first
-/// line, `sdk_version` the imported SDK's `SDKSettings.plist` version. An
+/// line, `sdk_version` the imported SDK's settings version
+/// ([`sdk_version`] reads `SDKSettings.json` first, then the XML
+/// `SDKSettings.plist`). An
 /// unsupported or undecidable pair refuses (`HBR-2606`) before any tool
 /// runs.
 ///
@@ -197,20 +199,19 @@ pub fn run(
     })
 }
 
-/// Reads the imported SDK's version from its `SDKSettings.plist` (the
-/// input the compatibility gate and the doctor both consume); `None` when
-/// the plist is absent or carries no readable `Version` — the lane never
-/// invents one.
+/// Reads the imported SDK's version from its `SDKSettings.json`
+/// (preferred) or `SDKSettings.plist` — the input the compatibility gate
+/// and the doctor both consume; `None` when the version is absent or
+/// unreadable (a real Xcode SDK ships `SDKSettings.json` next to its
+/// binary plist, which the XML plist reader cannot parse) — the lane
+/// never invents one.
 #[must_use]
 pub fn sdk_version(sdk_root: &Path) -> Option<String> {
-    let bytes = std::fs::read(sdk_root.join("SDKSettings.plist")).ok()?;
-    let map = hbr_toolchain::plist::parse_xml_plist(&bytes).ok()?;
-    match map.get("Version")? {
-        hbr_toolchain::SdkValue::String(text) | hbr_toolchain::SdkValue::Real(text) => {
-            Some(text.clone())
-        }
-        _ => None,
-    }
+    hbr_toolchain::Sdk::open("imported", sdk_root)
+        .settings()
+        .ok()?
+        .version
+        .clone()
 }
 
 /// The hello-world Swift source the T2 fake and the T4 real tier compile:
@@ -229,4 +230,71 @@ pub fn write_hello_source(dir: &Path) -> SdkResult<PathBuf> {
         detail: format!("the hello-world source could not be written: {error}"),
     })?;
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn target_triples_are_the_matrix_spellings() {
+        assert_eq!(AppleTarget::IosDevice.triple(), "arm64-apple-ios");
+        assert_eq!(
+            AppleTarget::IosSimulator.triple(),
+            "arm64-apple-ios-simulator"
+        );
+        assert_eq!(AppleTarget::MacOS.triple(), "arm64-apple-macos");
+    }
+
+    #[test]
+    fn sdk_version_reads_the_plist_or_returns_none() {
+        let dir = tempfile::tempdir().expect("the dir creates");
+        assert_eq!(sdk_version(dir.path()), None, "a missing plist is None");
+
+        std::fs::write(
+            dir.path().join("SDKSettings.plist"),
+            b"<?xml version=\"1.0\"?><plist><dict><key>Version</key>\
+              <string>26.4</string></dict></plist>",
+        )
+        .expect("the plist writes");
+        assert_eq!(sdk_version(dir.path()).as_deref(), Some("26.4"));
+
+        std::fs::write(dir.path().join("SDKSettings.plist"), b"not a plist")
+            .expect("the malformed plist writes");
+        assert_eq!(sdk_version(dir.path()), None, "a malformed plist is None");
+
+        std::fs::write(
+            dir.path().join("SDKSettings.plist"),
+            b"<?xml version=\"1.0\"?><plist><dict><key>Version</key>\
+              <integer>26</integer></dict></plist>",
+        )
+        .expect("the integer plist writes");
+        assert_eq!(
+            sdk_version(dir.path()),
+            None,
+            "a non-string version is None"
+        );
+
+        // A real Xcode SDK ships SDKSettings.json next to a binary plist:
+        // the JSON sibling is the readable source.
+        std::fs::write(dir.path().join("SDKSettings.plist"), b"bplist00binary")
+            .expect("the binary plist writes");
+        std::fs::write(
+            dir.path().join("SDKSettings.json"),
+            br#"{"Version":"26.4","CanonicalName":"iphoneos26.4"}"#,
+        )
+        .expect("the JSON settings write");
+        assert_eq!(sdk_version(dir.path()).as_deref(), Some("26.4"));
+    }
+
+    #[test]
+    fn write_hello_source_fails_closed_on_an_unwritable_dir() {
+        let dir = tempfile::tempdir().expect("the dir creates");
+        let missing = dir.path().join("does-not-exist");
+        let error = write_hello_source(&missing).expect_err("the missing dir refuses");
+        assert!(
+            matches!(error, SdkError::ExtractFailed { .. }),
+            "the write refusal is ExtractFailed: {error:?}"
+        );
+    }
 }

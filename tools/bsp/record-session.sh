@@ -13,6 +13,15 @@ set -eu
 : "${HBR_CORPUS_ROOT:?the corpus sample root must be set}"
 : "${HBR_BSP_SERVER:?the hobereau bsp server argv must be set}"
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ -n "${HBR_BSP_CAPTURE:-}" ]; then
+    # Refresh the A1 real recording: the proxy forwards every frame
+    # unchanged and logs both directions to $HBR_BSP_CAPTURE (normalize
+    # the host roots to @repo/@sdk before checking a fixture in).
+    PYTHON_BIN="$(command -v python3)"
+    HBR_BSP_SERVER="$PYTHON_BIN $SCRIPT_DIR/bsp-capture-proxy.py --capture $HBR_BSP_CAPTURE $HBR_BSP_SERVER"
+fi
+
 SOURCEKIT_LSP="$(command -v sourcekit-lsp || true)"
 if [ -z "$SOURCEKIT_LSP" ] && command -v xcrun >/dev/null 2>&1; then
     SOURCEKIT_LSP="$(xcrun --find sourcekit-lsp 2>/dev/null || true)"
@@ -27,7 +36,7 @@ trap 'rm -rf "$WORK_ROOT"' EXIT
 cp -R "$HBR_CORPUS_ROOT/." "$WORK_ROOT/"
 
 python3 - "$WORK_ROOT" "$SOURCEKIT_LSP" "$HBR_BSP_SERVER" << 'PYEOF'
-import json, os, queue, subprocess, sys, threading, time
+import json, os, queue, shlex, subprocess, sys, threading, time
 
 root, sourcekit_lsp, server_argv = sys.argv[1], sys.argv[2], sys.argv[3].split()
 root = os.path.abspath(root)
@@ -46,6 +55,18 @@ connection = {
     "languages": ["swift", "c", "cpp", "objective-c", "objective-c++"],
     "argv": server_argv,
 }
+# The spawn marker: if sourcekit-lsp silently falls back to its built-in
+# SwiftPM build server (a swallowed build-server spawn failure), the A5
+# assertions below must not pass. The wrapper records the spawn and execs
+# the real server argv.
+marker_path = os.path.join(root, ".hm106-bsp-spawned")
+wrapper = os.path.join(root, ".hm106-bsp-server.sh")
+with open(wrapper, "w") as handle:
+    handle.write("#!/bin/sh\n")
+    handle.write('echo spawned >> "%s"\n' % marker_path)
+    handle.write("exec " + " ".join(shlex.quote(argument) for argument in server_argv) + "\n")
+os.chmod(wrapper, 0o755)
+connection["argv"] = [wrapper]
 with open(os.path.join(root, "buildServer.json"), "w") as handle:
     json.dump(connection, handle, indent=2)
 os.makedirs(os.path.join(root, ".sourcekit-lsp"), exist_ok=True)
@@ -91,10 +112,15 @@ while answered < len(requests):
         continue
     message = json.loads(rest[:length])
     answered += 1
-    if "result" in message:
-        text = json.dumps(message["result"])
-        assert "@repo" not in text and "@sdk" not in text, (
-            "the live session's argv carries unresolved anchors: " + text)
+    if "error" in message:
+        sys.exit("the live server refused a harness request: " + json.dumps(message["error"]))
+    result = message["result"]
+    text = json.dumps(result)
+    assert "@repo" not in text and "@sdk" not in text, (
+        "the live session's argv carries unresolved anchors: " + text)
+    if isinstance(result, dict) and "compilerArguments" in result:
+        assert result["compilerArguments"][-1].endswith("Sources/HelloApp/main.swift"), (
+            "the queried file must ride the options argv: " + text)
     buffer = rest[length:]
 proc.kill()
 
@@ -205,6 +231,8 @@ try:
 except subprocess.TimeoutExpired:
     lsp.kill()
 
+assert os.path.exists(marker_path), (
+    "sourcekit-lsp never spawned the hobereau bsp server (fell back to its own build server?)")
 print("sourcekit-lsp served diagnostics and cross-module go-to-definition "
       f"over hobereau bsp ({answered} BSP requests, definition -> "
       f"{os.path.basename(definition_uri)}, {len(reported)} diagnostic(s)) (A5)")
