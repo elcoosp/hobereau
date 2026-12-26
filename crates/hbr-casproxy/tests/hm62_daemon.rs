@@ -106,8 +106,11 @@ fn a2_daemon_serves_compile_cache_hits_over_the_unix_socket() {
     let Some(cas::cas_save_response::Contents::CasId(ref id)) = saved.contents else {
         panic!("Save assigns the content id");
     };
-    let hex = id_hex(id);
-    assert!(hex.starts_with(BLOB_PREFIX), "the id is domain-separated");
+    assert!(
+        is_wire_id(id),
+        "Save assigns the recorded Xcode wire id (0x00 + 64 lowercase hex): {:?}",
+        id.id
+    );
     let loaded = client.load(id.id.clone(), false).expect("the Load answers");
     assert_eq!(
         loaded.outcome,
@@ -133,11 +136,22 @@ fn a2_daemon_serves_compile_cache_hits_over_the_unix_socket() {
         object_id.id, id.id,
         "the object id differs from the blob id"
     );
+    assert!(
+        is_wire_id(object_id),
+        "Put assigns the recorded Xcode wire id: {:?}",
+        object_id.id
+    );
     let got = client
         .get(object_id.id.clone(), false)
         .expect("the Get answers");
     assert_eq!(got.outcome, cas::cas_get_response::Outcome::Success as i32);
     assert_eq!(get_blob(&got), Some(b"object-bytes-v1".to_vec()));
+    let references = get_references(&got);
+    assert_eq!(
+        references,
+        vec![id.id.clone()],
+        "the object Get serves the recorded reference as a wire id"
+    );
 
     // The daemon dies with the test: Drop shuts the server down and
     // removes the socket (the leak-test pattern).
@@ -182,24 +196,17 @@ fn a1_daemon_refusals_carry_the_typed_diagnostic_in_band() {
         "the key refusal names the typed diagnostic: {detail}"
     );
 
-    let multi = HashMap::from([
-        ("one".to_owned(), b"first".to_vec()),
-        ("two".to_owned(), b"second".to_vec()),
-    ]);
+    // A key that is neither the real client's opaque 65-byte id nor a
+    // 64-hex key refuses typed on the KV layer too.
     let refused = client
-        .put_value_multi(
-            "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
-                .as_bytes()
-                .to_vec(),
-            multi,
-        )
+        .put_value_multi(b"not-a-key".to_vec(), HashMap::new())
         .expect("the refusal answers in band");
     let Some(ref error) = refused.error else {
-        panic!("the multi-entry map refuses in band");
+        panic!("the malformed key refuses in band");
     };
     assert!(
         error.description.contains("HBR-2002"),
-        "the multi-entry refusal names the typed diagnostic: {}",
+        "the key refusal names the typed diagnostic: {}",
         error.description
     );
 
@@ -232,12 +239,12 @@ fn a2_daemon_and_t2_handler_share_one_real_store() {
     // The in-process T2 proxy over the SAME cache dir reads the blob the
     // daemon stored (the id's hex names it).
     let proxy = Casproxy::open(&sandbox).expect("the T2 proxy opens the same store");
-    let hex = id_hex(id);
+    let digest = format!("{BLOB_PREFIX}{}", wire_suffix(id));
     let content = hbr_cas::Digest::of_bytes(blob);
     let response = proxy
         .handle(&Request::Load(CasRequest {
             version: hbr_casproxy::PROTO_VERSION.to_owned(),
-            digest: hex,
+            digest,
             blob_hex: None,
             references: Vec::new(),
         }))
@@ -279,6 +286,96 @@ fn a2_daemon_and_t2_handler_share_one_real_store() {
 
     drop(client);
     drop(server);
+    let _ = std::fs::remove_dir_all(&sandbox);
+}
+
+/// The Xcode 26.4 wire shapes recorded at the T3 seam (the real
+/// `xcodebuild` exchange): the KV key is an opaque 65-byte id
+/// (`0x00 ++ 64 raw bytes`) carrying an opaque `Value` map (`{"value":
+/// <binary>}`, not a digest string); the CAS `Save` can carry a
+/// `file_path` the daemon reads synchronously; a missing path refuses in
+/// band with the typed diagnostic and never echoes the client path; and
+/// the daemon's stored content survives a GC because every blob is
+/// reachable through the action-cache manifest.
+#[test]
+fn a2_xcodebuild_wire_shapes_round_trip_over_the_socket() {
+    let sandbox = daemon_sandbox("a2-xcode");
+    let socket = sandbox.join("cache.sock");
+    let server = LlvmCacheServer::bind(&socket, &sandbox).expect("the daemon binds the socket");
+    let client = LlvmCacheClient::connect(&socket).expect("the client connects over the socket");
+
+    let mut key = vec![0_u8];
+    key.extend((0..64_u8).map(|i| i.wrapping_mul(11).wrapping_add(1)));
+    let value_bytes: Vec<u8> = (0..218_u8).map(|i| i.wrapping_mul(5)).collect();
+    let entries = HashMap::from([("value".to_owned(), value_bytes.clone())]);
+
+    let miss = client
+        .get_value(key.clone())
+        .expect("the miss answers in band");
+    assert_eq!(
+        miss.outcome,
+        kv::get_value_response::Outcome::KeyNotFound as i32
+    );
+    let stored = client
+        .put_value_multi(key.clone(), entries)
+        .expect("the PutValue acks");
+    assert!(stored.error.is_none(), "the opaque value map stores");
+    let hit = client
+        .get_value(key.clone())
+        .expect("the hit answers in band");
+    assert_eq!(hit.outcome, kv::get_value_response::Outcome::Success as i32);
+    assert_eq!(
+        value_entries(&hit).get("value"),
+        Some(&value_bytes),
+        "the opaque value map round-trips byte-identical"
+    );
+
+    let leaf = sandbox.join("leaf.lnk");
+    let leaf_bytes = b"leaf-link-bytes".to_vec();
+    std::fs::write(&leaf, &leaf_bytes).expect("the leaf file is writable");
+    let saved = client
+        .save_blob_at_path(&leaf)
+        .expect("the file_path Save acks");
+    let Some(cas::cas_save_response::Contents::CasId(id)) = saved.contents else {
+        panic!("the file_path Save assigns the id");
+    };
+    let loaded = client.load(id.id.clone(), false).expect("the Load answers");
+    assert_eq!(
+        load_blob(&loaded),
+        Some(leaf_bytes),
+        "the file_path blob round-trips byte-identical"
+    );
+
+    let missing = sandbox.join("does-not-exist.lnk");
+    let refused = client
+        .save_blob_at_path(&missing)
+        .expect("the refusal answers in band");
+    let detail = match refused.contents {
+        Some(cas::cas_save_response::Contents::Error(error)) => error.description,
+        _ => panic!("a missing file path refuses in band"),
+    };
+    assert!(
+        detail.contains("HBR-2002"),
+        "the refusal names the typed diagnostic: {detail}"
+    );
+    assert!(
+        !detail.contains("does-not-exist"),
+        "the refusal never echoes the client path: {detail}"
+    );
+
+    drop(client);
+    drop(server);
+
+    let proxy = Casproxy::open(&sandbox).expect("the store reopens");
+    let sweep = proxy.gc().expect("the sweep runs");
+    assert_eq!(
+        sweep.removed_blobs, 0,
+        "GC keeps the daemon's live blobs (they are reachable through the manifest)"
+    );
+    assert!(
+        sweep.kept_blobs > 0,
+        "the daemon's blobs are kept: {sweep:?}"
+    );
     let _ = std::fs::remove_dir_all(&sandbox);
 }
 
@@ -343,7 +440,30 @@ fn get_blob(response: &cas::CasGetResponse) -> Option<Vec<u8>> {
     }
 }
 
-/// The ASCII digest string a `CASDataID` carries.
-fn id_hex(id: &cas::CasDataId) -> String {
-    String::from_utf8(id.id.clone()).expect("the id is the ASCII digest string")
+/// `true` for the recorded Xcode wire id shape: a leading NUL byte then
+/// 64 lowercase hex characters.
+fn is_wire_id(id: &cas::CasDataId) -> bool {
+    id.id.len() == 65
+        && id.id[0] == 0
+        && id.id[1..]
+            .iter()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
+}
+
+/// The 64 lowercase hex suffix a wire `CASDataID` carries.
+fn wire_suffix(id: &cas::CasDataId) -> String {
+    let bytes = id.id.strip_prefix(&[0_u8]).unwrap_or(&id.id);
+    String::from_utf8(bytes.to_vec()).expect("the wire id carries 64 hex characters")
+}
+
+/// The reference ids a `CASGetResponse` success carries.
+fn get_references(response: &cas::CasGetResponse) -> Vec<Vec<u8>> {
+    match response.contents.as_ref() {
+        Some(cas::cas_get_response::Contents::Data(object)) => object
+            .references
+            .iter()
+            .map(|reference| reference.id.clone())
+            .collect(),
+        _ => Vec::new(),
+    }
 }

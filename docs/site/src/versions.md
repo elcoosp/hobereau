@@ -8,6 +8,7 @@ tagged source tree.
 | version | milestones | reference |
 |---|---|---|
 | v0.1 | 33 | [reference set](reference/config.md) |
+| v0.3 | 10 | [reference set](reference/config.md) |
 | v0.4 | 12 | [reference set](reference/config.md) |
 | v0.6 | 9 | [reference set](reference/config.md) |
 | v0.9 | 8 | [reference set](reference/config.md) |
