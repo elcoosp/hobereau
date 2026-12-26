@@ -66,6 +66,24 @@ process table hold nothing of the pool's afterwards. The pool root
 itself stays operator provisioning (`HBR-1919`): the manager refuses a
 root that does not exist rather than creating it.
 
+## Fail-closed boundaries
+
+The worker edge treats every action and input tree as untrusted (HM-129
+slice g). Input-tree node names must be plain basenames: a Directory
+proto naming `../escape.txt` or an absolute path refuses typed
+(`HBR-1918`) before anything is materialized. A declared output that is
+a symlink — or a path traversing a symlinked directory — refuses the
+same way, so host bytes never reach the CAS. An ephemeral sandbox
+directory is created with `create_dir`, never reused from a stale left
+over directory, and is removed on every exit path. The worker writes
+its `worker-serve-v1` readiness document atomically (sibling temp file
++ rename), so the pool never observes a partial advertisement; an
+unwritable `--readiness` path refuses typed (`HBR-1919`). The pool
+clears any stale readiness document for the serial it is about to
+start before spawning the worker — the serial restarts at 1 with every
+manager — and refuses typed (`HBR-1922`) when that path cannot be
+cleared.
+
 ## The pool root and the image
 
 The pool root is operator provisioning: it must exist before the
