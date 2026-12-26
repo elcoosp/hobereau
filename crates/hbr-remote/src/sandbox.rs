@@ -235,12 +235,7 @@ impl WorkerSandbox {
         // bytes upload into the CAS under their digests.
         let mut output_files = Vec::new();
         for path in &command.output_paths {
-            let target = sandbox.join(path);
-            if !target.is_file() {
-                return Err(RemoteError::ExecFailed {
-                    detail: format!("the declared output {path} was not produced"),
-                });
-            }
+            let target = contained_output(sandbox, path)?;
             let bytes = std::fs::read(&target).map_err(|error| RemoteError::WorkerSandbox {
                 detail: format!("the output {path} cannot be read: {error}"),
             })?;
@@ -287,7 +282,7 @@ impl WorkerSandbox {
                     detail: format!("the file node {} names no digest", file.name),
                 })?;
             let contents = self.fetch_blob(digest)?;
-            let target = base.join(&file.name);
+            let target = node_target(base, &file.name)?;
             std::fs::write(&target, &contents).map_err(|error| RemoteError::WorkerSandbox {
                 detail: format!(
                     "the input {} cannot be materialized: {error}",
@@ -305,7 +300,7 @@ impl WorkerSandbox {
                 .ok_or_else(|| RemoteError::ResponseInvalid {
                     detail: format!("the directory node {} names no digest", child.name),
                 })?;
-            let target = base.join(&child.name);
+            let target = node_target(base, &child.name)?;
             std::fs::create_dir_all(&target).map_err(|error| RemoteError::WorkerSandbox {
                 detail: format!(
                     "the input directory {} cannot be created: {error}",
@@ -336,10 +331,11 @@ impl WorkerSandbox {
     /// pid plus a per-process serial keep concurrent workers distinct.
     fn fresh_dir(&self) -> RemoteResult<PathBuf> {
         let serial = SANDBOX_SERIAL.fetch_add(1, Ordering::Relaxed);
-        let dir = self
-            .root
-            .join(format!("{SANDBOX_PREFIX}{}-{serial}", std::process::id()));
-        std::fs::create_dir_all(&dir).map_err(|error| RemoteError::WorkerSandbox {
+        let dir = self.root.join(sandbox_dir_name(std::process::id(), serial));
+        // `create_dir`, never `create_dir_all`: a leftover directory
+        // under the same name (a recycled pid after a crash) must refuse
+        // typed rather than be silently reused with stale contents.
+        std::fs::create_dir(&dir).map_err(|error| RemoteError::WorkerSandbox {
             detail: format!(
                 "the sandbox root {} cannot hold a new sandbox: {error}",
                 self.root.display()
@@ -347,6 +343,89 @@ impl WorkerSandbox {
         })?;
         Ok(dir)
     }
+}
+
+/// The ephemeral directory's name: the pid plus the per-process serial
+/// keep concurrent sandboxes distinct (pure, so the shape is T1-tested).
+fn sandbox_dir_name(pid: u32, serial: u64) -> String {
+    format!("{SANDBOX_PREFIX}{pid}-{serial}")
+}
+
+/// A REAPI input-tree node name must be one plain basename: non-empty,
+/// relative, no separator, no parent or current-directory component — a
+/// hostile Directory proto cannot steer materialization outside the
+/// sandbox.
+fn is_safe_node_name(name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    let mut components = Path::new(name).components();
+    matches!(components.next(), Some(std::path::Component::Normal(_)))
+        && components.next().is_none()
+}
+
+/// The materialization target of one input-tree node: its name is
+/// validated as a single basename BEFORE any write can happen, and an
+/// escape is the typed `HBR-1918` refusal.
+fn node_target(base: &Path, name: &str) -> RemoteResult<PathBuf> {
+    if !is_safe_node_name(name) {
+        return Err(RemoteError::WorkerSandboxEscape {
+            detail: format!("the input tree node {name:?} escapes the sandbox"),
+        });
+    }
+    Ok(base.join(name))
+}
+
+/// Resolves one declared output inside the sandbox, fail-closed: a
+/// symlinked output (or a path traversing a symlinked directory) is an
+/// `HBR-1918` escape — the worker never reads host bytes into the CAS;
+/// a missing output stays the execution failure it always was.
+fn contained_output(sandbox: &Path, path: &str) -> RemoteResult<PathBuf> {
+    let target = sandbox.join(path);
+    let metadata = match std::fs::symlink_metadata(&target) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(RemoteError::ExecFailed {
+                detail: format!("the declared output {path} was not produced"),
+            });
+        }
+        Err(error) => {
+            return Err(RemoteError::WorkerSandbox {
+                detail: format!("the output {path} cannot be inspected: {error}"),
+            });
+        }
+    };
+    if metadata.file_type().is_symlink() {
+        return Err(RemoteError::WorkerSandboxEscape {
+            detail: format!("the output path {path} is a symlink that escapes the sandbox"),
+        });
+    }
+    let root = std::fs::canonicalize(sandbox).map_err(|error| RemoteError::WorkerSandbox {
+        detail: format!(
+            "the sandbox {} cannot be resolved: {error}",
+            sandbox.display()
+        ),
+    })?;
+    let parent = target
+        .parent()
+        .ok_or_else(|| RemoteError::WorkerSandboxEscape {
+            detail: format!("the output path {path} escapes the sandbox"),
+        })?;
+    let resolved_parent =
+        std::fs::canonicalize(parent).map_err(|error| RemoteError::WorkerSandbox {
+            detail: format!("the output path {path} cannot be resolved: {error}"),
+        })?;
+    if !resolved_parent.starts_with(&root) {
+        return Err(RemoteError::WorkerSandboxEscape {
+            detail: format!("the output path {path} escapes the sandbox"),
+        });
+    }
+    if !metadata.is_file() {
+        return Err(RemoteError::ExecFailed {
+            detail: format!("the declared output {path} was not produced"),
+        });
+    }
+    Ok(target)
 }
 
 /// The containment check (the `HBR-1918` gate): a path stays inside the
@@ -501,5 +580,40 @@ mod tests {
         let second = SANDBOX_SERIAL.fetch_add(1, Ordering::Relaxed);
         assert_ne!(first, second, "two sandboxes never share a serial");
         assert!(SANDBOX_PREFIX.starts_with("hbr-"));
+        assert_ne!(
+            sandbox_dir_name(42, first),
+            sandbox_dir_name(42, second),
+            "the directory names carry the serial"
+        );
+        assert_ne!(
+            sandbox_dir_name(42, 1),
+            sandbox_dir_name(43, 1),
+            "the directory names carry the pid"
+        );
+    }
+
+    /// T1 (pure logic): only a single plain basename is a safe input
+    /// tree node — empty, parent, absolute, nested and current-directory
+    /// names all refuse.
+    #[test]
+    fn the_input_node_names_are_basenames_only() {
+        for safe in ["main.swift", "a.o", "dir", "with space.txt"] {
+            assert!(is_safe_node_name(safe), "{safe:?} is a plain basename");
+        }
+        for hostile in [
+            "",
+            ".",
+            "..",
+            "../escape.txt",
+            "dir/file",
+            "dir/../file",
+            "/abs/path",
+            "./here",
+        ] {
+            assert!(
+                !is_safe_node_name(hostile),
+                "{hostile:?} is not a single basename"
+            );
+        }
     }
 }
