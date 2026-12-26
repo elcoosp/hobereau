@@ -90,8 +90,91 @@ fn hello_world_cross_compiles_over_the_fake_lane() {
     );
     assert!(report.output_bytes > 0, "the artifact carries bytes");
     assert_eq!(report.output_digest.len(), 64, "the artifact is digested");
+    assert_eq!(
+        report.output_digest,
+        hbr_fs::Digest::of_file(&output)
+            .expect("the artifact hashes")
+            .to_hex(),
+        "the report's digest is the artifact's content digest"
+    );
     // The one-final-JSON rides the report.
     assert_eq!(report.to_json()["schema"], "sdk-cross-compile-v1");
+}
+
+/// The plan lowers to the exact deterministic `swiftc` argv: the source,
+/// the imported SDK root, the output and the target triple, in the one
+/// spelling the ADR-0031 matrix row names — byte-identical on every host.
+#[test]
+fn the_plan_lowers_to_the_exact_swiftc_argv() {
+    let (_cache, sdk_root, source, work) = imported_sdk_lane();
+    let output = work.join("hello-ios");
+    let request = CrossCompileRequest {
+        source: &source,
+        sdk_root: &sdk_root,
+        target: AppleTarget::IosDevice,
+        output: &output,
+    };
+    let compile_plan = plan(&request, "Swift version 6.2.1", "26.4").expect("the go row plans");
+    assert_eq!(
+        compile_plan.argv,
+        vec![
+            "swiftc".to_owned(),
+            "-target".to_owned(),
+            "arm64-apple-ios".to_owned(),
+            "-sdk".to_owned(),
+            sdk_root.display().to_string(),
+            "-emit-executable".to_owned(),
+            "-o".to_owned(),
+            output.display().to_string(),
+            source.display().to_string(),
+        ],
+        "the plan is the exact argv the seam executes"
+    );
+    assert_eq!(
+        compile_plan.sdk_root,
+        sdk_root.display().to_string(),
+        "the plan records the SDK root the environment carries"
+    );
+}
+
+/// The run request carries the plan argv verbatim, the caller's work dir
+/// and `SDKROOT` on the environment whitelist channel (A.6: never a key).
+#[test]
+fn the_run_request_carries_the_sdkroot_environment_and_work_dir() {
+    let (_cache, sdk_root, source, work) = imported_sdk_lane();
+    let output = work.join("hello-ios");
+    let request = CrossCompileRequest {
+        source: &source,
+        sdk_root: &sdk_root,
+        target: AppleTarget::IosDevice,
+        output: &output,
+    };
+    let compile_plan = plan(&request, "Swift version 6.2.1", "26.4").expect("the go row plans");
+    let artifact = macho_object(b"hello world for an apple target").expect("the fixture builds");
+    let output_relative = output
+        .strip_prefix(&work)
+        .expect("the output sits under the work dir")
+        .to_path_buf();
+    let driver = FakeDriver::new(vec![
+        ScriptStep::new(&["swiftc"], ToolResponse::plain(0, Vec::new(), Vec::new()))
+            .creates(output_relative, artifact),
+    ]);
+    run_cross_compile(&compile_plan, &driver, &work, &output).expect("the fake lane compiles");
+    let invocations = driver.invocations();
+    assert_eq!(invocations.len(), 1, "exactly one swiftc call ran");
+    let sent = &invocations[0];
+    assert_eq!(sent.argv, compile_plan.argv, "the plan's argv is sent");
+    assert_eq!(sent.cwd, work, "the call runs in the caller's work dir");
+    assert_eq!(
+        sent.env.get("SDKROOT").map(String::as_str),
+        Some(compile_plan.sdk_root.as_str()),
+        "SDKROOT rides the environment whitelist"
+    );
+    assert_eq!(
+        sent.env.len(),
+        1,
+        "no other variable rides the scrubbed environment"
+    );
 }
 
 /// The compatibility gate refuses BEFORE any tool invocation: an
@@ -181,7 +264,7 @@ fn the_macos_target_plans_through_the_same_gate() {
         output: &output,
     };
     let compile_plan = plan(&request, "Swift version 6.2.1", "26.4").expect("the go row plans");
-    assert_eq!(compile_plan.target.triple(), "arm64-apple-macos");
+    assert_eq!(compile_plan.target.triple(), "arm64-apple-macos13.0");
     // The simulator family too.
     let output = work.join("hello-sim");
     let request = CrossCompileRequest {
@@ -246,6 +329,104 @@ fn hello_world_cross_compiles_with_the_real_toolchain() {
         magic, 0xfeed_facf,
         "the compiled artifact is a 64-bit Mach-O executable"
     );
+    let cputype = u32::from_le_bytes(
+        artifact[4..8]
+            .try_into()
+            .expect("the artifact has a cputype"),
+    );
+    assert_eq!(cputype, 0x0100_000c, "the compiled artifact targets arm64");
+    let filetype = u32::from_le_bytes(
+        artifact[12..16]
+            .try_into()
+            .expect("the artifact has a filetype"),
+    );
+    assert_eq!(
+        filetype, 2,
+        "the compiled artifact is an executable (MH_EXECUTE)"
+    );
+}
+
+/// The T4 macOS-host real proof: the same lane compiles, links and RUNS
+/// a hello-world CLI for the macOS Apple target against the host's
+/// `MacOSX` SDK (the ADR-0031 macOS row) — the "cross-compiles and links"
+/// pin witnessed end to end on a real toolchain (this is the macOS host
+/// tier, not the Linux-host tier the pin names). The produced executable
+/// is executed and its stdout is the hello-world line.
+#[cfg(all(feature = "sdk-t4", target_os = "macos"))]
+#[ignore = "T4 real link-and-run: needs a macOS host and its MacOSX SDK; run with --ignored"]
+#[test]
+fn hello_world_macos_target_compiles_links_and_runs_with_the_real_toolchain() {
+    use std::collections::BTreeMap;
+
+    use hbr_exec::{RealDriver, ToolDriver as _, ToolRequest};
+    use hbr_toolchain::probe_linux;
+
+    let work = tempfile::tempdir().expect("the work dir creates");
+    let driver = RealDriver::new();
+    let env: BTreeMap<String, String> = std::env::vars().collect();
+    let sdk_path = driver
+        .run(&ToolRequest::new(
+            &["xcrun", "--sdk", "macosx", "--show-sdk-path"],
+            work.path(),
+            "t4-sdk-path",
+        ))
+        .expect("xcrun resolves the MacOSX SDK");
+    assert_eq!(sdk_path.exit, 0, "xcrun --show-sdk-path succeeds");
+    let sdk_root = PathBuf::from(String::from_utf8_lossy(&sdk_path.stdout).trim().to_owned());
+    let probe = probe_linux(&env, &driver, work.path()).expect("the probe succeeds");
+    let swift = probe
+        .hit("swift")
+        .expect("a host swift toolchain must be on the PATH")
+        .version
+        .clone();
+    let version = sdk_version(&sdk_root).expect("the MacOSX SDK carries a Version");
+    let source = write_hello_source(work.path()).expect("the source writes");
+    let output = work.path().join("hello-macos");
+    let request = CrossCompileRequest {
+        source: &source,
+        sdk_root: &sdk_root,
+        target: AppleTarget::MacOS,
+        output: &output,
+    };
+    let compile_plan = plan(&request, &swift, &version).expect("the macOS row decides");
+    let report =
+        run_cross_compile(&compile_plan, &driver, work.path(), &output).expect("the T4 links");
+    assert!(report.output_bytes > 0, "a real artifact landed");
+    let artifact = std::fs::read(&output).expect("the artifact reads");
+    let magic = u32::from_le_bytes(
+        artifact[..4]
+            .try_into()
+            .expect("the artifact has a Mach-O magic"),
+    );
+    assert_eq!(
+        magic, 0xfeed_facf,
+        "the linked artifact is a 64-bit Mach-O executable"
+    );
+    let cputype = u32::from_le_bytes(
+        artifact[4..8]
+            .try_into()
+            .expect("the artifact has a cputype"),
+    );
+    assert_eq!(cputype, 0x0100_000c, "the artifact targets arm64");
+    let filetype = u32::from_le_bytes(
+        artifact[12..16]
+            .try_into()
+            .expect("the artifact has a filetype"),
+    );
+    assert_eq!(filetype, 2, "the artifact is an executable (MH_EXECUTE)");
+    let run = driver
+        .run(&ToolRequest::new(
+            &[output.to_str().expect("the output path is UTF-8")],
+            work.path(),
+            "t4-run",
+        ))
+        .expect("the linked executable runs on the host");
+    assert_eq!(run.exit, 0, "the linked executable exits 0");
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout).trim(),
+        "hello from hobereau on linux",
+        "the linked executable prints the hello-world line"
+    );
 }
 
 /// A driver the script cannot answer (the seam's own refusal) is a typed
@@ -278,6 +459,39 @@ fn a_driver_refusal_refuses_the_compile() {
         error.diagnostic().message()
     );
     assert_eq!(error.diagnostic().code().to_string(), "HBR-2608");
+}
+
+/// A directory sitting at the output path is not an artifact: the lane
+/// verifies the output is a regular file, never a directory left by a
+/// misbehaving tool (`HBR-2608`).
+#[test]
+fn a_directory_at_the_output_path_refuses_as_no_artifact() {
+    let (_cache, sdk_root, source, work) = imported_sdk_lane();
+    std::fs::create_dir_all(&work).expect("the work dir creates");
+    let output = work.join("hello-dir");
+    std::fs::create_dir(&output).expect("the directory creates");
+    let request = CrossCompileRequest {
+        source: &source,
+        sdk_root: &sdk_root,
+        target: AppleTarget::IosDevice,
+        output: &output,
+    };
+    let compile_plan = plan(&request, "Swift version 6.2.1", "26.4").expect("the go row plans");
+    let driver = FakeDriver::new(vec![ScriptStep::new(
+        &["swiftc"],
+        ToolResponse::plain(0, Vec::new(), Vec::new()),
+    )]);
+    let error =
+        run_cross_compile(&compile_plan, &driver, &work, &output).expect_err("a directory refuses");
+    assert!(
+        matches!(error, SdkError::CrossCompileFailed { .. }),
+        "the directory is a compile failure: {error:?}"
+    );
+    assert!(
+        error.diagnostic().message().contains("no artifact landed"),
+        "the refusal names the missing artifact: {}",
+        error.diagnostic().message()
+    );
 }
 
 /// Exit 0 with no artifact landed is refused: the lane verifies the

@@ -133,12 +133,16 @@ fn find_on_path(path: &str, tool: &str) -> Option<PathBuf> {
 #[must_use]
 pub fn linux_fingerprint(probe: &LinuxProbe) -> String {
     use std::fmt::Write as _;
+    let mut pairs: Vec<(&str, &str)> = probe
+        .tools
+        .iter()
+        .filter(|hit| !hit.version.is_empty())
+        .map(|hit| (hit.tool.as_str(), hit.version.as_str()))
+        .collect();
+    pairs.sort_unstable();
     let mut canonical = String::new();
-    for hit in &probe.tools {
-        if hit.version.is_empty() {
-            continue;
-        }
-        let _ = writeln!(canonical, "{}={}", hit.tool, hit.version);
+    for (tool, version) in pairs {
+        let _ = writeln!(canonical, "{tool}={version}");
     }
     hbr_fs::Digest::domain(FINGERPRINT_DOMAIN, canonical.as_bytes()).to_hex()
 }
@@ -286,6 +290,28 @@ mod tests {
                 "{swift:?} with {sdk:?} is undecided, never invented"
             );
         }
+    }
+
+    #[test]
+    fn the_fingerprint_is_order_independent_of_the_hit_vector() {
+        let mut tools = vec![
+            hit("swift", "/one/swift", "Swift version 6.2.1"),
+            hit("clang", "/one/clang", "clang version 21.1.0"),
+        ];
+        let sorted_probe = LinuxProbe {
+            tools: tools.clone(),
+            missing: Vec::new(),
+        };
+        tools.reverse();
+        let reversed_probe = LinuxProbe {
+            tools,
+            missing: Vec::new(),
+        };
+        assert_eq!(
+            linux_fingerprint(&sorted_probe),
+            linux_fingerprint(&reversed_probe),
+            "the same toolchain fingerprints equal regardless of the probe's vector order"
+        );
     }
 
     #[test]
