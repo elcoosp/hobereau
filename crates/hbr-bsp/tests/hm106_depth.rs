@@ -594,3 +594,52 @@ fn serve_stdio_transport_fail_closed() {
     assert_eq!(exit, 0, "a clean hangup exits 0");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A per-target `registerForChanges` registration pushes for every file
+/// of the target whose recomputed argv changed (A3's "affected files").
+#[test]
+fn target_registration_pushes_every_affected_file() {
+    let root = sample_root("target-register");
+    let mut session = BspSession::open(&config(&root)).expect("session opens");
+    let target = session.workspace_build_targets().targets[0].id.clone();
+    session.register_for_changes(&RegisterForChangesParams {
+        text_document: None,
+        target: Some(target.clone()),
+        action: RegisterAction::Register,
+    });
+    let first = session
+        .apply_setting_override("SWIFT_VERSION", "5")
+        .expect("the override applies");
+    assert_eq!(first.len(), 1, "one registered target file is notified");
+    let changed = session
+        .apply_setting_override("SWIFT_VERSION", "6")
+        .expect("the changed override applies");
+    assert_eq!(changed.len(), 1, "the affected file is notified once");
+    if let Message::Notification { method, params, .. } = &changed[0] {
+        assert_eq!(method, "build/sourceKitOptionsChanged");
+        let typed: hbr_bsp::SourceKitOptionsChangedParams =
+            serde_json::from_value(params.clone()).expect("typed notification");
+        assert!(
+            typed
+                .text_document
+                .uri
+                .ends_with("Sources/HelloApp/main.swift"),
+            "the pushed file is the target's source: {typed:?}"
+        );
+    } else {
+        panic!("expected a notification, got {:?}", changed[0]);
+    }
+    session.register_for_changes(&RegisterForChangesParams {
+        text_document: None,
+        target: Some(target),
+        action: RegisterAction::Unregister,
+    });
+    assert!(
+        session
+            .apply_setting_override("SWIFT_VERSION", "4")
+            .expect("the override applies")
+            .is_empty(),
+        "an unregistered target pushes nothing"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

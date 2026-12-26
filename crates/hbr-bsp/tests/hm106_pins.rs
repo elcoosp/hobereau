@@ -378,7 +378,7 @@ fn a4_compdb_output_is_a_valid_compilation_database_covering_all_c_family_tus() 
                     .extension()
                     .and_then(|value| value.to_str())
                     .unwrap_or_default();
-                if extension == "c" || extension == "m" {
+                if matches!(extension, "c" | "cc" | "cpp" | "cxx" | "m" | "mm") {
                     expected_files.push(relative);
                 }
             }
@@ -400,6 +400,24 @@ fn a4_compdb_output_is_a_valid_compilation_database_covering_all_c_family_tus() 
         assert!(
             covered.contains(source),
             "compdb misses C-family TU {source}: covered = {covered:?}"
+        );
+    }
+    // The fixture carries every C-family extension (`.c`, `.cc`, `.cpp`,
+    // `.cxx`, `.m`, `.mm`); the export covers all of them.
+    let extensions: std::collections::BTreeSet<String> = entries
+        .iter()
+        .filter_map(|entry| {
+            entry
+                .file
+                .extension()
+                .and_then(|value| value.to_str())
+                .map(str::to_owned)
+        })
+        .collect();
+    for extension in ["c", "cc", "cpp", "cxx", "m", "mm"] {
+        assert!(
+            extensions.contains(extension),
+            "compdb covers .{extension} TUs: {extensions:?}"
         );
     }
 
