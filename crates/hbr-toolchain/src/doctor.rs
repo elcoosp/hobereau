@@ -691,7 +691,8 @@ fn secrets_check(context: &DoctorContext<'_>) -> DoctorCheck {
 /// swift, clang, lld and pgr and builds a toolchain fingerprint; doctor
 /// reports SDK and compiler compatibility"): probes the four lane tools
 /// through the driver, reads the imported SDK's version from its
-/// `SDKSettings.plist`, and decides the (Swift, SDK) pair against
+/// `SDKSettings.json` (or XML `SDKSettings.plist`), and decides the
+/// (Swift, SDK) pair against
 /// ADR-0031's matrix. An incomplete lane (a missing tool, an unreadable
 /// version, nothing imported) is a warn — the host may be a macOS
 /// machine where the lane does not apply; an unsupported pair is a FAIL
@@ -724,14 +725,17 @@ fn linux_sdk_check(context: &DoctorContext<'_>) -> DoctorCheck {
         };
     }
     let swift = linux.hit("swift");
-    let clang = linux.hit("clang");
-    let lld = linux.hit("ld64.lld");
-    if swift.is_none_or(|hit| hit.version.is_empty())
-        || clang.is_none_or(|hit| hit.version.is_empty())
-        || lld.is_none_or(|hit| hit.version.is_empty())
-    {
+    let missing_version: Vec<&str> = crate::linux::LINUX_PROBE_TOOLS
+        .iter()
+        .copied()
+        .filter(|tool| linux.hit(tool).is_none_or(|hit| hit.version.is_empty()))
+        .collect();
+    if !missing_version.is_empty() {
         let error = ToolchainError::LinuxSdkLaneIncomplete {
-            detail: "a probe tool printed no version line".to_owned(),
+            detail: format!(
+                "a probe tool printed no version line: {}",
+                missing_version.join(", ")
+            ),
         };
         return DoctorCheck {
             name: "linux_sdk".to_owned(),
@@ -752,20 +756,19 @@ fn linux_sdk_check(context: &DoctorContext<'_>) -> DoctorCheck {
             diagnostic: Some(error.diagnostic()),
         };
     };
-    let settings = sdk_root.join("SDKSettings.plist");
-    let sdk_version = std::fs::read(&settings)
+    let settings = sdk_root.join("SDKSettings.json");
+    let plist = sdk_root.join("SDKSettings.plist");
+    let sdk_version = crate::sdk::Sdk::open("imported", sdk_root)
+        .settings()
         .ok()
-        .and_then(|bytes| crate::plist::parse_xml_plist(&bytes).ok())
-        .and_then(|map| map.get("Version").cloned())
-        .and_then(|value| match value {
-            crate::sdk::SdkValue::String(text) | crate::sdk::SdkValue::Real(text) => Some(text),
-            _ => None,
-        });
+        .and_then(|settings| settings.version.clone());
     let Some(sdk_version) = sdk_version else {
         let error = ToolchainError::LinuxSdkLaneIncomplete {
             detail: format!(
-                "the imported SDK's SDKSettings.plist carries no readable Version: {}",
-                settings.display()
+                "the imported SDK's SDKSettings.json/SDKSettings.plist carries no readable \
+                 Version: {} or {}",
+                settings.display(),
+                plist.display()
             ),
         };
         return DoctorCheck {

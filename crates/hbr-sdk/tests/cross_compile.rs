@@ -236,4 +236,76 @@ fn hello_world_cross_compiles_with_the_real_toolchain() {
     let report =
         run_cross_compile(&compile_plan, &driver, work.path(), &output).expect("the T4 compiles");
     assert!(report.output_bytes > 0, "a real artifact landed");
+    let artifact = std::fs::read(&output).expect("the artifact reads");
+    let magic = u32::from_le_bytes(
+        artifact[..4]
+            .try_into()
+            .expect("the artifact has a Mach-O magic"),
+    );
+    assert_eq!(
+        magic, 0xfeed_facf,
+        "the compiled artifact is a 64-bit Mach-O executable"
+    );
+}
+
+/// A driver the script cannot answer (the seam's own refusal) is a typed
+/// `HBR-2608` compile failure carrying the seam's diagnostic — never a
+/// silent pass.
+#[test]
+fn a_driver_refusal_refuses_the_compile() {
+    let (_cache, sdk_root, source, work) = imported_sdk_lane();
+    let output = work.join("hello-ios");
+    let request = CrossCompileRequest {
+        source: &source,
+        sdk_root: &sdk_root,
+        target: AppleTarget::IosDevice,
+        output: &output,
+    };
+    let compile_plan = plan(&request, "Swift version 6.2.1", "26.4").expect("the go row plans");
+    let driver = FakeDriver::new(Vec::new());
+    let error =
+        run_cross_compile(&compile_plan, &driver, &work, &output).expect_err("the seam refuses");
+    assert!(
+        matches!(error, SdkError::CrossCompileFailed { .. }),
+        "the driver refusal is a compile failure: {error:?}"
+    );
+    assert!(
+        error
+            .diagnostic()
+            .message()
+            .contains("could not be spawned"),
+        "the seam's diagnostic rides the detail: {}",
+        error.diagnostic().message()
+    );
+    assert_eq!(error.diagnostic().code().to_string(), "HBR-2608");
+}
+
+/// Exit 0 with no artifact landed is refused: the lane verifies the
+/// artifact's presence and digest, never trusts the exit code alone.
+#[test]
+fn a_zero_exit_without_an_artifact_refuses() {
+    let (_cache, sdk_root, source, work) = imported_sdk_lane();
+    let output = work.join("hello-ios");
+    let request = CrossCompileRequest {
+        source: &source,
+        sdk_root: &sdk_root,
+        target: AppleTarget::IosDevice,
+        output: &output,
+    };
+    let compile_plan = plan(&request, "Swift version 6.2.1", "26.4").expect("the go row plans");
+    let driver = FakeDriver::new(vec![ScriptStep::new(
+        &["swiftc"],
+        ToolResponse::plain(0, Vec::new(), Vec::new()),
+    )]);
+    let error =
+        run_cross_compile(&compile_plan, &driver, &work, &output).expect_err("no artifact refuses");
+    assert!(
+        matches!(error, SdkError::CrossCompileFailed { .. }),
+        "the missing artifact is a compile failure: {error:?}"
+    );
+    assert!(
+        error.diagnostic().message().contains("no artifact landed"),
+        "the refusal names the missing artifact: {}",
+        error.diagnostic().message()
+    );
 }
