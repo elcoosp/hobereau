@@ -346,6 +346,75 @@ fn a_header_pointing_past_the_file_end_refuses() {
     );
 }
 
+/// A directory handed in as the archive path is unreadable as an
+/// archive: refused as not-an-accepted-archive (`HBR-2605`).
+#[test]
+fn a_directory_as_the_archive_refuses() {
+    let cache = tempfile::tempdir().expect("the cache root creates");
+    let archive_dir = cache.path().join("not-an-archive");
+    std::fs::create_dir(&archive_dir).expect("the archive dir creates");
+    let error = import_archive(&archive_dir, cache.path()).expect_err("the directory refuses");
+    assert!(
+        matches!(error, SdkError::ImportRefused { .. }),
+        "the directory archive is an import refusal: {error:?}"
+    );
+    assert_eq!(error.diagnostic().code().to_string(), "HBR-2605");
+}
+
+/// An archive truncated through its heap refuses with `HBR-2601`: the
+/// TOC's heap range no longer fits the file and the checksum gate reads
+/// the range as outside the file.
+#[test]
+fn an_archive_truncated_mid_heap_refuses() {
+    let cache = tempfile::tempdir().expect("the cache root creates");
+    let source = tempfile::tempdir().expect("the source dir creates");
+    let archive = write_sdk_xip(source.path(), &iphoneos_sdk_tree());
+    let mut bytes = std::fs::read(&archive).expect("the fixture reads");
+    bytes.truncate(bytes.len() - 16);
+    let truncated = source.path().join("truncated.xip");
+    std::fs::write(&truncated, &bytes).expect("the truncated archive writes");
+    let error = import_archive(&truncated, cache.path()).expect_err("the truncation refuses");
+    assert!(
+        matches!(error, SdkError::XarMalformed { .. }),
+        "the truncated heap is a xar refusal: {error:?}"
+    );
+}
+
+/// A tree that collides with the import marker's own name makes the
+/// marker write fail (`HBR-2607`, `EISDIR`); the failed import must still
+/// remove its staging tree — the no-partial-extraction contract covers
+/// the finalize step, not just the decode steps.
+#[test]
+fn a_marker_collision_cleans_up_the_staging_tree() {
+    let cache = tempfile::tempdir().expect("the cache root creates");
+    let source = tempfile::tempdir().expect("the source dir creates");
+    let tree = vec![
+        XipEntry::dir("./iPhoneOS.sdk"),
+        XipEntry::file("./iPhoneOS.sdk/SDKSettings.plist", b"<plist/>"),
+        // A top-level directory named like the marker: creating the
+        // marker file fails with EISDIR after the tree extracted.
+        XipEntry::dir("./hobereau-sdk-import.json"),
+    ];
+    let archive = write_sdk_xip(source.path(), &tree);
+    let error = import_archive(&archive, cache.path()).expect_err("the marker write refuses");
+    assert!(
+        matches!(error, SdkError::ExtractFailed { .. }),
+        "the marker collision is an extraction failure: {error:?}"
+    );
+    assert_eq!(error.diagnostic().code().to_string(), "HBR-2607");
+    let digest = hbr_fs::Digest::of_file(&archive)
+        .expect("the digest hashes")
+        .to_hex();
+    assert!(
+        !cache.path().join(&digest).exists(),
+        "no fingerprinted directory was left behind"
+    );
+    assert!(
+        !cache.path().join(format!(".staging-{digest}")).exists(),
+        "the staging tree was cleaned up after the finalize failure"
+    );
+}
+
 /// The fixture `payload` TOC body used by the path-shape fixtures.
 fn payload_toc(length: usize) -> String {
     format!(

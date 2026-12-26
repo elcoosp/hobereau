@@ -59,7 +59,7 @@
 //! rides, with the tree's real modes preserved — symlinks, the
 //! executable bit, directory and file modes round-trip, and identical
 //! trees yield identical bytes across runs and roots. Slice b adds the
-//! flat .pkg ([`build_pkg`]): the Distribution XML, the gzip cpio
+//! flat .pkg ([`build_pkg`]): the `PackageInfo` XML, the gzip cpio
 //! payload and the mkbom-shaped Bom inside a SHA-256-checksummed xar,
 //! plus the Developer ID Installer signing ([`sign_pkg`]) that rides
 //! the `hbr-sign` CMS seam with file-loaded identities and verifies

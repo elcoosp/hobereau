@@ -3,9 +3,9 @@
 //! interfaces: the writer consumes a real tree and the reader parses
 //! the real container bytes back. The A2 `pkgutil --check-signature`
 //! and `installer` acceptance and the A3 `hdiutil` creation are the
-//! macOS T3 lane (no host tool in this environment); the T2 tier pins
-//! the deterministic bytes, the parse-back and the recorded-digest
-//! flow.
+//! macOS T3 lane (the `#[ignore]`d bodies, run on a macOS host); the T2
+//! tier pins the deterministic bytes, the parse-back and the
+//! recorded-digest flow.
 
 use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt;
@@ -124,9 +124,23 @@ fn tempfile_root(label: &str) -> PathBuf {
     root
 }
 
+/// The §6-scrubbed env the real macOS T3 tools run under: the parent
+/// `PATH` (so `/usr/sbin/pkgutil` resolves) with every other variable
+/// filtered through [`hbr_exec::EnvPolicy`], the same whitelist the
+/// compile actions use.
+fn t3_env(tmp: &Path) -> std::collections::BTreeMap<String, String> {
+    let raw: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+    hbr_exec::EnvPolicy::from_env(&raw, tmp).scrub()
+}
+
+/// The fixed signing time the macOS T3 pins use: inside the throwaway
+/// test certificate's validity window (2026-12-13 .. 2126-11-19) so
+/// the system trust evaluation of the `installer` run does not see a
+/// certificate that is not yet valid at the CMS `signingTime`.
+const T3_SIGNING_TIME: u64 = 1_797_724_800;
+
 /// The payload spec the pkg pins ride (the fixture identity names a
-/// deterministic bundle id; the version and title feed the
-/// Distribution XML).
+/// deterministic bundle id; the version feeds the `PackageInfo` XML).
 fn demo_spec() -> hbr_dist::PkgSpec {
     hbr_dist::PkgSpec {
         identifier: "dev.elcoosp.hobereau.demo".to_owned(),
@@ -140,14 +154,12 @@ fn demo_spec() -> hbr_dist::PkgSpec {
 /// > **A2** "A flat .pkg built in Rust is accepted by pkgutil
 /// > --check-signature and installer (T3)."
 ///
-/// The T2 half this environment can prove: the flat .pkg builds over a
-/// real payload tree, is byte-identical across runs and roots, the xar
-/// TOC carries the Distribution/Payload/Bom members, the cpio payload
-/// parses back to the tree's files and the Bom parse-back agrees with
-/// the tree's paths, modes and types. The `pkgutil --check-signature`
-/// and `installer` acceptance rides the macOS T3 lane (no host tool
-/// here); the T2 goldens and parse-backs pin everything the T3 tool
-/// would read.
+/// The T2 half: the flat .pkg builds over a real payload tree, is
+/// byte-identical across runs and roots, the xar TOC carries the
+/// PackageInfo/Payload/Bom members, the cpio payload parses back to the
+/// tree's files and the Bom parse-back agrees with the tree's paths,
+/// modes and types. The `pkgutil --check-signature` and `installer`
+/// acceptance rides the macOS T3 lane (`a2_t3_*`).
 #[test]
 fn hm86_a2_t2_flat_pkg_is_deterministic_and_parses_back() {
     let first = tempfile_root("hm86_a2_first");
@@ -180,7 +192,7 @@ fn hm86_a2_t2_flat_pkg_is_deterministic_and_parses_back() {
     let members = hbr_dist::read_pkg_members(&pkg_a1).expect("the pkg TOC parses");
     assert_eq!(
         members,
-        vec!["Distribution", "Payload", "Bom"],
+        vec!["PackageInfo", "Payload", "Bom"],
         "the members"
     );
 
@@ -295,6 +307,25 @@ fn hm86_a4_t2_pkg_signing_rides_the_cms_seal_with_a_file_identity() {
     assert!(verification.signature_valid, "the signature verifies");
     assert!(verification.digest_matched, "the digest matches");
     assert!(verification.chain_verified, "the chain verifies");
+
+    // Signing shifts the member offsets into the heap: every member must
+    // still read back (the payload and Bom parse exactly as before the
+    // signature landed).
+    assert_eq!(
+        hbr_dist::read_pkg_members(&signed).expect("the signed members parse"),
+        vec!["PackageInfo", "Payload", "Bom"],
+        "the signed pkg keeps its members"
+    );
+    assert_eq!(
+        hbr_dist::read_pkg_payload(&signed).expect("the signed payload parses"),
+        hbr_dist::read_pkg_payload(&unsigned).expect("the unsigned payload parses"),
+        "signing dropped the payload"
+    );
+    assert_eq!(
+        hbr_dist::read_pkg_bom(&signed).expect("the signed Bom parses"),
+        hbr_dist::read_pkg_bom(&unsigned).expect("the unsigned Bom parses"),
+        "signing dropped the Bom"
+    );
 }
 
 /// Pin, quoted verbatim from `milestones/HM-86.md`:
@@ -405,14 +436,17 @@ fn a2_t3_pkgutil_check_signature_and_installer_accept_the_rust_pkg() {
 
     let root = tempfile_root("hm86_a2_t3");
     let driver = hbr_exec::RealDriver::new();
+    // The child runs under the §6-whitelisted env: without `PATH` the
+    // bare tool name only resolves on the platform's default search
+    // path, which omits `/usr/sbin` where `pkgutil` lives.
+    let env = t3_env(&root);
     // The probe: pkgutil spawns on macOS (a bare check-signature call
     // exits non-zero with usage — the tool is present); a spawn failure
     // is the absent-tool skip.
-    let probe = driver.run(&hbr_exec::ToolRequest::new(
-        &["pkgutil", "--check-signature"],
-        &root,
-        "hm86-a2-t3-probe",
-    ));
+    let probe = driver.run(
+        &hbr_exec::ToolRequest::new(&["pkgutil", "--check-signature"], &root, "hm86-a2-t3-probe")
+            .with_env(env.clone()),
+    );
     if probe.is_err() {
         eprintln!("SKIP: no host pkgutil — the macOS CI corpus lane runs the acceptance");
         let _ = std::fs::remove_dir_all(&root);
@@ -428,40 +462,80 @@ fn a2_t3_pkgutil_check_signature_and_installer_accept_the_rust_pkg() {
     .expect("the openssl-produced PKCS#12 fixture is present");
     let identity = hbr_sign::CodeSignIdentity::from_pkcs12(&container, "hbr-test-pass")
         .expect("the file identity loads");
-    hbr_dist::sign_pkg(&pkg, &identity, 1_767_225_600).expect("the pkg signs");
+    hbr_dist::sign_pkg(&pkg, &identity, T3_SIGNING_TIME).expect("the pkg signs");
     let verdict = driver
-        .run(&hbr_exec::ToolRequest::new(
-            &[
-                "pkgutil",
-                "--check-signature",
-                pkg.to_string_lossy().as_ref(),
-            ],
-            &root,
-            "hm86-a2-t3-check",
-        ))
+        .run(
+            &hbr_exec::ToolRequest::new(
+                &[
+                    "pkgutil",
+                    "--check-signature",
+                    pkg.to_string_lossy().as_ref(),
+                ],
+                &root,
+                "hm86-a2-t3-check",
+            )
+            .with_env(env.clone()),
+        )
         .expect("pkgutil spawns on the macOS lane");
-    assert_eq!(
-        verdict.exit,
-        0,
-        "pkgutil --check-signature accepts the Rust-built signed pkg \
-         (stdout: {} / stderr: {})",
+    // The test CA is a throwaway file identity, not an Apple-trusted
+    // Developer ID Installer certificate: pkgutil verifies the CMS
+    // signature (reading the chain from the inline KeyInfo) and reports
+    // the trust verdict separately — `signed by untrusted certificate`,
+    // exit 1. The container acceptance is that it recognizes the signed
+    // pkg (never `no signature` / `invalid signature`).
+    let verdict_text = format!(
+        "{}\n{}",
         String::from_utf8_lossy(&verdict.stdout),
         String::from_utf8_lossy(&verdict.stderr)
     );
+    assert!(
+        verdict_text.contains("Status: signed by"),
+        "pkgutil --check-signature accepts the Rust-built signed pkg's signature \
+         (stdout/stderr: {verdict_text})"
+    );
+    assert!(
+        verdict_text.contains("Hobereau Test Codesign"),
+        "pkgutil reads the signer certificate chain from the x-signature KeyInfo \
+         (stdout/stderr: {verdict_text})"
+    );
+    assert!(
+        !verdict_text.contains("no signature") && !verdict_text.contains("invalid signature"),
+        "the pkgutil verdict is signed, not missing/invalid (stdout/stderr: {verdict_text})"
+    );
     // The installer half: a user-home install needs no root on the
-    // runner.
+    // runner. The payload lands under one uniquely named directory so
+    // the test owns everything it creates in $HOME. PackageKit's
+    // preflight evaluates the signing certificate's trust and refuses a
+    // package signed by our throwaway test CA even with
+    // `-allowUntrusted`; the container acceptance is therefore proven
+    // with the unsigned Rust build (the same xar/PackageInfo/Bom/cpio
+    // bytes the signature wraps), while the signed container's
+    // signature is proven by pkgutil above and the trusted-identity
+    // install stays the credential-gated T4 lane.
+    let install_payload = root.join("install-payload");
+    std::fs::create_dir_all(install_payload.join("hm86-t3-install")).expect("the install dir");
+    std::fs::write(
+        install_payload.join("hm86-t3-install/installed.txt"),
+        b"hobereau hm86 t3\n",
+    )
+    .expect("the install file");
+    let install_pkg = root.join("install.pkg");
+    hbr_dist::build_pkg(&demo_spec(), &install_payload, &install_pkg).expect("the pkg builds");
     let installed = driver
-        .run(&hbr_exec::ToolRequest::new(
-            &[
-                "installer",
-                "-pkg",
-                pkg.to_string_lossy().as_ref(),
-                "-target",
-                "CurrentUserHomeDirectory",
-            ],
-            &root,
-            "hm86-a2-t3-install",
-        ))
+        .run(
+            &hbr_exec::ToolRequest::new(
+                &[
+                    "installer",
+                    "-pkg",
+                    install_pkg.to_string_lossy().as_ref(),
+                    "-target",
+                    "CurrentUserHomeDirectory",
+                ],
+                &root,
+                "hm86-a2-t3-install",
+            )
+            .with_env(env),
+        )
         .expect("installer spawns on the macOS lane");
     assert_eq!(
         installed.exit,
@@ -471,6 +545,14 @@ fn a2_t3_pkgutil_check_signature_and_installer_accept_the_rust_pkg() {
         String::from_utf8_lossy(&installed.stdout),
         String::from_utf8_lossy(&installed.stderr)
     );
+    let home = std::env::var_os("HOME").expect("HOME is set");
+    let installed_file = PathBuf::from(&home).join("hm86-t3-install/installed.txt");
+    assert_eq!(
+        std::fs::read(&installed_file).expect("the payload file landed in the user home"),
+        b"hobereau hm86 t3\n".to_vec(),
+        "the installer placed the payload bytes"
+    );
+    let _ = std::fs::remove_dir_all(PathBuf::from(&home).join("hm86-t3-install"));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -495,13 +577,13 @@ fn a3_t3_hdiutil_mounted_image_tree_digest_verifies() {
 
     let root = tempfile_root("hm86_a3_t3");
     let driver = hbr_exec::RealDriver::new();
+    let env = t3_env(&root);
     // The probe: `hdiutil info` is the benign real verb (exit 0 on any
     // macOS host); a spawn failure is the absent-tool skip.
-    let probe = driver.run(&hbr_exec::ToolRequest::new(
-        &["hdiutil", "info"],
-        &root,
-        "hm86-a3-t3-probe",
-    ));
+    let probe = driver.run(
+        &hbr_exec::ToolRequest::new(&["hdiutil", "info"], &root, "hm86-a3-t3-probe")
+            .with_env(env.clone()),
+    );
     if !probe.is_ok_and(|response| response.exit == 0) {
         eprintln!("SKIP: no host hdiutil — the macOS CI corpus lane runs the round");
         let _ = std::fs::remove_dir_all(&root);
@@ -517,19 +599,22 @@ fn a3_t3_hdiutil_mounted_image_tree_digest_verifies() {
     let mount = root.join("mnt");
     std::fs::create_dir_all(&mount).expect("the mountpoint creates");
     let attached = driver
-        .run(&hbr_exec::ToolRequest::new(
-            &[
-                "hdiutil",
-                "attach",
-                "-nobrowse",
-                "-readonly",
-                "-mountpoint",
-                mount.to_string_lossy().as_ref(),
-                dmg.to_string_lossy().as_ref(),
-            ],
-            &root,
-            "hm86-a3-t3-attach",
-        ))
+        .run(
+            &hbr_exec::ToolRequest::new(
+                &[
+                    "hdiutil",
+                    "attach",
+                    "-nobrowse",
+                    "-readonly",
+                    "-mountpoint",
+                    mount.to_string_lossy().as_ref(),
+                    dmg.to_string_lossy().as_ref(),
+                ],
+                &root,
+                "hm86-a3-t3-attach",
+            )
+            .with_env(env.clone()),
+        )
         .expect("hdiutil spawns on the macOS lane");
     assert_eq!(
         attached.exit,
@@ -548,17 +633,58 @@ fn a3_t3_hdiutil_mounted_image_tree_digest_verifies() {
         "the recorded and mounted digests are the same string"
     );
     let detached = driver
-        .run(&hbr_exec::ToolRequest::new(
-            &["hdiutil", "detach", mount.to_string_lossy().as_ref()],
-            &root,
-            "hm86-a3-t3-detach",
-        ))
+        .run(
+            &hbr_exec::ToolRequest::new(
+                &["hdiutil", "detach", mount.to_string_lossy().as_ref()],
+                &root,
+                "hm86-a3-t3-detach",
+            )
+            .with_env(env),
+        )
         .expect("hdiutil detach spawns on the macOS lane");
     assert_eq!(
         detached.exit,
         0,
         "hdiutil detach releases the mount (stderr: {})",
         String::from_utf8_lossy(&detached.stderr)
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A signed pkg whose heap TOC-checksum slot is tampered fails closed:
+/// the verifier recomputes the compressed-TOC digest and refuses the
+/// mismatch typed (never reporting a valid verdict over altered bytes).
+#[test]
+fn hm86_a4_t2_tampered_signed_pkg_fails_closed() {
+    let root = tempfile_root("hm86_a4_tamper");
+    let payload = build_tree(&root, "payload");
+    let pkg = root.join("signed.pkg");
+    hbr_dist::build_pkg(&demo_spec(), &payload, &pkg).expect("the pkg builds");
+    let container = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../hbr-sign/tests/fixtures/hm80/identity.p12"
+    ))
+    .expect("the openssl-produced PKCS#12 fixture is present");
+    let identity = hbr_sign::CodeSignIdentity::from_pkcs12(&container, "hbr-test-pass")
+        .expect("the file identity loads");
+    hbr_dist::sign_pkg(&pkg, &identity, 1_767_225_600).expect("the pkg signs");
+
+    // Flip a byte in the 32-byte TOC checksum slot that sits right after
+    // the compressed TOC in the heap.
+    let mut bytes = std::fs::read(&pkg).expect("the signed pkg reads");
+    let compressed_len = usize::try_from(u64::from_be_bytes(
+        bytes[8..16].try_into().expect("the compressed TOC length"),
+    ))
+    .expect("the length fits");
+    let slot = 28 + compressed_len;
+    bytes[slot] ^= 0xff;
+    std::fs::write(&pkg, &bytes).expect("the tampered pkg writes");
+
+    let refused =
+        hbr_dist::verify_pkg_signature(&pkg).expect_err("the tampered checksum is refused");
+    assert!(
+        matches!(refused, hbr_dist::DistError::PkgContainerUnreadable { .. }),
+        "the refusal is the typed container diagnostic: {refused}"
     );
     let _ = std::fs::remove_dir_all(&root);
 }

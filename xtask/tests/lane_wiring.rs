@@ -781,3 +781,101 @@ fn hm129_a4_the_documented_local_build_spells_the_examples_path() {
          the path the workflow's -var passes"
     );
 }
+
+/// The attribute lines directly above `marker` (a `fn ...` signature) in
+/// `source`, walking upward over the doc comments and attributes.
+fn attributes_before<'a>(source: &'a str, marker: &str) -> Vec<&'a str> {
+    let lines: Vec<&str> = source.lines().collect();
+    let index = lines
+        .iter()
+        .position(|line| line.contains(marker))
+        .unwrap_or_else(|| panic!("the pin {marker} exists"));
+    let mut attributes = Vec::new();
+    for line in lines[..index].iter().rev() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("#[") {
+            attributes.push(trimmed);
+        } else if !trimmed.starts_with("//") && !trimmed.is_empty() {
+            break;
+        }
+    }
+    attributes
+}
+
+/// HM-102 A1, quoted verbatim from `milestones/HM-102.md`:
+///
+/// > "For the fixture app the pre-signature binary digest from a Linux
+/// > host equals the macOS host's (T4 comparison job)."
+///
+/// The T4 comparison half must not clobber its own reference: the Linux
+/// comparison job ran `cargo test ... -- --ignored` unfiltered, which
+/// also matched `a1_t4_the_macos_reference_digest` — a test that ships
+/// the app and overwrites `HBR_REFERENCE_DIGEST` (the macOS artifact)
+/// with the Linux digest it was supposed to compare against, making
+/// the comparison vacuous or racy. The pin: each host half is
+/// cfg-gated to the host that owns it (macOS reference vs Linux
+/// comparison), and every `hm102_pins` invocation on the Linux job
+/// carries a name filter after `--ignored` so no run can pick up the
+/// other host's half.
+#[test]
+fn hm102_a1_the_t4_comparison_pins_never_cross_run_or_clobber_the_reference() {
+    let pins = std::fs::read_to_string(repo_root().join("crates/hbr-cli/tests/hm102_pins.rs"))
+        .expect("the hm102 pin file exists");
+    let macos_attributes = attributes_before(&pins, "fn a1_t4_the_macos_reference_digest(");
+    assert!(
+        macos_attributes.contains(&"#[cfg(target_os = \"macos\")]"),
+        "a1_t4_the_macos_reference_digest is compiled only on a macOS host — \
+         a Linux run must never overwrite the reference artifact; attributes: \
+         {macos_attributes:?}"
+    );
+    let linux_attributes = attributes_before(
+        &pins,
+        "fn a1_t4_the_linux_digest_equals_the_macos_reference(",
+    );
+    assert!(
+        linux_attributes.contains(&"#[cfg(target_os = \"linux\")]"),
+        "a1_t4_the_linux_digest_equals_the_macos_reference is compiled only on \
+         a Linux host; attributes: {linux_attributes:?}"
+    );
+
+    let workflow = workflow("linux-ship-t4.yml");
+    let step = step_after(&workflow, "The T4 tier");
+    let mut ship_invocations = 0;
+    for line in step.lines().map(str::trim) {
+        if !line.starts_with("cargo test") || !line.contains("--test hm102_pins") {
+            continue;
+        }
+        ship_invocations += 1;
+        let after = line
+            .split_once(" -- ")
+            .map(|(_, tail)| tail)
+            .expect("the invocation passes test-harness args after --");
+        let tokens: Vec<&str> = after.split_whitespace().collect();
+        assert!(
+            tokens.contains(&"--ignored"),
+            "the T4 invocation runs its ignored pins: {line}"
+        );
+        assert!(
+            tokens
+                .iter()
+                .skip_while(|token| **token != "--ignored")
+                .skip(1)
+                .any(|token| !token.starts_with('-')),
+            "the hm102_pins invocation carries a name filter after \
+             --ignored so it cannot pick up the other host's half: {line}"
+        );
+    }
+    assert_eq!(
+        ship_invocations, 2,
+        "the Linux step runs the a2 pin and the a1 comparison as separate \
+         filtered invocations: {step}"
+    );
+    assert!(
+        step.contains("--ignored a2_t4_the_real_toolchain_ships_the_fixture_app"),
+        "the a2 pin keeps its own filtered invocation: {step}"
+    );
+    assert!(
+        step.contains("--ignored a1_t4_the_linux_digest_equals_the_macos_reference"),
+        "the a1 comparison keeps its own filtered invocation: {step}"
+    );
+}

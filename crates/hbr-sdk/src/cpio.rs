@@ -214,4 +214,68 @@ mod tests {
             None
         );
     }
+
+    /// A 110-byte header whose 13 hex fields are `fields` (each 8 chars)
+    /// with `magic` in front.
+    fn header(magic: [u8; 6], name_size: u32) -> Vec<u8> {
+        let mut out = magic.to_vec();
+        for index in 0..13u32 {
+            let value = if index == 11 { name_size } else { 0 };
+            out.extend_from_slice(format!("{value:08x}").as_bytes());
+        }
+        out
+    }
+
+    #[test]
+    fn a_bad_magic_refuses() {
+        let mut data = header(*b"070707", 1);
+        data.push(0);
+        let mut reader = CpioReader::new(std::io::Cursor::new(data));
+        let error = reader.next_entry().expect_err("the old-c magic refuses");
+        assert!(
+            matches!(error, SdkError::CpioMalformed { .. }),
+            "the bad magic is a cpio refusal: {error:?}"
+        );
+    }
+
+    #[test]
+    fn a_non_hex_header_field_refuses() {
+        let mut data = header(*b"070701", 1);
+        data[6] = b'z';
+        data.push(0);
+        let mut reader = CpioReader::new(std::io::Cursor::new(data));
+        let error = reader.next_entry().expect_err("the non-hex field refuses");
+        assert!(matches!(error, SdkError::CpioMalformed { .. }));
+    }
+
+    #[test]
+    fn a_zero_length_name_refuses() {
+        let data = header(*b"070701", 0);
+        let mut reader = CpioReader::new(std::io::Cursor::new(data));
+        let error = reader
+            .next_entry()
+            .expect_err("the zero-length name refuses");
+        assert!(
+            matches!(error, SdkError::CpioMalformed { .. }),
+            "the zero-length name is a cpio refusal: {error:?}"
+        );
+    }
+
+    #[test]
+    fn a_trailer_ends_the_stream() {
+        let name = b"TRAILER!!!\0";
+        let mut data = header(
+            *b"070701",
+            u32::try_from(name.len()).expect("the name fits"),
+        );
+        data.extend_from_slice(name);
+        while !data.len().is_multiple_of(4) {
+            data.push(0);
+        }
+        let mut reader = CpioReader::new(std::io::Cursor::new(data));
+        assert_eq!(
+            reader.next_entry().expect("the trailer is a clean end"),
+            None
+        );
+    }
 }
