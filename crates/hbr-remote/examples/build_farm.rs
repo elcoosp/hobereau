@@ -23,7 +23,10 @@
 //! reaped (the leak contract at the pool level). Slice g shows the
 //! worker edge's fail-closed boundaries: a hostile input-tree node name
 //! and a symlinked declared output both refuse typed (`HBR-1918`) —
-//! nothing escapes the sandbox and nothing reaches the CAS.
+//! nothing escapes the sandbox and nothing reaches the CAS. Slice h
+//! prints the input-tree symlink fidelity (a safe relative target
+//! resolves, a hostile target refuses) and a declared directory output
+//! collected as a REAPI `Tree`.
 //!
 //! Run it from the repository root:
 //!
@@ -303,6 +306,119 @@ fn main() {
 
     run_pool_demo(&agent, developer_dir.path());
     run_hardening_demo(&agent);
+    run_tree_fidelity_demo(&agent);
+}
+
+/// Slice h: the input tree is materialized WITH its symlinks — a safe
+/// relative target resolves to the real input bytes, a hostile target
+/// refuses typed (`HBR-1918`) — and a declared directory output
+/// collects into the CAS as a REAPI `Tree`.
+fn run_tree_fidelity_demo(agent: &WorkerAgent) {
+    use hbr_remote::reapi::build::bazel::remote::execution::v2 as reapi;
+    let server = MockReapiServer::spawn().expect("reference server spawns");
+    let backend = Arc::new(GrpcCasBackend::connect(server.addr(), "").expect("backend connects"));
+    let root = tempfile::tempdir().expect("tree demo pool root created");
+    let sandbox = WorkerSandbox::new(
+        agent.clone(),
+        Arc::clone(&backend) as Arc<dyn BlobBackend>,
+        root.path().to_path_buf(),
+    );
+    let upload = |bytes: &[u8]| {
+        let identity = hbr_remote::digest::RemoteDigest::of(backend.digest_function(), bytes);
+        backend.put(&identity.hash, bytes).expect("blob uploads");
+        reapi::Digest {
+            hash: identity.hash,
+            size_bytes: i64::try_from(identity.size).expect("size fits"),
+        }
+    };
+    let raw_action = |root_digest: reapi::Digest, script: &str, output_paths: &[&str]| {
+        let command = reapi::Command {
+            arguments: vec![String::from("/bin/sh"), String::from("-c"), script.to_owned()],
+            output_paths: output_paths.iter().map(|path| (*path).to_owned()).collect(),
+            ..reapi::Command::default()
+        };
+        let command_digest = upload(&command.encode_to_vec());
+        let action = reapi::Action {
+            command_digest: Some(command_digest),
+            input_root_digest: Some(root_digest),
+            ..reapi::Action::default()
+        };
+        let bytes = action.encode_to_vec();
+        let identity = hbr_remote::digest::RemoteDigest::of(backend.digest_function(), &bytes);
+        backend.put(&identity.hash, &bytes).expect("action uploads");
+        identity
+    };
+
+    let payload = upload(b"real input bytes");
+    let tree = reapi::Directory {
+        files: vec![reapi::FileNode {
+            name: String::from("real.txt"),
+            digest: Some(payload),
+            is_executable: false,
+            node_properties: None,
+        }],
+        symlinks: vec![reapi::SymlinkNode {
+            name: String::from("link.txt"),
+            target: String::from("real.txt"),
+            node_properties: None,
+        }],
+        ..reapi::Directory::default()
+    };
+    let root_digest = upload(&tree.encode_to_vec());
+    let result = sandbox
+        .run(&raw_action(
+            root_digest,
+            "cat link.txt; echo; mkdir -p out/app; printf 'pkg\\n' > out/app/a.txt",
+            &["out/app"],
+        ))
+        .expect("the safe tree executes");
+    println!(
+        "input symlink resolved: {} (exit {})",
+        String::from_utf8_lossy(&result.stdout_raw).trim(),
+        result.exit_code
+    );
+    let directory = result
+        .output_directories
+        .first()
+        .expect("the directory output collected");
+    let tree_bytes = backend
+        .fetch(
+            directory
+                .tree_digest
+                .as_ref()
+                .expect("tree digest")
+                .hash
+                .as_str(),
+            directory
+                .tree_digest
+                .as_ref()
+                .and_then(|digest| u64::try_from(digest.size_bytes).ok())
+                .expect("tree size"),
+        )
+        .expect("the tree fetches")
+        .expect("the CAS holds the tree");
+    let tree = reapi::Tree::decode(tree_bytes.as_slice()).expect("the tree decodes");
+    println!(
+        "directory output {} collected as a Tree with {} root file(s)",
+        directory.path,
+        tree.root.as_ref().map_or(0, |root| root.files.len())
+    );
+
+    let hostile = reapi::Directory {
+        symlinks: vec![reapi::SymlinkNode {
+            name: String::from("escape"),
+            target: String::from("../outside"),
+            node_properties: None,
+        }],
+        ..reapi::Directory::default()
+    };
+    let hostile_root = upload(&hostile.encode_to_vec());
+    match sandbox.run(&raw_action(hostile_root, "true", &[])) {
+        Err(error) => println!("hostile symlink target refused: {error}"),
+        Ok(_) => panic!("a hostile symlink target never materializes"),
+    }
+    let leaked = fs::read_dir(root.path()).map_or(usize::MAX, std::iter::Iterator::count);
+    println!("sandbox root holds {leaked} entries after the slice-h demo (0 = no leak)");
 }
 
 /// Slice g: the fail-closed boundaries. A hostile input tree node (a
