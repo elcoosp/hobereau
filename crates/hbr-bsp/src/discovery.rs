@@ -98,4 +98,21 @@ mod tests {
         let second = std::fs::read_to_string(&written[1]).expect("reads");
         assert_eq!(text, second, "both files carry identical bytes");
     }
+
+    /// The discovery document is deterministic and never carries the
+    /// host's workspace root (nothing keyed or cached may embed it).
+    #[test]
+    fn discovery_document_is_deterministic_and_host_neutral() {
+        let first = build_server_json("1.2.3");
+        let second = build_server_json("1.2.3");
+        assert_eq!(first, second);
+        let rendered = serde_json::to_string(&first).expect("renders");
+        assert!(!rendered.contains("/Users/"), "no user path: {rendered}");
+        assert!(
+            !rendered.contains(std::env::temp_dir().to_string_lossy().as_ref()),
+            "no temp path: {rendered}"
+        );
+        let renamed = build_server_json("9.9.9");
+        assert_eq!(renamed["version"], "9.9.9", "the version rides through");
+    }
 }

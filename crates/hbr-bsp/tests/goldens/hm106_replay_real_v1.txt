@@ -1,0 +1,21 @@
+# hm106 replay transcript (recorded_by: live sourcekit-lsp conversation captured against `hobereau bsp` on macOS (Apple Swift 6.3, swift-driver 1.148.6); workspace and SDK anchors normalized to @repo/@sdk)
+## client
+{"id":"sk-0","jsonrpc":"2.0","method":"build/initialize","params":{"bspVersion":"2.2.0","capabilities":{"languageIds":["c","cpp","objective-c","objective-cpp","swift"]},"displayName":"SourceKit-LSP","rootUri":"file://@repo","version":""}}
+{"jsonrpc":"2.0","method":"build/initialized","params":{}}
+{"id":"sk-1","jsonrpc":"2.0","method":"workspace/buildTargets","params":{}}
+{"id":"sk-2","jsonrpc":"2.0","method":"buildTarget/sources","params":{"targets":[{"uri":"bsp://HelloApp/HelloApp"}]}}
+{"id":"sk-3","jsonrpc":"2.0","method":"textDocument/sourceKitOptions","params":{"language":"swift","target":{"uri":"bsp://HelloApp/HelloApp"},"textDocument":{"uri":"file://@repo/Sources/HelloApp/main.swift"}}}
+{"id":"sk-4","jsonrpc":"2.0","method":"build/shutdown","params":{}}
+{"jsonrpc":"2.0","method":"build/exit","params":{}}
+## recorded-server
+{"id":"sk-0","jsonrpc":"2.0","result":{"bspVersion":"2.0.0","capabilities":{"compileProvider":{"languageIds":["swift","c","cpp","objective-c","objective-c++"]},"inverseSourcesProvider":true,"sourcesProvider":true},"data":{"prepareProvider":true,"sourceKitOptionsProvider":true},"dataKind":"sourceKit","displayName":"hobereau-bsp","version":"0.1.0"}}
+{"id":"sk-1","jsonrpc":"2.0","result":{"targets":[{"baseDirectory":"file://@repo","capabilities":{"canCompile":true,"canDebug":false,"canRun":false,"canTest":false},"dependencies":[],"displayName":"HelloApp","id":{"uri":"bsp://HelloApp/HelloApp"},"languageIds":["swift"],"tags":["application"]}]}}
+{"id":"sk-2","jsonrpc":"2.0","result":{"items":[{"sources":[{"generated":false,"kind":1,"uri":"file://@repo/Sources/HelloApp/main.swift"}],"target":{"uri":"bsp://HelloApp/HelloApp"}}]}}
+{"id":"sk-3","jsonrpc":"2.0","result":{"compilerArguments":["swiftc","-module-name","HelloApp","-swift-version","5","-enable-batch-mode","-target","arm64-apple-macos13.0","-sdk","@sdk","-module-cache-path","@repo/build/modcache/cli-serve","-file-prefix-map","@repo=@repo","-debug-prefix-map","@repo=@repo","-emit-module","-emit-module-path","@repo/build/HelloApp/HelloApp.swiftmodule","-c","-emit-dependencies","-output-file-map","@repo/build/HelloApp/output-file-map.json","@repo/Sources/HelloApp/main.swift"],"workingDirectory":"@repo"}}
+{"id":"sk-4","jsonrpc":"2.0"}
+## produced-server
+{"id":"sk-0","jsonrpc":"2.0","result":{"bspVersion":"2.0.0","capabilities":{"compileProvider":{"languageIds":["swift","c","cpp","objective-c","objective-c++"]},"inverseSourcesProvider":true,"sourcesProvider":true},"data":{"prepareProvider":true,"sourceKitOptionsProvider":true},"dataKind":"sourceKit","displayName":"hobereau-bsp","version":"0.1.0"}}
+{"id":"sk-1","jsonrpc":"2.0","result":{"targets":[{"baseDirectory":"file://@repo","capabilities":{"canCompile":true,"canDebug":false,"canRun":false,"canTest":false},"dependencies":[],"displayName":"HelloApp","id":{"uri":"bsp://HelloApp/HelloApp"},"languageIds":["swift"],"tags":["application"]}]}}
+{"id":"sk-2","jsonrpc":"2.0","result":{"items":[{"sources":[{"generated":false,"kind":1,"uri":"file://@repo/Sources/HelloApp/main.swift"}],"target":{"uri":"bsp://HelloApp/HelloApp"}}]}}
+{"id":"sk-3","jsonrpc":"2.0","result":{"compilerArguments":["swiftc","-module-name","HelloApp","-swift-version","5","-enable-batch-mode","-target","arm64-apple-macos13.0","-sdk","@sdk","-module-cache-path","@repo/build/modcache/cli-serve","-file-prefix-map","@repo=@repo","-debug-prefix-map","@repo=@repo","-emit-module","-emit-module-path","@repo/build/HelloApp/HelloApp.swiftmodule","-c","-emit-dependencies","-output-file-map","@repo/build/HelloApp/output-file-map.json","@repo/Sources/HelloApp/main.swift"],"workingDirectory":"@repo"}}
+{"id":"sk-4","jsonrpc":"2.0"}

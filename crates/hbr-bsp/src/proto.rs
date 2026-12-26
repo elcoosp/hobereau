@@ -479,3 +479,127 @@ pub struct LogMessageParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<u8>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The wire names are the protocol's camelCase spellings and the enum
+    /// values the exact strings SourceKit-LSP decodes.
+    #[test]
+    fn wire_shapes_use_the_protocol_names() {
+        let initialize = serde_json::to_value(InitializeResult {
+            name: String::from("hobereau-bsp"),
+            version: String::from("0.1.0"),
+            bsp_version: String::from("2.0.0"),
+            capabilities: ServerCapabilities {
+                compile_provider: Some(CompileProvider {
+                    language_ids: vec![String::from("swift")],
+                }),
+                inverse_source_provider: Some(true),
+                sources_provider: Some(true),
+            },
+            data_kind: Some(String::from("sourceKit")),
+            data: Some(serde_json::json!({"sourceKitOptionsProvider": true})),
+        })
+        .expect("serializes");
+        assert_eq!(initialize["displayName"], "hobereau-bsp");
+        assert_eq!(initialize["bspVersion"], "2.0.0");
+        assert_eq!(initialize["dataKind"], "sourceKit");
+        assert_eq!(
+            initialize["capabilities"]["compileProvider"]["languageIds"][0],
+            "swift"
+        );
+        assert_eq!(
+            initialize["capabilities"]["inverseSourcesProvider"], true,
+            "the inverse sources key keeps the protocol spelling"
+        );
+        assert!(
+            initialize.get("name").is_none(),
+            "displayName replaces name"
+        );
+
+        let target = serde_json::to_value(BuildTarget {
+            id: BuildTargetIdentifier {
+                uri: String::from("bsp://App/App"),
+            },
+            display_name: String::from("App"),
+            base_directory: None,
+            tags: vec![String::from("application")],
+            capabilities: BuildTargetCapabilities::default(),
+            language_ids: vec![String::from("swift")],
+            dependencies: Vec::new(),
+        })
+        .expect("serializes");
+        assert_eq!(target["displayName"], "App");
+        assert_eq!(target["languageIds"][0], "swift");
+        assert_eq!(target["capabilities"]["canCompile"], true);
+        assert_eq!(target["capabilities"]["canDebug"], false);
+    }
+
+    /// The request/result DTOs round-trip through their wire form.
+    #[test]
+    fn dto_round_trips() {
+        let params = SourceKitOptionsParams {
+            text_document: TextDocument {
+                uri: String::from("file:///repo/Sources/App/main.swift"),
+                kind: Some(String::from("swift")),
+                generate: None,
+            },
+            target: BuildTargetIdentifier {
+                uri: String::from("bsp://App/App"),
+            },
+        };
+        let value = serde_json::to_value(&params).expect("serializes");
+        assert_eq!(value["textDocument"]["uri"], params.text_document.uri);
+        assert_eq!(value["target"]["uri"], "bsp://App/App");
+        let back: SourceKitOptionsParams = serde_json::from_value(value).expect("decodes");
+        assert_eq!(back, params);
+
+        let result = SourceKitOptionsResult {
+            compiler_arguments: vec![String::from("swiftc"), String::from("-c")],
+            working_directory: Some(String::from("/repo")),
+        };
+        let value = serde_json::to_value(&result).expect("serializes");
+        assert_eq!(value["compilerArguments"][0], "swiftc");
+        assert_eq!(value["workingDirectory"], "/repo");
+        let back: SourceKitOptionsResult = serde_json::from_value(value).expect("decodes");
+        assert_eq!(back, result);
+
+        let source = SourceItem {
+            uri: String::from("file:///repo/Sources/App/main.swift"),
+            kind: SOURCE_ITEM_KIND_FILE,
+            generated: false,
+        };
+        let value = serde_json::to_value(&source).expect("serializes");
+        assert_eq!(value["kind"], 1);
+        assert_eq!(value["generated"], false);
+    }
+
+    /// The enum spellings (`register`, `succeeded`, `failed`) match the
+    /// protocol; a missing registration action defaults to register.
+    #[test]
+    fn enum_spellings_match_the_protocol() {
+        assert_eq!(
+            serde_json::to_value(RegisterAction::Register).expect("serializes"),
+            serde_json::json!("register")
+        );
+        assert_eq!(
+            serde_json::to_value(RegisterAction::Unregister).expect("serializes"),
+            serde_json::json!("unregister")
+        );
+        assert_eq!(
+            serde_json::to_value(TaskStatus::Succeeded).expect("serializes"),
+            serde_json::json!("succeeded")
+        );
+        assert_eq!(
+            serde_json::to_value(TaskStatus::Failed).expect("serializes"),
+            serde_json::json!("failed")
+        );
+        let params: RegisterForChangesParams = serde_json::from_value(serde_json::json!({
+            "textDocument": {"uri": "file:///repo/Sources/App/main.swift"}
+        }))
+        .expect("defaults action");
+        assert_eq!(params.action, RegisterAction::Register);
+    }
+}

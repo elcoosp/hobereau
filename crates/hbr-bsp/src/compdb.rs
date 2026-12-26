@@ -150,13 +150,23 @@ mod tests {
     use super::*;
 
     /// A malformed database refuses typed: not an array, a non-object
-    /// entry, an entry without the required keys.
+    /// entry, an entry without the required keys, or wrong value types.
     #[test]
     fn validation_refuses_malformed_documents() {
-        assert!(validate_compdb(&serde_json::json!({})).is_err());
-        assert!(validate_compdb(&serde_json::json!([1])).is_err());
-        assert!(validate_compdb(&serde_json::json!([{"directory": "/x"}])).is_err());
-        assert!(validate_compdb(&serde_json::json!([{"file": "a.c"}])).is_err());
+        for document in [
+            serde_json::json!({}),
+            serde_json::json!([1]),
+            serde_json::json!(["a.c"]),
+            serde_json::json!([{"directory": "/x"}]),
+            serde_json::json!([{"file": "a.c"}]),
+            serde_json::json!([{"directory": "/x", "file": "a.c", "arguments": "clang"}]),
+            serde_json::json!([{"directory": "/x", "file": "a.c", "command": 5}]),
+            serde_json::json!([{"directory": "/x", "file": "a.c"}]),
+        ] {
+            let error = validate_compdb(&document).expect_err("malformed document refused");
+            assert!(matches!(error, BspError::CompdbInvalid { .. }));
+            assert_eq!(error.diagnostic().code().raw(), 2107);
+        }
         let good = serde_json::json!([{
             "directory": "/x",
             "file": "/x/a.c",
@@ -169,5 +179,9 @@ mod tests {
             "command": "clang -c a.c"
         }]);
         assert!(validate_compdb(&command_form).is_ok());
+        assert!(
+            validate_compdb(&serde_json::json!([])).is_ok(),
+            "an empty array is a valid database"
+        );
     }
 }

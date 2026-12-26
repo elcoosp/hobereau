@@ -1,0 +1,188 @@
+{
+  "recorded_by": "live sourcekit-lsp conversation captured against `hobereau bsp` on macOS (Apple Swift 6.3, swift-driver 1.148.6); workspace and SDK anchors normalized to @repo/@sdk",
+  "client": [
+    {
+      "params": {
+        "bspVersion": "2.2.0",
+        "version": "",
+        "displayName": "SourceKit-LSP",
+        "rootUri": "file://@repo",
+        "capabilities": {
+          "languageIds": [
+            "c",
+            "cpp",
+            "objective-c",
+            "objective-cpp",
+            "swift"
+          ]
+        }
+      },
+      "method": "build/initialize",
+      "jsonrpc": "2.0",
+      "id": "sk-0"
+    },
+    {
+      "params": {},
+      "jsonrpc": "2.0",
+      "method": "build/initialized"
+    },
+    {
+      "params": {},
+      "method": "workspace/buildTargets",
+      "jsonrpc": "2.0",
+      "id": "sk-1"
+    },
+    {
+      "params": {
+        "targets": [
+          {
+            "uri": "bsp://HelloApp/HelloApp"
+          }
+        ]
+      },
+      "method": "buildTarget/sources",
+      "jsonrpc": "2.0",
+      "id": "sk-2"
+    },
+    {
+      "params": {
+        "target": {
+          "uri": "bsp://HelloApp/HelloApp"
+        },
+        "language": "swift",
+        "textDocument": {
+          "uri": "file://@repo/Sources/HelloApp/main.swift"
+        }
+      },
+      "method": "textDocument/sourceKitOptions",
+      "jsonrpc": "2.0",
+      "id": "sk-3"
+    },
+    {
+      "params": {},
+      "method": "build/shutdown",
+      "jsonrpc": "2.0",
+      "id": "sk-4"
+    },
+    {
+      "params": {},
+      "jsonrpc": "2.0",
+      "method": "build/exit"
+    }
+  ],
+  "server": [
+    {
+      "jsonrpc": "2.0",
+      "id": "sk-0",
+      "result": {
+        "bspVersion": "2.0.0",
+        "capabilities": {
+          "compileProvider": {
+            "languageIds": [
+              "swift",
+              "c",
+              "cpp",
+              "objective-c",
+              "objective-c++"
+            ]
+          },
+          "inverseSourcesProvider": true,
+          "sourcesProvider": true
+        },
+        "data": {
+          "prepareProvider": true,
+          "sourceKitOptionsProvider": true
+        },
+        "dataKind": "sourceKit",
+        "displayName": "hobereau-bsp",
+        "version": "0.1.0"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": "sk-1",
+      "result": {
+        "targets": [
+          {
+            "baseDirectory": "file://@repo",
+            "capabilities": {
+              "canCompile": true,
+              "canDebug": false,
+              "canRun": false,
+              "canTest": false
+            },
+            "dependencies": [],
+            "displayName": "HelloApp",
+            "id": {
+              "uri": "bsp://HelloApp/HelloApp"
+            },
+            "languageIds": [
+              "swift"
+            ],
+            "tags": [
+              "application"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": "sk-2",
+      "result": {
+        "items": [
+          {
+            "sources": [
+              {
+                "generated": false,
+                "kind": 1,
+                "uri": "file://@repo/Sources/HelloApp/main.swift"
+              }
+            ],
+            "target": {
+              "uri": "bsp://HelloApp/HelloApp"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": "sk-3",
+      "result": {
+        "compilerArguments": [
+          "swiftc",
+          "-module-name",
+          "HelloApp",
+          "-swift-version",
+          "5",
+          "-enable-batch-mode",
+          "-target",
+          "arm64-apple-macos13.0",
+          "-sdk",
+          "@sdk",
+          "-module-cache-path",
+          "@repo/build/modcache/cli-serve",
+          "-file-prefix-map",
+          "@repo=@repo",
+          "-debug-prefix-map",
+          "@repo=@repo",
+          "-emit-module",
+          "-emit-module-path",
+          "@repo/build/HelloApp/HelloApp.swiftmodule",
+          "-c",
+          "-emit-dependencies",
+          "-output-file-map",
+          "@repo/build/HelloApp/output-file-map.json",
+          "@repo/Sources/HelloApp/main.swift"
+        ],
+        "workingDirectory": "@repo"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": "sk-4",
+      "result": null
+    }
+  ]
+}
