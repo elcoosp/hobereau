@@ -435,6 +435,12 @@ fn lower_settings(
         "SWIFT_VERSION".to_owned(),
         tools.default_swift_version().to_owned(),
     );
+    // SwiftPM compiles every Objective-C source with ARC (its clang
+    // invocation always carries `-fobjc-arc`); the flag is inert on the
+    // C/C++ sources of a SwiftPM target. The HM-55 corpus surfaced the
+    // missing default on the first real external package (manual
+    // reference counting refused `__weak`).
+    settings.insert("CLANG_ENABLE_OBJC_ARC".to_owned(), "YES".to_owned());
     // Array order mirrors SwiftPM's `Target` factory signature:
     // cSettings, cxxSettings, swiftSettings, linkerSettings.
     for (array, entries) in [
