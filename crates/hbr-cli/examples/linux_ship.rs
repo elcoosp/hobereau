@@ -68,6 +68,7 @@ fn main() {
             build: "1",
             min_os: "17.0",
             sdk_root: &sdk_root,
+            swift_resource_dir: None,
             swift_version: "Swift version 6.2.1 (swift-6.2.1-RELEASE)",
             work_dir: &work,
             as_of: "2026-12-16",
