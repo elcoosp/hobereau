@@ -112,13 +112,17 @@ pub fn load_project_scoped(
     let lowered = lower_package(&package, resolved.as_ref())
         .map_err(|error| orchestration(&error.diagnostic()))?;
 
-    // The declarative target paths (SwiftPM defaults: `Sources/<name>`).
+    // The declarative target paths (SwiftPM defaults: `Sources/<name>`,
+    // `Tests/<name>` for a test target).
     let mut paths: BTreeMap<String, String> = BTreeMap::new();
     for decl in &package.targets {
-        let path = decl
-            .path
-            .clone()
-            .unwrap_or_else(|| format!("Sources/{}", decl.name));
+        let path = decl.path.clone().unwrap_or_else(|| {
+            if matches!(decl.kind, hbr_swiftpm::TargetKind::Test) {
+                format!("Tests/{}", decl.name)
+            } else {
+                format!("Sources/{}", decl.name)
+            }
+        });
         paths.insert(decl.name.clone(), path);
     }
 

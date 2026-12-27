@@ -374,6 +374,16 @@ impl PackageIndex {
             .insert((identity.to_owned(), version.clone()), requests);
     }
 
+    /// Drops one candidate version (a revision whose manifest cannot be
+    /// read or evaluated on this toolchain is not a candidate at all).
+    pub fn drop_version(&mut self, identity: &str, version: &SemVer) {
+        if let Some(entry) = self.versions.get_mut(identity) {
+            entry.retain(|candidate| candidate != version);
+        }
+        self.requirements
+            .remove(&(identity.to_owned(), version.clone()));
+    }
+
     /// The available versions of one identity, descending.
     #[must_use]
     pub fn versions_of(&self, identity: &str) -> &[SemVer] {
@@ -1195,8 +1205,26 @@ impl<'a> GraphBuilder<'a> {
                     .as_ref()
                     .and_then(|identity| self.locations.get(identity))
                     .cloned();
-                let manifest =
-                    manifest_at_revision(seam, identity.as_deref(), url.as_deref(), &revision)?;
+                let manifest = match manifest_at_revision(
+                    seam,
+                    identity.as_deref(),
+                    url.as_deref(),
+                    &revision,
+                ) {
+                    Ok(manifest) => manifest,
+                    // A candidate revision whose manifest cannot be read or
+                    // evaluated on this toolchain (an imperative manifest
+                    // needing a newer `swift-tools-version`) is not a
+                    // candidate: drop it and keep solving, instead of
+                    // failing the whole graph.
+                    Err(error) => {
+                        if let (Some(identity), Some(version)) = (&identity, &version) {
+                            self.index.drop_version(identity, version);
+                            return Ok(());
+                        }
+                        return Err(error);
+                    }
+                };
                 let (requests, manifest_paths) = requests_from_manifest(&manifest)?;
                 for (path_identity, path) in manifest_paths {
                     self.paths.entry(path_identity).or_insert(path);
@@ -1274,12 +1302,69 @@ fn manifest_at_revision(
         }
         _ => seam.run(&["git", "show", &reference])?,
     };
-    parse_manifest(&text).map_err(|reason| SwiftpmError::RequirementInvalid {
-        detail: format!(
-            "the manifest at {revision} is outside the declarative subset: {} ({}): {}",
-            reason.construct, reason.span.start, reason.detail
-        ),
-    })
+    match parse_manifest(&text) {
+        Ok(manifest) => Ok(manifest),
+        // An imperative manifest (SwiftPM's own `var`-based manifests) is
+        // outside the declarative subset; the dump fallback reads its
+        // requirements instead, so a candidate revision whose manifest
+        // needs the toolchain to evaluate still feeds the solver.
+        Err(reason) => dumped_manifest_at_revision(seam, revision, &text).map_err(|detail| {
+            SwiftpmError::RequirementInvalid {
+                detail: format!(
+                    "the manifest at {revision} is outside the declarative subset: {} ({}): {} \
+                     (dump fallback: {detail})",
+                    reason.construct, reason.span.start, reason.detail
+                ),
+            }
+        }),
+    }
+}
+
+/// Evaluates an imperative manifest at a revision through the dump
+/// fallback: the manifest text lands in a scratch package under the state
+/// root and `swift package dump-package` returns the typed description.
+fn dumped_manifest_at_revision(
+    seam: &ResolveSeam<'_>,
+    revision: &str,
+    text: &str,
+) -> Result<PackageManifest, String> {
+    let scratch = seam
+        .package_root
+        .join(".hobereau")
+        .join("manifest-probe")
+        .join(revision);
+    std::fs::create_dir_all(&scratch)
+        .map_err(|error| format!("the manifest probe directory is not creatable: {error}"))?;
+    std::fs::write(scratch.join("Package.swift"), text)
+        .map_err(|error| format!("the manifest probe is not writable: {error}"))?;
+    let tmp_dir = seam.package_root.join(".hobereau").join("tmp");
+    let env = EnvPolicy::from_env(seam.raw_env, &tmp_dir).scrub();
+    let request = ToolRequest {
+        argv: vec![
+            "swift".to_owned(),
+            "package".to_owned(),
+            "dump-package".to_owned(),
+        ],
+        env,
+        cwd: scratch.clone(),
+        tag: RESOLVE_TAG.to_owned(),
+        ..ToolRequest::default()
+    };
+    let response = seam
+        .driver
+        .run(&request)
+        .map_err(|diagnostic| format!("the dump-package probe was refused: {diagnostic:?}"))?;
+    if response.exit != 0 {
+        return Err(format!(
+            "dump-package exited {} with stderr: {}",
+            response.exit,
+            String::from_utf8_lossy(&response.stderr).trim()
+        ));
+    }
+    let stdout = String::from_utf8_lossy(&response.stdout);
+    crate::dump::PackageDescription::from_json(&stdout)
+        .and_then(crate::dump::PackageDescription::into_manifest)
+        .map_err(|error| format!("{error:?}"))
 }
 
 /// The dependency mirror under `<package_root>/.hobereau/deps/<identity>`,
@@ -1538,6 +1623,18 @@ pub fn registry_release_listing(
 #[cfg(test)]
 mod tests {
     use super::{VersionRequirement, strip_requirement_kind};
+
+    #[test]
+    fn dropping_a_candidate_removes_its_requirements_too() {
+        let mut index = super::PackageIndex::new();
+        let one = super::SemVer::parse("1.2.0").expect("semver");
+        let two = super::SemVer::parse("1.3.0").expect("semver");
+        index.add_versions("pkg", [one.clone(), two.clone()]);
+        index.add_requirements("pkg", &two, Vec::new());
+        index.drop_version("pkg", &two);
+        assert_eq!(index.versions_of("pkg"), &[one]);
+        assert_eq!(index.requirements_of("pkg", &two).len(), 0);
+    }
 
     #[test]
     fn the_dumped_kind_prefix_is_stripped_before_the_version_parse() {
