@@ -112,6 +112,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sdk_root: &sdk_root,
         target: AppleTarget::IosDevice,
         output: &output,
+        swift_resource_dir: None,
     };
     let compile_plan = plan(&request, &swift_line, &sdk)?;
     println!("plan:     {}", compile_plan.argv.join(" "));

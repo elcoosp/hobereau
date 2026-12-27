@@ -43,6 +43,18 @@ impl AppleTarget {
             Self::MacOS => "arm64-apple-macos13.0",
         }
     }
+
+    /// The platform support directory name under a Darwin Swift resource
+    /// root (`usr/lib/swift/<name>`): the directory carrying
+    /// `layouts-arm64.yaml` and the `libswiftCompatibility*` shims.
+    #[must_use]
+    pub const fn resource_dir_name(self) -> &'static str {
+        match self {
+            Self::IosDevice => "iphoneos",
+            Self::IosSimulator => "iphonesimulator",
+            Self::MacOS => "macosx",
+        }
+    }
 }
 
 /// The hello-world cross-compile request: one Swift source, the imported
@@ -57,6 +69,15 @@ pub struct CrossCompileRequest<'a> {
     pub target: AppleTarget,
     /// Where the executable lands (absolute, under the caller's work dir).
     pub output: &'a Path,
+    /// The user-supplied Darwin Swift resource root (an Xcode
+    /// toolchain's `usr/lib/swift`, or an SE-0387 Swift SDK's Swift
+    /// resources) threaded into the plan as `-resource-dir`. The Linux
+    /// swift.org toolchain ships no Darwin platform support files —
+    /// `iphoneos/layouts-arm64.yaml` and the `libswiftCompatibility*`
+    /// shims live in this directory — so a Linux-host cross-compile
+    /// supplies it; `None` on a macOS host, where the toolchain default
+    /// carries them.
+    pub swift_resource_dir: Option<&'a Path>,
 }
 
 /// The deterministic plan: the single `swiftc` invocation, its working
@@ -107,12 +128,22 @@ impl CrossCompileReport {
 /// ([`sdk_version`] reads `SDKSettings.json` first, then the XML
 /// `SDKSettings.plist`). An
 /// unsupported or undecidable pair refuses (`HBR-2606`) before any tool
-/// runs.
+/// runs. A supplied `swift_resource_dir` must carry the target's platform
+/// support directory (`HBR-2609` otherwise).
+///
+/// When the caller supplies `swift_resource_dir`, the plan also selects the
+/// lld linker driver (`-use-ld=lld`): the Linux swift.org toolchain
+/// otherwise falls back to GNU ld ("unrecognised emulation mode: llvm"),
+/// and its bundled `ld64.lld` refuses Darwin links, so the host's upstream
+/// `ld64.lld` (for example the distro `lld` package) must be on `PATH`.
+/// Without a resource root the plan leaves the linker choice to the host
+/// toolchain (the macOS lane's Xcode default).
 ///
 /// # Errors
 ///
 /// [`SdkError::PairUnsupported`] when the matrix does not name the pair a
-/// go row.
+/// go row; [`SdkError::ResourceDirInvalid`] when a supplied Darwin Swift
+/// resource root does not carry the target's platform support directory.
 pub fn plan(
     request: &CrossCompileRequest<'_>,
     swift_version: &str,
@@ -125,19 +156,37 @@ pub fn plan(
         });
     }
     let sdk_root = request.sdk_root.display().to_string();
+    let mut argv = vec![
+        "swiftc".to_owned(),
+        "-target".to_owned(),
+        request.target.triple().to_owned(),
+        "-sdk".to_owned(),
+        sdk_root.clone(),
+    ];
+    if let Some(resource_dir) = request.swift_resource_dir {
+        let platform_dir = resource_dir.join(request.target.resource_dir_name());
+        if !platform_dir.is_dir() {
+            return Err(SdkError::ResourceDirInvalid {
+                detail: format!(
+                    "{} is not a directory (the target's Darwin Swift platform support \
+                     files live there)",
+                    platform_dir.display()
+                ),
+            });
+        }
+        argv.push("-resource-dir".to_owned());
+        argv.push(resource_dir.display().to_string());
+        argv.push("-use-ld=lld".to_owned());
+    }
+    argv.extend([
+        "-emit-executable".to_owned(),
+        "-o".to_owned(),
+        request.output.display().to_string(),
+        request.source.display().to_string(),
+    ]);
     Ok(CrossCompilePlan {
         target: request.target,
-        argv: vec![
-            "swiftc".to_owned(),
-            "-target".to_owned(),
-            request.target.triple().to_owned(),
-            "-sdk".to_owned(),
-            sdk_root.clone(),
-            "-emit-executable".to_owned(),
-            "-o".to_owned(),
-            request.output.display().to_string(),
-            request.source.display().to_string(),
-        ],
+        argv,
         sdk_root,
     })
 }
@@ -248,6 +297,16 @@ mod tests {
             "arm64-apple-ios-simulator"
         );
         assert_eq!(AppleTarget::MacOS.triple(), "arm64-apple-macos13.0");
+    }
+
+    #[test]
+    fn target_resource_dirs_are_the_platform_spellings() {
+        assert_eq!(AppleTarget::IosDevice.resource_dir_name(), "iphoneos");
+        assert_eq!(
+            AppleTarget::IosSimulator.resource_dir_name(),
+            "iphonesimulator"
+        );
+        assert_eq!(AppleTarget::MacOS.resource_dir_name(), "macosx");
     }
 
     #[test]

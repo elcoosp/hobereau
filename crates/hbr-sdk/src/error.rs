@@ -8,7 +8,7 @@
 use hbr_diag::codes::{
     SDK_SDK_CPIO_MALFORMED, SDK_SDK_CROSS_COMPILE_FAILED, SDK_SDK_EXTRACT_FAILED,
     SDK_SDK_IMPORT_REFUSED, SDK_SDK_PAIR_UNSUPPORTED, SDK_SDK_PAYLOAD_CORRUPT,
-    SDK_SDK_PAYLOAD_ENCODING_UNKNOWN, SDK_SDK_XAR_MALFORMED,
+    SDK_SDK_PAYLOAD_ENCODING_UNKNOWN, SDK_SDK_SWIFT_RESOURCE_DIR_INVALID, SDK_SDK_XAR_MALFORMED,
 };
 use hbr_diag::{Code, Diagnostic};
 
@@ -88,6 +88,15 @@ pub enum SdkError {
         /// What executed and what failed.
         detail: String,
     },
+    /// The user-supplied Darwin Swift resource root is unusable
+    /// (`HBR-2609`): the directory or the target's platform support
+    /// directory under it is missing. A wrong host resource root would
+    /// otherwise fail deep inside `swiftc`, so the plan refuses first.
+    #[error("the Darwin Swift resource directory is not usable: {detail}")]
+    ResourceDirInvalid {
+        /// What exactly is missing.
+        detail: String,
+    },
 }
 
 /// A convenience alias.
@@ -162,6 +171,14 @@ impl SdkError {
                 "read the tool's stderr in the detail; the plan the lane executes is \
                  deterministic (ADR-0031), so a failing action means the toolchain or the \
                  SDK disagrees with the plan — fix the host lane, never patch the plan",
+            ),
+            Self::ResourceDirInvalid { detail } => (
+                Code::new(SDK_SDK_SWIFT_RESOURCE_DIR_INVALID),
+                format!("the Darwin Swift resource directory is not usable: {detail}"),
+                "supply the Xcode toolchain's usr/lib/swift directory (or an SE-0387 \
+                 Swift SDK's Swift resources) that carries the target platform's \
+                 support files under iphoneos, iphonesimulator or macosx; never point \
+                 at the platform SDK itself",
             ),
         };
         Diagnostic::new(code, message, remediation).with_context("origin", "hbr-sdk")
