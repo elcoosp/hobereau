@@ -1218,6 +1218,16 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
             toolchain_plugins: &config.toolchain_plugins,
         },
     )?;
+    // HM-44: the toolchain's plugin search directories ride `-plugin-path`
+    // (the testing macros live in `<toolchain>/usr/lib/swift/host/plugins/
+    // testing`); the key side drops the pair so absolute toolchain paths
+    // never enter a key.
+    if let Some(toolchain_dir) = &config.toolchain_dir {
+        for plugin_path in crate::macros::plugin_search_paths(toolchain_dir) {
+            argv.push("-plugin-path".to_owned());
+            argv.push(plugin_path.display().to_string());
+        }
+    }
     // HM-46: the incremental decision rides the REAL policy.
     let (swiftdeps, fallback) = incremental_module_pieces(config, unit, &mut argv)?;
     // overlay rides `-vfsoverlay`.
@@ -1279,7 +1289,11 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
     // fingerprint) and the `-external-plugin-path` pairs (toolchain paths
     // out of preimage reach — their identity rides the toolchain
     // fingerprint, HM-44 A4).
-    let key_side = key_argv(&argv, &["-sdk", "-external-plugin-path"], root);
+    let key_side = key_argv(
+        &argv,
+        &["-sdk", "-external-plugin-path", "-plugin-path"],
+        root,
+    );
     let key = build_key(config, Domain::Swiftc, &key_side, inputs, settings)?;
     let normalized = KeyRewriter::new(root)
         .rewrite_argv(&key_side)
@@ -2403,6 +2417,77 @@ mod tests {
             windows
                 .iter()
                 .any(|(a, b)| a.as_str() == "-Xcc" && b.as_str() == expected_file)
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn toolchain_plugin_search_paths_ride_the_argv_but_not_the_key() {
+        let root = std::env::temp_dir().join(format!("hbr-compile-plugins-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("Sources/App")).expect("root");
+        std::fs::write(root.join("Sources/App/main.swift"), b"let main = 1\n").expect("source");
+        let toolchain = root.join("toolchain");
+        let testing = toolchain.join("usr/lib/swift/host/plugins/testing");
+        std::fs::create_dir_all(&testing).expect("plugin dir");
+        let build = |toolchain_dir: Option<PathBuf>| {
+            let config = CompileConfig {
+                jobs: 0,
+                swift_module_closure: Vec::new(),
+                root: root.clone(),
+                driver: Arc::new(RecordingDriver(Mutex::new(Vec::new()))),
+                toolchain_fingerprint: "t".to_owned(),
+                sdk_fingerprint: None,
+                sdk_root: None,
+                sdk: None,
+                settings_stack: None,
+                toolchain_plugins: Vec::new(),
+                link_backend: crate::flags::LinkBackend::Ld64,
+                toolchain_dir,
+                swift_incremental: crate::incremental::SwiftIncremental::Off,
+                env_path: "/usr/bin:/bin".to_owned(),
+                platform: "macos".to_owned(),
+                min_os: "13.0".to_owned(),
+                destination: None,
+                arch: None,
+                build_dir_prefix: None,
+            };
+            swiftc_action(
+                &config,
+                &SwiftUnit {
+                    module_name: "App".to_owned(),
+                    sources: vec!["Sources/App/main.swift".to_owned()],
+                    module_map: None,
+                    imported_modules: Vec::new(),
+                    min_os: "13.0".to_owned(),
+                    platform: "macos".to_owned(),
+                    settings: BTreeMap::new(),
+                    parse_as_library: false,
+                    num_threads: None,
+                    module_inputs: Vec::new(),
+                    bridging_header: None,
+                    overlay: None,
+                    macro_plugins: Vec::new(),
+                    swift_module_deps: Vec::new(),
+                },
+            )
+            .expect("unit builds")
+        };
+        let bare = build(None);
+        let with_plugins = build(Some(toolchain));
+        let flagged = with_plugins
+            .argv()
+            .windows(2)
+            .any(|w| w[0] == "-plugin-path" && w[1] == testing.display().to_string());
+        assert!(
+            flagged,
+            "the discovered host plugin dir rides the argv: {:?}",
+            with_plugins.argv()
+        );
+        assert_eq!(
+            bare.key(),
+            with_plugins.key(),
+            "the absolute toolchain path stays out of the key"
         );
         let _ = std::fs::remove_dir_all(&root);
     }

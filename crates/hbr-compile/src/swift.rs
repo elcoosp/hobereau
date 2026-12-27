@@ -229,6 +229,19 @@ pub const fn parse_as_library(product: Product) -> bool {
     )
 }
 
+/// Whether the swift compile passes `-parse-as-library` for a target's
+/// sources: libraries always do; an executable target does when it carries
+/// no `main.swift` (the `SwiftPM` rule — an `@main` type needs the flag, a
+/// top-level `main.swift` entry point must not get it).
+#[must_use]
+pub fn parses_as_library(product: Product, sources: &[String]) -> bool {
+    parse_as_library(product)
+        || (product == Product::Application
+            && !sources
+                .iter()
+                .any(|source| source == "main.swift" || source.ends_with("/main.swift")))
+}
+
 /// Synthesizes the full swiftc invocation argv for one compile plan (HM-25
 /// scope, catalog-driven since HM-45). The argv is repo-relative (the
 /// driver runs with `cwd =` the worktree root), in the documented order:
@@ -526,6 +539,22 @@ mod tests {
         assert_eq!(error.diagnostic().code().to_string(), "HBR-0612");
         let error = language_mode(&settings("banana")).expect_err("banana fails closed");
         assert_eq!(error.diagnostic().code().to_string(), "HBR-0612");
+    }
+
+    #[test]
+    fn executable_targets_parse_as_library_unless_they_carry_main_swift() {
+        let client = vec!["Sources/App/Client.swift".to_owned()];
+        let main = vec!["Sources/App/main.swift".to_owned()];
+        assert!(parses_as_library(Product::StaticLib, &client));
+        assert!(
+            parses_as_library(Product::Application, &client),
+            "an @main executable parses as a library (SwiftPM's rule)"
+        );
+        assert!(
+            !parses_as_library(Product::Application, &main),
+            "a top-level main.swift executable keeps top-level code"
+        );
+        assert!(!parses_as_library(Product::TestBundle, &client));
     }
 
     #[test]

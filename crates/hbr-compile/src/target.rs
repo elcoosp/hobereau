@@ -20,7 +20,7 @@ use crate::actions::{
 use crate::clang::source_language;
 use crate::error::{CompileError, CompileResult};
 use crate::flags::SettingNotice;
-use crate::swift::parse_as_library;
+use crate::swift::parses_as_library;
 
 /// The C-family and swift settings the factories synthesize argv from
 /// (HM-24 C-family set; HM-25 swift set; HM-43 the mixed-target set): the
@@ -327,7 +327,7 @@ pub fn target_compile_plan(
                 min_os: min_os.clone(),
                 platform: platform.clone(),
                 settings: settings.clone(),
-                parse_as_library: parse_as_library(target.product),
+                parse_as_library: parses_as_library(target.product, &swift_sources),
                 num_threads: None,
                 // HM-42 slice 3: target-level TU module wiring rides the
                 // callers that hold the workspace scan graph (HM-43's

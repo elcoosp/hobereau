@@ -16,7 +16,7 @@
 //! ad-hoc-signature drift cannot poison any key.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hbr_cas::{ArgToken, Domain, KeyRewriter};
@@ -264,6 +264,25 @@ pub struct ToolchainPlugin {
     pub path: PathBuf,
 }
 
+/// Discovers the toolchain's compiler plugin search directories (HM-44
+/// A4): `usr/lib/swift/host/plugins` and `usr/lib/swift/host/plugins/testing`
+/// under the probed toolchain directory, kept only when present. The
+/// swift compile argv emits each as `-plugin-path <absolute>` (the
+/// swift-testing `TestingMacros` plugin lives in the `testing` subdir,
+/// the swift-nio corpus test targets needed it); the key side drops the
+/// pair, because the toolchain identity rides the toolchain fingerprint.
+#[must_use]
+pub fn plugin_search_paths(toolchain_dir: &Path) -> Vec<PathBuf> {
+    [
+        "usr/lib/swift/host/plugins",
+        "usr/lib/swift/host/plugins/testing",
+    ]
+    .iter()
+    .map(|relative| toolchain_dir.join(relative))
+    .filter(|dir| dir.is_dir())
+    .collect()
+}
+
 /// Discovers the toolchain-provided plugin executables (HM-44 A4:
 /// "Toolchain-provided plugins are discovered via the toolchain model,
 /// not hard-coded paths"). The search roots come FROM the probed
@@ -392,5 +411,25 @@ mod tests {
             !MacroTrust::from_manifest(&minimal).is_trusted("MacroSample"),
             "no [macros] section denies every package"
         );
+    }
+
+    #[test]
+    fn plugin_search_paths_lists_only_the_existing_host_plugin_dirs() {
+        let root = std::env::temp_dir().join(format!("hbr-macros-plugins-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(
+            plugin_search_paths(&root).is_empty(),
+            "no plugin dirs, no flags"
+        );
+        std::fs::create_dir_all(root.join("usr/lib/swift/host/plugins/testing")).expect("dir");
+        assert_eq!(
+            plugin_search_paths(&root),
+            vec![
+                root.join("usr/lib/swift/host/plugins"),
+                root.join("usr/lib/swift/host/plugins/testing"),
+            ],
+            "the root plugins dir then the testing subdirectory"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

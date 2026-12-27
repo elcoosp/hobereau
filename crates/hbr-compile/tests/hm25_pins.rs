@@ -927,12 +927,23 @@ fn wiring_swift_targets_lower_one_module_action() {
         with_swift6[1], without[1],
         "the model's SWIFT_VERSION reaches the module key (A4)"
     );
-    let app_product = key_of(
+    // An executable with a top-level `main.swift` omits
+    // `-parse-as-library` (SwiftPM's rule); an `@main` executable parses
+    // as a library.
+    exec::put(&root, "Sources/App/main.swift", "print(1)\n");
+    let mut app_target = target(
         BTreeMap::from([("SWIFT_VERSION".to_owned(), "6.0".to_owned())]),
         Product::Application,
     );
+    app_target.sources = vec!["Sources/App/main.swift".to_owned()];
+    let app_product = hbr_compile::target_compile_plan(&config, &app_target)
+        .expect("the main.swift executable lowers")
+        .objects
+        .iter()
+        .map(|object| object.key.to_string())
+        .collect::<Vec<_>>();
     assert_ne!(
-        with_swift6[1], app_product[1],
+        with_swift6[1], app_product[0],
         "the product's -parse-as-library reaches the module key"
     );
 

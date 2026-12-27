@@ -42,7 +42,7 @@ use crate::actions::{
 use crate::clang::source_language;
 use crate::error::{CompileError, CompileResult};
 use crate::scan::ModuleScanGraph;
-use crate::swift::parse_as_library;
+use crate::swift::parses_as_library;
 use crate::target::{ObjectArtifact, expanded_settings, source_stem, swift_extension};
 
 /// The module phase's products: the swift TU's module inputs plus the
@@ -720,7 +720,7 @@ pub fn mixed_target_plan(
                 min_os: min_os.clone(),
                 platform: platform.clone(),
                 settings: swift_settings.clone(),
-                parse_as_library: parse_as_library(target.product),
+                parse_as_library: parses_as_library(target.product, &swift_sources),
                 num_threads: None,
                 module_inputs: module_inputs.clone(),
                 bridging_header: bridging.clone(),
