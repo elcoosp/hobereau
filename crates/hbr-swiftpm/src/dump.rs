@@ -19,7 +19,7 @@ use crate::error::{SwiftpmError, SwiftpmResult};
 use crate::manifest::{
     BinaryLocation, DependencyDecl, DependencyRequirementKind, PackageManifest, PlatformDecl,
     PluginCapability, PluginUsage, ProductDecl, ProductKind, ResourceDecl, ResourceRule,
-    TargetDecl, TargetDependency, TargetKind,
+    SettingEntry, TargetDecl, TargetDependency, TargetKind,
 };
 
 /// The BLAKE3 hex digest of the manifest text — half of the
@@ -173,6 +173,9 @@ impl DumpCache {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct PackageDescription {
+    /// The declared tools version (`{"_version": "6.2.0", …}`).
+    #[serde(rename = "toolsVersion")]
+    pub tools_version: Option<DescriptionToolsVersion>,
     /// The package name.
     pub name: Option<String>,
     /// The declared platforms.
@@ -303,6 +306,8 @@ pub struct DescriptionTarget {
     pub url: Option<String>,
     /// The artifact checksum of a binary target.
     pub checksum: Option<String>,
+    /// The target's settings entries (the decoded `settings` array).
+    pub settings: Option<Vec<DescriptionSetting>>,
     /// The `pkgConfig:` name of a system-library target.
     #[serde(rename = "pkgConfig")]
     pub pkg_config: Option<String>,
@@ -318,6 +323,47 @@ pub struct DescriptionPluginUsage {
     pub name: String,
     /// The declared `package:` reference.
     pub package: Option<String>,
+}
+
+/// The dumped `toolsVersion` object: the manifest's `swift-tools-version`
+/// (Swift 6 renders it as an object with `_version`).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct DescriptionToolsVersion {
+    /// The declared version text (`"6.2.0"`, `"5.10.0"`).
+    #[serde(rename = "_version")]
+    pub version: Option<String>,
+}
+
+/// One entry of a target's dumped `settings` array (the Swift 6 shape):
+/// the member call under `kind` (`{"define": {"_0": "NAME"}}`,
+/// `{"enableExperimentalFeature": {"_0": "BuiltinModule"}}`,
+/// `{"unsafeFlags": ["-a", "-b"]}`, …), the tool it applies to and its
+/// optional condition.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct DescriptionSetting {
+    /// The member call: one map entry naming the member and its literal
+    /// arguments.
+    pub kind: BTreeMap<String, serde_json::Value>,
+    /// The tool the entry applies to (`swift`, `c`, `cxx`, `linker`).
+    pub tool: Option<String>,
+    /// The entry's condition (`None` = unconditional).
+    pub condition: Option<DescriptionCondition>,
+}
+
+/// The condition of one dumped setting (`platformNames`, `config`).
+/// Phase 1 targets macOS only: a `platformNames` list without `macos` is
+/// filtered out; a `config` condition has no model representation yet and
+/// is skipped (reported as drift in the milestone Progress log).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct DescriptionCondition {
+    /// The platforms the entry applies to (empty = every platform).
+    #[serde(rename = "platformNames")]
+    pub platform_names: Vec<String>,
+    /// The build configuration the entry applies to.
+    pub config: Option<String>,
 }
 
 /// One dependency entry of a dumped target (the `dump-package` untagged
@@ -522,7 +568,7 @@ impl PackageDescription {
         }
 
         Ok(PackageManifest {
-            tools_version: None,
+            tools_version: self.tools_version.and_then(|tools| tools.version),
             name,
             platforms,
             products,
@@ -601,6 +647,65 @@ fn invalid_output(detail: impl Into<String>) -> SwiftpmError {
 }
 
 /// Converts one dumped target into the internal declaration.
+/// Decodes one dumped setting entry into the [`SettingEntry::Member`]
+/// shape the lowering maps: the entry's condition is evaluated for the
+/// phase-1 macOS target (a non-macOS platform list and a config
+/// condition skip the entry; `None` = not applicable here).
+fn dumped_setting_entry(setting: &DescriptionSetting) -> SwiftpmResult<Option<SettingEntry>> {
+    if let Some(condition) = &setting.condition {
+        if condition
+            .platform_names
+            .iter()
+            .any(|platform| platform != "macos")
+            && !condition
+                .platform_names
+                .iter()
+                .any(|platform| platform == "macos")
+        {
+            return Ok(None);
+        }
+        if condition.config.is_some() {
+            return Ok(None);
+        }
+    }
+    let mut entries = setting.kind.iter();
+    let (Some((member, value)), None) = (entries.next(), entries.next()) else {
+        return Err(invalid_output(format!(
+            "a dumped setting kind must carry exactly one member: {:?}",
+            setting.kind
+        )));
+    };
+    let args = dumped_setting_args(value).ok_or_else(|| {
+        invalid_output(format!(
+            "the dumped setting {member} carries an unsupported argument shape: {value}"
+        ))
+    })?;
+    Ok(Some(SettingEntry::Member {
+        member: member.clone(),
+        args,
+    }))
+}
+
+/// The literal string arguments of one dumped setting value: the Swift 6
+/// single-argument wrapper `{"_0": "text"}`, a bare string, or an array
+/// of strings (the multi-argument `unsafeFlags` shape).
+fn dumped_setting_args(value: &serde_json::Value) -> Option<Vec<String>> {
+    let scalar = |value: &serde_json::Value| value.as_str().map(ToOwned::to_owned);
+    match value {
+        serde_json::Value::String(text) => Some(vec![text.clone()]),
+        serde_json::Value::Array(items) => items.iter().map(scalar).collect(),
+        serde_json::Value::Object(map) => {
+            let inner = map.get("_0")?;
+            match inner {
+                serde_json::Value::String(text) => Some(vec![text.clone()]),
+                serde_json::Value::Array(items) => items.iter().map(scalar).collect(),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 fn target_from_dump(target: DescriptionTarget) -> SwiftpmResult<TargetDecl> {
     let target_name = target
         .name
@@ -692,6 +797,26 @@ fn target_from_dump(target: DescriptionTarget) -> SwiftpmResult<TargetDecl> {
             rule,
         });
     }
+    let mut swift_settings = Vec::new();
+    let mut c_settings = Vec::new();
+    let mut cxx_settings = Vec::new();
+    let mut linker_settings = Vec::new();
+    for setting in target.settings.unwrap_or_default() {
+        let Some(entry) = dumped_setting_entry(&setting)? else {
+            continue;
+        };
+        match setting.tool.as_deref() {
+            Some("swift") => swift_settings.push(entry),
+            Some("c") => c_settings.push(entry),
+            Some("cxx") => cxx_settings.push(entry),
+            Some("linker") => linker_settings.push(entry),
+            other => {
+                return Err(invalid_output(format!(
+                    "unknown settings tool {other:?} for {target_name}"
+                )));
+            }
+        }
+    }
     Ok(TargetDecl {
         name: target_name,
         kind,
@@ -710,10 +835,10 @@ fn target_from_dump(target: DescriptionTarget) -> SwiftpmResult<TargetDecl> {
                 package: usage.package,
             })
             .collect(),
-        swift_settings: Vec::new(),
-        c_settings: Vec::new(),
-        cxx_settings: Vec::new(),
-        linker_settings: Vec::new(),
+        swift_settings,
+        c_settings,
+        cxx_settings,
+        linker_settings,
     })
 }
 
@@ -839,5 +964,52 @@ mod tests {
             vec![serde_json::Value::String("1.0.0..<2.0.0".to_owned())],
         );
         assert_eq!(render_requirement(&requirement), "range 1.0.0..<2.0.0");
+    }
+
+    #[test]
+    fn the_swift6_settings_and_tools_version_decode_and_filter_conditions() {
+        let json = r#"{
+            "name": "P",
+            "toolsVersion": {"_version": "6.2.0", "experimentalFeatures": []},
+            "dependencies": [],
+            "products": [],
+            "platforms": [],
+            "targets": [{
+                "name": "T",
+                "type": "regular",
+                "settings": [
+                    {"tool": "swift", "kind": {"enableExperimentalFeature": {"_0": "BuiltinModule"}}},
+                    {"tool": "swift", "kind": {"define": {"_0": "MAC_ONLY"}},
+                     "condition": {"platformNames": ["macos"]}},
+                    {"tool": "swift", "kind": {"define": {"_0": "WIN_ONLY"}},
+                     "condition": {"platformNames": ["windows"]}},
+                    {"tool": "swift", "kind": {"define": {"_0": "DEBUG_ONLY"}},
+                     "condition": {"config": "debug", "platformNames": []}},
+                    {"tool": "c", "kind": {"unsafeFlags": ["-DX", "-DY"]}}
+                ]
+            }]
+        }"#;
+        let manifest = PackageDescription::from_json(json)
+            .expect("the Swift 6 dump shape decodes")
+            .into_manifest()
+            .expect("the Swift 6 dump shape lowers");
+        assert_eq!(manifest.tools_version.as_deref(), Some("6.2.0"));
+        let target = &manifest.targets[0];
+        assert_eq!(target.swift_settings.len(), 2, "macOS + unconditional only");
+        assert!(matches!(
+            &target.swift_settings[0],
+            SettingEntry::Member { member, args }
+                if member == "enableExperimentalFeature" && args == &vec!["BuiltinModule".to_owned()]
+        ));
+        assert!(matches!(
+            &target.swift_settings[1],
+            SettingEntry::Member { member, args }
+                if member == "define" && args == &vec!["MAC_ONLY".to_owned()]
+        ));
+        assert!(matches!(
+            &target.c_settings[0],
+            SettingEntry::Member { member, args }
+                if member == "unsafeFlags" && args == &vec!["-DX".to_owned(), "-DY".to_owned()]
+        ));
     }
 }

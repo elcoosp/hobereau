@@ -62,9 +62,10 @@ pub use config::{
 };
 pub use discover::DiscoveredResource;
 pub use dump::{
-    DescriptionDependency, DescriptionDependencyEntry, DescriptionPlatform, DescriptionProduct,
-    DescriptionProductType, DescriptionResource, DescriptionTarget, DumpCache, DumpCacheKey,
-    PackageDescription, load_package, manifest_digest,
+    DescriptionCondition, DescriptionDependency, DescriptionDependencyEntry, DescriptionPlatform,
+    DescriptionProduct, DescriptionProductType, DescriptionResource, DescriptionSetting,
+    DescriptionTarget, DescriptionToolsVersion, DumpCache, DumpCacheKey, PackageDescription,
+    load_package, manifest_digest,
 };
 pub use error::{SwiftpmError, SwiftpmResult};
 pub use fetch::{

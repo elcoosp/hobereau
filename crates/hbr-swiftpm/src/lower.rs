@@ -441,6 +441,14 @@ fn lower_settings(
     // missing default on the first real external package (manual
     // reference counting refused `__weak`).
     settings.insert("CLANG_ENABLE_OBJC_ARC".to_owned(), "YES".to_owned());
+    // SwiftPM's debug build settings enable testability for every target
+    // (`ENABLE_TESTABILITY = YES` → `-enable-testing`): a test target's
+    // `@testable import` of a library module fails `#ModuleNotTestable`
+    // otherwise (the swift-nio corpus run hit it on
+    // `Tests/NIODataStructuresTests/HeapTests.swift`). The configuration
+    // condition is not modelled in the target layer yet: the phase-1
+    // lowering applies it to every configuration (drift note, HM-55).
+    settings.insert("ENABLE_TESTABILITY".to_owned(), "YES".to_owned());
     // Array order mirrors SwiftPM's `Target` factory signature:
     // cSettings, cxxSettings, swiftSettings, linkerSettings.
     for (array, entries) in [
@@ -507,7 +515,7 @@ fn map_setting(
             append_setting(
                 settings,
                 "OTHER_SWIFT_FLAGS",
-                &format!("-enable-upcoming-feature {}", first_arg()),
+                &format!("-enable-upcoming-feature {}", quote_word(&first_arg())),
             );
             Ok(())
         }
@@ -515,7 +523,7 @@ fn map_setting(
             append_setting(
                 settings,
                 "OTHER_SWIFT_FLAGS",
-                &format!("-enable-experimental-feature {}", first_arg()),
+                &format!("-enable-experimental-feature {}", quote_word(&first_arg())),
             );
             Ok(())
         }
@@ -567,6 +575,18 @@ fn map_setting(
         _ => Err(SwiftpmError::SettingsMemberUnsupported {
             detail: format!("{member} in {array} has no phase-1 mapping"),
         }),
+    }
+}
+
+/// Quotes a flag argument that carries whitespace (the availability
+/// macro spellings: `AvailabilityMacro=System 1.1.0:macOS 10.10, iOS 8.0`):
+/// the flag settings are space-joined and the compile stage's `words`
+/// parser keeps a double-quoted group as one argv token.
+fn quote_word(value: &str) -> String {
+    if value.chars().any(char::is_whitespace) {
+        format!("\"{value}\"")
+    } else {
+        value.to_owned()
     }
 }
 
@@ -757,6 +777,25 @@ mod tests {
         assert_eq!(
             product_for_kind(&TargetKind::SystemLibrary),
             Product::StaticLib
+        );
+    }
+
+    #[test]
+    fn availability_macro_arguments_with_spaces_stay_one_quoted_word() {
+        let mut settings = BTreeMap::new();
+        map_setting(
+            &mut settings,
+            "swiftSettings",
+            "enableExperimentalFeature",
+            &["AvailabilityMacro=SwiftStdlib 5.0: macOS 10.14.4, iOS 12.2".to_owned()],
+            ToolsVersion::parse("5.9").expect("tools"),
+        )
+        .expect("the feature lowers");
+        assert_eq!(
+            settings.get("OTHER_SWIFT_FLAGS").map(String::as_str),
+            Some(
+                "-enable-experimental-feature \"AvailabilityMacro=SwiftStdlib 5.0: macOS 10.14.4, iOS 12.2\""
+            )
         );
     }
 }
