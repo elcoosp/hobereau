@@ -1908,6 +1908,109 @@ fn swift_link_argv_carries_the_runtime_search_paths_and_system_libraries() {
     );
 }
 
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+//
+// A Swift target consumed from an Objective-C target of the same package
+// (the sentry-cocoa `SentryObjCInternal` `@import Sentry` shape): the
+// Swift target emits its generated `ObjC` interface header, its module
+// map lands beside it, and the Objective-C target compiles after it with
+// the Swift module's build directory on the include search path.
+#[test]
+fn objc_target_imports_a_swift_module_of_the_same_package() {
+    let root = FixtureGuard::new("swift-objc-iface");
+    let developer_dir = fake_developer_dir("swift-objc-iface-dev");
+    let pkg = root.path("pkg");
+    std::fs::create_dir_all(pkg.join("Sources/Sentry")).expect("swift sources");
+    std::fs::create_dir_all(pkg.join("Sources/ObjCKit/include")).expect("objc sources");
+    std::fs::write(
+        pkg.join("Package.swift"),
+        "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"MixedPkg\",\n    targets: [\n        .target(name: \"Sentry\"),\n        \
+         .target(name: \"ObjCKit\", dependencies: [\"Sentry\"])\n    ]\n)\n",
+    )
+    .expect("manifest");
+    std::fs::write(
+        pkg.join("Sources/Sentry/SentrySDK.swift"),
+        "public class SentrySDK {}\n",
+    )
+    .expect("swift source");
+    std::fs::write(
+        pkg.join("Sources/ObjCKit/Kit.m"),
+        "@import Sentry;\nvoid kit(void) {}\n",
+    )
+    .expect("objc source");
+    std::fs::write(
+        pkg.join("Sources/ObjCKit/include/Kit.h"),
+        "void kit(void);\n",
+    )
+    .expect("objc header");
+    let fake = Arc::new(FakeDriver::new(vec![
+        fake_module_step("Sentry", "Sources/Sentry/SentrySDK")
+            .creates("build/Sentry/Sentry-Swift.h", b"// generated".to_vec()),
+        ScriptStep::new(
+            &["clang", "-x", "objective-c"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates(
+            "build/ObjCKit/Sources/ObjCKit/Kit.o",
+            macho_object(b"Kit compile product".as_slice()).expect("fixture fits"),
+        ),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the mixed package builds: {err} {out}");
+
+    let invocations = fake.invocations();
+    let swift_pos = invocations
+        .iter()
+        .position(|request| {
+            request.argv.len() > 2
+                && request.argv[0] == "swiftc"
+                && request.argv[1] == "-module-name"
+                && request.argv[2] == "Sentry"
+        })
+        .expect("the Swift target compiles");
+    let clang_pos = invocations
+        .iter()
+        .position(|request| request.argv.first().map(String::as_str) == Some("clang"))
+        .expect("the Objective-C target compiles");
+    assert!(
+        swift_pos < clang_pos,
+        "the Swift module compiles before its Objective-C consumer: {swift_pos} < {clang_pos}"
+    );
+    let swift_argv = &invocations[swift_pos].argv;
+    let header = swift_argv
+        .iter()
+        .position(|part| part == "-emit-objc-header")
+        .expect("the Swift target emits its ObjC interface header");
+    assert_eq!(
+        swift_argv.get(header + 1).map(String::as_str),
+        Some("-emit-objc-header-path"),
+        "the emission names an explicit path: {swift_argv:?}"
+    );
+    assert_eq!(
+        swift_argv.get(header + 2).map(String::as_str),
+        Some("build/Sentry/Sentry-Swift.h"),
+        "the header lands in the module's build dir: {swift_argv:?}"
+    );
+    let clang_argv = &invocations[clang_pos].argv;
+    assert!(
+        clang_argv.iter().any(|part| part == "-Ibuild/Sentry"),
+        "the ObjC consumer searches the Swift module's build dir: {clang_argv:?}"
+    );
+    assert!(
+        clang_argv.iter().any(|part| part == "-fmodules"),
+        "clang module discovery is enabled on the consumer: {clang_argv:?}"
+    );
+    let map = std::fs::read_to_string(pkg.join("build/Sentry/module.modulemap"))
+        .expect("the Swift target's module map is on disk");
+    assert!(
+        map.contains("module Sentry {") && map.contains("header \"Sentry-Swift.h\""),
+        "the map names the module and its generated header: {map}"
+    );
+}
 /// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
 /// projects build and pass R0 on macOS CI (T3)."
 ///
