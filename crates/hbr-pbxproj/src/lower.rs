@@ -27,8 +27,13 @@
 //!   and the report's `packages`; unknown requirement kinds fail closed
 //!   with `HBR-0422` (decision 8);
 //! - base configuration references load through the real `hbr-xcconfig`
-//!   loader when a project root is available; filesystem-backed lowering
-//!   without a root fails closed with `HBR-0424`;
+//!   loader when a project root is available; a reference whose file is
+//!   absent from the checkout contributes no entries (Xcode's behavior
+//!   for generated xcconfigs), filesystem-backed lowering without a root
+//!   fails closed with `HBR-0424`;
+//! - list-valued build settings (pbxproj arrays) lower to their entries
+//!   space-joined in declaration order; non-string entries fail closed
+//!   with `HBR-0407`;
 //! - HM-37 lowers the build phases themselves: every phase of a target
 //!   becomes an ordered [`BuildPhase`] (A1: "Phase order is preserved as
 //!   Xcode executes it"), sources/headers/frameworks carry their per-file
@@ -366,8 +371,9 @@ impl<'doc> LoweringContext<'_, 'doc> {
         Ok(merged)
     }
 
-    /// The string-valued `buildSettings` of one configuration (non-string
-    /// values fail closed, the v1 rule).
+    /// The `buildSettings` of one configuration: strings verbatim and
+    /// string arrays space-joined in order; any other value fails closed
+    /// (`HBR-0407`).
     fn string_settings(
         config: &PbxObject<'doc>,
         id: &str,
@@ -379,12 +385,10 @@ impl<'doc> LoweringContext<'_, 'doc> {
             .and_then(PlistValue::as_dict)
         {
             for (key, value) in dict {
-                let Some(value) = value.as_str() else {
-                    return Err(invalid_object(format!(
-                        "build setting {key:?} of configuration {id} is not a string"
-                    )));
-                };
-                settings.insert(key.clone(), value.to_owned());
+                let lowered = crate::plist::setting_string(value).map_err(|why| {
+                    invalid_object(format!("build setting {key:?} of configuration {id} {why}"))
+                })?;
+                settings.insert(key.clone(), lowered);
             }
         }
         Ok(settings)
@@ -427,6 +431,13 @@ impl<'doc> LoweringContext<'_, 'doc> {
                 });
             }
         };
+        // Xcode tolerates a missing base configuration file (generated
+        // locally or from a `.template` in a clean checkout): it
+        // contributes no entries. An existing but unreadable file below
+        // still fails closed.
+        if !path.exists() {
+            return Ok(BTreeMap::new());
+        }
         let document = hbr_xcconfig::load_file(&path, &hbr_xcconfig::LoadOptions::default())
             .map_err(|error| {
                 invalid_object(format!(

@@ -1557,6 +1557,71 @@ fn a4_xcodeproj_non_macos_sdkroot_fails_closed_with_the_pbxproj_diagnostic() {
     );
 }
 
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
+/// The corpus `xcodeproj-app` documents carry array-valued build
+/// settings (iina, meshtastic-apple) and base configuration references
+/// whose generated `.xcconfig` is absent from a clean checkout
+/// (wikipedia-ios, icecubes-app). The frontier lowering lowers the array
+/// space-joined and tolerates the missing base configuration, so the
+/// query surface keeps working over the real document shape.
+#[test]
+fn a4_xcodeproj_array_settings_and_missing_base_config_load() {
+    let root = FixtureGuard::new("xcodeproj-array-settings");
+    let app = root.path("app");
+    let project = app.join("HelloApp.xcodeproj");
+    std::fs::create_dir_all(&project).expect("xcodeproj dir");
+    let mut document = xcodeproj_document("HelloApp", "macosx");
+    document = document.replace(
+        "\t\tAA00000000000000000000B1 = {",
+        "\t\tAA00000000000000000000BF = { isa = PBXFileReference; lastKnownFileType = \
+text.xcconfig; path = \"Generated.xcconfig\"; sourceTree = SOURCE_ROOT; };\n\t\t\
+AA00000000000000000000B1 = {",
+    );
+    document = document.replace(
+        "\t\tAA00000000000000000000E3 = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n",
+        "\t\tAA00000000000000000000E3 = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\t\
+baseConfigurationReference = AA00000000000000000000BF;\n\t\t\tbuildSettings = {\n\t\t\t\t\
+GCC_PREPROCESSOR_DEFINITIONS = (\n\t\t\t\t\t\"DEBUG=1\",\n\t\t\t\t\t\"EXTRA=2\",\n\t\t\t\t);\n",
+    );
+    std::fs::write(project.join("project.pbxproj"), &document).expect("pbxproj written");
+    let sources = app.join("Sources/HelloApp");
+    std::fs::create_dir_all(&sources).expect("sources dir");
+    std::fs::write(sources.join("main.swift"), "print(\"hello\")\n").expect("source written");
+
+    let env = BTreeMap::new();
+    let empty = Arc::new(hbr_fixtures::FakeDriver::new(Vec::new())) as Arc<dyn ToolDriver>;
+    let loaded = hbr_cli::project::load_project(&app, &env, &empty).expect("the xcodeproj loads");
+    let target = loaded
+        .targets
+        .iter()
+        .find(|target| target.name == "HelloApp")
+        .expect("the native target lowers");
+    assert_eq!(
+        target
+            .settings
+            .get("GCC_PREPROCESSOR_DEFINITIONS")
+            .map(String::as_str),
+        Some("DEBUG=1 EXTRA=2")
+    );
+
+    let repo = app.to_str().expect("utf8").to_owned();
+    let (exit, out, err) = run(&[
+        "hobereau",
+        "--json",
+        "--repo",
+        &repo,
+        "show-settings",
+        "--target",
+        "HelloApp",
+    ]);
+    assert_eq!(exit, 0, "show-settings over the xcodeproj: {err}");
+    let settings: serde_json::Value = serde_json::from_str(out.trim()).expect("one JSON object");
+    assert_eq!(settings["schema"], "show-settings-v1");
+    assert_eq!(settings["settings"]["PRODUCT_NAME"], "HelloApp");
+}
+
 /// A manifest-less `SwiftPM` package carries no bundle identifier (there is
 /// no `hobereau.toml` to supply one and `Package.swift` has none): the
 /// loader synthesizes the deterministic SwiftPM-shaped

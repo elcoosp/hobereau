@@ -36,9 +36,20 @@ const DOCUMENT: &str = r#"// !$*UTF8*$!
 		AD0000000000000000000001 = {
 			isa = XCBuildConfiguration;
 			name = Debug;
+			baseConfigurationReference = FD0000000000000000000001;
 			buildSettings = {
 				SDKROOT = macosx;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEMO=1",
+					"EXTRA=2",
+				);
 			};
+		};
+		FD0000000000000000000001 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.xcconfig;
+			path = Generated.xcconfig;
+			sourceTree = SOURCE_ROOT;
 		};
 		AE0000000000000000000001 = {
 			isa = PBXGroup;

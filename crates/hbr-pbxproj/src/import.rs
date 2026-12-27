@@ -18,7 +18,8 @@
 //!   subset and fail closed;
 //! - build settings merge the configurations of the target's
 //!   `XCConfigurationList` sorted by configuration name (later names
-//!   override earlier ones); non-string setting values fail closed;
+//!   override earlier ones); string arrays space-join in declaration
+//!   order and any other value shape fails closed;
 //! - `min_os` is the merged `MACOSX_DEPLOYMENT_TARGET`, defaulting to
 //!   `"13.0"` (the §7 phase-1 default).
 
@@ -199,12 +200,12 @@ fn lower_settings(
     let mut merged = BTreeMap::new();
     for (config_name, settings) in configs {
         for (key, value) in settings {
-            let Some(value) = value.as_str() else {
-                return Err(invalid_object(format!(
-                    "build setting {key:?} of configuration {config_name:?} is not a string"
-                )));
-            };
-            merged.insert(key.clone(), value.to_owned());
+            let lowered = crate::plist::setting_string(value).map_err(|why| {
+                invalid_object(format!(
+                    "build setting {key:?} of configuration {config_name:?} {why}"
+                ))
+            })?;
+            merged.insert(key.clone(), lowered);
         }
     }
     Ok(merged)

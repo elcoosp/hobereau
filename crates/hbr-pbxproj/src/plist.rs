@@ -73,6 +73,31 @@ impl PlistValue {
     }
 }
 
+/// Lowers one build setting's value into its canonical string form: a
+/// string verbatim, or an array of strings joined with single spaces in
+/// declaration order (Xcode's list-valued setting rendering — the compile
+/// flags split the joined value back into words). Anything else is the
+/// refusal reason for `HBR-0407`.
+pub(crate) fn setting_string(value: &PlistValue) -> Result<String, &'static str> {
+    match value {
+        PlistValue::Str(text) => Ok(text.clone()),
+        PlistValue::Array(items) => {
+            let mut joined = String::new();
+            for (index, item) in items.iter().enumerate() {
+                let Some(text) = item.as_str() else {
+                    return Err("is an array with a non-string entry");
+                };
+                if index > 0 {
+                    joined.push(' ');
+                }
+                joined.push_str(text);
+            }
+            Ok(joined)
+        }
+        _ => Err("is not a string or an array of strings"),
+    }
+}
+
 /// The display file name compat-parsed documents carry in their spans.
 const COMPAT_FILE: &str = "<pbxproj>";
 
