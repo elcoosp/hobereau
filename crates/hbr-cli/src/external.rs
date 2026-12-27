@@ -28,7 +28,7 @@ use hbr_swiftpm::{
 
 use crate::error::{CliError, CliResult};
 use crate::project::{
-    DriverBridge, join_rel, load_package_manifest, materialize_sources, orchestration,
+    DriverBridge, ensure_synthesized_module_map, join_rel, load_package_manifest, materialize_target_sources, orchestration,
 };
 
 /// The repo-relative directory the resolved checkouts live under.
@@ -85,7 +85,7 @@ pub(crate) fn load_external_dependencies(
     if !package
         .dependencies
         .iter()
-        .any(|dependency| dependency.url.is_some())
+        .any(|dependency| dependency.url.is_some() || dependency.path.is_some())
     {
         return Ok(ExternalDependencies::empty());
     }
@@ -111,70 +111,16 @@ pub(crate) fn load_external_dependencies(
     let mut packages: BTreeMap<String, DependencyPackage> = BTreeMap::new();
     let mut seen_targets: BTreeMap<String, String> = BTreeMap::new();
     for dependency in &resolution.dependencies {
-        let ResolvedDependency::Pinned {
-            identity, checkout, ..
-        } = dependency
-        else {
-            // Local path packages are the workspace loader's lane.
-            continue;
-        };
-        let rel = format!("{DEPS_DIR}/{identity}");
-        let checkout_root = root.join(&rel);
-        if checkout != &checkout_root {
-            return Err(CliError::Orchestration {
-                detail: format!(
-                    "the fetch lane checked {identity} out at {} instead of its \
-                     .hobereau/deps slot",
-                    checkout.display()
-                ),
-            });
-        }
-        let dep_package = load_package_manifest(&checkout_root, raw_env, driver)?;
-        let target_dirs = target_paths(&dep_package);
-        let lowered = lower_package(&dep_package, Some(pins))
-            .map_err(|error| orchestration(&error.diagnostic()))?;
-        let mut targets = BTreeMap::new();
-        for mut target in lowered {
-            let Some(target_dir) = target_dirs.get(&target.name) else {
-                return Err(CliError::Orchestration {
-                    detail: format!(
-                        "dependency target {} in {rel} has no source path",
-                        target.name
-                    ),
-                });
-            };
-            if root_names.contains(target.name.as_str()) {
-                return Err(CliError::Orchestration {
-                    detail: format!(
-                        "target {:?} is declared twice (in . and {rel})",
-                        target.name
-                    ),
-                });
-            }
-            if let Some(other) = seen_targets.insert(target.name.clone(), rel.clone()) {
-                return Err(CliError::Orchestration {
-                    detail: format!(
-                        "target {:?} is declared twice (in {other} and {rel})",
-                        target.name
-                    ),
-                });
-            }
-            materialize_target(
-                root,
-                &checkout_root,
-                &rel,
-                &dep_package.name,
-                target_dir,
-                &mut target,
-            )?;
-            targets.insert(target.name.clone(), (target, format!("{rel}/{target_dir}")));
-        }
-        let products = dep_package
-            .products
-            .iter()
-            .map(|product| (product.name.clone(), product.targets.clone()))
-            .collect();
-        packages.insert(identity.clone(), DependencyPackage { targets, products });
+        let (identity, package) = load_dependency_package(
+            root,
+            raw_env,
+            driver,
+            pins,
+            dependency,
+            &root_names,
+            &mut seen_targets,
+        )?;
+        packages.insert(identity, package);
     }
 
     // The product providers: a product name resolves to its targets. Two
@@ -283,6 +229,127 @@ pub(crate) fn load_external_dependencies(
     })
 }
 
+/// Loads one resolved dependency package (pinned checkout or local path),
+/// lowers its targets, materializes them repo-relative and records target
+/// collisions against the root package and earlier dependencies.
+fn load_dependency_package(
+    root: &Path,
+    raw_env: &BTreeMap<String, String>,
+    driver: &Arc<dyn ToolDriver>,
+    pins: &PackageResolved,
+    dependency: &ResolvedDependency,
+    root_names: &BTreeSet<&str>,
+    seen_targets: &mut BTreeMap<String, String>,
+) -> CliResult<(String, DependencyPackage)> {
+    let (identity, checkout_root, rel) = match dependency {
+        ResolvedDependency::Pinned {
+            identity, checkout, ..
+        } => {
+            let rel = format!("{DEPS_DIR}/{identity}");
+            let checkout_root = root.join(&rel);
+            if checkout != &checkout_root {
+                return Err(CliError::Orchestration {
+                    detail: format!(
+                        "the fetch lane checked {identity} out at {} instead of its \
+                         .hobereau/deps slot",
+                        checkout.display()
+                    ),
+                });
+            }
+            (identity.clone(), checkout_root, rel)
+        }
+        // A local path dependency (`.package(path:)`) loads from its
+        // checkout inside the package root: the materialized paths stay
+        // repo-relative (no absolute path is ever keyed).
+        ResolvedDependency::Local { identity, path } => {
+            let declared = Path::new(path);
+            let absolute = if declared.is_absolute() {
+                declared.to_path_buf()
+            } else {
+                root.join(declared)
+            };
+            let canonical_root = root.canonicalize().map_err(|error| CliError::Orchestration {
+                detail: format!("the package root is unresolvable: {error}"),
+            })?;
+            let canonical_dep =
+                absolute
+                    .canonicalize()
+                    .map_err(|error| CliError::Orchestration {
+                        detail: format!(
+                            "the local dependency {identity} at {path:?} is unresolvable: {error}"
+                        ),
+                    })?;
+            let rel = canonical_dep
+                .strip_prefix(&canonical_root)
+                .map_err(|_| CliError::Orchestration {
+                    detail: format!(
+                        "the local dependency {identity} at {path:?} escapes the package root"
+                    ),
+                })?
+                .to_string_lossy()
+                .into_owned();
+            (identity.clone(), canonical_dep, rel)
+        }
+    };
+    let dep_package = load_package_manifest(&checkout_root, raw_env, driver)?;
+    let target_dirs = target_paths(&dep_package);
+    let target_excludes: BTreeMap<String, Vec<String>> = dep_package
+        .targets
+        .iter()
+        .map(|decl| (decl.name.clone(), decl.exclude.clone()))
+        .collect();
+    let target_sources: BTreeMap<String, Vec<String>> = dep_package
+        .targets
+        .iter()
+        .map(|decl| (decl.name.clone(), decl.sources.clone()))
+        .collect();
+    let lowered = lower_package(&dep_package, Some(pins))
+        .map_err(|error| orchestration(&error.diagnostic()))?;
+    let mut targets = BTreeMap::new();
+    for mut target in lowered {
+        let Some(target_dir) = target_dirs.get(&target.name) else {
+            return Err(CliError::Orchestration {
+                detail: format!("dependency target {} in {rel} has no source path", target.name),
+            });
+        };
+        if root_names.contains(target.name.as_str()) {
+            return Err(CliError::Orchestration {
+                detail: format!(
+                    "target {:?} is declared twice (in . and {rel})",
+                    target.name
+                ),
+            });
+        }
+        if let Some(other) = seen_targets.insert(target.name.clone(), rel.clone()) {
+            return Err(CliError::Orchestration {
+                detail: format!(
+                    "target {:?} is declared twice (in {other} and {rel})",
+                    target.name
+                ),
+            });
+        }
+        materialize_target(
+            root,
+            &checkout_root,
+            &rel,
+            &dep_package.name,
+            target_dir,
+            (
+                target_sources.get(&target.name).map_or(&[][..], Vec::as_slice),
+                target_excludes.get(&target.name).map_or(&[][..], Vec::as_slice),
+            ),
+            &mut target,
+        )?;
+        targets.insert(target.name.clone(), (target, format!("{rel}/{target_dir}")));
+    }
+    let products = dep_package
+        .products
+        .iter()
+        .map(|product| (product.name.clone(), product.targets.clone()))
+        .collect();
+    Ok((identity, DependencyPackage { targets, products }))
+}
+
 /// Resolves one product's provider list to `(identity, target)` pairs: a
 /// same-named target is looked up in each pinned package that carries it.
 fn provider_targets(
@@ -367,15 +434,19 @@ fn materialize_target(
     rel: &str,
     package_name: &str,
     target_dir: &str,
+    filters: (&[String], &[String]),
     target: &mut Target,
 ) -> CliResult<()> {
-    target.sources = materialize_sources(checkout_root, target_dir)?
+    target.sources = materialize_target_sources(checkout_root, target_dir, filters.0, filters.1)?
         .into_iter()
         .map(|source| format!("{rel}/{source}"))
         .collect();
     target
         .settings
         .insert("SWIFT_PACKAGE_NAME".to_owned(), package_name.to_owned());
+    target
+        .settings
+        .insert("PRODUCT_MODULE_NAME".to_owned(), target.name.clone());
     if let Some(search_paths) = target.settings.get("HEADER_SEARCH_PATHS").cloned() {
         let joined = search_paths
             .split_whitespace()
@@ -391,8 +462,9 @@ fn materialize_target(
         .iter()
         .map(|resource| format!("{rel}/{}", join_rel(target_dir, resource)))
         .collect();
+    ensure_synthesized_module_map(checkout_root, target_dir, target)?;
     for resource in &target.resources {
-        if !root.join(resource).is_file() {
+        if !root.join(resource).exists() {
             return Err(CliError::Orchestration {
                 detail: format!("resource {resource:?} does not exist under the target"),
             });
