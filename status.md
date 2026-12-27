@@ -3660,3 +3660,33 @@ Cleanup: all worktrees and branch pairs removed; the remote holds only
   `no such module 'DequeModule'` — the CLI never fetches or builds external
   package dependencies, which is the next milestone-scale gap (HM-50/51
   own the fetch lane, nothing in the pipeline consumes it yet).
+
+## Session one hundred thirty-eight (2026-12-27) — external deps and the xcodeproj frontier
+
+> Session summary (the maintainer: "oui fais le chantier suivant avec des
+> swarms d'agents"): two subagents ran (the queue had capacity again) and
+> both PRs merged.
+
+- **#167** `9325b042` — the `xcodeproj` project frontier: a root
+  `.xcodeproj` (no `Package.swift`) loads through the real
+  `hbr-pbxproj` → `hbr-model` stack and `verify`/`build`/`plan`/`list`/
+  `show-settings` consume it; `HBR-0935` for an ambiguous or unreadable
+  frontier. Real macOS proof on a scratch `.xcodeproj` app. Corpus probe:
+  `iina`/`meshtastic-apple` stop at array-valued pbxproj settings
+  (`HBR-0407`), `wikipedia-ios`/`icecubes-app` at xcconfig paths,
+  `visionos-30days` has no root-level `.xcodeproj`.
+- **#168** `bb6491c9` — external `SwiftPM` package dependency builds:
+  pinned remote deps resolve into `.hobereau/deps/<identity>`, their
+  targets lower and build before the root targets, product edges rewrite
+  to provider-target edges, module and transitive C include paths reach
+  dependents; fail-closed on unpinned deps, unprovided products and target
+  name collisions. `verify` over swift-nio now compiles all 72 actions and
+  stops at the link step (no Swift runtime search path / `-lSystem
+  -lobjc` in the link request) — the next blocker.
+- Merge conflict between the two in `hm55_pins.rs` and the HM-55 log
+  resolved by hand; `api-snapshot` and `docs-site` regenerated for the new
+  public items.
+
+CI note: the hosted `macos` job is routinely left queued forever; from this
+session on the merge criterion is the Linux gate set (gates, smoke,
+api-gate, docs-site, …), not the macOS job.
