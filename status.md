@@ -3690,3 +3690,34 @@ Cleanup: all worktrees and branch pairs removed; the remote holds only
 CI note: the hosted `macos` job is routinely left queued forever; from this
 session on the merge criterion is the Linux gate set (gates, smoke,
 api-gate, docs-site, …), not the macOS job.
+
+## Session one hundred thirty-nine (2026-12-27) — three more slices, the link lane lands
+
+> Session summary (the maintainer: "ok continue avec des swarms d'agents"):
+> three subagents, three PRs, all merged on the Linux gates.
+
+- **#169** `ca25c626` — pbxproj array-valued build settings (string
+  entries space-joined) and an absent base `.xcconfig` contributing no
+  entries, matching Xcode 26.4. Corpus movement: `iina` → non-hermetic
+  absolute framework path, `meshtastic-apple` → unknown
+  `com.apple.product-type.bundle.ui-testing`, `icecubes-app` → build file
+  without a `fileRef`, `wikipedia-ios` → sourceTree `..` escape.
+- **#170** `fd99de0c` — the Swift link lane: `-L <toolchain>/usr/lib/swift/<subdir>`
+  and `-L <sdk>/usr/lib/swift` pairs (dropped from the key argv),
+  `-lSystem`/`-lobjc`, and a synthesized `<package>.<target>` bundle id for
+  manifest-less SwiftPM packages. **`hobereau verify` over swift-nio now
+  exits 0 with `reproducible: true`** — 72 compile actions, 15 executables
+  linked and bundled, identical digests across both roots. External R0
+  count is now 3 of 13 (afnetworking, sdwebimage, swift-nio).
+- **#171** `f86f2967` — Swift 6.3 `dump-package` platform/`swiftLanguageVersions`
+  decoding, local `.package(path:)` dependencies, directory resources,
+  target `exclude:`/`sources:`, synthesized C module maps for Swift-imported
+  C targets, `-fmodule-name`, clang `-F` from `FRAMEWORK_SEARCH_PATHS`.
+  Sentry reaches 365 actions then stops at the missing Swift→ObjC interface
+  header; see the PR for the remaining per-entry verdicts.
+- Conflicts between the three in `project.rs`, `dump.rs`, both `hm55_pins.rs`
+  and the HM-55 log were resolved by hand; clippy/fmt/tests/api-gate/
+  docs-site green locally before push.
+
+A4's corpus pin still needs the hosted macOS lane (never provisioned), so
+HM-55 stays `partial`; the three-project R0 evidence is local.
