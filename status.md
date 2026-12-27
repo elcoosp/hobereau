@@ -3652,3 +3652,11 @@ Cleanup: all worktrees and branch pairs removed; the remote holds only
   writes `Package.resolved` and `hobereau verify` compiles through the C
   targets. Next gap: test targets import `XCTest` and need the framework
   search path. R0 count unchanged (2 of 13).
+
+- **#166** `f3faf3bb` — `fix(compile)`: a `TestBundle` target now carries the
+  XCTest search paths Xcode composes (`<platform>/Developer/usr/lib` for
+  the swiftmodule, `<platform>/Developer/Library/Frameworks`); `hobereau
+  verify` over swift-nio resolves `import XCTest` and stops later at
+  `no such module 'DequeModule'` — the CLI never fetches or builds external
+  package dependencies, which is the next milestone-scale gap (HM-50/51
+  own the fetch lane, nothing in the pipeline consumes it yet).
