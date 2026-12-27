@@ -35,7 +35,9 @@ use hbr_toolchain::{Fingerprints, ToolchainLayout, probe};
 
 use crate::error::{CliError, CliResult};
 use crate::journal::JournalDriver;
-use crate::project::{LoadedProject, effective_env, load_project, load_project_scoped};
+use crate::project::{
+    LoadedProject, effective_env, load_project, load_project_with_dependencies_scoped,
+};
 use crate::style;
 
 /// The plan document's schema tag (HM-125 A2 froze it at v1).
@@ -1417,7 +1419,8 @@ pub(crate) fn prepare_with_scope(
     request: Option<&str>,
 ) -> CliResult<BuildContext> {
     let env = effective_env(&pipeline.env);
-    let loaded = load_project_scoped(&pipeline.root, &env, &pipeline.driver, request)?;
+    let loaded =
+        load_project_with_dependencies_scoped(&pipeline.root, &env, &pipeline.driver, request)?;
     let (layout, fingerprints, cas) = probed(pipeline, &env)?;
     let settings = default_settings_context(&loaded);
     Ok(BuildContext {

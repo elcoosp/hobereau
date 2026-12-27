@@ -31,6 +31,7 @@ pub mod doc;
 pub mod env_cmd;
 pub mod error;
 pub mod explain;
+pub mod external;
 pub mod generate;
 pub mod graph;
 pub mod help_topics;

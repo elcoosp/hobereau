@@ -1,0 +1,402 @@
+//! External `SwiftPM` package dependencies (HM-55 corpus lane): the fetch
+//! lane consumed by the CLI. Every pinned remote dependency of the root
+//! package resolves and verifies its checkout under
+//! `<root>/.hobereau/deps/<identity>` through [`resolve_checkouts`], its
+//! package loads through the manifest/dump path and lowers into
+//! repo-relative targets, and the product edges resolve to the provider
+//! targets — so the dependency modules compile before their dependents and
+//! the module search paths reach the dependents' compile argv (the corpus
+//! failure `no such module 'DequeModule'`: the root's targets imported a
+//! module only the unbuilt dependency package carried).
+//!
+//! Fail-closed rules: a remote dependency without a usable pin refuses
+//! before any subprocess (HM-22 A2, through the fetch lane); a dependency
+//! that fails to load, lower or materialize is the typed orchestration
+//! failure; two loaded targets sharing a name, or a product no resolved
+//! package provides, are refused rather than silently merged or dropped.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::Path;
+use std::sync::Arc;
+
+use hbr_exec::ToolDriver;
+use hbr_model::{Dependency, DependencyKind, Target};
+use hbr_swiftpm::{
+    CheckoutLedger, PackageManifest, PackageResolved, ResolvedDependency, TargetKind,
+    lower_package, resolve_checkouts,
+};
+
+use crate::error::{CliError, CliResult};
+use crate::project::{
+    DriverBridge, join_rel, load_package_manifest, materialize_sources, orchestration,
+};
+
+/// The repo-relative directory the resolved checkouts live under.
+pub(crate) const DEPS_DIR: &str = ".hobereau/deps";
+
+/// The external dependency targets merged into the loaded project.
+pub(crate) struct ExternalDependencies {
+    /// The reachable dependency targets (sources, resources and settings
+    /// already repo-relative and materialized from the checkout).
+    pub targets: Vec<Target>,
+    /// Repo-relative target directory per dependency target name (the
+    /// include-directory pass reads it like a root target's path).
+    pub paths: BTreeMap<String, String>,
+    /// Product name -> provider target names across the pinned packages.
+    pub products: BTreeMap<String, Vec<String>>,
+}
+
+impl ExternalDependencies {
+    fn empty() -> Self {
+        Self {
+            targets: Vec::new(),
+            paths: BTreeMap::new(),
+            products: BTreeMap::new(),
+        }
+    }
+}
+
+/// One loaded dependency package: its lowered targets (each with its
+/// repo-relative target directory) and its declared products.
+struct DependencyPackage {
+    targets: BTreeMap<String, (Target, String)>,
+    products: BTreeMap<String, Vec<String>>,
+}
+
+/// Resolves every pinned remote dependency of `package` through the fetch
+/// lane, loads each dependency package's manifest through the
+/// declarative/dump path, lowers its targets and selects the closure the
+/// root targets' product dependencies reach — so unrelated dependency
+/// targets (tests, benchmarks, unused libraries) stay unbuilt.
+///
+/// # Errors
+///
+/// [`CliError::Orchestration`] (`HBR-0902`) for a fetch/lowering failure,
+/// a dependency target colliding with a root target, a dependency edge
+/// naming no loaded target, or a product no resolved package provides.
+pub(crate) fn load_external_dependencies(
+    root: &Path,
+    raw_env: &BTreeMap<String, String>,
+    driver: &Arc<dyn ToolDriver>,
+    package: &PackageManifest,
+    resolved: Option<&PackageResolved>,
+    root_targets: &[Target],
+) -> CliResult<ExternalDependencies> {
+    if !package
+        .dependencies
+        .iter()
+        .any(|dependency| dependency.url.is_some())
+    {
+        return Ok(ExternalDependencies::empty());
+    }
+    let empty_pins = PackageResolved::default();
+    let pins = resolved.unwrap_or(&empty_pins);
+    let repos_root = root.join(DEPS_DIR);
+    let mut ledger = CheckoutLedger::new();
+    let resolution = resolve_checkouts(
+        &DriverBridge(Arc::clone(driver)),
+        root,
+        raw_env,
+        package,
+        pins,
+        &repos_root,
+        &mut ledger,
+    )
+    .map_err(|error| orchestration(&error.diagnostic()))?;
+
+    let root_names: BTreeSet<&str> = root_targets
+        .iter()
+        .map(|target| target.name.as_str())
+        .collect();
+    let mut packages: BTreeMap<String, DependencyPackage> = BTreeMap::new();
+    let mut seen_targets: BTreeMap<String, String> = BTreeMap::new();
+    for dependency in &resolution.dependencies {
+        let ResolvedDependency::Pinned {
+            identity, checkout, ..
+        } = dependency
+        else {
+            // Local path packages are the workspace loader's lane.
+            continue;
+        };
+        let rel = format!("{DEPS_DIR}/{identity}");
+        let checkout_root = root.join(&rel);
+        if checkout != &checkout_root {
+            return Err(CliError::Orchestration {
+                detail: format!(
+                    "the fetch lane checked {identity} out at {} instead of its \
+                     .hobereau/deps slot",
+                    checkout.display()
+                ),
+            });
+        }
+        let dep_package = load_package_manifest(&checkout_root, raw_env, driver)?;
+        let target_dirs = target_paths(&dep_package);
+        let lowered = lower_package(&dep_package, Some(pins))
+            .map_err(|error| orchestration(&error.diagnostic()))?;
+        let mut targets = BTreeMap::new();
+        for mut target in lowered {
+            let Some(target_dir) = target_dirs.get(&target.name) else {
+                return Err(CliError::Orchestration {
+                    detail: format!(
+                        "dependency target {} in {rel} has no source path",
+                        target.name
+                    ),
+                });
+            };
+            if root_names.contains(target.name.as_str()) {
+                return Err(CliError::Orchestration {
+                    detail: format!(
+                        "target {:?} is declared twice (in . and {rel})",
+                        target.name
+                    ),
+                });
+            }
+            if let Some(other) = seen_targets.insert(target.name.clone(), rel.clone()) {
+                return Err(CliError::Orchestration {
+                    detail: format!(
+                        "target {:?} is declared twice (in {other} and {rel})",
+                        target.name
+                    ),
+                });
+            }
+            materialize_target(
+                root,
+                &checkout_root,
+                &rel,
+                &dep_package.name,
+                target_dir,
+                &mut target,
+            )?;
+            targets.insert(target.name.clone(), (target, format!("{rel}/{target_dir}")));
+        }
+        let products = dep_package
+            .products
+            .iter()
+            .map(|product| (product.name.clone(), product.targets.clone()))
+            .collect();
+        packages.insert(identity.clone(), DependencyPackage { targets, products });
+    }
+
+    // The product providers: a product name resolves to its targets. Two
+    // packages advertising the same product name is ambiguous without the
+    // package qualifier the lowered edges do not carry — fail closed.
+    let mut product_owner: BTreeMap<String, String> = BTreeMap::new();
+    let mut products: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (identity, package) in &packages {
+        for (product, targets) in &package.products {
+            if let Some(owner) = product_owner.get(product)
+                && owner != identity
+            {
+                return Err(CliError::Orchestration {
+                    detail: format!(
+                        "product {product:?} is provided by more than one resolved package \
+                         ({owner} and {identity})"
+                    ),
+                });
+            }
+            product_owner.insert(product.clone(), identity.clone());
+            products.insert(product.clone(), targets.clone());
+        }
+    }
+
+    // The reachable closure: the root targets' product dependencies seed
+    // the walk, then every dependency target's own edges.
+    let mut selected: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut queue: VecDeque<(String, String)> = VecDeque::new();
+    for target in root_targets {
+        for dependency in &target.deps {
+            if dependency.kind != DependencyKind::Product {
+                continue;
+            }
+            if let Some(providers) = products.get(&dependency.name) {
+                for provider in provider_targets(providers, &packages) {
+                    queue.push_back(provider);
+                }
+            }
+        }
+    }
+    while let Some((identity, name)) = queue.pop_front() {
+        if !selected.insert((identity.clone(), name.clone())) {
+            continue;
+        }
+        let Some(package) = packages.get(&identity) else {
+            return Err(CliError::Orchestration {
+                detail: format!("dependency package {identity} is not loaded"),
+            });
+        };
+        let Some((target, _)) = package.targets.get(&name) else {
+            return Err(CliError::Orchestration {
+                detail: format!("dependency target {name:?} is not declared by {identity}"),
+            });
+        };
+        for dependency in &target.deps {
+            match dependency.kind {
+                DependencyKind::Target => {
+                    if package.targets.contains_key(&dependency.name) {
+                        queue.push_back((identity.clone(), dependency.name.clone()));
+                    } else {
+                        return Err(CliError::Orchestration {
+                            detail: format!(
+                                "dependency target {name:?} depends on target {:?}, which \
+                                 {identity} does not declare",
+                                dependency.name
+                            ),
+                        });
+                    }
+                }
+                DependencyKind::Product => {
+                    let Some(providers) = products.get(&dependency.name) else {
+                        return Err(CliError::Orchestration {
+                            detail: format!(
+                                "target {name:?} depends on product {:?}, which no resolved \
+                                 package provides",
+                                dependency.name
+                            ),
+                        });
+                    };
+                    for provider in provider_targets(providers, &packages) {
+                        queue.push_back(provider);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let mut targets = Vec::with_capacity(selected.len());
+    let mut paths = BTreeMap::new();
+    for (identity, name) in selected {
+        let Some(package) = packages.get(&identity) else {
+            continue;
+        };
+        let Some((target, dir)) = package.targets.get(&name) else {
+            continue;
+        };
+        paths.insert(name, dir.clone());
+        targets.push(target.clone());
+    }
+    targets.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(ExternalDependencies {
+        targets,
+        paths,
+        products,
+    })
+}
+
+/// Resolves one product's provider list to `(identity, target)` pairs: a
+/// same-named target is looked up in each pinned package that carries it.
+fn provider_targets(
+    providers: &[String],
+    packages: &BTreeMap<String, DependencyPackage>,
+) -> Vec<(String, String)> {
+    let mut resolved = Vec::new();
+    for provider in providers {
+        for (identity, package) in packages {
+            if package.targets.contains_key(provider) {
+                resolved.push((identity.clone(), provider.clone()));
+            }
+        }
+    }
+    resolved
+}
+
+/// Replaces every `Product` dependency of `targets` with `Target` edges to
+/// the product's provider targets: the ordering, the module search path
+/// closure and the link closure all read the declared target edges.
+///
+/// # Errors
+///
+/// [`CliError::Orchestration`] (`HBR-0902`) when a product dependency
+/// names no provider.
+pub(crate) fn rewrite_product_deps(
+    targets: &mut [Target],
+    products: &BTreeMap<String, Vec<String>>,
+) -> CliResult<()> {
+    for target in targets {
+        let mut rewritten = Vec::with_capacity(target.deps.len());
+        for dependency in std::mem::take(&mut target.deps) {
+            if dependency.kind != DependencyKind::Product {
+                rewritten.push(dependency);
+                continue;
+            }
+            let Some(providers) = products.get(&dependency.name) else {
+                return Err(CliError::Orchestration {
+                    detail: format!(
+                        "target {:?} depends on product {:?}, which no resolved package \
+                         provides",
+                        target.name, dependency.name
+                    ),
+                });
+            };
+            for provider in providers {
+                rewritten.push(Dependency::target(provider.clone()));
+            }
+        }
+        rewritten.sort();
+        rewritten.dedup();
+        target.deps = rewritten;
+    }
+    Ok(())
+}
+
+/// The declared target paths of one package (the `SwiftPM` defaults:
+/// `Sources/<name>`, `Tests/<name>` for a test target).
+fn target_paths(package: &PackageManifest) -> BTreeMap<String, String> {
+    package
+        .targets
+        .iter()
+        .map(|decl| {
+            let path = decl.path.clone().unwrap_or_else(|| {
+                if matches!(decl.kind, TargetKind::Test) {
+                    format!("Tests/{}", decl.name)
+                } else {
+                    format!("Sources/{}", decl.name)
+                }
+            });
+            (decl.name.clone(), path)
+        })
+        .collect()
+}
+
+/// Materializes one lowered dependency target from its checkout: the
+/// sources, resources and header search paths turn repo-relative (the
+/// checkout prefix) and the package identity rides the target settings.
+fn materialize_target(
+    root: &Path,
+    checkout_root: &Path,
+    rel: &str,
+    package_name: &str,
+    target_dir: &str,
+    target: &mut Target,
+) -> CliResult<()> {
+    target.sources = materialize_sources(checkout_root, target_dir)?
+        .into_iter()
+        .map(|source| format!("{rel}/{source}"))
+        .collect();
+    target
+        .settings
+        .insert("SWIFT_PACKAGE_NAME".to_owned(), package_name.to_owned());
+    if let Some(search_paths) = target.settings.get("HEADER_SEARCH_PATHS").cloned() {
+        let joined = search_paths
+            .split_whitespace()
+            .map(|entry| format!("{rel}/{}", join_rel(target_dir, entry)))
+            .collect::<Vec<_>>()
+            .join(" ");
+        target
+            .settings
+            .insert("HEADER_SEARCH_PATHS".to_owned(), joined);
+    }
+    target.resources = target
+        .resources
+        .iter()
+        .map(|resource| format!("{rel}/{}", join_rel(target_dir, resource)))
+        .collect();
+    for resource in &target.resources {
+        if !root.join(resource).is_file() {
+            return Err(CliError::Orchestration {
+                detail: format!("resource {resource:?} does not exist under the target"),
+            });
+        }
+    }
+    Ok(())
+}

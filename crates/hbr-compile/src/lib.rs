@@ -165,7 +165,7 @@ pub use incremental::{
 };
 pub use macros::{
     MacroAction, MacroPluginInput, MacroTrust, MacroUnit, ToolchainPlugin,
-    discover_toolchain_plugins, macro_executable_action,
+    discover_toolchain_plugins, macro_executable_action, plugin_search_paths,
 };
 pub use mixed::{
     HeaderArtifact, MixedPhase, MixedPhaseKind, MixedTargetPlan, framework_vfs_overlay,
@@ -174,7 +174,8 @@ pub use mixed::{
 pub use scan::{ModuleScanGraph, ModuleScanNode, ScanModuleKind, parse_scan_dependencies};
 pub use sdk::{SdkExternal, SdkResolved, resolve_sdk_externals};
 pub use swift::{
-    ModuleProduct, SwiftCompilePlan, module_cache_path, parse_as_library, swift_compile_argv,
+    ModuleProduct, SwiftCompilePlan, module_cache_path, parse_as_library, parses_as_library,
+    swift_compile_argv,
 };
 pub use target::{
     ObjectArtifact, PlatformCompilePlan, TargetCompilePlan, multi_platform_compile_plans,

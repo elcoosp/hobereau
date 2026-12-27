@@ -684,3 +684,139 @@ fn a_branch_pin_with_a_revision_is_honored_by_its_revision() {
     };
     assert_eq!(revision, REV);
 }
+
+/// HM-22 scope: "fetch runs through `ToolDriver`" — a checkout already
+/// sitting at the pinned revision needs no clone and no fetch: the lane
+/// re-verifies `git rev-parse HEAD` and records the checkout (the CLI's
+/// second invocation over the same `<root>/.hobereau/deps` store).
+#[test]
+fn a_checkout_already_at_the_pin_is_reused_without_a_fetch() {
+    let root = std::env::temp_dir().join(format!("hbr-spm-hm22-reuse-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let checkout = root.join("swift-log");
+    std::fs::create_dir_all(checkout.join(".git")).expect("checkout dir");
+    let resolved = PackageResolved::from_json(V3).expect("v3 parses");
+    let driver = FakeDriver::new(vec![ScriptStep::new(
+        &["git", "rev-parse", "HEAD"],
+        ToolResponse::plain(0, format!("{REV}\n"), Vec::new()),
+    )]);
+    let mut ledger = CheckoutLedger::new();
+    let resolution = resolve_checkouts(
+        &driver,
+        package_root(),
+        &raw_env(),
+        &manifest(),
+        &resolved,
+        &root,
+        &mut ledger,
+    )
+    .expect("the existing checkout resolves");
+    let ResolvedDependency::Pinned {
+        fetched,
+        checkout: resolved_checkout,
+        ..
+    } = &resolution.dependencies[0]
+    else {
+        panic!("the remote dependency lowers to Pinned");
+    };
+    assert!(
+        !fetched,
+        "a checkout already at the pin skips the fetch (fetched stays false)"
+    );
+    assert_eq!(resolved_checkout, &checkout);
+    let invocations = driver.invocations();
+    assert_eq!(
+        invocations.len(),
+        1,
+        "one rev-parse verifies the existing checkout: {invocations:?}"
+    );
+    assert_eq!(invocations[0].argv, vec!["git", "rev-parse", "HEAD"]);
+    assert_eq!(invocations[0].cwd, checkout);
+    assert_eq!(invocations[0].tag, "swiftpm-fetch");
+    assert!(ledger.contains("https://github.com/apple/swift-log.git", REV));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// An existing checkout parked at another revision is moved onto the pin:
+/// `rev-parse` (mismatch), `checkout --detach --force <pin>`, `rev-parse`
+/// (verified) — the working tree follows the pin.
+#[test]
+fn an_existing_checkout_at_another_revision_is_checked_out_onto_the_pin() {
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+
+    use hbr_diag::Diagnostic;
+    use hbr_exec::{ToolDriver, ToolRequest};
+
+    struct SequenceDriver {
+        responses: Mutex<VecDeque<ToolResponse>>,
+        invocations: Mutex<Vec<ToolRequest>>,
+    }
+
+    impl ToolDriver for SequenceDriver {
+        fn run(&self, req: &ToolRequest) -> Result<ToolResponse, Diagnostic> {
+            self.invocations
+                .lock()
+                .expect("the test lock is not poisoned")
+                .push(req.clone());
+            self.responses
+                .lock()
+                .expect("the test lock is not poisoned")
+                .pop_front()
+                .ok_or_else(|| {
+                    Diagnostic::new(
+                        hbr_diag::Code::new(301),
+                        "unexpected invocation",
+                        "script one response per call",
+                    )
+                })
+        }
+    }
+
+    let root = std::env::temp_dir().join(format!("hbr-spm-hm22-move-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let checkout = root.join("swift-log");
+    std::fs::create_dir_all(checkout.join(".git")).expect("checkout dir");
+    let resolved = PackageResolved::from_json(V3).expect("v3 parses");
+    let driver = SequenceDriver {
+        responses: Mutex::new(VecDeque::from([
+            ToolResponse::plain(0, format!("{OTHER_REV}\n"), Vec::new()),
+            ToolResponse::plain(0, "", Vec::new()),
+            ToolResponse::plain(0, format!("{REV}\n"), Vec::new()),
+        ])),
+        invocations: Mutex::new(Vec::new()),
+    };
+    let mut ledger = CheckoutLedger::new();
+    let resolution = resolve_checkouts(
+        &driver,
+        package_root(),
+        &raw_env(),
+        &manifest(),
+        &resolved,
+        &root,
+        &mut ledger,
+    )
+    .expect("the existing checkout moves to the pin");
+    let ResolvedDependency::Pinned { fetched, .. } = &resolution.dependencies[0] else {
+        panic!("the remote dependency lowers to Pinned");
+    };
+    assert!(fetched, "moving the working tree onto the pin is a fetch");
+    let invocations = driver
+        .invocations
+        .lock()
+        .expect("the test lock is not poisoned");
+    assert_eq!(invocations.len(), 3, "rev-parse, checkout, rev-parse");
+    assert_eq!(invocations[0].argv, vec!["git", "rev-parse", "HEAD"]);
+    assert_eq!(
+        invocations[1].argv,
+        vec![
+            "git".to_owned(),
+            "checkout".to_owned(),
+            "--detach".to_owned(),
+            "--force".to_owned(),
+            REV.to_owned()
+        ]
+    );
+    assert_eq!(invocations[2].argv, vec!["git", "rev-parse", "HEAD"]);
+    let _ = std::fs::remove_dir_all(&root);
+}

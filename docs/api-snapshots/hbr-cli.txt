@@ -801,6 +801,7 @@ pub fn hbr_cli::error::internal_error_message(&str, &std::path::Path) -> alloc::
 pub type hbr_cli::error::CliResult<T> = core::result::Result<T, hbr_cli::error::CliError>
 pub mod hbr_cli::explain
 pub fn hbr_cli::explain::explain(&str) -> hbr_cli::error::CliResult<serde_json::value::Value>
+pub mod hbr_cli::external
 pub mod hbr_cli::generate
 pub fn hbr_cli::generate::generate_command(&std::path::Path, &alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>, bool, core::option::Option<&alloc::rcs::arc::Arc<dyn hbr_exec::driver::ToolDriver>>) -> hbr_cli::error::CliResult<serde_json::value::Value>
 pub mod hbr_cli::graph
@@ -1379,6 +1380,7 @@ pub type hbr_cli::project::LoadedProject::Output = T
 pub fn hbr_cli::project::effective_env(&alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>) -> alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>
 pub fn hbr_cli::project::load_project(&std::path::Path, &alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>, &alloc::rcs::arc::Arc<dyn hbr_exec::driver::ToolDriver>) -> hbr_cli::error::CliResult<hbr_cli::project::LoadedProject>
 pub fn hbr_cli::project::load_project_scoped(&std::path::Path, &alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>, &alloc::rcs::arc::Arc<dyn hbr_exec::driver::ToolDriver>, core::option::Option<&str>) -> hbr_cli::error::CliResult<hbr_cli::project::LoadedProject>
+pub fn hbr_cli::project::load_project_with_dependencies_scoped(&std::path::Path, &alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>, &alloc::rcs::arc::Arc<dyn hbr_exec::driver::ToolDriver>, core::option::Option<&str>) -> hbr_cli::error::CliResult<hbr_cli::project::LoadedProject>
 pub fn hbr_cli::project::resolve(&hbr_cli::pipeline::Pipeline, &[alloc::string::String], bool) -> hbr_cli::error::CliResult<serde_json::value::Value>
 pub mod hbr_cli::query
 pub struct hbr_cli::query::Selection

@@ -194,9 +194,14 @@ impl GitSeam<'_> {
 }
 
 /// Fetches `url` and verifies the checkout sits at `revision` (HM-22 A1):
-/// `git clone --no-checkout` when the identity has no verified checkout,
-/// `git fetch` when it exists at another revision, then
+/// a checkout directory already holding a git working tree is re-verified
+/// in place — a working tree already at the pin needs no network
+/// (`git rev-parse HEAD` only), a tree at another revision is checked out
+/// onto the pin (fetching first when the object is missing). A fresh
+/// checkout clones with `git clone --no-checkout`, then
 /// `git checkout --detach --force <revision>` and `git rev-parse HEAD`.
+/// Returns whether any fetch/clone/checkout ran (`false` = the existing
+/// checkout already sat at the pin).
 fn fetch_and_verify(
     seam: &GitSeam<'_>,
     identity: &str,
@@ -204,39 +209,55 @@ fn fetch_and_verify(
     revision: &str,
     checkout: &Path,
     ledger: &mut CheckoutLedger,
-) -> SwiftpmResult<()> {
-    let known = ledger.record_for(identity);
-    match known {
-        None => {
+) -> SwiftpmResult<bool> {
+    if let Some(record) = ledger.record_for(identity)
+        && record.url != url
+    {
+        return Err(SwiftpmError::FetchFailed {
+            detail: format!(
+                "the identity {identity} already holds a checkout from {} and cannot be \
+                 re-pointed at {url}",
+                record.url
+            ),
+        });
+    }
+    if checkout.join(".git").exists() {
+        if let Ok(head) = seam.run(&["git", "rev-parse", "HEAD"], checkout)
+            && String::from_utf8_lossy(&head).trim() == revision
+        {
+            ledger.record(identity, url, revision, checkout.to_path_buf());
+            return Ok(false);
+        }
+        if seam
+            .run(
+                &["git", "checkout", "--detach", "--force", revision],
+                checkout,
+            )
+            .is_err()
+        {
+            seam.run(&["git", "fetch", "--force", "--", "origin"], checkout)?;
             seam.run(
-                &[
-                    "git",
-                    "clone",
-                    "--no-checkout",
-                    "--",
-                    url,
-                    &checkout.display().to_string(),
-                ],
-                seam.package_root,
+                &["git", "checkout", "--detach", "--force", revision],
+                checkout,
             )?;
         }
-        Some(record) if record.url != url => {
-            return Err(SwiftpmError::FetchFailed {
-                detail: format!(
-                    "the identity {identity} already holds a checkout from {} and cannot be \
-                     re-pointed at {url}",
-                    record.url
-                ),
-            });
-        }
-        Some(_) => {
-            seam.run(&["git", "fetch", "--force", "--", "origin"], checkout)?;
-        }
+    } else {
+        seam.run(
+            &[
+                "git",
+                "clone",
+                "--no-checkout",
+                "--",
+                url,
+                &checkout.display().to_string(),
+            ],
+            seam.package_root,
+        )?;
+        seam.run(
+            &["git", "checkout", "--detach", "--force", revision],
+            checkout,
+        )?;
     }
-    seam.run(
-        &["git", "checkout", "--detach", "--force", revision],
-        checkout,
-    )?;
     let head = seam.run(&["git", "rev-parse", "HEAD"], checkout)?;
     let observed = String::from_utf8_lossy(&head).trim().to_owned();
     if observed != revision {
@@ -248,7 +269,7 @@ fn fetch_and_verify(
         });
     }
     ledger.record(identity, url, revision, checkout.to_path_buf());
-    Ok(())
+    Ok(true)
 }
 
 /// Resolves one remote dependency against the pin file (HM-22 A2: an
@@ -330,14 +351,14 @@ pub fn resolve_checkouts(
         let pin = resolve_pin(&identity, url, resolved)?;
         let revision = pin.revision.as_deref().unwrap_or_default();
         let checkout = repos_root.join(&identity);
-        let fetched = !ledger.contains(url, revision);
-        if fetched {
+        let mut fetched = false;
+        if !ledger.contains(url, revision) {
             let seam = GitSeam {
                 driver,
                 package_root,
                 raw_env,
             };
-            fetch_and_verify(&seam, &identity, url, revision, &checkout, ledger)?;
+            fetched = fetch_and_verify(&seam, &identity, url, revision, &checkout, ledger)?;
         }
         dependencies.push(ResolvedDependency::Pinned {
             identity,
