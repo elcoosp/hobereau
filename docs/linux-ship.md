@@ -15,6 +15,15 @@ where the lane still ends.
   Darwin Swift overlays, so `import Foundation` cannot cross-compile for iOS from
   Linux: the app must be overlay-free (the fixture app
   `crates/hbr-cli/tests/fixtures/linux-ship/HelloShip` is the shape).
+- A user-supplied Darwin Swift resource root in `HBR_SWIFT_RESOURCE_DIR` — an
+  Xcode toolchain's `usr/lib/swift` directory (holding `iphoneos/layouts-arm64.yaml`
+  and the `libswiftCompatibility*` shims), or an SE-0387 Swift SDK's Swift
+  resources. The cross-compile plan threads it as `-resource-dir` together with
+  `-use-ld=lld`; a missing or target-less root refuses `HBR-2609` before any tool
+  runs.
+- An upstream `ld64.lld` on `PATH` (for example the distro `lld` package: the
+  Swift Linux toolchain's bundled `ld64.lld` refuses Darwin links). `swiftc`
+  resolves it through `-use-ld=lld`.
 - An imported iPhoneOS SDK: `hobereau sdk import <sdk>.xip` (HM-101). Apple's SDK
   cannot be redistributed, so hobereau never ships one and the T4 CI lane
   self-skips until a user supplies it.
@@ -25,11 +34,14 @@ where the lane still ends.
 > 6.2.1 toolchain carries no Darwin Swift platform support files — the
 > cross-compile reads `usr/lib/swift/iphoneos/layouts-arm64.yaml` (and the
 > `libswiftCompatibility*` shims) from the toolchain, not the SDK — and
-> `swiftc` links with GNU `ld` unless `lld` is selected. The current T4
-> invocation fails at `HBR-2608` with `Cannot read legacy layout file at
-> '/usr/lib/swift/iphoneos/layouts-arm64.yaml'`; the Linux T4 half stays open
-> until the host and the compile plan carry those pieces (the xtool "Swift SDK
-> for Darwin" class).
+> `swiftc` links with GNU `ld` unless `lld` is selected.
+>
+> Resolved in the HM-101 Linux T4 slice (2026-12-27): with the user-supplied
+> Darwin Swift resource root passed as `-resource-dir`, an upstream Ubuntu
+> `lld` 18.1.3 `ld64.lld` selected with `-use-ld=lld`, Swift 6.2.1 and 6.3.3 on
+> Ubuntu 24.04 arm64, and the iPhoneOS 26.4 SDK, the ignored T4 pin
+> `hello_world_cross_compiles_with_the_real_toolchain` passes and lands a
+> 64-bit arm64 Mach-O executable.
 
 Check the host first:
 
