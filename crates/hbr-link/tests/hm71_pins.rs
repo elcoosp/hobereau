@@ -37,6 +37,7 @@ fn catalyst_request() -> LinkRequest {
         }],
         search_paths: Vec::new(),
         sdk_root: Some(PathBuf::from("/fake/SDKs/MacOSX15.0.sdk")),
+        toolchain_root: None,
         platform: "ios-macabi".to_owned(),
         min_os: "14.0".to_owned(),
         rpaths: Vec::new(),

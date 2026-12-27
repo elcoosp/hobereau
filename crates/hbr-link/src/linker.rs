@@ -240,6 +240,7 @@ pub(crate) fn probe_fixture_link(
             token: PathToken::new(&probe_rel).map_err(|e| e.diagnostic())?,
         }],
         sdk_root: None,
+        toolchain_root: None,
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
         rpaths: Vec::new(),

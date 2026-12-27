@@ -13,5 +13,7 @@ ios-macabi
 /fake/SDKs/MacOSX15.0.sdk/System/iOSSupport/System/Library/Frameworks
 -L
 /fake/SDKs/MacOSX15.0.sdk/System/iOSSupport/usr/lib
+-L
+/fake/SDKs/MacOSX15.0.sdk/usr/lib/swift
 build/obj/ios/Hello.o
 -lSystem

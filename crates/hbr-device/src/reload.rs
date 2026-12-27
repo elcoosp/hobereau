@@ -528,6 +528,7 @@ impl HotReloadRunner {
                 libraries: Vec::new(),
                 search_paths: Vec::new(),
                 sdk_root: plan.sdk_root.clone(),
+                toolchain_root: None,
                 platform: plan.platform.clone(),
                 min_os: plan.min_os.clone(),
                 rpaths: Vec::new(),
