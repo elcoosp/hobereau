@@ -1557,6 +1557,147 @@ fn a4_xcodeproj_non_macos_sdkroot_fails_closed_with_the_pbxproj_diagnostic() {
     );
 }
 
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// A dependency target may copy a resource directory (`.copy("Resources")`,
+// the sentry-cocoa KSCrash test targets): the materialization accepts a
+// directory as a declared resource and still refuses a missing path.
+#[test]
+fn external_swiftpm_dependency_accepts_a_resource_directory() {
+    let root = FixtureGuard::new("extdeps-resources");
+    let developer_dir = fake_developer_dir("extdeps-resources-dev");
+    let dep_manifest = "// swift-tools-version:5.9\nimport PackageDescription\n\
+let package = Package(\n    name: \"MathKit\",\n    products: [\n        \
+.library(name: \"MathKit\", targets: [\"MathKit\"])\n    ],\n    targets: [\n        \
+.target(name: \"MathKit\", resources: [.copy(\"Resources\")])\n    ]\n)\n";
+    let pkg = external_dep_at(
+        &root,
+        dep_manifest,
+        &[
+            ("Sources/MathKit/MathKit.swift", "// kit\n"),
+            ("Sources/MathKit/Resources/data.txt", "data\n"),
+        ],
+    );
+    let ld = ld_path(&developer_dir);
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["git", "rev-parse", "HEAD"],
+            ToolResponse::plain(0, format!("{EXT_REV}\n"), Vec::new()),
+        ),
+        fake_module_step("MathKit", ".hobereau/deps/mathkit/Sources/MathKit/MathKit"),
+        fake_module_step("Root", "Sources/Root/main"),
+        fake_link_step(&ld, "build/bin/Root"),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(
+        exit, 0,
+        "a dependency resource directory materializes: {err} {out}"
+    );
+
+    let missing_guard = FixtureGuard::new("extdeps-resources-missing");
+    let missing = external_dep_at(
+        &missing_guard,
+        "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"MathKit\",\n    products: [\n        .library(name: \"MathKit\", \
+         targets: [\"MathKit\"])\n    ],\n    targets: [\n        .target(name: \"MathKit\", \
+         resources: [.copy(\"Missing\")])\n    ]\n)\n",
+        &[("Sources/MathKit/MathKit.swift", "// kit\n")],
+    );
+    let fake = Arc::new(FakeDriver::new(vec![ScriptStep::new(
+        &["git", "rev-parse", "HEAD"],
+        ToolResponse::plain(0, format!("{EXT_REV}\n"), Vec::new()),
+    )]));
+    let env = build_env(&missing_guard.path("."), &developer_dir);
+    let repo = missing.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_ne!(
+        exit, 0,
+        "a missing dependency resource still fails closed: {out}"
+    );
+    assert!(
+        err.contains("does not exist under the target"),
+        "the refusal names the missing resource: {err}"
+    );
+}
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// A local path dependency (`.package(path: "LocalKit")`, the sentry-cocoa
+// `Tests/SentryTestUtilsDynamic` shape) loads from its in-root checkout,
+// compiles before its dependent root target and keeps repo-relative paths.
+#[test]
+fn external_swiftpm_local_path_dependency_builds_before_its_dependent() {
+    let root = FixtureGuard::new("localdep-build");
+    let developer_dir = fake_developer_dir("localdep-build-dev");
+    let pkg = root.path("Pkg");
+    std::fs::create_dir_all(pkg.join("Sources/Root")).expect("root sources");
+    std::fs::write(
+        pkg.join("Package.swift"),
+        "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"RootPkg\",\n    dependencies: [\n        .package(path: \"LocalKit\")\n    ],\n    \
+         targets: [\n        .executableTarget(\n            name: \"Root\",\n            \
+         dependencies: [.product(name: \"LocalKit\", package: \"localkit\")]\n        )\n    ]\n)\n",
+    )
+    .expect("root manifest");
+    std::fs::write(pkg.join("Sources/Root/main.swift"), "// root\n").expect("root source");
+    std::fs::write(
+        pkg.join("hobereau.toml"),
+        "[project]\nname = \"RootPkg\"\nplatforms = [\"macos\"]\nmin_os = \"13.0\"\nbundle_identifier = \"dev.elcoosp.localdep\"\n\n[link]\nbackend = \"auto\"\n",
+    )
+    .expect("project manifest");
+    let local = pkg.join("LocalKit");
+    std::fs::create_dir_all(local.join("Sources/LocalKit")).expect("local sources");
+    std::fs::write(
+        local.join("Package.swift"),
+        "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"LocalKit\",\n    products: [.library(name: \"LocalKit\", targets: [\"LocalKit\"])],\n    \
+         targets: [.target(name: \"LocalKit\")]\n)\n",
+    )
+    .expect("local manifest");
+    std::fs::write(local.join("Sources/LocalKit/LocalKit.swift"), "// kit\n").expect("kit source");
+    let ld = ld_path(&developer_dir);
+    let fake = Arc::new(FakeDriver::new(vec![
+        fake_module_step("LocalKit", "LocalKit/Sources/LocalKit/LocalKit"),
+        fake_module_step("Root", "Sources/Root/main"),
+        fake_link_step(&ld, "build/bin/Root"),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the local dependency builds: {err} {out}");
+    let invocations = fake.invocations();
+    assert!(
+        invocations
+            .iter()
+            .all(|request| request.argv.first().map(String::as_str) != Some("git")),
+        "a local path dependency performs no git call: {invocations:?}"
+    );
+    let module_pos = |module: &str| {
+        invocations
+            .iter()
+            .position(|request| {
+                request.argv.len() > 2
+                    && request.argv[0] == "swiftc"
+                    && request.argv[1] == "-module-name"
+                    && request.argv[2] == module
+            })
+            .unwrap_or_else(|| panic!("{module} compiled"))
+    };
+    assert!(
+        module_pos("LocalKit") < module_pos("Root"),
+        "the local dependency module compiles before its importer"
+    );
+    let local_argv = &invocations[module_pos("LocalKit")].argv;
+    assert!(
+        local_argv
+            .iter()
+            .any(|part| part == "LocalKit/Sources/LocalKit/LocalKit.swift"),
+        "the local dependency source stays repo-relative: {local_argv:?}"
+    );
+}
 /// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
 /// projects build and pass R0 on macOS CI (T3)."
 ///

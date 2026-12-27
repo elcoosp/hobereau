@@ -51,11 +51,8 @@ fn dumped_description(
     // §A.6: the child sees exactly the whitelist; TMPDIR is redirected
     // under the per-repo state root (.hobereau/).
     let tmp_dir: PathBuf = package_root.join(".hobereau").join("tmp");
-    // A fresh checkout root (a verify mirror excludes `.hobereau`) has no
-    // scratch directory yet; the child's redirected TMPDIR must exist or
-    // `swift package dump-package` refuses the invocation.
     std::fs::create_dir_all(&tmp_dir).map_err(|error| SwiftpmError::DumpFailed {
-        detail: format!("the dump scratch directory is not creatable: {error}"),
+        detail: format!("the dump tmp directory is not creatable: {error}"),
     })?;
     let env = EnvPolicy::from_env(raw_env, &tmp_dir).scrub();
     let request = ToolRequest {
@@ -192,12 +189,17 @@ pub struct PackageDescription {
     pub dependencies: Vec<DescriptionDependency>,
     /// The declared targets.
     pub targets: Vec<DescriptionTarget>,
+    /// The package-level Swift language versions (`["5"]`).
+    #[serde(rename = "swiftLanguageVersions")]
+    pub swift_language_versions: Vec<serde_json::Value>,
 }
 
 /// A dumped platform declaration.
 #[derive(Clone, Debug, Deserialize)]
 pub struct DescriptionPlatform {
-    /// The platform name (`"macos"`).
+    /// The platform name (`"macos"`); Swift 6.3 names the field
+    /// `platformName`, older toolchains `platform`.
+    #[serde(alias = "platformName")]
     pub platform: String,
     /// The deployment version (`"13.0"`), when declared.
     pub version: Option<String>,
@@ -582,6 +584,15 @@ impl PackageDescription {
             targets,
             // Same drift note: the dump fallback reports no traits yet.
             traits: Vec::new(),
+            swift_language_versions: self
+                .swift_language_versions
+                .iter()
+                .filter_map(|value| match value {
+                    serde_json::Value::String(text) => Some(text.clone()),
+                    serde_json::Value::Number(number) => Some(number.to_string()),
+                    _ => None,
+                })
+                .collect(),
         })
     }
 }

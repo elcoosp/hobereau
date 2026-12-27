@@ -218,5 +218,6 @@
       "linker_settings": []
     }
   ],
-  "traits": []
+  "traits": [],
+  "swift_language_versions": []
 }

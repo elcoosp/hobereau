@@ -176,6 +176,8 @@ fn load_swiftpm_project(
     // The declarative target paths (SwiftPM defaults: `Sources/<name>`,
     // `Tests/<name>` for a test target).
     let mut paths: BTreeMap<String, String> = BTreeMap::new();
+    let mut excludes: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut declared_sources: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for decl in &package.targets {
         let path = decl.path.clone().unwrap_or_else(|| {
             if matches!(decl.kind, hbr_swiftpm::TargetKind::Test) {
@@ -185,6 +187,8 @@ fn load_swiftpm_project(
             }
         });
         paths.insert(decl.name.clone(), path);
+        excludes.insert(decl.name.clone(), decl.exclude.clone());
+        declared_sources.insert(decl.name.clone(), decl.sources.clone());
     }
 
     // The external SwiftPM package dependency lane: only the build path
@@ -195,7 +199,7 @@ fn load_swiftpm_project(
         && package
             .dependencies
             .iter()
-            .any(|dependency| dependency.url.is_some())
+            .any(|dependency| dependency.url.is_some() || dependency.path.is_some())
     {
         let external = crate::external::load_external_dependencies(
             root,
@@ -271,13 +275,23 @@ fn load_swiftpm_project(
                 detail: format!("target {} has no source path", target.name),
             });
         };
-        target.sources = materialize_sources(root, target_dir)?;
+        target.sources = materialize_target_sources(
+            root,
+            target_dir,
+            declared_sources
+                .get(&target.name)
+                .map_or(&[][..], Vec::as_slice),
+            excludes.get(&target.name).map_or(&[][..], Vec::as_slice),
+        )?;
         // Swift's `package` access level needs the package identity
         // (SwiftPM always passes `-package-name <name>`); the importer
         // carries the package name so the swift argv synthesis emits it.
         target
             .settings
             .insert("SWIFT_PACKAGE_NAME".to_owned(), package.name.clone());
+        target
+            .settings
+            .insert("PRODUCT_MODULE_NAME".to_owned(), target.name.clone());
         if manifest_less
             && !target
                 .settings
@@ -314,9 +328,10 @@ fn load_swiftpm_project(
             .iter()
             .map(|resource| join_rel(target_dir, resource))
             .collect();
+        ensure_synthesized_module_map(root, target_dir, &target)?;
         for resource in &target.resources {
             let path = root.join(resource);
-            if !path.is_file() {
+            if !path.exists() {
                 return Err(CliError::Orchestration {
                     detail: format!("resource {resource:?} does not exist under the target"),
                 });
@@ -641,19 +656,86 @@ fn load_resolved(root: &Path) -> CliResult<Option<PackageResolved>> {
         .map_err(|error| orchestration(&error.diagnostic()))
 }
 
-/// Walks the target directory (sorted, A.6) and returns the repo-relative
-/// compilable sources.
-pub(crate) fn materialize_sources(root: &Path, target_dir: &str) -> CliResult<Vec<String>> {
+/// Writes the synthesized `module.modulemap` for a C-family target whose
+/// public headers directory has none (`SwiftPM` generates one at build
+/// time; a Swift module importing the C target needs it on the include
+/// path).
+pub(crate) fn ensure_synthesized_module_map(
+    package_root: &Path,
+    target_dir: &str,
+    target: &Target,
+) -> CliResult<()> {
+    let has_c = target.sources.iter().any(|source| {
+        !Path::new(source)
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("swift"))
+    });
+    if !has_c {
+        return Ok(());
+    }
+    let public = target.headers.first().map_or("include", String::as_str);
+    let include = package_root.join(join_rel(target_dir, public));
+    if !include.is_dir() {
+        return Ok(());
+    }
+    let map_path = include.join("module.modulemap");
+    if map_path.exists() {
+        return Ok(());
+    }
+    let content = match hbr_swiftpm::synthesized_module_map(&include, ".", &target.name) {
+        Ok(Some(content)) => content,
+        Ok(None) => return Ok(()),
+        Err(error) => return Err(orchestration(&error.diagnostic())),
+    };
+    std::fs::write(&map_path, content).map_err(|error| CliError::Orchestration {
+        detail: format!(
+            "the synthesized module map for target {} is unwritable: {error}",
+            target.name
+        ),
+    })
+}
+
+/// Walks the target directory and returns the repo-relative compilable
+/// sources, pruning the target's declared `exclude:` entries (the
+/// declaration-relative paths normalized against the target directory).
+pub(crate) fn materialize_target_sources(
+    root: &Path,
+    target_dir: &str,
+    declared_sources: &[String],
+    exclude_entries: &[String],
+) -> CliResult<Vec<String>> {
     let dir = root.join(target_dir);
     if !dir.is_dir() {
         return Err(CliError::Orchestration {
             detail: format!("target path {target_dir:?} does not exist"),
         });
     }
+    let excluded: BTreeSet<String> = exclude_entries
+        .iter()
+        .map(|entry| join_rel(target_dir, entry))
+        .collect();
+    let declared: BTreeSet<String> = declared_sources
+        .iter()
+        .map(|entry| join_rel(target_dir, entry))
+        .collect();
     let mut sources = Vec::new();
     for token in hbr_fs::walk_sorted(&dir).map_err(|error| orchestration(&error.diagnostic()))? {
         let path = dir.join(token.as_path());
         if !path.is_file() {
+            continue;
+        }
+        let relative = join_rel(target_dir, token.as_str());
+        if excluded
+            .iter()
+            .any(|entry| relative == *entry || relative.starts_with(&format!("{entry}/")))
+        {
+            continue;
+        }
+        if !declared.is_empty()
+            && !declared
+                .iter()
+                .any(|entry| relative == *entry || relative.starts_with(&format!("{entry}/")))
+        {
             continue;
         }
         let is_source = Path::new(token.as_str())
@@ -662,7 +744,7 @@ pub(crate) fn materialize_sources(root: &Path, target_dir: &str) -> CliResult<Ve
             .is_some_and(|extension| SOURCE_EXTENSIONS.contains(&extension));
         if is_source {
             // Repo-relative: the compile actions digest under the root.
-            sources.push(join_rel(target_dir, token.as_str()));
+            sources.push(relative);
         }
     }
     Ok(sources)
@@ -670,8 +752,24 @@ pub(crate) fn materialize_sources(root: &Path, target_dir: &str) -> CliResult<Ve
 
 /// Joins two repo-relative path fragments with `/`.
 pub(crate) fn join_rel(base: &str, relative: &str) -> String {
-    let base = base.trim_end_matches('/');
-    format!("{base}/{relative}")
+    if relative.starts_with('/') {
+        return relative.trim_end_matches('/').to_owned();
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for part in base.split('/').chain(relative.split('/')) {
+        match part {
+            "" | "." => {}
+            ".." => {
+                if matches!(parts.last(), Some(last) if *last != "..") {
+                    parts.pop();
+                } else {
+                    parts.push("..");
+                }
+            }
+            other => parts.push(other),
+        }
+    }
+    parts.join("/")
 }
 
 /// Maps a foreign diagnostic into the orchestration error (`HBR-0902`),
@@ -811,6 +909,91 @@ mod tests {
         assert_eq!(
             join_rel("Sources/App/", "Assets/a.txt"),
             "Sources/App/Assets/a.txt"
+        );
+    }
+
+    #[test]
+    fn materialize_target_sources_honors_exclude_and_declared_sources() {
+        let root =
+            std::env::temp_dir().join(format!("hbr-cli-hm55-sources-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for file in ["Lib/a.m", "Lib/b.m", "Lib/Sub/c.m"] {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+            std::fs::write(path, "// source\n").expect("write");
+        }
+        let excluded =
+            materialize_target_sources(&root, "Lib", &[], &["b.m".to_owned()]).expect("walk");
+        let mut expected = vec!["Lib/a.m".to_owned(), "Lib/Sub/c.m".to_owned()];
+        expected.sort();
+        assert_eq!(excluded, expected);
+        let declared =
+            materialize_target_sources(&root, "Lib", &["Sub".to_owned()], &["Sub/c.m".to_owned()])
+                .expect("walk");
+        assert!(
+            declared.is_empty(),
+            "the exclude prunes the declared source: {declared:?}"
+        );
+        let only_sub =
+            materialize_target_sources(&root, "Lib", &["Sub".to_owned()], &[]).expect("walk");
+        assert_eq!(only_sub, vec!["Lib/Sub/c.m".to_owned()]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn synthesized_module_map_written_when_missing() {
+        let root = std::env::temp_dir().join(format!("hbr-cli-hm55-modmap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let include = root.join("Kit/include");
+        std::fs::create_dir_all(&include).expect("include dir");
+        std::fs::write(include.join("Kit.h"), "int kit(void);\n").expect("header");
+        let manifest = hbr_swiftpm::parse_manifest(
+            "// swift-tools-version:5.9\nlet package = Package(name: \"P\", targets: [.target(name: \"Kit\")])\n",
+        )
+        .expect("manifest");
+        let mut target = hbr_swiftpm::lower_package(&manifest, None)
+            .expect("lowers")
+            .remove(0);
+        target.sources = vec!["Kit/a.c".to_owned()];
+        ensure_synthesized_module_map(&root, "Kit", &target).expect("module map");
+        let map = std::fs::read_to_string(include.join("module.modulemap")).expect("map");
+        assert!(
+            map.contains("module Kit {"),
+            "the map names the module: {map}"
+        );
+        assert!(
+            map.contains("umbrella header \"./Kit.h\"") || map.contains("umbrella \".\""),
+            "the header/dir path is map-relative: {map}"
+        );
+        // An author's on-disk map is never overwritten.
+        std::fs::write(include.join("module.modulemap"), "module Kit {}\n").expect("rewrite");
+        ensure_synthesized_module_map(&root, "Kit", &target).expect("existing map");
+        assert_eq!(
+            std::fs::read_to_string(include.join("module.modulemap")).expect("map"),
+            "module Kit {}\n"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn join_rel_normalizes_parent_segments() {
+        assert_eq!(
+            join_rel("Sources/SentryTestUtilsObjC", "../../Tests/Fixtures"),
+            "Tests/Fixtures"
+        );
+        assert_eq!(
+            join_rel("Sources/App", "Private/Headers"),
+            "Sources/App/Private/Headers"
+        );
+        assert_eq!(
+            join_rel("Sources/App", "../../escape"),
+            "escape",
+            "parent segments normalize back to the package root"
+        );
+        assert_eq!(
+            join_rel("Sources/App", "../../../escape"),
+            "../escape",
+            "an escaping join keeps the .. rather than silently clamping"
         );
     }
 }

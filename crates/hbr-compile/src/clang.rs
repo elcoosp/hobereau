@@ -203,8 +203,18 @@ pub fn clang_compile_argv(
     for path in words(plan.settings.get("HEADER_SEARCH_PATHS")) {
         argv.push(format!("-I{path}"));
     }
+    for path in words(plan.settings.get("FRAMEWORK_SEARCH_PATHS")) {
+        argv.push(format!("-F{path}"));
+    }
     for dir in plan.framework_dirs {
         argv.push(format!("-F{dir}"));
+    }
+    if let Some(module) = plan
+        .settings
+        .get("PRODUCT_MODULE_NAME")
+        .filter(|module| !module.is_empty() && !module.contains('$'))
+    {
+        argv.push(format!("-fmodule-name={module}"));
     }
     if let Some(overlay) = plan.overlay {
         argv.push("-ivfsoverlay".to_owned());
@@ -300,6 +310,52 @@ mod tests {
         assert!(
             argv.iter()
                 .all(|a| !a.contains("/r") || a.starts_with("-f"))
+        );
+    }
+
+    #[test]
+    fn framework_search_paths_setting_rides_f_flags() {
+        let settings: BTreeMap<String, String> = [
+            (
+                "FRAMEWORK_SEARCH_PATHS".to_owned(),
+                "/Xcode/Platforms/MacOSX.platform/Developer/Library/Frameworks".to_owned(),
+            ),
+            (
+                "PRODUCT_MODULE_NAME".to_owned(),
+                "SentryProfiling".to_owned(),
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let argv = clang_compile_argv(
+            Path::new("/r"),
+            None,
+            ClangCompilePlan {
+                language: "objective-c",
+                source: "src/a.m",
+                output: "build/a.o",
+                dep_file: "build/a.d",
+                triple: &format!("arm64-apple-macos{}", "13.0"),
+                arch: "arm64",
+                min_os: "13.0",
+                settings: &settings,
+                pch: None,
+                module_files: &[],
+                framework_dirs: &[],
+                overlay: None,
+                swift_header: None,
+                link_backend: crate::flags::LinkBackend::Ld64,
+            },
+        )
+        .expect("argv synthesizes");
+        assert!(
+            argv.iter()
+                .any(|a| a == "-F/Xcode/Platforms/MacOSX.platform/Developer/Library/Frameworks"),
+            "a test target's XCTest framework search path rides -F: {argv:?}"
+        );
+        assert!(
+            argv.iter().any(|a| a == "-fmodule-name=SentryProfiling"),
+            "the module name rides -fmodule-name so a C TU does not import its own module: {argv:?}"
         );
     }
 

@@ -1026,6 +1026,9 @@ impl<'a> GraphBuilder<'a> {
             VersionRequirement::Branch(branch) => {
                 // Mirrors remap the fetch URL only (HM-51 A4); the
                 // recorded selection keeps the source URL.
+                self.locations
+                    .entry(request.identity.clone())
+                    .or_insert_with(|| request.location.clone());
                 let fetch = self.options.mirrors.fetch_url(&request.location);
                 let tip = seam
                     .run(&["git", "ls-remote", fetch.as_ref(), branch])
@@ -1056,6 +1059,9 @@ impl<'a> GraphBuilder<'a> {
                 });
             }
             VersionRequirement::Revision(revision) => {
+                self.locations
+                    .entry(request.identity.clone())
+                    .or_insert_with(|| request.location.clone());
                 self.pinned.insert(
                     request.identity.clone(),
                     PackageSelection {
