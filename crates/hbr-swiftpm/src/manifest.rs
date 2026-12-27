@@ -22,9 +22,12 @@
 //! total under proptest (HM-21 A4): arbitrary input produces a manifest or
 //! an unsupported-reason, never a panic.
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use hbr_diag::Span;
+
+use crate::resolved::identity_for_url;
 use serde::Serialize;
 
 /// The file name the parser reports in spans. The parser sees text only;
@@ -86,6 +89,8 @@ pub enum ProductKind {
     },
     /// An executable product.
     Executable,
+    /// A command/build-tool plugin product (`.plugin(...)`).
+    Plugin,
 }
 
 /// A product declaration.
@@ -144,12 +149,28 @@ pub struct DependencyDecl {
     pub trait_selection: Vec<TraitSelection>,
 }
 
-/// The `condition: .when(traits: [...])` gate of a dependency
-/// declaration (HM-50 A4).
+/// The `condition: .when(platforms: [...], traits: [...])` gate of a
+/// package or target dependency (HM-50 A4).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct DependencyCondition {
+    /// The platforms the dependency applies to (lowercase names, no
+    /// leading dot; empty = every platform).
+    pub platforms: Vec<String>,
     /// The gate traits; the dependency rides when any of them is active.
     pub traits: Vec<String>,
+}
+
+impl DependencyCondition {
+    /// Whether the condition admits `platform` (an empty platform list
+    /// admits every platform).
+    #[must_use]
+    pub fn admits_platform(&self, platform: &str) -> bool {
+        self.platforms.is_empty()
+            || self
+                .platforms
+                .iter()
+                .any(|candidate| candidate.eq_ignore_ascii_case(platform))
+    }
 }
 
 /// One entry of a dependency's `traits:` selection list (SE-0450): the
@@ -305,12 +326,15 @@ pub enum TargetDependency {
     ByName(String),
     /// `.target(name:)`.
     Target(String),
-    /// `.product(name:, package:)`.
+    /// `.product(name:, package:, condition:)`.
     Product {
         /// The product name in the other package.
         name: String,
         /// The package the product comes from.
         package: String,
+        /// The `.when(...)` condition; `None` = unconditional.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        condition: Option<DependencyCondition>,
     },
 }
 
@@ -322,6 +346,20 @@ impl TargetDependency {
             TargetDependency::Product { name, .. }
             | TargetDependency::ByName(name)
             | TargetDependency::Target(name) => name,
+        }
+    }
+
+    /// Whether the dependency participates in a macOS build: a product
+    /// condition whose platform list omits macOS excludes the edge. A
+    /// trait-only condition stays active here (traits resolve elsewhere).
+    #[must_use]
+    pub fn is_active_on_macos(&self) -> bool {
+        match self {
+            TargetDependency::Product {
+                condition: Some(condition),
+                ..
+            } => condition.admits_platform("macos"),
+            _ => true,
         }
     }
 }
@@ -416,6 +454,147 @@ pub struct PackageManifest {
     /// rendered as `["5"]` by `dump-package`); the first entry sets the default
     /// `SWIFT_VERSION` for every target.
     pub swift_language_versions: Vec<String>,
+}
+
+impl PackageManifest {
+    /// Whether the macOS target graph excludes `dependency`: at least one
+    /// target product dependency names the package, and every such edge
+    /// carries a platform condition that omits macOS. `SwiftPM` prunes such
+    /// package dependencies from resolution and `Package.resolved` (the
+    /// `combine-schedulers`/`opencombine` case), so no pin is required and
+    /// the inactive edge never lowers. A dependency no target references
+    /// stays required (the HM-22 fail-closed contract).
+    #[must_use]
+    pub fn is_platform_excluded_on_macos(&self, dependency: &DependencyDecl) -> bool {
+        let names = dependency_match_names(dependency);
+        let mut referenced = false;
+        let mut active = false;
+        for target in &self.targets {
+            for edge in &target.dependencies {
+                let TargetDependency::Product { package, .. } = edge else {
+                    continue;
+                };
+                if !names.iter().any(|name| name.eq_ignore_ascii_case(package)) {
+                    continue;
+                }
+                referenced = true;
+                if edge.is_active_on_macos() {
+                    active = true;
+                }
+            }
+        }
+        referenced && !active
+    }
+
+    /// Whether the macOS build graph does not use `dependency`, following
+    /// `SwiftPM`'s pruning: when the package declares products, only the
+    /// targets reachable from those products count (an executable
+    /// benchmark target's dependency is pruned from the resolution and
+    /// `Package.resolved` — `swift-identified-collections`'s
+    /// `swift-collections-benchmark`), and a dependency no reachable
+    /// target references is unused. A manifest without products keeps the
+    /// HM-22 fail-closed contract: an unreferenced remote dependency stays
+    /// required and only platform-excluded edges prune.
+    #[must_use]
+    pub fn is_unused_on_macos(&self, dependency: &DependencyDecl) -> bool {
+        let names = dependency_match_names(dependency);
+        let reachable = self.product_reachable_targets();
+        let internal: BTreeSet<&str> = self
+            .targets
+            .iter()
+            .map(|target| target.name.as_str())
+            .chain(self.products.iter().map(|product| product.name.as_str()))
+            .collect();
+        let mut referenced = false;
+        let mut active = false;
+        for target in &self.targets {
+            if let Some(reachable) = &reachable
+                && !reachable.contains(&target.name)
+            {
+                continue;
+            }
+            for edge in &target.dependencies {
+                // An external by-name edge could name any dependency's
+                // product; stay conservative and keep every dependency.
+                if let TargetDependency::ByName(name) = edge
+                    && !internal.contains(name.as_str())
+                {
+                    return false;
+                }
+                let TargetDependency::Product { package, .. } = edge else {
+                    continue;
+                };
+                if !names.iter().any(|name| name.eq_ignore_ascii_case(package)) {
+                    continue;
+                }
+                referenced = true;
+                if edge.is_active_on_macos() {
+                    active = true;
+                }
+            }
+        }
+        if reachable.is_some() {
+            !active
+        } else {
+            referenced && !active
+        }
+    }
+
+    /// The targets reachable from the declared products through internal
+    /// target edges, or `None` when the manifest declares no products (the
+    /// legacy fail-closed rule applies).
+    fn product_reachable_targets(&self) -> Option<BTreeSet<String>> {
+        if self.products.is_empty() {
+            return None;
+        }
+        let target_names: BTreeSet<&str> = self
+            .targets
+            .iter()
+            .map(|target| target.name.as_str())
+            .collect();
+        let mut reachable = BTreeSet::new();
+        let mut queue: Vec<String> = self
+            .products
+            .iter()
+            .flat_map(|product| product.targets.iter().cloned())
+            .collect();
+        while let Some(name) = queue.pop() {
+            if !reachable.insert(name.clone()) {
+                continue;
+            }
+            let Some(target) = self.targets.iter().find(|target| target.name == name) else {
+                continue;
+            };
+            for edge in &target.dependencies {
+                match edge {
+                    TargetDependency::Target(dep) | TargetDependency::ByName(dep)
+                        if target_names.contains(dep.as_str()) =>
+                    {
+                        queue.push(dep.clone());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Some(reachable)
+    }
+}
+
+/// The names a declared package dependency answers to in a target product
+/// edge: its explicit `name:`, its URL-derived identity and its path-derived
+/// identity (all compared case-insensitively).
+fn dependency_match_names(dependency: &DependencyDecl) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    if let Some(name) = &dependency.name {
+        names.insert(name.to_ascii_lowercase());
+    }
+    if let Some(url) = &dependency.url {
+        names.insert(identity_for_url(url).to_ascii_lowercase());
+    }
+    if let Some(path) = &dependency.path {
+        names.insert(identity_for_url(path).to_ascii_lowercase());
+    }
+    names
 }
 
 /// Words that make a manifest imperative (control flow and declarations).
@@ -1185,6 +1364,7 @@ fn parse_product(parser: &mut ArgParser) -> Result<ProductDecl, UnsupportedReaso
     let (mut decl_kind, mut name, mut targets) = match kind.as_str() {
         "library" => (ProductKind::Library { dynamic: false }, None, Vec::new()),
         "executable" => (ProductKind::Executable, None, Vec::new()),
+        "plugin" => (ProductKind::Plugin, None, Vec::new()),
         other => {
             return Err(unsupported(
                 current_span(parser),
@@ -1376,9 +1556,10 @@ fn parse_dependency(parser: &mut ArgParser) -> Result<DependencyDecl, Unsupporte
     Ok(decl)
 }
 
-/// Parses `condition: .when(traits: [...])` into the dependency gate
-/// (HM-50 A4). The dependency-condition form carries only trait gates;
-/// other members are outside the subset (the dump fallback owns them).
+/// Parses `condition: .when(platforms: [...], traits: [...])` into the
+/// dependency gate (HM-50 A4; platform conditions added for the
+/// HM-55 corpus `combine-schedulers` shape). Other `.when` arguments stay
+/// outside the declarative subset (the dump fallback owns them).
 fn parse_dependency_condition(
     parser: &mut ArgParser,
 ) -> Result<DependencyCondition, UnsupportedReason> {
@@ -1391,6 +1572,7 @@ fn parse_dependency_condition(
         ));
     }
     parser.expect_punct('(', "after `.when`")?;
+    let mut platforms = Vec::new();
     let mut traits = Vec::new();
     loop {
         match parser.peek() {
@@ -1422,6 +1604,13 @@ fn parse_dependency_condition(
                 parser.next();
                 parser.expect_punct(':', "after the condition label")?;
                 match label.as_str() {
+                    "platforms" => {
+                        platforms = parser.parse_array(|parser| {
+                            Ok(parser
+                                .expect_dot_word("a platform name")?
+                                .to_ascii_lowercase())
+                        })?;
+                    }
                     "traits" => {
                         traits = parser.parse_array(|parser| parser.expect_str("a trait name"))?;
                     }
@@ -1443,7 +1632,7 @@ fn parse_dependency_condition(
             }
         }
     }
-    Ok(DependencyCondition { traits })
+    Ok(DependencyCondition { platforms, traits })
 }
 
 /// One `traits:` selection entry: the reserved `.defaults` member or a
@@ -1962,10 +2151,12 @@ fn parse_target_dependency(parser: &mut ArgParser) -> Result<TargetDependency, U
     }
 }
 
-/// Parses `.product(name:, package:)` into a cross-package dependency.
+/// Parses `.product(name:, package:, condition:)` into a cross-package
+/// dependency.
 fn parse_product_dependency(parser: &mut ArgParser) -> Result<TargetDependency, UnsupportedReason> {
     let mut name = None;
     let mut package = None;
+    let mut condition = None;
     loop {
         match parser.peek() {
             None => {
@@ -2002,6 +2193,9 @@ fn parse_product_dependency(parser: &mut ArgParser) -> Result<TargetDependency, 
                     "package" => {
                         package = Some(parser.expect_str("the package name")?);
                     }
+                    "condition" => {
+                        condition = Some(parse_dependency_condition(parser)?);
+                    }
                     other => {
                         return Err(unsupported(
                             current_span(parser),
@@ -2034,7 +2228,11 @@ fn parse_product_dependency(parser: &mut ArgParser) -> Result<TargetDependency, 
             ".product needs package:",
         )
     })?;
-    Ok(TargetDependency::Product { name, package })
+    Ok(TargetDependency::Product {
+        name,
+        package,
+        condition,
+    })
 }
 
 /// Parses `.plugin(name:, package:)` — one entry of a target's

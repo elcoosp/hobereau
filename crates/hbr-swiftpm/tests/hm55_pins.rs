@@ -379,3 +379,299 @@ fn dump_package_creates_the_missing_scratch_tmp_dir() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// Swift 6.3 `dump-package` prints `"swiftLanguageVersions": null` when the
+// manifest declares no language mode (swift-collections 1.6.0, a
+// composable-architecture dependency); the dump model tolerates the null
+// and lowers an empty version list.
+#[test]
+fn dump_package_null_swift_language_versions_decode() {
+    let json = r#"{
+        "name": "Nulls",
+        "platforms": [],
+        "products": [],
+        "dependencies": [],
+        "targets": [{"dependencies": [], "exclude": [], "name": "Nulls", "resources": [], "settings": [], "type": "regular"}],
+        "toolsVersion": {"_version": "6.0.0", "experimentalFeatures": []},
+        "swiftLanguageVersions": null,
+        "traits": []
+    }"#;
+    let description = hbr_swiftpm::PackageDescription::from_json(json)
+        .expect("a null swiftLanguageVersions decodes");
+    let manifest = description.into_manifest().expect("the dump lowers");
+    assert!(
+        manifest.swift_language_versions.is_empty(),
+        "a null language list lowers empty: {:?}",
+        manifest.swift_language_versions
+    );
+}
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// The `opencombine` dependency `combine-schedulers` declares is referenced
+// only by a target product dependency conditioned on
+// `.when(platforms: [.linux, .android], traits: ["OpenCombineSchedulers"])`
+// (Swift 6.3 dumps it as the fourth product slot). On macOS no target
+// references it, so SwiftPM prunes it from resolution and Package.resolved,
+// and lowering must neither demand a pin for it nor emit the inactive edge.
+#[test]
+fn dump_package_platform_conditioned_product_dependency_is_pruned_on_macos() {
+    let json = r#"{
+        "name": "combine-schedulers",
+        "platforms": [],
+        "products": [{"name": "CombineSchedulers", "settings": [], "targets": ["CombineSchedulers"], "type": {"library": ["automatic"]}}],
+        "dependencies": [
+            {"sourceControl": [{"identity": "opencombine", "location": {"remote": [{"urlString": "https://github.com/OpenCombine/OpenCombine.git"}]}, "requirement": {"range": [{"lowerBound": "0.14.0", "upperBound": "1.0.0"}]}}]}
+        ],
+        "targets": [{
+            "dependencies": [{"product": ["OpenCombineShim", "OpenCombine", null, {"platformNames": ["linux", "android"], "traits": ["OpenCombineSchedulers"]}]}],
+            "exclude": [], "name": "CombineSchedulers", "resources": [], "settings": [], "type": "regular"
+        }],
+        "toolsVersion": {"_version": "6.1.0", "experimentalFeatures": []},
+        "traits": []
+    }"#;
+    let manifest = hbr_swiftpm::PackageDescription::from_json(json)
+        .expect("the conditioned product slot decodes")
+        .into_manifest()
+        .expect("the dump lowers");
+    let lowered = hbr_swiftpm::lower_package(&manifest, None)
+        .expect("the macOS-inactive opencombine needs no pin");
+    assert!(
+        lowered[0].deps.is_empty(),
+        "the macOS-inactive product edge does not lower: {:?}",
+        lowered[0].deps
+    );
+    // Control: when the condition admits macOS the dependency is active and
+    // the fail-closed pin rule still holds.
+    let active = json.replace(r#""linux", "android""#, r#""macos""#);
+    let manifest = hbr_swiftpm::PackageDescription::from_json(&active)
+        .expect("the macOS-conditioned product slot decodes")
+        .into_manifest()
+        .expect("the dump lowers");
+    let error = hbr_swiftpm::lower_package(&manifest, None)
+        .expect_err("an active unpinned dependency still fails closed");
+    assert_eq!(error.diagnostic().code().to_string(), "HBR-0502");
+}
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// The declarative lane parses the target-dependency condition too
+// (`.product(name:package:condition: .when(platforms:traits:))`), so the
+// combine-schedulers shape lowers from source without the dump fallback.
+#[test]
+fn declarative_product_condition_parses_and_prunes_on_macos() {
+    let manifest = parse_manifest(
+        "// swift-tools-version:6.1\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"CombineSchedulers\",\n    dependencies: [\n        \
+         .package(url: \"https://github.com/OpenCombine/OpenCombine.git\", from: \"0.14.0\"),\n    ],\n    \
+         targets: [.target(name: \"CombineSchedulers\", dependencies: [\n        \
+         .product(name: \"OpenCombineShim\", package: \"OpenCombine\", condition: .when(platforms: [.linux, .android], traits: [\"OpenCombineSchedulers\"]))\n    ])]\n)\n",
+    )
+    .expect("the target condition is inside the declarative subset");
+    let lowered = hbr_swiftpm::lower_package(&manifest, None)
+        .expect("the macOS-inactive dependency needs no pin");
+    assert!(
+        lowered[0].deps.is_empty(),
+        "the macOS-inactive product edge does not lower: {:?}",
+        lowered[0].deps
+    );
+}
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// Resolution follows the same pruning rule as SwiftPM: a package dependency
+// that only a non-macOS target dependency references is not listed, solved
+// or pinned (the upstream composable-architecture `Package.resolved` omits
+// `opencombine` for exactly this reason).
+#[test]
+fn resolve_prunes_a_macos_inactive_transitive_dependency() {
+    use hbr_exec::ToolResponse;
+    use hbr_fixtures::{FakeDriver, ScriptStep};
+    use hbr_swiftpm::{ResolveOptions, resolve_package_graph};
+    use std::collections::BTreeMap;
+
+    const SCHED_URL: &str = "https://github.com/pointfreeco/combine-schedulers";
+    const OPEN_URL: &str = "https://github.com/OpenCombine/OpenCombine.git";
+    const SCHED_SHA: &str = "1111111111111111111111111111111111111111";
+    let root = parse_manifest(
+        "// swift-tools-version:6.1\nlet package = Package(\n    name: \"Root\",\n    \
+         dependencies: [\n        .package(url: \"https://github.com/pointfreeco/combine-schedulers\", from: \"1.0.0\"),\n    ],\n    \
+         targets: [.target(name: \"Root\", dependencies: [.product(name: \"CombineSchedulers\", package: \"combine-schedulers\")])]\n)\n",
+    )
+    .expect("root manifest parses");
+    let sched_manifest = format!(
+        "// swift-tools-version:6.1\nlet package = Package(\n    name: \"CombineSchedulers\",\n    \
+         dependencies: [\n        .package(url: \"{OPEN_URL}\", from: \"0.14.0\"),\n    ],\n    \
+         targets: [.target(name: \"CombineSchedulers\", dependencies: [\n        \
+         .product(name: \"OpenCombineShim\", package: \"OpenCombine\", condition: .when(platforms: [.linux, .android], traits: [\"OpenCombineSchedulers\"]))\n    ])]\n)\n"
+    );
+    let driver = FakeDriver::new(vec![
+        ScriptStep::new(
+            &["git", "ls-remote", "--tags", SCHED_URL],
+            ToolResponse::plain(0, format!("{SCHED_SHA}\trefs/tags/1.2.0\n"), Vec::new()),
+        ),
+        ScriptStep::new(
+            &["git", "show", &format!("{SCHED_SHA}:Package.swift")],
+            ToolResponse::plain(0, sched_manifest, Vec::new()),
+        ),
+    ]);
+    let guard = scratch("prune-resolve");
+    let plan = resolve_package_graph(
+        &driver,
+        &BTreeMap::new(),
+        &guard,
+        &root,
+        &ResolveOptions::none(),
+    )
+    .expect("the platform-excluded opencombine is not resolved");
+    assert!(
+        plan.selections.contains_key("combine-schedulers"),
+        "the active dependency resolves"
+    );
+    assert!(
+        !plan.selections.contains_key("opencombine"),
+        "the macOS-inactive dependency is pruned: {:?}",
+        plan.selections.keys().collect::<Vec<_>>()
+    );
+    assert!(
+        !driver
+            .invocations()
+            .iter()
+            .any(|request| request.argv.iter().any(|part| part == OPEN_URL)),
+        "no git call targets the pruned dependency: {:?}",
+        driver.invocations()
+    );
+    let _ = std::fs::remove_dir_all(&guard);
+}
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// SwiftPM only resolves dependencies reachable from a dependency package's
+// products: `swift-identified-collections` declares and uses
+// `swift-collections-benchmark` only in its benchmark executable target,
+// which no product includes, so the upstream `Package.resolved` omits it.
+// Lowering must not demand a pin for it either.
+#[test]
+fn dependency_package_prunes_a_dependency_only_its_unproducted_target_uses() {
+    let manifest = parse_manifest(
+        "// swift-tools-version:5.9\nlet package = Package(\n    name: \"Identified\",\n    \
+         products: [.library(name: \"IdentifiedCollections\", targets: [\"IdentifiedCollections\"])],\n    \
+         dependencies: [\n        .package(url: \"https://github.com/apple/swift-collections\", from: \"1.0.2\"),\n        \
+         .package(url: \"https://github.com/apple/swift-collections-benchmark\", from: \"0.0.2\"),\n    ],\n    \
+         targets: [\n        .target(name: \"IdentifiedCollections\", dependencies: [\n            \
+         .product(name: \"OrderedCollections\", package: \"swift-collections\")\n        ]),\n        \
+         .executableTarget(name: \"swift-identified-collections-benchmark\", dependencies: [\n            \
+         .product(name: \"CollectionsBenchmark\", package: \"swift-collections-benchmark\")\n        ]),\n    ]\n)\n",
+    )
+    .expect("the manifest parses");
+    let resolved = hbr_swiftpm::PackageResolved::from_json(
+        r#"{"pins":[{"identity":"swift-collections","kind":"remoteSourceControl","location":"https://github.com/apple/swift-collections","state":{"revision":"a0cb0954ecb21e4e31b0070e6ed5674e8556685a","version":"1.6.0"}}],"version":2}"#,
+    )
+    .expect("the pin file parses");
+    let lowered = hbr_swiftpm::lower_package(&manifest, Some(&resolved))
+        .expect("the benchmark-only dependency needs no pin");
+    assert_eq!(
+        lowered.len(),
+        2,
+        "both targets lower; only the product reachable dependency needs a pin"
+    );
+}
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// Swift 6.3 dumps a plugin product as `{"plugin": null}` (swift-docc-plugin,
+// a pinned composable-architecture dependency); the dump model decodes the
+// shaped plugin type instead of failing the schema.
+#[test]
+fn dump_package_plugin_product_type_decodes() {
+    let json = r#"{
+        "name": "Swift-DocC",
+        "platforms": [],
+        "products": [
+            {"name": "Swift-DocC", "settings": [], "targets": ["Swift-DocC"], "type": {"plugin": null}}
+        ],
+        "dependencies": [],
+        "targets": [{"dependencies": [], "exclude": [], "name": "Swift-DocC", "resources": [], "settings": [], "type": "plugin"}],
+        "toolsVersion": {"_version": "5.9.0", "experimentalFeatures": []},
+        "swiftLanguageVersions": null,
+        "traits": []
+    }"#;
+    let manifest = hbr_swiftpm::PackageDescription::from_json(json)
+        .expect("the plugin product shape decodes")
+        .into_manifest()
+        .expect("the dump lowers");
+    assert_eq!(manifest.products.len(), 1);
+    assert!(
+        matches!(manifest.products[0].kind, hbr_swiftpm::ProductKind::Plugin),
+        "the plugin product kind rides through: {:?}",
+        manifest.products[0].kind
+    );
+}
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// A reused pin whose manifest declares an unpinned transitive version
+// requirement still solves and pins it (swift-docc-plugin's
+// swift-docc-symbolkit), matching SwiftPM's Package.resolved.
+#[test]
+fn resolve_pins_an_unpinned_transitive_of_a_reused_pin() {
+    use hbr_exec::ToolResponse;
+    use hbr_fixtures::{FakeDriver, ScriptStep};
+    use hbr_swiftpm::{PackageResolved, ResolveOptions, resolve_package_graph};
+    use std::collections::BTreeMap;
+
+    const PLUGIN_URL: &str = "https://github.com/swiftlang/swift-docc-plugin";
+    const SYMBOL_URL: &str = "https://github.com/swiftlang/swift-docc-symbolkit";
+    const PLUGIN_REV: &str = "647c708be89f834fa6a6d4945442793a77ddf5b6";
+    const SYMBOL_SHA: &str = "2222222222222222222222222222222222222222";
+    let root = parse_manifest(
+        "// swift-tools-version:6.1\nlet package = Package(\n    name: \"Root\",\n    \
+         dependencies: [\n        .package(url: \"https://github.com/swiftlang/swift-docc-plugin\", from: \"1.0.0\"),\n    ],\n    \
+         targets: [.target(name: \"Root\", dependencies: [.product(name: \"Swift-DocC\", package: \"swift-docc-plugin\")])]\n)\n",
+    )
+    .expect("root manifest parses");
+    let plugin_manifest = format!(
+        "// swift-tools-version:5.7\nlet package = Package(\n    name: \"SwiftDocCPlugin\",\n    \
+         products: [.library(name: \"Swift-DocC\", targets: [\"Swift-DocC\"])],\n    \
+         dependencies: [.package(url: \"{SYMBOL_URL}\", from: \"1.0.0\")],\n    \
+         targets: [.target(name: \"Swift-DocC\", dependencies: [.product(name: \"SymbolKit\", package: \"swift-docc-symbolkit\")])]\n)\n"
+    );
+    let symbol_manifest = "// swift-tools-version:5.7\nlet package = Package(\n    name: \"SymbolKit\",\n    \
+         products: [.library(name: \"SymbolKit\", targets: [\"SymbolKit\"])],\n    \
+         targets: [.target(name: \"SymbolKit\")]\n)\n";
+    let pins = PackageResolved::from_json(&format!(
+        r#"{{"pins":[{{"identity":"swift-docc-plugin","kind":"remoteSourceControl","location":"{PLUGIN_URL}","state":{{"revision":"{PLUGIN_REV}","version":"1.5.0"}}}}],"version":3}}"#
+    ))
+    .expect("pins parse");
+    let driver = FakeDriver::new(vec![
+        ScriptStep::new(
+            &["git", "show", &format!("{PLUGIN_REV}:Package.swift")],
+            ToolResponse::plain(0, plugin_manifest, Vec::new()),
+        ),
+        ScriptStep::new(
+            &["git", "ls-remote", "--tags", SYMBOL_URL],
+            ToolResponse::plain(0, format!("{SYMBOL_SHA}\trefs/tags/1.0.0\n"), Vec::new()),
+        ),
+        ScriptStep::new(
+            &["git", "show", &format!("{SYMBOL_SHA}:Package.swift")],
+            ToolResponse::plain(0, symbol_manifest, Vec::new()),
+        ),
+    ]);
+    let guard = scratch("reuse-transitive");
+    let options = ResolveOptions {
+        mirrors: &hbr_swiftpm::MirrorsConfig::default(),
+        offline: false,
+        pins: Some(&pins),
+        update: &[],
+    };
+    let plan = resolve_package_graph(&driver, &BTreeMap::new(), &guard, &root, &options)
+        .expect("the transitive of a reused pin resolves");
+    assert_eq!(
+        plan.selections["swift-docc-plugin"].revision, PLUGIN_REV,
+        "the reused pin keeps its revision"
+    );
+    let symbol = plan
+        .selections
+        .get("swift-docc-symbolkit")
+        .expect("the pinned package's unpinned transitive joins the plan");
+    assert_eq!(
+        symbol.version.as_ref().map(ToString::to_string).as_deref(),
+        Some("1.0.0")
+    );
+    let _ = std::fs::remove_dir_all(&guard);
+}

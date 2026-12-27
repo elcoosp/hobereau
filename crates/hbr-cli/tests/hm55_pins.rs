@@ -2128,3 +2128,56 @@ fn concurrent_verifies_over_a_shared_cache_do_not_clobber_each_other() {
         assert_eq!(verdict["targets"][0]["name"], "HelloApp", "{verdict}");
     }
 }
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// A dependency manifest's macOS-inactive remote package dependency
+// (combine-schedulers's `opencombine`, conditioned on linux/android) is
+// pruned like SwiftPM prunes it: no pin is demanded for it and its product
+// edge never enters the graph, while the active dependency package builds.
+#[test]
+fn external_swiftpm_dependency_prunes_a_macos_inactive_unpinned_dependency() {
+    let root = FixtureGuard::new("extdeps-platform-pruned");
+    let developer_dir = fake_developer_dir("extdeps-platform-pruned-dev");
+    let pkg = external_dep_at(
+        &root,
+        "// swift-tools-version:6.1\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"MathKit\",\n    products: [\n        .library(name: \"MathKit\", targets: [\"MathKit\"])\n    ],\n    \
+         dependencies: [\n        .package(url: \"https://github.com/OpenCombine/OpenCombine.git\", from: \"0.14.0\")\n    ],\n    \
+         targets: [\n        .target(name: \"MathKit\", dependencies: [\n            \
+         .product(name: \"OpenCombineShim\", package: \"OpenCombine\", condition: .when(platforms: [.linux, .android], traits: [\"OpenCombineSchedulers\"]))\n        ])\n    ]\n)\n",
+        &[("Sources/MathKit/MathKit.swift", "// kit\n")],
+    );
+    let ld = ld_path(&developer_dir);
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["git", "rev-parse", "HEAD"],
+            ToolResponse::plain(0, format!("{EXT_REV}\n"), Vec::new()),
+        ),
+        fake_module_step("MathKit", ".hobereau/deps/mathkit/Sources/MathKit/MathKit"),
+        fake_module_step("Root", "Sources/Root/main"),
+        fake_link_step(&ld, "build/bin/Root"),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(
+        exit, 0,
+        "the macOS-inactive opencombine needs no pin: {err} {out}"
+    );
+    let invocations = fake.invocations();
+    assert!(
+        !invocations
+            .iter()
+            .any(|request| request.argv.iter().any(|part| part == "OpenCombineShim")),
+        "the inactive product edge never reaches the graph: {invocations:?}"
+    );
+    assert!(
+        invocations.iter().any(|request| {
+            request.argv.len() > 2
+                && request.argv[0] == "swiftc"
+                && request.argv[1] == "-module-name"
+                && request.argv[2] == "MathKit"
+        }),
+        "the active dependency package still compiles: {invocations:?}"
+    );
+}

@@ -17,9 +17,9 @@ use serde::Deserialize;
 
 use crate::error::{SwiftpmError, SwiftpmResult};
 use crate::manifest::{
-    BinaryLocation, DependencyDecl, DependencyRequirementKind, PackageManifest, PlatformDecl,
-    PluginCapability, PluginUsage, ProductDecl, ProductKind, ResourceDecl, ResourceRule,
-    SettingEntry, TargetDecl, TargetDependency, TargetKind,
+    BinaryLocation, DependencyCondition, DependencyDecl, DependencyRequirementKind,
+    PackageManifest, PlatformDecl, PluginCapability, PluginUsage, ProductDecl, ProductKind,
+    ResourceDecl, ResourceRule, SettingEntry, TargetDecl, TargetDependency, TargetKind,
 };
 
 /// The BLAKE3 hex digest of the manifest text — half of the
@@ -189,9 +189,11 @@ pub struct PackageDescription {
     pub dependencies: Vec<DescriptionDependency>,
     /// The declared targets.
     pub targets: Vec<DescriptionTarget>,
-    /// The package-level Swift language versions (`["5"]`).
+    /// The package-level Swift language versions (`["5"]`), or `None` when
+    /// the toolchain prints `"swiftLanguageVersions": null` (Swift 6.3
+    /// does for manifests declaring no language mode).
     #[serde(rename = "swiftLanguageVersions")]
-    pub swift_language_versions: Vec<serde_json::Value>,
+    pub swift_language_versions: Option<Vec<serde_json::Value>>,
 }
 
 /// A dumped platform declaration.
@@ -219,15 +221,16 @@ pub struct DescriptionProduct {
 }
 
 /// The `type` field of a dumped product: `dump-package` emits the shaped
-/// `{"library": ["automatic"]}` object for libraries and a flat string for
-/// executables.
+/// `{"library": ["automatic"]}` / `{"plugin": null}` object and a flat
+/// string for executables.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(untagged)]
 pub enum DescriptionProductType {
     /// A flat string (`"executable"`).
     Flat(String),
-    /// The shaped object form (`{"library": ["automatic", "dynamic"]}`).
-    Shaped(BTreeMap<String, Vec<String>>),
+    /// The shaped object form (`{"library": ["automatic", "dynamic"]}`,
+    /// `{"plugin": null}`).
+    Shaped(BTreeMap<String, serde_json::Value>),
 }
 
 /// A dumped package dependency: the identity/location plus the rendered
@@ -453,6 +456,38 @@ fn default_process() -> DescriptionResourceRule {
     DescriptionResourceRule::Flat("process".to_owned())
 }
 
+/// The `.when(platforms:traits:)` condition of a dumped product dependency:
+/// Swift 6.3 renders it as a trailing object slot
+/// (`{"platformNames": ["linux", "android"], "traits": [...]}`) in the
+/// positional `product` array. Slots without a condition key (module
+/// aliases, `null`) are skipped.
+fn dumped_dependency_condition(product: &[serde_json::Value]) -> Option<DependencyCondition> {
+    let object = product.iter().skip(2).find_map(|slot| {
+        let map = slot.as_object()?;
+        (map.contains_key("platformNames") || map.contains_key("traits")).then_some(map)
+    })?;
+    let strings = |key: &str| -> Vec<String> {
+        object
+            .get(key)
+            .and_then(serde_json::Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(str::to_ascii_lowercase)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let platforms = strings("platformNames");
+    let traits = strings("traits");
+    if platforms.is_empty() && traits.is_empty() {
+        None
+    } else {
+        Some(DependencyCondition { platforms, traits })
+    }
+}
+
 impl PackageDescription {
     /// Decodes the typed model from the `dump-package` JSON text.
     ///
@@ -509,8 +544,11 @@ impl PackageDescription {
                 },
                 DescriptionProductType::Shaped(map) => match map.into_iter().next() {
                     Some((key, entries)) if key == "library" => ProductKind::Library {
-                        dynamic: entries.iter().any(|entry| entry == "dynamic"),
+                        dynamic: entries
+                            .as_array()
+                            .is_some_and(|items| items.iter().any(|entry| entry == "dynamic")),
                     },
+                    Some((key, _)) if key == "plugin" => ProductKind::Plugin,
                     Some((key, _)) => {
                         return Err(invalid_output(format!("unknown product type {key:?}")));
                     }
@@ -586,6 +624,7 @@ impl PackageDescription {
             traits: Vec::new(),
             swift_language_versions: self
                 .swift_language_versions
+                .unwrap_or_default()
                 .iter()
                 .filter_map(|value| match value {
                     serde_json::Value::String(text) => Some(text.clone()),
@@ -776,7 +815,11 @@ fn target_from_dump(target: DescriptionTarget) -> SwiftpmResult<TargetDecl> {
                         )));
                     }
                 };
-                TargetDependency::Product { name, package }
+                TargetDependency::Product {
+                    name,
+                    package,
+                    condition: dumped_dependency_condition(&product),
+                }
             }
             DescriptionDependencyEntry::Target { target } => TargetDependency::Target(target),
             DescriptionDependencyEntry::TargetArray { target } => {
@@ -960,7 +1003,7 @@ mod tests {
         ));
         assert!(matches!(
             &target.dependencies[1],
-            TargetDependency::Product { name, package }
+            TargetDependency::Product { name, package, .. }
                 if name == "DequeModule" && package == "swift-collections"
         ));
         assert!(matches!(

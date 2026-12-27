@@ -1231,7 +1231,7 @@ impl<'a> GraphBuilder<'a> {
                         return Err(error);
                     }
                 };
-                let (requests, manifest_paths) = requests_from_manifest(&manifest)?;
+                let (requests, manifest_paths) = requests_from_manifest(&manifest, false)?;
                 for (path_identity, path) in manifest_paths {
                     self.paths.entry(path_identity).or_insert(path);
                 }
@@ -1239,8 +1239,16 @@ impl<'a> GraphBuilder<'a> {
                     self.index
                         .add_requirements(owner, owner_version, requests.clone());
                 }
+                // A reused or directly pinned package never enters the
+                // version solve, so its manifest's version requirements
+                // join the root constraint set: an unpinned transitive
+                // dependency of a pinned package (swift-docc-plugin's
+                // swift-docc-symbolkit) is still resolved and pinned.
+                let owner_is_pinned = identity
+                    .as_ref()
+                    .is_some_and(|owner| self.pinned.contains_key(owner));
                 for request in &requests {
-                    self.ingest_request(seam, request, false)?;
+                    self.ingest_request(seam, request, owner_is_pinned)?;
                 }
                 Ok(())
             }
@@ -1254,10 +1262,25 @@ impl<'a> GraphBuilder<'a> {
 /// requests keyed by their `identity_for_url` identity.
 fn requests_from_manifest(
     manifest: &PackageManifest,
+    is_root: bool,
 ) -> SwiftpmResult<(Vec<DependencyRequest>, BTreeMap<String, String>)> {
     let mut requests = Vec::new();
     let mut paths = BTreeMap::new();
     for dependency in &manifest.dependencies {
+        // SwiftPM prunes a package dependency the macOS build graph does
+        // not require: the root manifest keeps its declared dependencies
+        // except those only non-macOS target conditions reference
+        // (`combine-schedulers`'s `opencombine`), while a dependency
+        // package also drops dependencies unreachable from its products
+        // (`swift-identified-collections`'s `swift-collections-benchmark`).
+        let unused = if is_root {
+            manifest.is_platform_excluded_on_macos(dependency)
+        } else {
+            manifest.is_unused_on_macos(dependency)
+        };
+        if unused {
+            continue;
+        }
         if let Some(path) = &dependency.path {
             paths.insert(identity_for_url(path), path.clone());
             continue;
@@ -1468,7 +1491,7 @@ pub fn resolve_package_graph(
     root: &PackageManifest,
     options: &ResolveOptions<'_>,
 ) -> SwiftpmResult<ResolutionPlan> {
-    let (initial_requests, initial_paths) = requests_from_manifest(root)?;
+    let (initial_requests, initial_paths) = requests_from_manifest(root, true)?;
     // --offline (HM-51 scope): the recorded pins ARE the graph — zero
     // git invocations, every unpinned dependency fails closed (P2).
     if options.offline {
