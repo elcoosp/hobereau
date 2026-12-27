@@ -521,14 +521,24 @@ impl<'doc> LoweringContext<'_, 'doc> {
             Some(parent_id) => Some(self.group_dir(parent_id, 0)?),
             None => None,
         };
-        ResolvedPath::resolve(kind, path, group_dir.as_deref())
-            .map_err(|error| invalid_object(format!("{context}: {error}")))
+        ResolvedPath::resolve(kind, path, group_dir.as_deref()).map_err(|error| match error {
+            PbxprojError::SourceTreeUnresolvable { detail } => {
+                PbxprojError::SourceTreeUnresolvable {
+                    detail: format!("{context}: {detail}"),
+                }
+            }
+            other => other,
+        })
     }
 
     /// One phase's build files, resolved in document order with their
     /// per-file settings (HM-37): the `PBXBuildFile.settings` dictionary
     /// maps `COMPILER_FLAGS` (string) and `ATTRIBUTES` (string or array)
-    /// into the typed [`FileSettings`]; unknown keys fail closed.
+    /// into the typed [`FileSettings`]; unknown keys fail closed. A build
+    /// file carrying a `productRef` (a Swift-package product) resolves to
+    /// its `XCSwiftPackageProductDependency` and contributes no file
+    /// input; a file reference may be a `PBXFileReference` or a localized
+    /// `PBXVariantGroup`.
     fn phase_build_files(
         &mut self,
         phase_id: &str,
@@ -548,15 +558,39 @@ impl<'doc> LoweringContext<'_, 'doc> {
             )?;
             let settings = Self::build_file_settings(build_file, file_id)?;
             let Some(file_ref_id) = build_file.id_field("fileRef") else {
+                // A Swift-package product build file (`productRef`, no
+                // `fileRef`): the reference names an
+                // XCSwiftPackageProductDependency whose package edge rides
+                // `packageProductDependencies`, never a file input.
+                if let Some(product_ref_id) = build_file.id_field("productRef") {
+                    self.graph.resolve(
+                        product_ref_id,
+                        "XCSwiftPackageProductDependency",
+                        &format!("{context} build file {file_id}"),
+                    )?;
+                    continue;
+                }
                 return Err(invalid_object(format!(
-                    "build file {file_id} has no fileRef"
+                    "build file {file_id} has neither a fileRef nor a productRef"
                 )));
             };
-            let file_ref = self.graph.resolve(
-                file_ref_id,
-                "PBXFileReference",
-                &format!("build file {file_id}"),
-            )?;
+            let file_ref = match self.graph.get(file_ref_id) {
+                Some(object) if matches!(object.isa, "PBXFileReference" | "PBXVariantGroup") => {
+                    object
+                }
+                Some(object) => {
+                    return Err(invalid_object(format!(
+                        "build file {file_id} references {file_ref_id} with isa {:?}, expected \
+                         a PBXFileReference or PBXVariantGroup",
+                        object.isa
+                    )));
+                }
+                None => {
+                    return Err(invalid_object(format!(
+                        "build file {file_id} references missing object {file_ref_id}"
+                    )));
+                }
+            };
             let path = self.resolve_file_ref(file_ref, context)?;
             built.push((path, settings));
         }

@@ -390,6 +390,12 @@ mod tests {
             product_from_type("com.apple.product-type.xpc-service"),
             Ok(Product::Bundle)
         );
+        // The UI-testing bundle spelling lowers into the test-bundle
+        // record (meshtastic-apple declares it).
+        assert_eq!(
+            product_from_type("com.apple.product-type.bundle.ui-testing"),
+            Ok(Product::TestBundle)
+        );
     }
 
     // HM-70 A3 (the importer half): "Unsupported product types (dext,

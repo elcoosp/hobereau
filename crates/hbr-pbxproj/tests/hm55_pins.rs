@@ -1,15 +1,20 @@
 //! HM-55 xcodeproj-corpus pins (milestones/HM-55.md, the `xcodeproj-app`
-//! corpus entries): the two real-document gaps the corpus run surfaced
+//! corpus entries): the real-document gaps the corpus run surfaced
 //! after the pbxproj frontier landed — array-valued `buildSettings`
-//! (`GCC_PREPROCESSOR_DEFINITIONS = (…, …,);`, iina and meshtastic-apple)
-//! and base configuration references whose generated `.xcconfig` files
-//! are absent from a clean checkout (wikipedia-ios, icecubes-app).
+//! (`GCC_PREPROCESSOR_DEFINITIONS = (…, …,);`, iina and meshtastic-apple),
+//! base configuration references whose generated `.xcconfig` files are
+//! absent from a clean checkout (wikipedia-ios, icecubes-app), the
+//! UI-testing bundle product type (meshtastic-apple), package-product
+//! build files without a `fileRef` (icecubes-app), group `..` path
+//! normalization (wikipedia-ios) and the fail-closed absolute framework
+//! path (iina).
 //!
 //! Every test quotes the acceptance pin it encodes verbatim.
 
 use std::fs;
 use std::path::PathBuf;
 
+use hbr_model::{DependencyKind, Product};
 use hbr_pbxproj::{import_project, import_targets};
 
 /// A unique scratch directory per call.
@@ -181,4 +186,201 @@ lastKnownFileType = text.xcconfig;\n\t\t\tpath = Generated.xcconfig;\n\t\t\tsour
     fs::create_dir_all(root.join("Generated.xcconfig")).expect("dir named like xcconfig");
     let error = import_project(&doc, &root).expect_err("an unreadable existing file refuses");
     assert_eq!(error.diagnostic().code().to_string(), "HBR-0407");
+}
+
+/// A minimal document with one native target `App` whose build phases and
+/// package-product edges the caller supplies in `target_extra`, and whose
+/// `mainGroup` children and extra objects the caller supplies too.
+fn document_with_target_extra(
+    main_group_children: &str,
+    extra_objects: &str,
+    target_extra: &str,
+) -> String {
+    format!(
+        r#"// !$*UTF8*$!
+{{
+	archiveVersion = "1";
+	objectVersion = "56";
+	classes = ();
+	objects = {{
+		AB0000000000000000000001 = {{
+			isa = PBXProject;
+			name = "App";
+			mainGroup = AE0000000000000000000001;
+			buildConfigurationList = AC0000000000000000000001;
+		}};
+		AC0000000000000000000001 = {{
+			isa = XCConfigurationList;
+			buildConfigurations = (AD0000000000000000000001,);
+		}};
+		AD0000000000000000000001 = {{
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {{
+				SDKROOT = macosx;
+			}};
+		}};
+		AE0000000000000000000001 = {{
+			isa = PBXGroup;
+			children = (
+{main_group_children}			);
+			sourceTree = "<group>";
+		}};
+		AF0000000000000000000001 = {{
+			isa = PBXNativeTarget;
+			name = "App";
+			productType = "com.apple.product-type.application";
+			buildConfigurationList = AC0000000000000000000001;
+{target_extra}		}};
+{extra_objects}	}};
+}}
+"#
+    )
+}
+
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
+/// meshtastic-apple's UI test targets declare
+/// `productType = "com.apple.product-type.bundle.ui-testing"` — a loadable
+/// test bundle with the same `.xctest` shape as the unit-test spelling;
+/// the product-type registry lowers it into the `TestBundle` record and
+/// both importers agree.
+#[test]
+fn a4_ui_testing_bundle_product_type_lowers_as_a_test_bundle() {
+    let doc = document("", "", "").replace(
+        "com.apple.product-type.application",
+        "com.apple.product-type.bundle.ui-testing",
+    );
+    let project = import_project(&doc, &PathBuf::from(".")).expect("ui-testing lowers");
+    let target = project.target("App").expect("target App");
+    assert_eq!(target.product, Product::TestBundle);
+
+    let targets = import_targets(&doc).expect("the v1 importer lowers too");
+    assert_eq!(targets[0].product, Product::TestBundle);
+}
+
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
+/// icecubes-app's frameworks phases carry Swift-package product build
+/// files (`PBXBuildFile` with `productRef` and no `fileRef`). The product
+/// reference resolves to its `XCSwiftPackageProductDependency` and is not
+/// a file input; the package edge rides `packageProductDependencies`. A
+/// build file with neither reference, or a dangling `productRef`, still
+/// fails closed (`HBR-0407`).
+#[test]
+fn a4_package_product_build_files_resolve_without_a_file_ref() {
+    let extra_objects = "\t\tDA0000000000000000000001 = {\n\t\t\tisa = PBXFrameworksBuildPhase;\n\t\t\tfiles = (BF0000000000000000000001,);\n\t\t};\n\t\tBF0000000000000000000001 = {\n\t\t\tisa = PBXBuildFile;\n\t\t\tproductRef = EA0000000000000000000001;\n\t\t};\n\t\tEA0000000000000000000001 = {\n\t\t\tisa = XCSwiftPackageProductDependency;\n\t\t\tproductName = RevenueCat;\n\t\t};\n";
+    let target_extra = "\t\t\tbuildPhases = (DA0000000000000000000001,);\n\t\t\tpackageProductDependencies = (EA0000000000000000000001,);\n";
+    let doc = document_with_target_extra("", extra_objects, target_extra);
+    let project = import_project(&doc, &PathBuf::from(".")).expect("productRef build files lower");
+    let target = project.target("App").expect("target App");
+    assert!(
+        target
+            .deps
+            .iter()
+            .any(|dep| dep.kind == DependencyKind::Package && dep.name == "RevenueCat"),
+        "the package edge is lowered: {:?}",
+        target.deps
+    );
+    assert_eq!(target.phases.len(), 1);
+    assert!(
+        target.phases[0].inputs.is_empty(),
+        "a package product is not a file input: {:?}",
+        target.phases[0].inputs
+    );
+
+    // Neither fileRef nor productRef: fail closed.
+    let missing = doc.replace("productRef = EA0000000000000000000001;", "settings = {};");
+    let error = import_project(&missing, &PathBuf::from("."))
+        .expect_err("a build file with no reference refuses");
+    assert_eq!(error.diagnostic().code().to_string(), "HBR-0407");
+
+    // A dangling productRef fails closed too.
+    let dangling = doc.replace(
+        "productRef = EA0000000000000000000001;",
+        "productRef = EE00000000000000000000FF;",
+    );
+    let error =
+        import_project(&dangling, &PathBuf::from(".")).expect_err("a dangling productRef refuses");
+    assert_eq!(error.diagnostic().code().to_string(), "HBR-0407");
+}
+
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
+/// wikipedia-ios nests groups with `path = ".."` (the group moves one
+/// level up inside the project tree). Parent segments normalize lexically
+/// as long as the result stays inside the repository root; a path that
+/// escapes the root still fails closed (`HBR-0421`).
+#[test]
+fn a4_group_source_tree_parent_segments_normalize_within_the_repository() {
+    let extra_objects = "\t\tFA0000000000000000000001 = {\n\t\t\tisa = PBXGroup;\n\t\t\tchildren = (FB0000000000000000000001,);\n\t\t\tpath = Wikipedia;\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n\t\tFB0000000000000000000001 = {\n\t\t\tisa = PBXGroup;\n\t\t\tchildren = (FC0000000000000000000001,);\n\t\t\tpath = Code;\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n\t\tFC0000000000000000000001 = {\n\t\t\tisa = PBXGroup;\n\t\t\tchildren = (FD0000000000000000000001,);\n\t\t\tpath = ..;\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n\t\tFD0000000000000000000001 = {\n\t\t\tisa = PBXFileReference;\n\t\t\tpath = main.swift;\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n\t\tDA0000000000000000000001 = {\n\t\t\tisa = PBXSourcesBuildPhase;\n\t\t\tfiles = (BF0000000000000000000001,);\n\t\t};\n\t\tBF0000000000000000000001 = {\n\t\t\tisa = PBXBuildFile;\n\t\t\tfileRef = FD0000000000000000000001;\n\t\t};\n";
+    let target_extra = "\t\t\tbuildPhases = (DA0000000000000000000001,);\n";
+    let doc = document_with_target_extra(
+        "\t\t\t\tFA0000000000000000000001,\n",
+        extra_objects,
+        target_extra,
+    );
+    let project = import_project(&doc, &PathBuf::from(".")).expect("the .. group resolves");
+    let target = project.target("App").expect("target App");
+    assert_eq!(
+        target.sources,
+        vec!["@repo/Wikipedia/main.swift".to_owned()]
+    );
+
+    // A `..` that climbs past the repository root fails closed.
+    let escaping = doc.replace("path = Wikipedia;", "path = ../outside;");
+    let error = import_project(&escaping, &PathBuf::from(".")).expect_err("a root escape refuses");
+    assert_eq!(error.diagnostic().code().to_string(), "HBR-0421");
+}
+
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
+/// iina's frameworks phase references an absolute system path
+/// (`/System/Library/PrivateFrameworks/PIP.framework`) under
+/// `sourceTree = "<group>"`. That input is genuinely non-hermetic (an
+/// absolute path under a relative sourceTree), so it fails closed with
+/// `HBR-0421` naming the path instead of leaking a host absolute path
+/// into the plan.
+#[test]
+fn a4_absolute_path_under_a_group_source_tree_fails_closed() {
+    let extra_objects = "\t\tFD0000000000000000000001 = {\n\t\t\tisa = PBXFileReference;\n\t\t\tlastKnownFileType = wrapper.framework;\n\t\t\tname = PIP.framework;\n\t\t\tpath = /System/Library/PrivateFrameworks/PIP.framework;\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n\t\tDA0000000000000000000001 = {\n\t\t\tisa = PBXFrameworksBuildPhase;\n\t\t\tfiles = (BF0000000000000000000001,);\n\t\t};\n\t\tBF0000000000000000000001 = {\n\t\t\tisa = PBXBuildFile;\n\t\t\tfileRef = FD0000000000000000000001;\n\t\t};\n";
+    let target_extra = "\t\t\tbuildPhases = (DA0000000000000000000001,);\n";
+    let doc = document_with_target_extra("", extra_objects, target_extra);
+    let error = import_project(&doc, &PathBuf::from("."))
+        .expect_err("an absolute path under <group> refuses");
+    assert_eq!(error.diagnostic().code().to_string(), "HBR-0421");
+    let message = error.diagnostic().message().to_owned();
+    assert!(
+        message.contains("/System/Library/PrivateFrameworks/PIP.framework"),
+        "the refusal names the non-hermetic path: {message}"
+    );
+}
+
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
+/// wikipedia-ios's resources phase references localized resources through
+/// a `PBXVariantGroup` (its `name` carries the storyboard/strings file and
+/// the parent group anchors its directory). The variant group lowers to
+/// that repo-relative path rather than being refused as a missing
+/// `PBXFileReference`.
+#[test]
+fn a4_variant_group_build_files_resolve_through_the_group_directory() {
+    let extra_objects = "\t\tFA0000000000000000000001 = {\n\t\t\tisa = PBXGroup;\n\t\t\tchildren = (FA0000000000000000000002,);\n\t\t\tpath = Wikipedia;\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n\t\tFA0000000000000000000002 = {\n\t\t\tisa = PBXVariantGroup;\n\t\t\tchildren = ();\n\t\t\tname = MainInterface.storyboard;\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n\t\tDA0000000000000000000001 = {\n\t\t\tisa = PBXResourcesBuildPhase;\n\t\t\tfiles = (BF0000000000000000000001,);\n\t\t};\n\t\tBF0000000000000000000001 = {\n\t\t\tisa = PBXBuildFile;\n\t\t\tfileRef = FA0000000000000000000002;\n\t\t};\n";
+    let target_extra = "\t\t\tbuildPhases = (DA0000000000000000000001,);\n";
+    let doc = document_with_target_extra(
+        "\t\t\t\tFA0000000000000000000001,\n",
+        extra_objects,
+        target_extra,
+    );
+    let project = import_project(&doc, &PathBuf::from(".")).expect("the variant group resolves");
+    let target = project.target("App").expect("target App");
+    assert_eq!(
+        target.resources,
+        vec!["@repo/Wikipedia/MainInterface.storyboard".to_owned()]
+    );
 }

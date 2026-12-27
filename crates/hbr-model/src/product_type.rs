@@ -270,8 +270,17 @@ pub const UNSUPPORTED: &[UnsupportedProductType] = &[
 /// Verified secondary spellings that lower into an existing record
 /// (append-only; never a guess). The XPC-service spelling lowers into
 /// the loadable-bundle record: services ARE bundles (HM-68's embed
-/// policy installs them through the `XPCServices` slot).
-pub const ALIASES: &[(&str, Product)] = &[("com.apple.product-type.xpc-service", Product::Bundle)];
+/// policy installs them through the `XPCServices` slot). The UI-testing
+/// bundle spelling lowers into the test-bundle record: UI test bundles
+/// are loadable `.xctest` bundles with the same wrapper shape as the
+/// unit-test spelling (meshtastic-apple declares it).
+pub const ALIASES: &[(&str, Product)] = &[
+    ("com.apple.product-type.xpc-service", Product::Bundle),
+    (
+        "com.apple.product-type.bundle.ui-testing",
+        Product::TestBundle,
+    ),
+];
 
 /// Resolves one registry row by canonical [`Product`] kind; `None` only
 /// for a future `non_exhaustive` kind whose milestone has not landed a
@@ -331,6 +340,18 @@ mod tests {
         for (index, product) in Product::ALL.iter().enumerate() {
             assert_eq!(SUPPORTED[index].product, *product, "row {index} order");
         }
+    }
+
+    #[test]
+    fn verified_aliases_lower_into_their_records() {
+        assert_eq!(
+            from_product_type("com.apple.product-type.xpc-service").map(|row| row.product),
+            Ok(Product::Bundle)
+        );
+        assert_eq!(
+            from_product_type("com.apple.product-type.bundle.ui-testing").map(|row| row.product),
+            Ok(Product::TestBundle)
+        );
     }
 
     #[test]
