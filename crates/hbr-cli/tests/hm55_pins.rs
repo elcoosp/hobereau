@@ -1908,6 +1908,226 @@ fn swift_link_argv_carries_the_runtime_search_paths_and_system_libraries() {
     );
 }
 
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+//
+// A Swift target consumed from an Objective-C target of the same package
+// (the sentry-cocoa `SentryObjCInternal` `@import Sentry` shape): the
+// Swift target emits its generated `ObjC` interface header, its module
+// map lands beside it, and the Objective-C target compiles after it with
+// the Swift module's build directory on the include search path.
+#[test]
+fn objc_target_imports_a_swift_module_of_the_same_package() {
+    let root = FixtureGuard::new("swift-objc-iface");
+    let developer_dir = fake_developer_dir("swift-objc-iface-dev");
+    let pkg = root.path("pkg");
+    std::fs::create_dir_all(pkg.join("Sources/Sentry")).expect("swift sources");
+    std::fs::create_dir_all(pkg.join("Sources/ObjCKit/include")).expect("objc sources");
+    std::fs::write(
+        pkg.join("Package.swift"),
+        "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"MixedPkg\",\n    targets: [\n        .target(name: \"Sentry\"),\n        \
+         .target(name: \"ObjCKit\", dependencies: [\"Sentry\"])\n    ]\n)\n",
+    )
+    .expect("manifest");
+    std::fs::write(
+        pkg.join("Sources/Sentry/SentrySDK.swift"),
+        "public class SentrySDK {}\n",
+    )
+    .expect("swift source");
+    std::fs::write(
+        pkg.join("Sources/ObjCKit/Kit.m"),
+        "@import Sentry;\nvoid kit(void) {}\n",
+    )
+    .expect("objc source");
+    std::fs::write(
+        pkg.join("Sources/ObjCKit/include/Kit.h"),
+        "void kit(void);\n",
+    )
+    .expect("objc header");
+    let fake = Arc::new(FakeDriver::new(vec![
+        fake_module_step("Sentry", "Sources/Sentry/SentrySDK")
+            .creates("build/Sentry/Sentry-Swift.h", b"// generated".to_vec()),
+        ScriptStep::new(
+            &["clang", "-x", "objective-c"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates(
+            "build/ObjCKit/Sources/ObjCKit/Kit.o",
+            macho_object(b"Kit compile product".as_slice()).expect("fixture fits"),
+        ),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the mixed package builds: {err} {out}");
+
+    let invocations = fake.invocations();
+    let swift_pos = invocations
+        .iter()
+        .position(|request| {
+            request.argv.len() > 2
+                && request.argv[0] == "swiftc"
+                && request.argv[1] == "-module-name"
+                && request.argv[2] == "Sentry"
+        })
+        .expect("the Swift target compiles");
+    let clang_pos = invocations
+        .iter()
+        .position(|request| request.argv.first().map(String::as_str) == Some("clang"))
+        .expect("the Objective-C target compiles");
+    assert!(
+        swift_pos < clang_pos,
+        "the Swift module compiles before its Objective-C consumer: {swift_pos} < {clang_pos}"
+    );
+    let swift_argv = &invocations[swift_pos].argv;
+    let header = swift_argv
+        .iter()
+        .position(|part| part == "-emit-objc-header")
+        .expect("the Swift target emits its ObjC interface header");
+    assert_eq!(
+        swift_argv.get(header + 1).map(String::as_str),
+        Some("-emit-objc-header-path"),
+        "the emission names an explicit path: {swift_argv:?}"
+    );
+    assert_eq!(
+        swift_argv.get(header + 2).map(String::as_str),
+        Some("build/Sentry/Sentry-Swift.h"),
+        "the header lands in the module's build dir: {swift_argv:?}"
+    );
+    let clang_argv = &invocations[clang_pos].argv;
+    assert!(
+        clang_argv.iter().any(|part| part == "-Ibuild/Sentry"),
+        "the ObjC consumer searches the Swift module's build dir: {clang_argv:?}"
+    );
+    assert!(
+        clang_argv.iter().any(|part| part == "-fmodules"),
+        "clang module discovery is enabled on the consumer: {clang_argv:?}"
+    );
+    let map = std::fs::read_to_string(pkg.join("build/Sentry/module.modulemap"))
+        .expect("the Swift target's module map is on disk");
+    assert!(
+        map.contains("module Sentry {") && map.contains("header \"Sentry-Swift.h\""),
+        "the map names the module and its generated header: {map}"
+    );
+}
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
+/// The A4 corpus run hit a shared-scratch clobber: `<cache>/tmp/
+/// verify-mirror` is process-global, so a concurrent verify (Sentry)
+/// reset the mirror mid-run of the swift-nio verify (its
+/// `Tests/NIOHTTP1Tests/...` inputs vanished). The verify scratch is now
+/// serialized by an advisory lock at `<cache>/tmp/verify.lock`: a
+/// concurrent verify waits instead of deleting the in-flight mirror, and
+/// the scratch path stays deterministic.
+#[test]
+fn verify_scratch_is_locked_against_concurrent_verifies() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let root = FixtureGuard::new("verify-scratch-lock");
+    let developer_dir = fake_developer_dir("verify-scratch-lock-dev");
+    let first = demo_app_at(&root, "First");
+    let cache = root.path("cache");
+    let tmp = cache.join("tmp");
+    let sentinel = tmp.join("verify-mirror").join("sentinel");
+    std::fs::create_dir_all(sentinel.parent().expect("mirror parent")).expect("cache tmp");
+    std::fs::write(&sentinel, b"in-flight mirror").expect("sentinel");
+    let lock_path = tmp.join("verify.lock");
+    let held = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&lock_path)
+        .expect("lock file");
+    held.lock().expect("the test holds the verify scratch lock");
+
+    let fake = driver(&ld_path(&developer_dir));
+    let env = BTreeMap::from([
+        (
+            "HBR_DEVELOPER_DIR".to_owned(),
+            developer_dir.display().to_string(),
+        ),
+        ("HBR_CACHE_DIR".to_owned(), cache.display().to_string()),
+    ]);
+    let repo = first.to_str().expect("utf8").to_owned();
+    let (done_tx, done_rx) = mpsc::channel();
+    let worker_fake = Arc::clone(&fake);
+    let worker_env = env.clone();
+    let worker = std::thread::spawn(move || {
+        let argv = ["hobereau", "--json", "--repo", repo.as_str(), "verify"];
+        let outcome = run_fake(&argv, &worker_fake, &worker_env);
+        done_tx.send(outcome).expect("report");
+    });
+    // While the lock is held the in-flight mirror is never reset: poll for
+    // the reset (a verify that ignores the lock wipes the sentinel at once)
+    // or for a completed run.
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while sentinel.exists() && std::time::Instant::now() < deadline {
+        assert!(
+            done_rx.try_recv().is_err(),
+            "a verify blocked on the held scratch lock must not finish"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(
+        sentinel.exists(),
+        "a verify blocked on the held scratch lock must wait, not reset the scratch"
+    );
+    drop(held);
+    let (exit, out, err) = done_rx
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the verify resumes once the lock is released");
+    worker.join().expect("worker joins");
+    assert_eq!(exit, 0, "the resumed verify exits 0: {err} {out}");
+    let verdict: serde_json::Value = serde_json::from_str(out.trim()).expect("one JSON object");
+    assert_eq!(verdict["reproducible"], true, "{verdict}");
+    assert_eq!(
+        verdict["mirror"],
+        cache.join("tmp/verify-mirror").display().to_string(),
+        "the scratch path stays deterministic"
+    );
+}
+
+/// Two verifies of distinct checkouts sharing one cache dir are safe to
+/// launch together: they serialize on the scratch lock and both report a
+/// reproducible verdict for their own target (no mirror cross-talk).
+#[test]
+fn concurrent_verifies_over_a_shared_cache_do_not_clobber_each_other() {
+    let root = FixtureGuard::new("verify-scratch-concurrent");
+    let developer_dir = fake_developer_dir("verify-scratch-concurrent-dev");
+    let first = demo_app_at(&root, "First");
+    let second = demo_app_at(&root, "Second");
+    let cache = root.path("cache");
+    let fake = driver(&ld_path(&developer_dir));
+    let env = BTreeMap::from([
+        (
+            "HBR_DEVELOPER_DIR".to_owned(),
+            developer_dir.display().to_string(),
+        ),
+        ("HBR_CACHE_DIR".to_owned(), cache.display().to_string()),
+    ]);
+    let handles: Vec<_> = [first, second]
+        .into_iter()
+        .map(|pkg| {
+            let fake = Arc::clone(&fake);
+            let env = env.clone();
+            let repo = pkg.to_str().expect("utf8").to_owned();
+            std::thread::spawn(move || {
+                let argv = ["hobereau", "--json", "--repo", repo.as_str(), "verify"];
+                run_fake(&argv, &fake, &env)
+            })
+        })
+        .collect();
+    for handle in handles {
+        let (exit, out, err) = handle.join().expect("worker joins");
+        assert_eq!(exit, 0, "concurrent verify exits 0: {err} {out}");
+        let verdict: serde_json::Value = serde_json::from_str(out.trim()).expect("one JSON object");
+        assert_eq!(verdict["reproducible"], true, "{verdict}");
+        assert_eq!(verdict["targets"][0]["name"], "HelloApp", "{verdict}");
+    }
+}
 // HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
 // A dependency manifest's macOS-inactive remote package dependency
 // (combine-schedulers's `opencombine`, conditioned on linux/android) is

@@ -121,6 +121,59 @@ fn target_digests(summary: &Value, name: &str) -> Option<(String, String)> {
     ))
 }
 
+/// The verify command's scratch directories under `<cache>/tmp`, held
+/// under the advisory lock `<cache>/tmp/verify.lock` (`File::lock`, the
+/// same contract as the CAS GC lock) for the whole run: the mirror and
+/// its cold cache are reset per invocation, so a concurrent verify
+/// sharing the cache dir waits here instead of deleting an in-flight
+/// mirror mid-build.
+struct VerifyScratch {
+    mirror_root: PathBuf,
+    mirror_cache: PathBuf,
+    _lock: std::fs::File,
+}
+
+impl VerifyScratch {
+    /// Creates the scratch root, takes the exclusive scratch lock and
+    /// resets both scratch directories (only once the lock is held).
+    ///
+    /// # Errors
+    ///
+    /// [`CliError::VerifyMirror`] (`HBR-0903`) when the scratch root or
+    /// lock file cannot be created, the lock cannot be taken, or a
+    /// scratch directory cannot be reset.
+    fn acquire(cache_dir: &Path) -> CliResult<Self> {
+        let tmp = cache_dir.join("tmp");
+        std::fs::create_dir_all(&tmp).map_err(|error| CliError::VerifyMirror {
+            detail: format!("cannot create the scratch root {}: {error}", tmp.display()),
+        })?;
+        let lock_path = tmp.join("verify.lock");
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&lock_path)
+            .map_err(|error| CliError::VerifyMirror {
+                detail: format!(
+                    "cannot open the scratch lock {}: {error}",
+                    lock_path.display()
+                ),
+            })?;
+        file.lock().map_err(|error| CliError::VerifyMirror {
+            detail: format!("cannot lock the scratch {}: {error}", lock_path.display()),
+        })?;
+        let mirror_root = tmp.join("verify-mirror");
+        let mirror_cache = tmp.join("verify-cache");
+        reset_scratch(&mirror_root)?;
+        reset_scratch(&mirror_cache)?;
+        Ok(VerifyScratch {
+            mirror_root,
+            mirror_cache,
+            _lock: file,
+        })
+    }
+}
+
 /// `hobereau verify` (HM-31 A1/A4): build the root, mirror the package
 /// inputs to a scratch checkout at a different path, rebuild the mirror
 /// on a cold cache with the same driver (the same tools run), and diff
@@ -129,16 +182,21 @@ fn target_digests(summary: &Value, name: &str) -> Option<(String, String)> {
 /// `reproducible: false` to exit 1 (A.11 failure — an R0 regression is
 /// stop-ship) while still printing the one final JSON object.
 ///
+/// The scratch (`<cache>/tmp/verify-mirror` + `verify-cache`) is held
+/// under the exclusive lock `<cache>/tmp/verify.lock` for the whole run:
+/// concurrent verifies sharing one cache dir serialize, so neither can
+/// reset the other's in-flight mirror (the path itself stays
+/// deterministic).
+///
 /// # Errors
 ///
 /// [`CliError::VerifyMirror`] (`HBR-0903`) when the scratch checkout
 /// cannot be prepared; build failures ride through as their own
 /// diagnostics.
 pub fn verify(pipeline: &Pipeline) -> CliResult<Value> {
-    let mirror_root = pipeline.cache_dir.join("tmp").join("verify-mirror");
-    let mirror_cache = pipeline.cache_dir.join("tmp").join("verify-cache");
-    reset_scratch(&mirror_root)?;
-    reset_scratch(&mirror_cache)?;
+    let scratch = VerifyScratch::acquire(&pipeline.cache_dir)?;
+    let mirror_root = scratch.mirror_root.clone();
+    let mirror_cache = scratch.mirror_cache.clone();
     // The cache participates in the exclusions only when it lives inside
     // the worktree root (the tests' per-root cache); a cache outside the
     // root (the default `~/.cache/hobereau`) needs no exclusion.
@@ -212,4 +270,67 @@ fn reset_scratch(dir: &Path) -> CliResult<()> {
     std::fs::create_dir_all(dir).map_err(|error| CliError::VerifyMirror {
         detail: format!("cannot create the scratch root {}: {error}", dir.display()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use super::*;
+
+    /// A fresh per-test cache dir (no wall-clock, no shared scratch).
+    fn cache_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("hbr-verify-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("cache dir");
+        dir
+    }
+
+    #[test]
+    fn scratch_lock_serializes_and_keeps_the_mirror_path_deterministic() {
+        let cache = cache_dir("lock");
+        let first = VerifyScratch::acquire(&cache).expect("the first verify takes the lock");
+        assert_eq!(first.mirror_root, cache.join("tmp/verify-mirror"));
+        assert_eq!(first.mirror_cache, cache.join("tmp/verify-cache"));
+
+        let (started_tx, started_rx) = mpsc::channel();
+        let (acquired_tx, acquired_rx) = mpsc::channel();
+        let worker_cache = cache.clone();
+        let worker = std::thread::spawn(move || {
+            started_tx.send(()).expect("started");
+            let second =
+                VerifyScratch::acquire(&worker_cache).expect("the second verify takes the lock");
+            acquired_tx
+                .send(second.mirror_root.clone())
+                .expect("acquired");
+        });
+        started_rx.recv().expect("worker started");
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(
+            acquired_rx.try_recv().is_err(),
+            "a second verify waits while the first holds the scratch lock"
+        );
+        drop(first);
+        let mirror = acquired_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the second verify acquires the lock once it is released");
+        assert_eq!(mirror, cache.join("tmp/verify-mirror"));
+        worker.join().expect("worker joins");
+        let _ = std::fs::remove_dir_all(&cache);
+    }
+
+    #[test]
+    fn scratch_lock_fails_closed_when_the_scratch_root_cannot_be_created() {
+        let dir = cache_dir("lock-fail");
+        let cache = dir.join("cache-as-file");
+        std::fs::write(&cache, b"not a directory").expect("regular file");
+        let error = VerifyScratch::acquire(&cache)
+            .err()
+            .expect("an unusable scratch root refuses");
+        let diagnostic = error.diagnostic();
+        assert_eq!(diagnostic.code().to_string(), "HBR-0903");
+        assert!(diagnostic.message().starts_with("verify mirror failed"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

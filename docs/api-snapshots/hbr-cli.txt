@@ -1780,6 +1780,7 @@ pub hbr_cli::ship::LinuxShipRequest::min_os: &'a str
 pub hbr_cli::ship::LinuxShipRequest::name: &'a str
 pub hbr_cli::ship::LinuxShipRequest::root: &'a std::path::Path
 pub hbr_cli::ship::LinuxShipRequest::sdk_root: &'a std::path::Path
+pub hbr_cli::ship::LinuxShipRequest::swift_resource_dir: core::option::Option<&'a std::path::Path>
 pub hbr_cli::ship::LinuxShipRequest::swift_version: &'a str
 pub hbr_cli::ship::LinuxShipRequest::upload: core::option::Option<alloc::rcs::arc::Arc<dyn hbr_dist::upload::UploadBackend>>
 pub hbr_cli::ship::LinuxShipRequest::version: &'a str

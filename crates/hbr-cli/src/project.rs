@@ -365,8 +365,33 @@ fn load_swiftpm_project(
                 .then(|| (target.name.clone(), candidate))
         })
         .collect();
-    let declared = hbr_model::declared_edges(&targets);
-    for target in &mut targets {
+    add_include_dirs(&mut targets, &include_dirs)?;
+    wire_swift_objc_interfaces(root, &mut targets)?;
+    Ok(LoadedProject {
+        load_stats: selection.map(|selection| hbr_model::LoadReport {
+            available: selection.available,
+            loaded: selection.selected.len(),
+        }),
+        manifest,
+        targets,
+        project_settings: BTreeMap::new(),
+    })
+}
+
+/// Appends the C-family include directories (the target's own and its
+/// transitive dependency closure's) to every target's
+/// `HEADER_SEARCH_PATHS`.
+///
+/// # Errors
+///
+/// [`CliError::Orchestration`] (`HBR-0902`) when the dependency closure
+/// is malformed (a dependency cycle).
+fn add_include_dirs(
+    targets: &mut [Target],
+    include_dirs: &BTreeMap<String, String>,
+) -> CliResult<()> {
+    let declared = hbr_model::declared_edges(targets);
+    for target in targets.iter_mut() {
         let mut extra: Vec<String> = Vec::new();
         if let Some(dir) = include_dirs.get(&target.name) {
             extra.push(dir.clone());
@@ -399,15 +424,142 @@ fn load_swiftpm_project(
             .settings
             .insert("HEADER_SEARCH_PATHS".to_owned(), entries.join(" "));
     }
-    Ok(LoadedProject {
-        load_stats: selection.map(|selection| hbr_model::LoadReport {
-            available: selection.available,
-            loaded: selection.selected.len(),
-        }),
-        manifest,
-        targets,
-        project_settings: BTreeMap::new(),
+    Ok(())
+}
+
+/// Whether the target compiles Swift sources.
+fn has_swift_sources(target: &Target) -> bool {
+    target.sources.iter().any(|source| {
+        Path::new(source)
+            .extension()
+            .is_some_and(|ext| ext == "swift")
     })
+}
+
+/// Whether the target compiles any C-family source.
+fn has_c_family_sources(target: &Target) -> bool {
+    target.sources.iter().any(|source| {
+        Path::new(source)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| matches!(ext, "c" | "cc" | "cpp" | "m" | "mm"))
+    })
+}
+
+/// The module map that exposes a Swift target's generated `ObjC`
+/// interface header (the shape `SwiftPM` writes beside the header: the
+/// module named by the target, the header map-relative so the text never
+/// carries a checkout path).
+#[must_use]
+fn swift_interface_module_map(module: &str, header: &str) -> String {
+    format!("module {module} {{\n    header \"{header}\"\n}}\n")
+}
+
+/// Wires the generated `ObjC` interface of every Swift target a
+/// C-family target of the package consumes (the sentry-cocoa corpus: an
+/// `ObjC` target `@import`s the Swift module of its own package). The
+/// Swift target emits `<module>-Swift.h` (`SWIFT_OBJC_INTERFACE_HEADER_NAME`,
+/// the Xcode default `<PRODUCT_MODULE_NAME>`-shaped name, set only when
+/// the target declares none), the module map lands in the module's build
+/// directory (`build/<module>/module.modulemap`, beside the header the
+/// swift action declares) and every C-family consumer gets that
+/// directory on its `HEADER_SEARCH_PATHS` — `-fmodules` (the `SwiftPM`
+/// lowering's `CLANG_ENABLE_MODULES=YES`) discovers the map there.
+///
+/// # Errors
+///
+/// [`CliError::Orchestration`] (`HBR-0902`) when the dependency closure
+/// is malformed (a dependency cycle).
+fn wire_swift_objc_interfaces(root: &Path, targets: &mut [Target]) -> CliResult<()> {
+    let edges = hbr_model::declared_edges(targets);
+    let swift: BTreeSet<String> = targets
+        .iter()
+        .filter(|target| has_swift_sources(target))
+        .map(|target| target.name.clone())
+        .collect();
+    if swift.is_empty() {
+        return Ok(());
+    }
+    // consumer -> the Swift modules its transitive dependency closure holds.
+    let mut consumers: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut consumed: BTreeSet<String> = BTreeSet::new();
+    for target in targets.iter() {
+        if !has_c_family_sources(target) {
+            continue;
+        }
+        let closure = hbr_model::select_closure(&target.name, &edges)
+            .map_err(|error| orchestration(&error.diagnostic()))?;
+        let modules: Vec<String> = closure
+            .selected
+            .iter()
+            .filter(|name| name.as_str() != target.name && swift.contains(*name))
+            .cloned()
+            .collect();
+        if modules.is_empty() {
+            continue;
+        }
+        consumed.extend(modules.iter().cloned());
+        consumers.insert(target.name.clone(), modules);
+    }
+    if consumed.is_empty() {
+        return Ok(());
+    }
+    for target in targets.iter_mut() {
+        if consumed.contains(&target.name) {
+            let default_header = format!("{}-Swift.h", target.name);
+            let header = target
+                .settings
+                .get("SWIFT_OBJC_INTERFACE_HEADER_NAME")
+                .filter(|name| !name.is_empty())
+                .cloned()
+                .unwrap_or_else(|| {
+                    target.settings.insert(
+                        "SWIFT_OBJC_INTERFACE_HEADER_NAME".to_owned(),
+                        default_header.clone(),
+                    );
+                    default_header
+                });
+            let map = root
+                .join("build")
+                .join(&target.name)
+                .join("module.modulemap");
+            std::fs::create_dir_all(map.parent().unwrap_or(root)).map_err(|error| {
+                CliError::Orchestration {
+                    detail: format!(
+                        "the module directory for target {} is unwritable: {error}",
+                        target.name
+                    ),
+                }
+            })?;
+            std::fs::write(&map, swift_interface_module_map(&target.name, &header)).map_err(
+                |error| CliError::Orchestration {
+                    detail: format!(
+                        "the module map for target {} is unwritable: {error}",
+                        target.name
+                    ),
+                },
+            )?;
+        }
+        let Some(modules) = consumers.get(&target.name) else {
+            continue;
+        };
+        let existing = target
+            .settings
+            .get("HEADER_SEARCH_PATHS")
+            .cloned()
+            .unwrap_or_default();
+        let mut entries: Vec<String> = existing.split_whitespace().map(ToOwned::to_owned).collect();
+        for module in modules {
+            let dir = format!("build/{module}");
+            if !entries.contains(&dir) {
+                entries.push(dir);
+            }
+        }
+        target
+            .settings
+            .insert("HEADER_SEARCH_PATHS".to_owned(), entries.join(" "));
+    }
+    Ok(())
 }
 
 /// The root-relative name of the one `.xcodeproj` bundle under `root`
@@ -966,6 +1118,73 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(include.join("module.modulemap")).expect("map"),
             "module Kit {}\n"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn swift_objc_interface_wiring_writes_the_module_map_and_search_path() {
+        let root =
+            std::env::temp_dir().join(format!("hbr-cli-hm55-swift-iface-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["Sources/Sentry", "Sources/ObjCKit/include", "Sources/Pure"] {
+            std::fs::create_dir_all(root.join(dir)).expect("fixture dir");
+        }
+        std::fs::write(
+            root.join("Package.swift"),
+            "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+             name: \"SentryLike\",\n    targets: [\n        .target(name: \"Sentry\"),\n        \
+             .target(name: \"ObjCKit\", dependencies: [\"Sentry\"]),\n        \
+             .target(name: \"Pure\")\n    ]\n)\n",
+        )
+        .expect("manifest");
+        std::fs::write(root.join("Sources/Sentry/SentrySDK.swift"), "// swift\n").expect("source");
+        std::fs::write(root.join("Sources/ObjCKit/Kit.m"), "@import Sentry;\n").expect("source");
+        std::fs::write(
+            root.join("Sources/ObjCKit/include/Kit.h"),
+            "void kit(void);\n",
+        )
+        .expect("header");
+        std::fs::write(root.join("Sources/Pure/Pure.swift"), "// swift\n").expect("source");
+        let env = BTreeMap::new();
+        let driver = std::sync::Arc::new(hbr_fixtures::FakeDriver::new(Vec::new()))
+            as std::sync::Arc<dyn ToolDriver>;
+        let loaded = load_project(&root, &env, &driver).expect("the package loads");
+        let settings_of = |name: &str| -> BTreeMap<String, String> {
+            loaded
+                .targets
+                .iter()
+                .find(|target| target.name == name)
+                .unwrap_or_else(|| panic!("target {name} is loaded"))
+                .settings
+                .clone()
+        };
+        let sentry = settings_of("Sentry");
+        assert_eq!(
+            sentry
+                .get("SWIFT_OBJC_INTERFACE_HEADER_NAME")
+                .map(String::as_str),
+            Some("Sentry-Swift.h"),
+            "the consumed Swift target emits its ObjC interface header"
+        );
+        let map = std::fs::read_to_string(root.join("build/Sentry/module.modulemap"))
+            .expect("the Swift target's module map is written");
+        assert!(
+            map.contains("module Sentry {") && map.contains("header \"Sentry-Swift.h\""),
+            "the map names the module and its map-relative generated header: {map}"
+        );
+        let kit = settings_of("ObjCKit");
+        let search = kit.get("HEADER_SEARCH_PATHS").cloned().unwrap_or_default();
+        assert!(
+            search
+                .split_whitespace()
+                .any(|entry| entry == "build/Sentry"),
+            "the ObjC consumer searches the Swift module's build dir: {search:?}"
+        );
+        assert_eq!(
+            settings_of("Pure").get("SWIFT_OBJC_INTERFACE_HEADER_NAME"),
+            None,
+            "a Swift target no C-family target consumes emits no ObjC interface"
         );
         let _ = std::fs::remove_dir_all(&root);
     }
