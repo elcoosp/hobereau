@@ -75,6 +75,7 @@ pub use fetch::{
 pub use load::{LoadedManifest, ManifestSource, load_manifest};
 pub use lower::{
     LoweredPackage, ModuleMap, ResourceBundle, lower_package, lower_package_at, resource_accessor,
+    synthesized_module_map,
 };
 pub use manifest::{
     BinaryLocation, DependencyCondition, DependencyDecl, DependencyRequirementKind, MANIFEST_FILE,

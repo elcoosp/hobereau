@@ -170,6 +170,7 @@ pub fn lower_package(
                     .url
                     .as_deref()
                     .map(identity_for_url)
+                    .or_else(|| dependency.path.as_deref().map(identity_for_url))
                     .unwrap_or_default()
             })
         })
@@ -202,7 +203,11 @@ pub fn lower_package(
                 .collect(),
             headers: decl.public_headers_path.iter().cloned().collect(),
             deps,
-            settings: lower_settings(decl, tools)?,
+            settings: lower_settings(
+                decl,
+                tools,
+                manifest.swift_language_versions.first().map(String::as_str),
+            )?,
             phases: Vec::new(),
             build_rules: Vec::new(),
             provenance: None,
@@ -385,6 +390,28 @@ fn module_map_for(
     }))
 }
 
+/// Synthesizes the `SwiftPM` module map for one C-family target whose
+/// public headers directory has no on-disk `module.modulemap` (the
+/// `KSCrash` C targets in the sentry-cocoa corpus are imported by Swift
+/// only through `SwiftPM`'s synthesized map). `target_root` is the target
+/// directory and `public_headers` the declared public headers path.
+///
+/// # Errors
+///
+/// [`SwiftpmError::SourceDiscovery`] (`HBR-0513`) when the headers layout
+/// is invalid for the module map generator.
+pub fn synthesized_module_map(
+    target_root: &Path,
+    public_headers: &str,
+    module_name: &str,
+) -> SwiftpmResult<Option<String>> {
+    let c99 = discover::c99name(module_name);
+    let Some(kind) = discover::determine_module_map_type(target_root, public_headers, &c99)? else {
+        return Ok(None);
+    };
+    Ok(Some(discover::generate_module_map(&c99, &kind)))
+}
+
 /// The synthesized `resource_bundle_accessor.swift` (HM-23 A1): the
 /// hermetic form of `SwiftPM`'s accessor — it probes the executable's
 /// resource URL, its own bundle's resource URL and the main bundle URL for
@@ -428,19 +455,26 @@ private class BundleFinder {{}}
 fn lower_settings(
     decl: &TargetDecl,
     tools: ToolsVersion,
+    package_swift_version: Option<&str>,
 ) -> SwiftpmResult<BTreeMap<String, String>> {
     let mut settings = BTreeMap::new();
-    // SwiftPM's default assignment: `SWIFT_VERSION = toolsSwiftVersion`.
-    settings.insert(
-        "SWIFT_VERSION".to_owned(),
-        tools.default_swift_version().to_owned(),
-    );
+    // SwiftPM's default assignment: `SWIFT_VERSION = toolsSwiftVersion`;
+    // a package-level `swiftLanguageVersions`/`swiftLanguageModes` entry
+    // overrides it for every target (sentry-cocoa declares `.v5`).
+    let default_swift_version = package_swift_version
+        .filter(|version| !version.is_empty())
+        .map_or_else(|| tools.default_swift_version().to_owned(), str::to_owned);
+    settings.insert("SWIFT_VERSION".to_owned(), default_swift_version);
     // SwiftPM compiles every Objective-C source with ARC (its clang
     // invocation always carries `-fobjc-arc`); the flag is inert on the
     // C/C++ sources of a SwiftPM target. The HM-55 corpus surfaced the
     // missing default on the first real external package (manual
     // reference counting refused `__weak`).
     settings.insert("CLANG_ENABLE_OBJC_ARC".to_owned(), "YES".to_owned());
+    // SwiftPM's clang invocation carries `-fmodules` for every C-family
+    // target (`@import SentryProfiling;` in sentry-cocoa's Objective-C
+    // tests needs it); the flag is inert on targets without modules.
+    settings.insert("CLANG_ENABLE_MODULES".to_owned(), "YES".to_owned());
     // SwiftPM's debug build settings enable testability for every target
     // (`ENABLE_TESTABILITY = YES` → `-enable-testing`): a test target's
     // `@testable import` of a library module fails `#ModuleNotTestable`
@@ -658,7 +692,9 @@ fn validate_dependency(
             }
         }
         TargetDependency::Product { package, .. } => {
-            if dependency_identities.contains(package.as_str())
+            if dependency_identities
+                .iter()
+                .any(|identity| identity.eq_ignore_ascii_case(package))
                 || product_names.contains(name.as_str())
             {
                 Some(DependencyKind::Product)
@@ -707,20 +743,24 @@ fn min_os_for(manifest: &PackageManifest) -> SwiftpmResult<String> {
     }
 }
 
-/// Converts `.v13` / `.v13_1` tokens to deployment strings.
+/// Converts `.v13` / `.v13_1` tokens (the declarative manifests) and the
+/// dotted `"13.0"` deployment strings (`dump-package` output) to
+/// deployment strings.
 fn version_token_to_min_os(token: &str) -> SwiftpmResult<String> {
-    let rest = token
-        .strip_prefix('v')
-        .ok_or_else(|| SwiftpmError::TargetGraphInvalid {
-            detail: format!("platform version token {token:?} is not a `v<major>[_<minor>]` token"),
-        })?;
-    let (major, minor) = match rest.split_once('_') {
+    let (rest, separator) = match token.strip_prefix('v') {
+        Some(rest) => (rest, '_'),
+        None => (token, '.'),
+    };
+    let (major, minor) = match rest.split_once(separator) {
         Some((major, minor)) => (major, Some(minor)),
         None => (rest, None),
     };
     if major.is_empty() || !major.bytes().all(|b| b.is_ascii_digit()) {
         return Err(SwiftpmError::TargetGraphInvalid {
-            detail: format!("platform version token {token:?} has an invalid major version"),
+            detail: format!(
+                "platform version token {token:?} is not a `v<major>[_<minor>]` or \
+                 `<major>[.<minor>]` token"
+            ),
         });
     }
     let Some(minor) = minor else {
@@ -743,7 +783,11 @@ mod tests {
         assert_eq!(version_token_to_min_os("v13"), Ok("13.0".to_owned()));
         assert_eq!(version_token_to_min_os("v13_1"), Ok("13.1".to_owned()));
         assert_eq!(version_token_to_min_os("v10_15"), Ok("10.15".to_owned()));
+        assert_eq!(version_token_to_min_os("12.0"), Ok("12.0".to_owned()));
+        assert_eq!(version_token_to_min_os("10.15"), Ok("10.15".to_owned()));
+        assert_eq!(version_token_to_min_os("13"), Ok("13.0".to_owned()));
         assert!(version_token_to_min_os("banana").is_err());
+        assert!(version_token_to_min_os("12.x").is_err());
     }
 
     #[test]

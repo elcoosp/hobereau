@@ -412,6 +412,10 @@ pub struct PackageManifest {
     pub targets: Vec<TargetDecl>,
     /// The declared package traits (HM-50 A4, SE-0450).
     pub traits: Vec<TraitDecl>,
+    /// The package-level Swift language versions (`swiftLanguageVersions: [.v5]`,
+    /// rendered as `["5"]` by `dump-package`); the first entry sets the default
+    /// `SWIFT_VERSION` for every target.
+    pub swift_language_versions: Vec<String>,
 }
 
 /// Words that make a manifest imperative (control flow and declarations).
@@ -634,7 +638,10 @@ fn tokenize(text: &str) -> Result<(Option<String>, Vec<Token>, LineIndex<'_>), U
             "the tools-version header is missing its `:` separator",
         )
     })? + 1;
-    let version_start = after_prefix + separator_shift;
+    let separator_end = after_prefix + separator_shift;
+    let version_start = text[separator_end..]
+        .find(|ch| !matches!(ch, ' ' | '\t'))
+        .map_or(text.len(), |shift| separator_end + shift);
     let version_len: usize = text[version_start..]
         .chars()
         .take_while(|ch| ch.is_ascii_digit() || *ch == '.')
