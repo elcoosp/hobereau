@@ -1633,7 +1633,7 @@ mod tests {
         index.add_requirements("pkg", &two, Vec::new());
         index.drop_version("pkg", &two);
         assert_eq!(index.versions_of("pkg"), &[one]);
-        assert!(index.requirements_of("pkg", &two).is_empty());
+        assert_eq!(index.requirements_of("pkg", &two).len(), 0);
     }
 
     #[test]
