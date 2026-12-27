@@ -135,24 +135,30 @@ impl fmt::Display for ResolvedPath {
 }
 
 /// Joins a group-relative path onto the parent group's directory,
-/// rejecting `..` components and empty results (P1: no path escape).
+/// normalizing `.` and `..` segments lexically (wikipedia-ios nests a
+/// group with `path = ".."` inside the project tree). A `..` that climbs
+/// past the repository root is refused (P1: no path escape).
 fn join_rel(base: &str, path: &str) -> PbxprojResult<String> {
-    if path.split('/').any(|component| component == "..") {
-        return Err(source_tree_error(format!(
-            "path {path:?} escapes its group directory"
-        )));
+    let mut components: Vec<&str> = Vec::new();
+    for component in base
+        .split('/')
+        .chain(path.split('/'))
+        .filter(|component| !component.is_empty() && *component != ".")
+    {
+        if component == ".." {
+            if components.pop().is_none() {
+                return Err(source_tree_error(format!(
+                    "path {path:?} escapes the repository root"
+                )));
+            }
+        } else {
+            components.push(component);
+        }
     }
-    let joined = if base.is_empty() {
-        path.to_owned()
-    } else {
-        format!("{base}/{path}")
-    };
-    // Normalize doubled slashes (a group path may carry a trailing one).
-    let joined = joined.replace("//", "/");
-    if joined.is_empty() {
-        return Err(source_tree_error("the joined path is empty"));
-    }
-    Ok(joined)
+    // An empty result is the repository root itself (a group with
+    // `path = ".."` directly under a top-level group), represented as
+    // the empty repo-relative path.
+    Ok(components.join("/"))
 }
 
 /// The product/sdk/toolchain kinds reject absolute text the same way the
@@ -208,9 +214,27 @@ mod tests {
     }
 
     #[test]
-    fn escapes_and_unknown_kinds_fail_closed() {
+    fn group_parent_segments_normalize_and_root_escapes_fail_closed() {
         assert_eq!(
-            ResolvedPath::resolve("", "../outside", Some("src"))
+            ResolvedPath::resolve("<group>", "..", Some("Wikipedia/Code/Application")),
+            Ok(ResolvedPath::Repo("Wikipedia/Code".to_owned()))
+        );
+        assert_eq!(
+            ResolvedPath::resolve("<group>", "../outside", Some("src")),
+            Ok(ResolvedPath::Repo("outside".to_owned()))
+        );
+        assert_eq!(
+            ResolvedPath::resolve("<group>", "..", Some("NotificationServiceExtension")),
+            Ok(ResolvedPath::Repo(String::new())),
+            "a `..` group directly under a top-level group anchors at the repository root"
+        );
+        assert_eq!(
+            ResolvedPath::resolve("<group>", "../../outside", Some("src"))
+                .map_err(|e| e.diagnostic().code().to_string()),
+            Err("HBR-0421".to_owned())
+        );
+        assert_eq!(
+            ResolvedPath::resolve("<group>", "/abs", Some(""))
                 .map_err(|e| e.diagnostic().code().to_string()),
             Err("HBR-0421".to_owned())
         );
