@@ -131,6 +131,28 @@ pub const IOSSUPPORT_SEARCH_PATHS: [(&str, SearchPathKind); 2] = [
     ("System/iOSSupport/usr/lib", SearchPathKind::Library),
 ];
 
+/// The toolchain Swift runtime subdirectory
+/// (`<toolchain>/usr/lib/swift/<subdir>`) for one linker platform name:
+/// the directory carrying the platform's Swift compatibility archives and
+/// runtime stubs. `None` for an unknown platform (no guessed directory —
+/// the caller emits no search path).
+#[must_use]
+pub fn swift_runtime_subdir(platform: &str) -> Option<&'static str> {
+    match platform {
+        "macos" => Some("macosx"),
+        "ios-macabi" => Some("maccatalyst"),
+        "ios" => Some("iphoneos"),
+        "ios-simulator" => Some("iphonesimulator"),
+        "tvos" => Some("appletvos"),
+        "tvos-simulator" => Some("appletvsimulator"),
+        "watchos" => Some("watchos"),
+        "watchos-simulator" => Some("watchsimulator"),
+        "xros" => Some("xros"),
+        "xros-simulator" => Some("xrsimulator"),
+        _ => None,
+    }
+}
+
 /// The app-frameworks rpath for one linker platform name (HM-67 scope:
 /// "Frameworks rpaths"): the flat iOS-family app resolves its embedded
 /// frameworks at `@executable_path/Frameworks` (the executable sits at

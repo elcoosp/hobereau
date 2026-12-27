@@ -104,6 +104,7 @@ fn full_request() -> LinkRequest {
             },
         ],
         sdk_root: None,
+        toolchain_root: None,
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
         rpaths: vec!["@loader_path/../Frameworks".to_owned()],
@@ -372,21 +373,31 @@ fn a3_ld64_argv_is_golden_stable_and_root_independent() {
         .collect();
     assert_eq!(
         root_bearing.len(),
-        1,
-        "A3: only the -syslibroot value may carry a root path: {root_bearing:?}"
+        2,
+        "A3: only the -syslibroot value and the SDK Swift runtime -L value may carry a root \
+         path: {root_bearing:?}"
     );
     assert_eq!(
         root_bearing[0],
         &root_b.join("sdks/MacOSX.sdk").display().to_string(),
-        "the sole root-bearing element is the SDK root"
+        "the first root-bearing element is the SDK root"
     );
-    // The SDK pair rides the executed argv; the key argv drops it.
+    assert_eq!(
+        root_bearing[1],
+        &root_b
+            .join("sdks/MacOSX.sdk/usr/lib/swift")
+            .display()
+            .to_string(),
+        "the other root-bearing element is the SDK Swift stub search path"
+    );
+    // The SDK pair rides the executed argv; the key argv drops it (and
+    // the SDK Swift runtime `-L` pair).
     assert!(
         argv_with_sdk.windows(2).any(|w| w[0] == "-syslibroot"
             && w[1] == root_b.join("sdks/MacOSX.sdk").display().to_string()),
         "-syslibroot rides the executed argv: {argv_with_sdk:?}"
     );
-    let key_side = hbr_link::key_argv(&argv_with_sdk, &["-syslibroot"]);
+    let key_side = hbr_link::key_argv(&argv_with_sdk, &["-syslibroot", "-L"]);
     assert!(
         !key_side.iter().any(|element| {
             element.contains(&root_a.display().to_string())
@@ -413,6 +424,7 @@ fn session_journals_the_link_key() {
         }],
         search_paths: Vec::new(),
         sdk_root: None,
+        toolchain_root: None,
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
         rpaths: Vec::new(),

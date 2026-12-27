@@ -38,6 +38,7 @@ fn request(platform: &str, min_os: &str) -> LinkRequest {
         }],
         search_paths: Vec::new(),
         sdk_root: Some(PathBuf::from("/fake/sdk")),
+        toolchain_root: None,
         platform: platform.to_owned(),
         min_os: min_os.to_owned(),
         rpaths: Vec::new(),

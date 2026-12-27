@@ -45,6 +45,7 @@ fn request(
         }],
         search_paths: Vec::new(),
         sdk_root: Some(PathBuf::from("/fake/sdk")),
+        toolchain_root: None,
         platform: "macos".to_owned(),
         min_os: "13.0".to_owned(),
         rpaths: Vec::new(),

@@ -394,6 +394,15 @@ pub struct LinkRequest {
     /// absolute and outside the worktree; it rides the executed argv and
     /// the key's `sdk_fingerprint`, never the key argv (§5.2).
     pub sdk_root: Option<PathBuf>,
+    /// The toolchain root (`XcodeDefault.xctoolchain`), when a toolchain
+    /// was probed. The path is absolute and outside the worktree; like
+    /// [`LinkRequest::sdk_root`] it rides the executed argv only — the
+    /// Swift runtime `-L` pairs derived from it are dropped from the key
+    /// argv, and toolchain identity rides the key's
+    /// `toolchain_fingerprint` (§5.2). The executable link needs the
+    /// toolchain's `usr/lib/swift/macosx` on the search path for the
+    /// Swift compatibility archives and the auto-linked runtime.
+    pub toolchain_root: Option<PathBuf>,
     /// The canonical platform name (`"macos"`).
     pub platform: String,
     /// The minimum deployment OS (`"13.0"`).
@@ -567,6 +576,30 @@ pub fn build_ld64_argv(tool: &Path, req: &LinkRequest) -> LinkResult<Vec<String>
             }
         }
     }
+    // The Swift runtime search paths (HM-55 link lane): the toolchain's
+    // platform Swift runtime directory (the compatibility archives and
+    // auto-linked runtime stubs) and the SDK's `usr/lib/swift` (the
+    // runtime tbd stubs). Both are out-of-root absolute directories, so
+    // they ride `-L` value pairs — dropped from the key argv by the same
+    // `-L` drop contract as the Catalyst overlay (toolchain/SDK identity
+    // rides the fingerprints). Without them the executable link of a
+    // Swift target cannot resolve `swiftCore`/`libSystem` symbols.
+    if let Some(subdir) = crate::platform::swift_runtime_subdir(&req.platform)
+        && let Some(toolchain) = &req.toolchain_root
+    {
+        argv.push("-L".to_owned());
+        argv.push(
+            toolchain
+                .join("usr/lib/swift")
+                .join(subdir)
+                .display()
+                .to_string(),
+        );
+    }
+    if let Some(sdk) = &req.sdk_root {
+        argv.push("-L".to_owned());
+        argv.push(sdk.join("usr/lib/swift").display().to_string());
+    }
     if let Some(kind) = req.output_kind.flag() {
         argv.push(kind.to_owned());
     }
@@ -727,6 +760,7 @@ mod tests {
             }],
             search_paths: Vec::new(),
             sdk_root: Some(PathBuf::from("/fake/sdk")),
+            toolchain_root: None,
             platform: "macos".to_owned(),
             min_os: "13.0".to_owned(),
             rpaths: Vec::new(),
@@ -762,6 +796,8 @@ mod tests {
                 "13.0",
                 "-syslibroot",
                 "/fake/sdk",
+                "-L",
+                "/fake/sdk/usr/lib/swift",
                 "-dylib",
                 "-dead_strip",
                 "-install_name",

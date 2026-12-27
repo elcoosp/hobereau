@@ -245,6 +245,13 @@ fn load_swiftpm_project(
         None => None,
     };
 
+    // A manifest-less package (no hobereau.toml) carries no bundle
+    // identifier anywhere: Package.swift has none, so the lowered
+    // executable targets would fail the HM-29 plist's required-key check.
+    // The loader synthesizes a deterministic SwiftPM-shaped identifier
+    // (`<package>.<target>`) for them; a hobereau.toml identifier still
+    // wins.
+    let manifest_less = !root.join("hobereau.toml").is_file();
     let mut targets = Vec::with_capacity(all_targets.len());
     for mut target in all_targets {
         if let Some(selection) = &selection
@@ -271,6 +278,21 @@ fn load_swiftpm_project(
         target
             .settings
             .insert("SWIFT_PACKAGE_NAME".to_owned(), package.name.clone());
+        if manifest_less
+            && !target
+                .settings
+                .contains_key("INFOPLIST_KEY_CFBundleIdentifier")
+            && !target.settings.contains_key("PRODUCT_BUNDLE_IDENTIFIER")
+        {
+            target.settings.insert(
+                "INFOPLIST_KEY_CFBundleIdentifier".to_owned(),
+                format!(
+                    "{}.{}",
+                    bundle_component(&package.name),
+                    bundle_component(&target.name)
+                ),
+            );
+        }
         // SwiftPM resolves a c/cxx `headerSearchPath` relative to the
         // target's own directory; the lowered setting keeps the declared
         // relative text (HM-23 A4), and the compile stage emits each
@@ -507,6 +529,21 @@ fn load_xcodeproj_project(
         targets,
         project_settings: project.settings,
     })
+}
+
+/// One `CFBundleIdentifier` component: characters outside the identifier
+/// set (alphanumerics, `.`, `-`) become `-`, so a package or target name
+/// with an underscore still renders a valid identifier.
+fn bundle_component(text: &str) -> String {
+    text.chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || character == '-' || character == '.' {
+                character
+            } else {
+                '-'
+            }
+        })
+        .collect()
 }
 
 /// Strips the importer's `@repo/` namespace from a resolved path; any
