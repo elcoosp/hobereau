@@ -1839,6 +1839,13 @@ HBR-xxxx` renders one entry.
 - message: the unstable feature {feature} is not enabled, which {surface} needs
 - remediation: run hobereau unstable list for the registered features and their description; enable the gate with --unstable <feature> (repeatable) or the [unstable] features table in hobereau.toml
 
+### HBR-0935
+
+- crate: `hbr-cli`
+- name: `project_frontier_invalid`
+- message: the project root carries no usable project frontier: {detail}
+- remediation: place a Package.swift or an .xcodeproj at the selected project root; Package.swift wins when both are present, and a root carrying several .xcodeproj bundles must select one with --project
+
 ### HBR-1001
 
 - crate: `xtask`
