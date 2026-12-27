@@ -3721,3 +3721,36 @@ api-gate, docs-site, …), not the macOS job.
 
 A4's corpus pin still needs the hosted macOS lane (never provisioned), so
 HM-55 stays `partial`; the three-project R0 evidence is local.
+
+## Session one hundred forty (2026-12-27) — the massive swarm: benchmarks recorded, HM-101 closed
+
+> Session summary (the maintainer: "ok tu peux continuer avec un swarm
+> massif d'agent local pour que le projet marche vraiment et au fait on a
+> des benchs comparatives déjà ?"): six PRs merged, the comparison harness
+> checked in, HM-101 done.
+
+- **#172** `a71dccfb` — the head-to-head comparison harness
+  (`bench/compare/gen_corpus.py`, `run_matrix.py`) and the 2026-12-24
+  medians recorded as 15 ledger rows + 15 CLAIMS rows (clean 12.36 s vs
+  swift 10.55 s vs xcodebuild 15.47 s; no-op 0.03 / 0.78 / 2.71 s;
+  body-edit 0.57 / 0.86 / 2.78 s; interface-edit 0.73 / 1.06 / 3.40 s;
+  link-only 0.03 / 0.71 / 1.64 s — corpus of 24 modules, Apple M4).
+- **#173** `34344826` — verify scratch locked (`verify.lock`), concurrent
+  verifies over one cache serialize instead of clobbering.
+- **#174** `67fb1223` — pbxproj: `ui-testing` product alias, build file
+  with `productRef` and no `fileRef`, lexical `..` normalisation,
+  `PBXVariantGroup` refs; `iina`'s absolute framework path stays
+  fail-closed `HBR-0421`.
+- **#175** `0fd9bc47` — the Swift target's ObjC interface header module map
+  is emitted for its ObjC consumers; Sentry compiles 333 of 365 actions.
+- **#176** `2cc50e4a` — SwiftPM-faithful pruning of platform-unused
+  dependencies (the `opencombine` wall), plus null `swiftLanguageVersions`,
+  `{"plugin": null}`, 3-part deployment versions, `Plugins/<name>` paths.
+- **#177** `d9bfa17d` — **HM-101 → `done`**: the Linux-host cross-compile
+  carries the Darwin Swift resource root (`-resource-dir`) and `-use-ld=lld`
+  (`HBR-2609` fail-closed on an unusable root); the Linux T4 pin passed for
+  real in Docker (`swift:6.3.3-noble`, Ubuntu LLD 18.1.3, iPhoneOS 26.4
+  SDK): a real arm64 Mach-O executable landed.
+
+Merge conflicts in `milestones/HM-55.md` and the `hm55_pins.rs` suites were
+resolved by hand three times as PRs landed on each other.
