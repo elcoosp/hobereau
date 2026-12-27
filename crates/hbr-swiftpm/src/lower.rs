@@ -180,6 +180,12 @@ pub fn lower_package(
     for decl in &manifest.targets {
         let mut deps = Vec::with_capacity(decl.dependencies.len());
         for dependency in &decl.dependencies {
+            // A target product dependency whose platform condition omits
+            // macOS is inactive in the phase-1 model and never lowers
+            // (SwiftPM's platform pruning).
+            if !dependency.is_active_on_macos() {
+                continue;
+            }
             deps.push(validate_dependency(
                 dependency,
                 &target_names,
@@ -638,9 +644,11 @@ fn append_setting(settings: &mut BTreeMap<String, String>, key: &str, value: &st
 }
 
 /// A2: every remote dependency must be pinned; local paths are exempt.
+/// A dependency the macOS target graph excludes (only non-macOS platform
+/// conditions reference it) is pruned by `SwiftPM` and needs no pin.
 fn check_pins(manifest: &PackageManifest, resolved: Option<&PackageResolved>) -> SwiftpmResult<()> {
     for dependency in &manifest.dependencies {
-        if !dependency.is_remote() {
+        if !dependency.is_remote() || manifest.is_unused_on_macos(dependency) {
             continue;
         }
         let url = dependency
@@ -744,34 +752,32 @@ fn min_os_for(manifest: &PackageManifest) -> SwiftpmResult<String> {
 }
 
 /// Converts `.v13` / `.v13_1` tokens (the declarative manifests) and the
-/// dotted `"13.0"` deployment strings (`dump-package` output) to
-/// deployment strings.
+/// dotted `"13.0"` / `"10.15.4"` deployment strings (`dump-package`
+/// output) to deployment strings.
 fn version_token_to_min_os(token: &str) -> SwiftpmResult<String> {
     let (rest, separator) = match token.strip_prefix('v') {
         Some(rest) => (rest, '_'),
         None => (token, '.'),
     };
-    let (major, minor) = match rest.split_once(separator) {
-        Some((major, minor)) => (major, Some(minor)),
-        None => (rest, None),
-    };
-    if major.is_empty() || !major.bytes().all(|b| b.is_ascii_digit()) {
+    let parts: Vec<&str> = rest.split(separator).collect();
+    if parts.is_empty()
+        || parts.len() > 3
+        || parts
+            .iter()
+            .any(|part| part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()))
+    {
         return Err(SwiftpmError::TargetGraphInvalid {
             detail: format!(
-                "platform version token {token:?} is not a `v<major>[_<minor>]` or \
-                 `<major>[.<minor>]` token"
+                "platform version token {token:?} is not a `v<major>[_<minor>[_<patch>]]` or \
+                 `<major>[.<minor>[.<patch>]]` token"
             ),
         });
     }
-    let Some(minor) = minor else {
-        return Ok(format!("{major}.0"));
-    };
-    if minor.is_empty() || !minor.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(SwiftpmError::TargetGraphInvalid {
-            detail: format!("platform version token {token:?} has an invalid minor version"),
-        });
+    if parts.len() == 1 {
+        Ok(format!("{}.0", parts[0]))
+    } else {
+        Ok(parts.join("."))
     }
-    Ok(format!("{major}.{minor}"))
 }
 
 #[cfg(test)]
@@ -785,6 +791,7 @@ mod tests {
         assert_eq!(version_token_to_min_os("v10_15"), Ok("10.15".to_owned()));
         assert_eq!(version_token_to_min_os("12.0"), Ok("12.0".to_owned()));
         assert_eq!(version_token_to_min_os("10.15"), Ok("10.15".to_owned()));
+        assert_eq!(version_token_to_min_os("10.15.4"), Ok("10.15.4".to_owned()));
         assert_eq!(version_token_to_min_os("13"), Ok("13.0".to_owned()));
         assert!(version_token_to_min_os("banana").is_err());
         assert!(version_token_to_min_os("12.x").is_err());
