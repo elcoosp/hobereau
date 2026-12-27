@@ -259,7 +259,6 @@ impl<'a> Scanner<'a> {
             '(' => self.parse_array(depth),
             '<' => self.parse_data(),
             '"' => Ok(self.parse_quoted()?),
-            '/' => Err(self.error_here("expected a value")),
             _ => self.parse_atom(),
         }
     }
@@ -469,11 +468,13 @@ impl<'a> Scanner<'a> {
     }
 
     /// Parses an unquoted atom: everything up to the next delimiter.
-    /// A `/` ends the atom (a comment starting mid-atom follows it).
+    /// A `/` is an ordinary atom character (real `.pbxproj` files carry
+    /// unquoted absolute paths like `/bin/sh`) except when it opens a
+    /// `//` or `/*` comment, which ends the atom.
     fn parse_atom(&mut self) -> PbxprojResult<CstNode> {
         let start = self.pos;
         while let Some(ch) = self.peek() {
-            if is_atom_delimiter(ch) {
+            if is_atom_delimiter(ch) || (ch == '/' && matches!(self.peek2(), Some('/' | '*'))) {
                 break;
             }
             self.pos += 1;
@@ -514,7 +515,6 @@ fn is_atom_delimiter(ch: char) -> bool {
         ch,
         '(' | ')' | '{' | '}' | '<' | '>' | ',' | ';' | '=' | '"'
     ) || ch.is_whitespace()
-        || ch == '/'
 }
 
 #[cfg(test)]
