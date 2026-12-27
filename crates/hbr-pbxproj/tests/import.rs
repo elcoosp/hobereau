@@ -322,7 +322,7 @@ fn non_string_build_settings_fail_closed() {
         AA00000000000000000000C1 = {
             isa = XCBuildConfiguration;
             name = Debug;
-            buildSettings = { OTHER = (a, b); };
+            buildSettings = { OTHER = ((a), b); };
         };
     }; }"#;
     let error = import_targets(doc).expect_err("array-valued build setting");
