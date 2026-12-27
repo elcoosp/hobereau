@@ -19,3 +19,18 @@ row) — re-run the scripts to refresh them on pinned hardware.
 | pack read speedup over the loose store, 100k small blobs | 2.2x | crates/hbr-cas/benches/pack.rs | cas-pack-vs-loose-get-speedup |
 | daemon no-change fast path: warm daemon hit (median) | 504 ns | crates/hbr-daemon/benches/noop.rs | noop-warm-daemon-hit-wall-ns |
 | daemon no-change fast path: cold CLI hit (median) | 84.8 us | crates/hbr-daemon/benches/noop.rs | noop-cold-cli-hit-wall-ns |
+| body-edit — hobereau (median of 5 interleaved runs) | 0.57 s | bench/compare/run_matrix.py | compare-body-edit-hobereau-wall-ms |
+| body-edit — swift (median of 5 interleaved runs) | 0.86 s | bench/compare/run_matrix.py | compare-body-edit-swift-wall-ms |
+| body-edit — xcodebuild (median of 5 interleaved runs) | 2.78 s | bench/compare/run_matrix.py | compare-body-edit-xcodebuild-wall-ms |
+| clean — hobereau (median of 5 interleaved runs) | 12.36 s | bench/compare/run_matrix.py | compare-clean-hobereau-wall-ms |
+| clean — swift (median of 5 interleaved runs) | 10.55 s | bench/compare/run_matrix.py | compare-clean-swift-wall-ms |
+| clean — xcodebuild (median of 5 interleaved runs) | 15.47 s | bench/compare/run_matrix.py | compare-clean-xcodebuild-wall-ms |
+| interface-edit — hobereau (median of 5 interleaved runs) | 0.73 s | bench/compare/run_matrix.py | compare-interface-edit-hobereau-wall-ms |
+| interface-edit — swift (median of 5 interleaved runs) | 1.06 s | bench/compare/run_matrix.py | compare-interface-edit-swift-wall-ms |
+| interface-edit — xcodebuild (median of 5 interleaved runs) | 3.40 s | bench/compare/run_matrix.py | compare-interface-edit-xcodebuild-wall-ms |
+| link-only — hobereau (median of 5 interleaved runs) | 0.03 s | bench/compare/run_matrix.py | compare-link-only-hobereau-wall-ms |
+| link-only — swift (median of 5 interleaved runs) | 0.71 s | bench/compare/run_matrix.py | compare-link-only-swift-wall-ms |
+| link-only — xcodebuild (median of 5 interleaved runs) | 1.64 s | bench/compare/run_matrix.py | compare-link-only-xcodebuild-wall-ms |
+| no-op — hobereau (median of 5 interleaved runs) | 0.03 s | bench/compare/run_matrix.py | compare-no-op-hobereau-wall-ms |
+| no-op — swift (median of 5 interleaved runs) | 0.78 s | bench/compare/run_matrix.py | compare-no-op-swift-wall-ms |
+| no-op — xcodebuild (median of 5 interleaved runs) | 2.71 s | bench/compare/run_matrix.py | compare-no-op-xcodebuild-wall-ms |
