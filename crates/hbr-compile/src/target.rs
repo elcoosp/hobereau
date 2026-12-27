@@ -26,7 +26,7 @@ use crate::swift::parses_as_library;
 /// (HM-24 C-family set; HM-25 swift set; HM-43 the mixed-target set): the
 /// closed set this crate maps onto flags. Anything else in the stack is
 /// other milestones' surface and stays untouched.
-const KNOWN_SETTINGS: [&str; 22] = [
+const KNOWN_SETTINGS: [&str; 23] = [
     "GCC_PREPROCESSOR_DEFINITIONS",
     "HEADER_SEARCH_PATHS",
     "OTHER_CFLAGS",
@@ -49,6 +49,7 @@ const KNOWN_SETTINGS: [&str; 22] = [
     "FRAMEWORK_SEARCH_PATHS",
     "OTHER_SWIFT_FLAGS",
     "SWIFT_PACKAGE_NAME",
+    "PRODUCT_MODULE_NAME",
 ];
 
 /// The settings the expansion resolves for the argv syntheses (HM-45): the
