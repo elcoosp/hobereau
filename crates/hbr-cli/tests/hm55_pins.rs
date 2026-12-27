@@ -1651,7 +1651,11 @@ fn manifest_less_swiftpm_package_synthesizes_a_bundle_identifier() {
             b"HelloApp interface".to_vec(),
         ),
         ScriptStep::new(
-            &[ld.display().to_string().as_str(), "-o", "build/bin/HelloApp"],
+            &[
+                ld.display().to_string().as_str(),
+                "-o",
+                "build/bin/HelloApp",
+            ],
             ToolResponse::plain(0, Vec::new(), Vec::new()),
         )
         .creates("build/bin/HelloApp", binary),
@@ -1661,10 +1665,8 @@ fn manifest_less_swiftpm_package_synthesizes_a_bundle_identifier() {
     let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
     let (exit, out, err) = run_fake(&argv, &fake, &env);
     assert_eq!(exit, 0, "the manifest-less package builds: {err} {out}");
-    let plist = std::fs::read_to_string(
-        pkg.join("build/HelloApp.app/Contents/Info.plist"),
-    )
-    .expect("the bundle carries its Info.plist");
+    let plist = std::fs::read_to_string(pkg.join("build/HelloApp.app/Contents/Info.plist"))
+        .expect("the bundle carries its Info.plist");
     assert!(
         plist.contains("<key>CFBundleIdentifier</key>"),
         "the synthesized plist carries the identifier: {plist}"

@@ -98,12 +98,11 @@ fn link_argv_carries_the_swift_runtime_search_paths_and_system_libraries() {
 #[test]
 fn toolchain_runtime_paths_stay_out_of_the_link_key() {
     let root = Path::new("/fake/repo");
-    let with_toolchain = link_key(&request(Some("/fake/toolchain")), &key_config(root))
-        .expect("the key builds");
-    let other_toolchain = link_key(&request(Some("/other/toolchain")), &key_config(root))
-        .expect("the key builds");
-    let without_toolchain =
-        link_key(&request(None), &key_config(root)).expect("the key builds");
+    let with_toolchain =
+        link_key(&request(Some("/fake/toolchain")), &key_config(root)).expect("the key builds");
+    let other_toolchain =
+        link_key(&request(Some("/other/toolchain")), &key_config(root)).expect("the key builds");
+    let without_toolchain = link_key(&request(None), &key_config(root)).expect("the key builds");
     assert_eq!(
         with_toolchain, other_toolchain,
         "the toolchain path must not enter the action key"

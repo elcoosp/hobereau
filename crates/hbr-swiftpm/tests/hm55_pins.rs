@@ -58,8 +58,8 @@ fn dump_package_creates_the_missing_scratch_tmp_dir() {
         &["swift", "package", "dump-package"],
         ToolResponse::plain(0, DUMP_JSON.as_bytes().to_vec(), Vec::new()),
     )]);
-    let manifest = load_package(&driver, &root, &BTreeMap::new(), IMPERATIVE)
-        .expect("the dump fallback runs");
+    let manifest =
+        load_package(&driver, &root, &BTreeMap::new(), IMPERATIVE).expect("the dump fallback runs");
     assert_eq!(manifest.name, "Imperative");
     assert!(
         root.join(".hobereau/tmp").is_dir(),
