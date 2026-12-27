@@ -704,6 +704,8 @@ pub hbr_cli::error::CliError::PreimageUnparsable::detail: alloc::string::String
 pub hbr_cli::error::CliError::ProfileJournalInvalid
 pub hbr_cli::error::CliError::ProfileJournalInvalid::detail: alloc::string::String
 pub hbr_cli::error::CliError::ProfileJournalInvalid::path: alloc::string::String
+pub hbr_cli::error::CliError::ProjectFrontierInvalid
+pub hbr_cli::error::CliError::ProjectFrontierInvalid::detail: alloc::string::String
 pub hbr_cli::error::CliError::ShipMacOsProcess
 pub hbr_cli::error::CliError::ShipMacOsProcess::tool: alloc::string::String
 pub hbr_cli::error::CliError::ShipPreflightFailed
@@ -1331,6 +1333,7 @@ pub type hbr_cli::project::DriverBridge::Output = T
 pub struct hbr_cli::project::LoadedProject
 pub hbr_cli::project::LoadedProject::load_stats: core::option::Option<hbr_model::scale::LoadReport>
 pub hbr_cli::project::LoadedProject::manifest: hbr_model::manifest::Manifest
+pub hbr_cli::project::LoadedProject::project_settings: alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>
 pub hbr_cli::project::LoadedProject::targets: alloc::vec::Vec<hbr_model::target::Target>
 impl core::marker::Forget for hbr_cli::project::LoadedProject
 impl core::marker::Freeze for hbr_cli::project::LoadedProject
@@ -3216,6 +3219,8 @@ pub hbr_cli::CliError::PreimageUnparsable::detail: alloc::string::String
 pub hbr_cli::CliError::ProfileJournalInvalid
 pub hbr_cli::CliError::ProfileJournalInvalid::detail: alloc::string::String
 pub hbr_cli::CliError::ProfileJournalInvalid::path: alloc::string::String
+pub hbr_cli::CliError::ProjectFrontierInvalid
+pub hbr_cli::CliError::ProjectFrontierInvalid::detail: alloc::string::String
 pub hbr_cli::CliError::ShipMacOsProcess
 pub hbr_cli::CliError::ShipMacOsProcess::tool: alloc::string::String
 pub hbr_cli::CliError::ShipPreflightFailed

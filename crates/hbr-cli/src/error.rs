@@ -19,6 +19,9 @@ pub(crate) mod codes {
     /// `HBR-0934`: an experimental surface ran without its unstable gate
     /// (HM-125 A3).
     pub const UNSTABLE_DISABLED: u16 = 934;
+    /// `HBR-0935`: the project root carries no usable project frontier
+    /// (HM-55 A4 xcodeproj follow-up).
+    pub const PROJECT_FRONTIER_INVALID: u16 = 935;
     /// `HBR-0902`: the build orchestration failed (package lowering,
     /// source materialization, request assembly).
     pub const ORCHESTRATION: u16 = 902;
@@ -354,6 +357,15 @@ pub enum CliError {
         /// The surface that needs the feature (`cache prefetch --remote`).
         surface: String,
     },
+    /// The selected project root carries no usable project frontier
+    /// (`HBR-0935`): neither a `Package.swift` nor exactly one
+    /// `.xcodeproj` bundle, or the chosen `.xcodeproj` has no readable
+    /// `project.pbxproj`.
+    #[error("the project root carries no usable project frontier: {detail}")]
+    ProjectFrontierInvalid {
+        /// What the frontier detection rejected.
+        detail: String,
+    },
     /// A workspace crate reported a [`Diagnostic`] (its own registered
     /// code rides through): the command failed, exit code 1.
     #[error("{}", .0.message())]
@@ -465,6 +477,7 @@ impl CliError {
                 detail.clone(),
             ),
             CliError::UnstableDisabled { .. } => hm125_diagnostic(self),
+            CliError::ProjectFrontierInvalid { detail } => project_frontier_diagnostic(detail),
             CliError::Failure(diagnostic) => diagnostic.clone(),
             CliError::InitRefusesOverwrite { root } => plain(
                 codes::INIT_REFUSES_OVERWRITE,
@@ -592,6 +605,20 @@ impl CliError {
             _ => 1,
         }
     }
+}
+
+/// The HM-55 A4 xcodeproj frontier refusal's mapping (`HBR-0935`): split
+/// out of [`CliError::diagnostic`] so the big match stays under the line
+/// budget.
+fn project_frontier_diagnostic(detail: &str) -> Diagnostic {
+    plain(
+        codes::PROJECT_FRONTIER_INVALID,
+        format!("the project root carries no usable project frontier: {detail}"),
+        "place a Package.swift or an .xcodeproj at the selected project root; \
+         Package.swift wins when both are present, and a root carrying several \
+         .xcodeproj bundles must select one with --project",
+        detail.to_owned(),
+    )
 }
 
 /// The HM-125 refusal's mapping (`HBR-0934`): split out of the big

@@ -1429,6 +1429,12 @@ pub const CLI_UNSTABLE_DISABLED: u16 = 934;
 pub const CLI_UNSTABLE_DISABLED_MESSAGE: &str =
     "the unstable feature {feature} is not enabled, which {surface} needs";
 
+/// `HBR-0935` message template.
+pub const CLI_PROJECT_FRONTIER_INVALID: u16 = 935;
+/// The message template of `HBR-0935` from the registry.
+pub const CLI_PROJECT_FRONTIER_INVALID_MESSAGE: &str =
+    "the project root carries no usable project frontier: {detail}";
+
 /// `HBR-1001` message template.
 pub const XTASK_FRONT_MATTER_INVALID: u16 = 1001;
 /// The message template of `HBR-1001` from the registry.
