@@ -6,7 +6,7 @@
 //! "`Target::sources` stays empty — `SwiftPM` sources are implicit on
 //! disk").
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -106,10 +106,43 @@ pub fn load_project_scoped(
     driver: &Arc<dyn ToolDriver>,
     request: Option<&str>,
 ) -> CliResult<LoadedProject> {
+    load_project_impl(root, raw_env, driver, request, false)
+}
+
+/// [`load_project_scoped`] with the external `SwiftPM` package dependency
+/// lane (HM-55 corpus): every pinned remote dependency resolves through the
+/// fetch lane into `<root>/.hobereau/deps`, loads its manifest through the
+/// declarative/dump path, lowers its reachable targets before the root
+/// targets and resolves the product edges to provider targets, so the
+/// dependency modules compile first and their search paths reach the
+/// dependents. `list`/`show-settings` keep calling [`load_project`] (no
+/// fetch); the build/plan/graph contexts call this entry.
+///
+/// # Errors
+///
+/// The [`load_project_scoped`] errors plus [`CliError::Orchestration`]
+/// (`HBR-0902`) for a fetch failure, an unprovided product or a target
+/// name collision.
+pub fn load_project_with_dependencies_scoped(
+    root: &Path,
+    raw_env: &BTreeMap<String, String>,
+    driver: &Arc<dyn ToolDriver>,
+    request: Option<&str>,
+) -> CliResult<LoadedProject> {
+    load_project_impl(root, raw_env, driver, request, true)
+}
+
+fn load_project_impl(
+    root: &Path,
+    raw_env: &BTreeMap<String, String>,
+    driver: &Arc<dyn ToolDriver>,
+    request: Option<&str>,
+    include_external: bool,
+) -> CliResult<LoadedProject> {
     let manifest = load_manifest(root)?;
     let package = load_package_manifest(root, raw_env, driver)?;
     let resolved = load_resolved(root)?;
-    let lowered = lower_package(&package, resolved.as_ref())
+    let mut all_targets = lower_package(&package, resolved.as_ref())
         .map_err(|error| orchestration(&error.diagnostic()))?;
 
     // The declarative target paths (SwiftPM defaults: `Sources/<name>`,
@@ -126,13 +159,56 @@ pub fn load_project_scoped(
         paths.insert(decl.name.clone(), path);
     }
 
+    // The external SwiftPM package dependency lane: only the build path
+    // loads dependencies (list/show-settings stay offline); a manifest
+    // with the remote dependency declarations triggers the fetch lane.
+    let mut external_names: BTreeSet<String> = BTreeSet::new();
+    if include_external
+        && package
+            .dependencies
+            .iter()
+            .any(|dependency| dependency.url.is_some())
+    {
+        let external = crate::external::load_external_dependencies(
+            root,
+            raw_env,
+            driver,
+            &package,
+            resolved.as_ref(),
+            &all_targets,
+        )?;
+        let mut products = external.products;
+        for product in &package.products {
+            if products.contains_key(&product.name) {
+                return Err(CliError::Orchestration {
+                    detail: format!(
+                        "product {:?} is provided by both the root package and a resolved \
+                         dependency",
+                        product.name
+                    ),
+                });
+            }
+            products.insert(product.name.clone(), product.targets.clone());
+        }
+        let mut dependency_targets = external.targets;
+        crate::external::rewrite_product_deps(&mut all_targets, &products)?;
+        crate::external::rewrite_product_deps(&mut dependency_targets, &products)?;
+        external_names = dependency_targets
+            .iter()
+            .map(|target| target.name.clone())
+            .collect();
+        all_targets.extend(dependency_targets);
+        all_targets.sort_by(|a, b| a.name.cmp(&b.name));
+        paths.extend(external.paths);
+    }
+
     // The HM-122 A1 closure selection: from the lowered targets' declared
     // edges, before any materialization. Without a request the load stays
     // whole (`load_stats` stays `None` — the unscoped load never claims a
     // closure it did not compute).
     let selection = match request {
         Some(name) => {
-            let edges = hbr_model::declared_edges(&lowered);
+            let edges = hbr_model::declared_edges(&all_targets);
             Some(
                 hbr_model::select_closure(name, &edges)
                     .map_err(|error| orchestration(&error.diagnostic()))?,
@@ -141,11 +217,18 @@ pub fn load_project_scoped(
         None => None,
     };
 
-    let mut targets = Vec::with_capacity(lowered.len());
-    for mut target in lowered {
+    let mut targets = Vec::with_capacity(all_targets.len());
+    for mut target in all_targets {
         if let Some(selection) = &selection
             && !selection.selected.contains(&target.name)
         {
+            continue;
+        }
+        // The external dependency targets arrive materialized (their
+        // checkout prefix already applied) — only the root targets walk
+        // the on-disk source tree here.
+        if external_names.contains(&target.name) {
+            targets.push(target);
             continue;
         }
         let Some(target_dir) = paths.get(&target.name) else {
@@ -228,11 +311,18 @@ pub fn load_project_scoped(
         if let Some(dir) = include_dirs.get(&target.name) {
             extra.push(dir.clone());
         }
-        if let Some(deps) = declared.get(&target.name) {
-            for dep in deps {
-                if let Some(dir) = include_dirs.get(dep) {
-                    extra.push(dir.clone());
-                }
+        // The transitive closure, not only the direct edges: a Swift
+        // module importing a Swift dependency that itself imports a C
+        // module needs the C module map on the search path too (the
+        // swift-nio corpus hit `missing required module 'CNIOAtomics'`
+        // when NIOCore imported NIOConcurrencyHelpers).
+        let closure = hbr_model::select_closure(&target.name, &declared)
+            .map_err(|error| orchestration(&error.diagnostic()))?;
+        for dep in &closure.selected {
+            if dep != &target.name
+                && let Some(dir) = include_dirs.get(dep)
+            {
+                extra.push(dir.clone());
             }
         }
         if extra.is_empty() {
@@ -348,7 +438,7 @@ fn load_resolved(root: &Path) -> CliResult<Option<PackageResolved>> {
 
 /// Walks the target directory (sorted, A.6) and returns the repo-relative
 /// compilable sources.
-fn materialize_sources(root: &Path, target_dir: &str) -> CliResult<Vec<String>> {
+pub(crate) fn materialize_sources(root: &Path, target_dir: &str) -> CliResult<Vec<String>> {
     let dir = root.join(target_dir);
     if !dir.is_dir() {
         return Err(CliError::Orchestration {
@@ -374,14 +464,14 @@ fn materialize_sources(root: &Path, target_dir: &str) -> CliResult<Vec<String>> 
 }
 
 /// Joins two repo-relative path fragments with `/`.
-fn join_rel(base: &str, relative: &str) -> String {
+pub(crate) fn join_rel(base: &str, relative: &str) -> String {
     let base = base.trim_end_matches('/');
     format!("{base}/{relative}")
 }
 
 /// Maps a foreign diagnostic into the orchestration error (`HBR-0902`),
 /// keeping the original message as the detail.
-fn orchestration(diagnostic: &Diagnostic) -> CliError {
+pub(crate) fn orchestration(diagnostic: &Diagnostic) -> CliError {
     CliError::Orchestration {
         detail: diagnostic.message().to_owned(),
     }

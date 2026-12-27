@@ -1058,3 +1058,263 @@ fn cached_link_hit_creates_the_missing_build_bin_directory() {
         "the cached binary materializes into the recreated directory"
     );
 }
+
+// --- the external SwiftPM package dependency build lane ----------------
+
+/// The pinned revision of the external `MathKit` dependency fixture.
+const EXT_REV: &str = "532d8b529501fb73a2455b179e8aaa96b35ab308";
+
+/// The declarative manifest of the external dependency package: one
+/// library product `MathKit` provided by the target `MathKit`.
+const EXT_DEP_MANIFEST: &str = "// swift-tools-version:5.9\nimport PackageDescription\n\
+let package = Package(\n    name: \"MathKit\",\n    products: [\n        \
+.library(name: \"MathKit\", targets: [\"MathKit\"])\n    ],\n    targets: [\n        \
+.target(name: \"MathKit\")\n    ]\n)\n";
+
+/// The remote-dependency fixture: `Pkg` declares one remote `.package`
+/// pinned in `Package.resolved`, and the pinned checkout already sits
+/// under `.hobereau/deps/mathkit` at the pin (a `.git` marker plus the
+/// dependency package's manifest and sources — the fetch lane re-verifies
+/// the revision through `git rev-parse HEAD`).
+fn external_dep_at(root: &FixtureGuard, dep_manifest: &str, dep_files: &[(&str, &str)]) -> PathBuf {
+    let pkg = root.path("Pkg");
+    std::fs::create_dir_all(pkg.join("Sources/Root")).expect("root sources");
+    std::fs::write(
+        pkg.join("Package.swift"),
+        "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"RootPkg\",\n    dependencies: [\n        .package(url: \
+         \"https://github.com/example/MathKit.git\", from: \"1.0.0\")\n    ],\n    targets: [\n        \
+         .executableTarget(\n            name: \"Root\",\n            dependencies: [\n                \
+         .product(name: \"MathKit\", package: \"mathkit\")\n            ]\n        )\n    ]\n)\n",
+    )
+    .expect("root manifest");
+    std::fs::write(pkg.join("Sources/Root/main.swift"), "// root\n").expect("root source");
+    std::fs::write(
+        pkg.join("hobereau.toml"),
+        "[project]\nname = \"RootPkg\"\nplatforms = [\"macos\"]\nmin_os = \"13.0\"\nbundle_identifier = \"dev.elcoosp.extdeps\"\n\n[link]\nbackend = \"auto\"\n",
+    )
+    .expect("project manifest");
+    std::fs::write(
+        pkg.join("Package.resolved"),
+        format!(
+            "{{\n  \"pins\" : [\n    {{\n      \"identity\" : \"mathkit\",\n      \"kind\" : \
+             \"remoteSourceControl\",\n      \"location\" : \
+             \"https://github.com/example/MathKit.git\",\n      \"state\" : {{ \"revision\" : \
+             \"{EXT_REV}\", \"version\" : \"1.0.0\" }}\n    }}\n  ],\n  \"version\" : 2\n}}\n"
+        ),
+    )
+    .expect("resolved");
+    let checkout = pkg.join(".hobereau/deps/mathkit");
+    std::fs::create_dir_all(checkout.join(".git")).expect("checkout git");
+    std::fs::write(checkout.join("Package.swift"), dep_manifest).expect("dep manifest");
+    for (path, text) in dep_files {
+        let file = checkout.join(path);
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("dep dir");
+        std::fs::write(file, text).expect("dep source");
+    }
+    pkg
+}
+
+/// An external dependency's targets build before their dependent root
+/// targets: the resolved checkout feeds the fetch lane through the
+/// `ToolDriver` seam, its package loads through the manifest path, its
+/// lowered targets compile first and the importer's `swiftc` carries the
+/// dependency module search path (the hm55-extdeps slice of the corpus
+/// `SwiftPM` lane).
+#[test]
+fn external_swiftpm_dependency_targets_build_before_their_dependents() {
+    let root = FixtureGuard::new("extdeps-build");
+    let developer_dir = fake_developer_dir("extdeps-build-dev");
+    let pkg = external_dep_at(
+        &root,
+        EXT_DEP_MANIFEST,
+        &[("Sources/MathKit/MathKit.swift", "// kit\n")],
+    );
+    let ld = ld_path(&developer_dir);
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["git", "rev-parse", "HEAD"],
+            ToolResponse::plain(0, format!("{EXT_REV}\n"), Vec::new()),
+        ),
+        fake_module_step("MathKit", ".hobereau/deps/mathkit/Sources/MathKit/MathKit"),
+        fake_module_step("Root", "Sources/Root/main"),
+        fake_link_step(&ld, "build/bin/Root"),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the dependency builds: {err} {out}");
+    assert!(
+        pkg.join("build/bin/Root").is_file(),
+        "the executable links the dependency closure"
+    );
+
+    let invocations = fake.invocations();
+    let git_calls: Vec<&hbr_exec::ToolRequest> = invocations
+        .iter()
+        .filter(|request| request.argv.first().map(String::as_str) == Some("git"))
+        .collect();
+    assert_eq!(
+        git_calls.len(),
+        1,
+        "the checkout at the pin verifies with one rev-parse (no clone): {git_calls:?}"
+    );
+    assert_eq!(git_calls[0].argv, vec!["git", "rev-parse", "HEAD"]);
+    assert_eq!(git_calls[0].tag, "swiftpm-fetch");
+    assert!(
+        git_calls[0].cwd.ends_with(".hobereau/deps/mathkit"),
+        "the verify runs inside the checkout: {}",
+        git_calls[0].cwd.display()
+    );
+
+    let module_invocation = |module: &str| {
+        invocations
+            .iter()
+            .position(|request| {
+                request.argv.len() > 2
+                    && request.argv[0] == "swiftc"
+                    && request.argv[1] == "-module-name"
+                    && request.argv[2] == module
+            })
+            .unwrap_or_else(|| panic!("{module} compiled"))
+    };
+    let dep_pos = module_invocation("MathKit");
+    let root_pos = module_invocation("Root");
+    assert!(
+        dep_pos < root_pos,
+        "the dependency module compiles before its importer: {dep_pos} < {root_pos}"
+    );
+    let dep_argv = &invocations[dep_pos].argv;
+    assert!(
+        dep_argv
+            .iter()
+            .any(|part| part == ".hobereau/deps/mathkit/Sources/MathKit/MathKit.swift"),
+        "the dependency compiles its repo-relative checkout source: {dep_argv:?}"
+    );
+    let root_argv = &invocations[root_pos].argv;
+    assert!(
+        root_argv.iter().any(|part| part == "-Ibuild/MathKit"),
+        "the importer searches the dependency module directory: {root_argv:?}"
+    );
+    assert!(
+        root_argv
+            .iter()
+            .any(|part| part == "Sources/Root/main.swift"),
+        "the root target compiles its own source: {root_argv:?}"
+    );
+    let link = invocations
+        .iter()
+        .find(|request| {
+            request
+                .argv
+                .first()
+                .is_some_and(|part| part.as_str() == ld.display().to_string().as_str())
+        })
+        .expect("the executable links");
+    assert!(
+        link.argv.iter().any(|part| part.contains("build/MathKit/")),
+        "the link carries the dependency's object: {:?}",
+        link.argv
+    );
+}
+
+// HM-55 Scope (in), quoted verbatim: "build with -workspace/-project/
+// -package/-scheme/-target/-configuration/-destination/-sdk/-arch; list;
+// show-settings [--json]; --print-commands; --result-json."
+//
+// An unpinned remote dependency fails closed before any subprocess runs:
+// the fetch lane's pin gate refuses it through the real loader.
+#[test]
+fn external_swiftpm_dependency_without_a_pin_fails_closed_before_any_git_call() {
+    let root = FixtureGuard::new("extdeps-unpinned");
+    let developer_dir = fake_developer_dir("extdeps-unpinned-dev");
+    let pkg = external_dep_at(
+        &root,
+        EXT_DEP_MANIFEST,
+        &[("Sources/MathKit/MathKit.swift", "// kit\n")],
+    );
+    std::fs::remove_file(pkg.join("Package.resolved")).expect("the pin file is removed");
+    let fake = Arc::new(FakeDriver::new(Vec::new()));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--repo", repo.as_str(), "build"];
+    let (exit, _, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 1, "an unpinned dependency fails the build: {err}");
+    assert!(
+        err.contains("no usable pin in Package.resolved"),
+        "the failure names the missing pin: {err}"
+    );
+    assert!(
+        !fake
+            .invocations()
+            .iter()
+            .any(|request| request.argv.first().map(String::as_str) == Some("git")),
+        "no git invocation runs before the pin gate: {:?}",
+        fake.invocations()
+    );
+}
+
+// HM-55 Scope (in), quoted verbatim: "build with -workspace/-project/
+// -package/-scheme/-target/-configuration/-destination/-sdk/-arch; list;
+// show-settings [--json]; --print-commands; --result-json."
+//
+// A root target naming a product no resolved package provides fails
+// closed, naming the product — never a silently dropped edge.
+#[test]
+fn external_swiftpm_dependency_product_with_no_provider_fails_closed() {
+    let root = FixtureGuard::new("extdeps-missing-product");
+    let developer_dir = fake_developer_dir("extdeps-missing-product-dev");
+    let pkg = external_dep_at(
+        &root,
+        "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"MathKit\",\n    products: [\n        .library(name: \"OtherKit\", targets: \
+         [\"MathKit\"])\n    ],\n    targets: [\n        .target(name: \"MathKit\")\n    ]\n)\n",
+        &[("Sources/MathKit/MathKit.swift", "// kit\n")],
+    );
+    let fake = Arc::new(FakeDriver::new(vec![ScriptStep::new(
+        &["git", "rev-parse", "HEAD"],
+        ToolResponse::plain(0, format!("{EXT_REV}\n"), Vec::new()),
+    )]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--repo", repo.as_str(), "build"];
+    let (exit, _, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 1, "an unprovided product fails the build: {err}");
+    assert!(
+        err.contains("MathKit") && err.contains("no resolved package provides"),
+        "the failure names the product and the provider gap: {err}"
+    );
+}
+
+// HM-55 Scope (in), quoted verbatim: "build with -workspace/-project/
+// -package/-scheme/-target/-configuration/-destination/-sdk/-arch; list;
+// show-settings [--json]; --print-commands; --result-json."
+//
+// Two loaded targets sharing a name would collide in `build/<name>`:
+// the loader refuses the merge typed instead of overwriting outputs.
+#[test]
+fn external_swiftpm_dependency_target_name_collision_fails_closed() {
+    let root = FixtureGuard::new("extdeps-collision");
+    let developer_dir = fake_developer_dir("extdeps-collision-dev");
+    let pkg = external_dep_at(
+        &root,
+        "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"MathKit\",\n    products: [\n        .library(name: \"MathKit\", targets: \
+         [\"Root\"])\n    ],\n    targets: [\n        .target(name: \"Root\")\n    ]\n)\n",
+        &[("Sources/Root/Root.swift", "// clash\n")],
+    );
+    let fake = Arc::new(FakeDriver::new(vec![ScriptStep::new(
+        &["git", "rev-parse", "HEAD"],
+        ToolResponse::plain(0, format!("{EXT_REV}\n"), Vec::new()),
+    )]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--repo", repo.as_str(), "build"];
+    let (exit, _, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 1, "a target name collision fails the build: {err}");
+    assert!(
+        err.contains("Root") && err.contains("twice"),
+        "the failure names the colliding target: {err}"
+    );
+}
