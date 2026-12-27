@@ -51,6 +51,12 @@ fn dumped_description(
     // §A.6: the child sees exactly the whitelist; TMPDIR is redirected
     // under the per-repo state root (.hobereau/).
     let tmp_dir: PathBuf = package_root.join(".hobereau").join("tmp");
+    // A fresh checkout root (a verify mirror excludes `.hobereau`) has no
+    // scratch directory yet; the child's redirected TMPDIR must exist or
+    // `swift package dump-package` refuses the invocation.
+    std::fs::create_dir_all(&tmp_dir).map_err(|error| SwiftpmError::DumpFailed {
+        detail: format!("the dump scratch directory is not creatable: {error}"),
+    })?;
     let env = EnvPolicy::from_env(raw_env, &tmp_dir).scrub();
     let request = ToolRequest {
         argv: DUMP_ARGV.iter().map(ToString::to_string).collect(),
