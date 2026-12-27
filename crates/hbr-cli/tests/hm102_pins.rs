@@ -484,6 +484,7 @@ fn ship_request<'a>(
         build: "1",
         min_os: "17.0",
         sdk_root,
+        swift_resource_dir: None,
         swift_version: "Swift version 6.2.1 (swift-6.2.1-RELEASE)",
         work_dir: work,
         as_of: "2026-12-16",
@@ -965,6 +966,7 @@ fn ship_with_the_real_toolchain(label: &str) -> hbr_cli::ship::LinuxShipReport {
     let sdk_root = PathBuf::from(
         std::env::var_os("HBR_SDK_ROOT").expect("HBR_SDK_ROOT names the imported SDK root"),
     );
+    let resource_root = std::env::var_os("HBR_SWIFT_RESOURCE_DIR").map(PathBuf::from);
     let root = install_fixture(label);
     let work = tempfile::tempdir().expect("the work dir creates");
     let driver = RealDriver::new();
@@ -985,6 +987,7 @@ fn ship_with_the_real_toolchain(label: &str) -> hbr_cli::ship::LinuxShipReport {
         build: "1",
         min_os: "17.0",
         sdk_root: &sdk_root,
+        swift_resource_dir: resource_root.as_deref(),
         swift_version: &swift_version,
         work_dir: work.path(),
         as_of: "2026-12-16",
