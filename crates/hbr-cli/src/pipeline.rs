@@ -27,8 +27,8 @@ use hbr_graph::{
     plan_json,
 };
 use hbr_link::{
-    BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkKeyConfig, LinkRequest, LinkSession,
-    OutputKind, PeregrineLinker, peregrine_pin_drift_check,
+    BackendConfig, Ld64Linker, LinkFlags, LinkInput, LinkKeyConfig, LinkLibrary, LinkRequest,
+    LinkSession, OutputKind, PeregrineLinker, peregrine_pin_drift_check,
 };
 use hbr_model::{Manifest, Target};
 use hbr_toolchain::{Fingerprints, ToolchainLayout, probe};
@@ -2500,9 +2500,22 @@ fn link_request(
         output_kind: OutputKind::Execute,
         arch: "arm64".to_owned(),
         inputs,
-        libraries: Vec::new(),
+        // The real Swift executable link's System libraries: without
+        // `-lSystem`/`-lobjc` the ld64 argv leaves `_strerror`/`_strcmp`
+        // class symbols undefined (HM-55 link lane). The Swift runtime
+        // search paths derive from the probed toolchain/SDK roots on the
+        // request and stay out of the action key.
+        libraries: vec![
+            LinkLibrary::Dylib {
+                name: "System".to_owned(),
+            },
+            LinkLibrary::Dylib {
+                name: "objc".to_owned(),
+            },
+        ],
         search_paths: Vec::new(),
         sdk_root: context.layout.sdk_root.clone(),
+        toolchain_root: Some(context.layout.toolchain_dir.clone()),
         platform: "macos".to_owned(),
         min_os: target.min_os.clone(),
         rpaths: Vec::new(),

@@ -139,8 +139,7 @@ fn swift_6_3_dump_package_platform_versions_lower() {
     let lowered = hbr_swiftpm::lower_package(&manifest, None)
         .expect("the dotted platform version lowers into the canonical model");
     assert_eq!(
-        lowered[0].min_os,
-        "12.0",
+        lowered[0].min_os, "12.0",
         "the dumped dotted platform version lowers to the deployment string"
     );
 }
@@ -191,7 +190,8 @@ fn product_dependencies_match_package_identities_case_insensitively() {
 fn dump_package_creates_the_scrubbed_tmp_directory() {
     use hbr_exec::ToolResponse;
     use hbr_fixtures::{FakeDriver, ScriptStep};
-    let root = std::env::temp_dir().join(format!("hbr-swiftpm-hm55-dumptmp-{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("hbr-swiftpm-hm55-dumptmp-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("package root");
     let driver = FakeDriver::new(vec![ScriptStep::new(
@@ -288,10 +288,7 @@ fn revision_pinned_dependency_manifest_reads_from_its_mirror() {
     }
     impl ToolDriver for MirrorDriver {
         fn run(&self, req: &ToolRequest) -> Result<ToolResponse, Diagnostic> {
-            self.invocations
-                .lock()
-                .expect("lock")
-                .push(req.clone());
+            self.invocations.lock().expect("lock").push(req.clone());
             let argv: Vec<&str> = req.argv.iter().map(String::as_str).collect();
             if argv.get(..2) == Some(&["git", "clone"]) {
                 return Ok(ToolResponse::plain(0, Vec::new(), Vec::new()));
@@ -321,17 +318,16 @@ fn revision_pinned_dependency_manifest_reads_from_its_mirror() {
          revision: \"{sha}\"),\n    ],\n    targets: [.target(name: \"Lib\")]\n)\n"
     );
     let root = parse_manifest(&root_text).expect("root manifest parses");
-    let guard = std::env::temp_dir().join(format!(
-        "hbr-swiftpm-hm55-revmirror-{}",
-        std::process::id()
-    ));
+    let guard =
+        std::env::temp_dir().join(format!("hbr-swiftpm-hm55-revmirror-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&guard);
     std::fs::create_dir_all(&guard).expect("fixture root");
     let driver = MirrorDriver {
         root: guard.clone(),
-        manifest: "// swift-tools-version:5.9\nlet package = Package(\n    name: \"KSCrash\",\n    \
+        manifest:
+            "// swift-tools-version:5.9\nlet package = Package(\n    name: \"KSCrash\",\n    \
                    targets: [.target(name: \"RecordingCore\")]\n)\n"
-            .to_owned(),
+                .to_owned(),
         invocations: std::sync::Mutex::new(Vec::new()),
     };
     let plan = hbr_swiftpm::resolve_package_graph(
@@ -351,4 +347,35 @@ fn revision_pinned_dependency_manifest_reads_from_its_mirror() {
         "the resolver mirrors the dependency repository: {invocations:?}"
     );
     let _ = std::fs::remove_dir_all(&guard);
+}
+/// The dump fallback redirects `TMPDIR` under `<root>/.hobereau/tmp`
+/// (the §A.6 scrubbed env): on a fresh checkout root (a verify mirror
+/// excludes `.hobereau`) that directory does not exist yet and
+/// `swift package dump-package` refuses with "doesn't exist in file
+/// system". The dump seam creates its scratch directory before driving
+/// the tool.
+#[test]
+fn dump_package_creates_the_missing_scratch_tmp_dir() {
+    use hbr_exec::ToolResponse;
+    use hbr_fixtures::{FakeDriver, ScriptStep};
+    use hbr_swiftpm::load_package;
+    use std::collections::BTreeMap;
+
+    const IMPERATIVE: &str =
+        "// swift-tools-version:5.9\n#if os(macOS)\nlet package = Package(name: \"X\")\n#endif\n";
+    const DUMP_JSON: &str = r#"{"name":"Imperative","platforms":[],"products":[],"dependencies":[],"targets":[{"name":"Imperative","type":"executable","dependencies":[]}]}"#;
+    let root = scratch("dump-tmp");
+    assert!(!root.join(".hobereau/tmp").exists());
+    let driver = FakeDriver::new(vec![ScriptStep::new(
+        &["swift", "package", "dump-package"],
+        ToolResponse::plain(0, DUMP_JSON.as_bytes().to_vec(), Vec::new()),
+    )]);
+    let manifest =
+        load_package(&driver, &root, &BTreeMap::new(), IMPERATIVE).expect("the dump fallback runs");
+    assert_eq!(manifest.name, "Imperative");
+    assert!(
+        root.join(".hobereau/tmp").is_dir(),
+        "the dump seam creates the TMPDIR it redirects the tool into"
+    );
+    let _ = std::fs::remove_dir_all(&root);
 }

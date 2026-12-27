@@ -1613,7 +1613,10 @@ let package = Package(\n    name: \"MathKit\",\n    products: [\n        \
     let repo = missing.to_str().expect("utf8").to_owned();
     let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
     let (exit, out, err) = run_fake(&argv, &fake, &env);
-    assert_ne!(exit, 0, "a missing dependency resource still fails closed: {out}");
+    assert_ne!(
+        exit, 0,
+        "a missing dependency resource still fails closed: {out}"
+    );
     assert!(
         err.contains("does not exist under the target"),
         "the refusal names the missing resource: {err}"
@@ -1693,5 +1696,214 @@ fn external_swiftpm_local_path_dependency_builds_before_its_dependent() {
             .iter()
             .any(|part| part == "LocalKit/Sources/LocalKit/LocalKit.swift"),
         "the local dependency source stays repo-relative: {local_argv:?}"
+    );
+}
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
+/// The corpus `xcodeproj-app` documents carry array-valued build
+/// settings (iina, meshtastic-apple) and base configuration references
+/// whose generated `.xcconfig` is absent from a clean checkout
+/// (wikipedia-ios, icecubes-app). The frontier lowering lowers the array
+/// space-joined and tolerates the missing base configuration, so the
+/// query surface keeps working over the real document shape.
+#[test]
+fn a4_xcodeproj_array_settings_and_missing_base_config_load() {
+    let root = FixtureGuard::new("xcodeproj-array-settings");
+    let app = root.path("app");
+    let project = app.join("HelloApp.xcodeproj");
+    std::fs::create_dir_all(&project).expect("xcodeproj dir");
+    let mut document = xcodeproj_document("HelloApp", "macosx");
+    document = document.replace(
+        "\t\tAA00000000000000000000B1 = {",
+        "\t\tAA00000000000000000000BF = { isa = PBXFileReference; lastKnownFileType = \
+text.xcconfig; path = \"Generated.xcconfig\"; sourceTree = SOURCE_ROOT; };\n\t\t\
+AA00000000000000000000B1 = {",
+    );
+    document = document.replace(
+        "\t\tAA00000000000000000000E3 = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n",
+        "\t\tAA00000000000000000000E3 = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\t\
+baseConfigurationReference = AA00000000000000000000BF;\n\t\t\tbuildSettings = {\n\t\t\t\t\
+GCC_PREPROCESSOR_DEFINITIONS = (\n\t\t\t\t\t\"DEBUG=1\",\n\t\t\t\t\t\"EXTRA=2\",\n\t\t\t\t);\n",
+    );
+    std::fs::write(project.join("project.pbxproj"), &document).expect("pbxproj written");
+    let sources = app.join("Sources/HelloApp");
+    std::fs::create_dir_all(&sources).expect("sources dir");
+    std::fs::write(sources.join("main.swift"), "print(\"hello\")\n").expect("source written");
+
+    let env = BTreeMap::new();
+    let empty = Arc::new(hbr_fixtures::FakeDriver::new(Vec::new())) as Arc<dyn ToolDriver>;
+    let loaded = hbr_cli::project::load_project(&app, &env, &empty).expect("the xcodeproj loads");
+    let target = loaded
+        .targets
+        .iter()
+        .find(|target| target.name == "HelloApp")
+        .expect("the native target lowers");
+    assert_eq!(
+        target
+            .settings
+            .get("GCC_PREPROCESSOR_DEFINITIONS")
+            .map(String::as_str),
+        Some("DEBUG=1 EXTRA=2")
+    );
+
+    let repo = app.to_str().expect("utf8").to_owned();
+    let (exit, out, err) = run(&[
+        "hobereau",
+        "--json",
+        "--repo",
+        &repo,
+        "show-settings",
+        "--target",
+        "HelloApp",
+    ]);
+    assert_eq!(exit, 0, "show-settings over the xcodeproj: {err}");
+    let settings: serde_json::Value = serde_json::from_str(out.trim()).expect("one JSON object");
+    assert_eq!(settings["schema"], "show-settings-v1");
+    assert_eq!(settings["settings"]["PRODUCT_NAME"], "HelloApp");
+}
+
+/// A manifest-less `SwiftPM` package carries no bundle identifier (there is
+/// no `hobereau.toml` to supply one and `Package.swift` has none): the
+/// loader synthesizes the deterministic SwiftPM-shaped
+/// `<package>.<target>` identifier so the HM-29 plist synthesis validates
+/// the executable's bundle. The real swift-nio corpus run reached the
+/// bundle stage after the link lane and stopped at "Info.plist is missing
+/// required keys: `CFBundleIdentifier`".
+#[test]
+fn manifest_less_swiftpm_package_synthesizes_a_bundle_identifier() {
+    let root = FixtureGuard::new("manifest-less-id");
+    let developer_dir = fake_developer_dir("manifest-less-id-dev");
+    let pkg = root.path("HelloApp");
+    FixtureTree::swiftpm_package("HelloApp")
+        .place(&pkg)
+        .expect("fixture tree");
+    let ld = ld_path(&developer_dir);
+    let object = macho_object(b"HelloApp compile product".as_slice()).expect("fixture fits");
+    let binary = macho_object(b"HelloApp linked binary".as_slice()).expect("fixture fits");
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["swiftc", "-module-name", "HelloApp"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates("build/HelloApp/Sources/HelloApp/HelloApp.o", object)
+        .creates(
+            "build/HelloApp/HelloApp.swiftmodule",
+            b"HelloApp interface".to_vec(),
+        ),
+        ScriptStep::new(
+            &[
+                ld.display().to_string().as_str(),
+                "-o",
+                "build/bin/HelloApp",
+            ],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates("build/bin/HelloApp", binary),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the manifest-less package builds: {err} {out}");
+    let plist = std::fs::read_to_string(pkg.join("build/HelloApp.app/Contents/Info.plist"))
+        .expect("the bundle carries its Info.plist");
+    assert!(
+        plist.contains("<key>CFBundleIdentifier</key>"),
+        "the synthesized plist carries the identifier: {plist}"
+    );
+    assert!(
+        plist.contains("<string>HelloApp.HelloApp</string>"),
+        "the identifier is the SwiftPM-shaped <package>.<target>: {plist}"
+    );
+}
+
+/// The real swift-nio link failed with undefined `_strerror`/`_strcmp`
+/// symbols because the link argv carried neither the Swift runtime search
+/// paths nor the System libraries. The executable link now carries the
+/// probed toolchain's Swift runtime directory, the probed SDK's Swift
+/// stub directory and `-lSystem`/`-lobjc`; the toolchain/SDK paths stay
+/// out of the action key (proved by `hbr-link`'s key pin).
+#[test]
+fn swift_link_argv_carries_the_runtime_search_paths_and_system_libraries() {
+    let root = FixtureGuard::new("swift-link-argv");
+    let developer_dir = fake_developer_dir("swift-link-argv-dev");
+    let pkg = root.path("pkg");
+    std::fs::create_dir_all(pkg.join("Sources/App")).expect("app sources");
+    std::fs::write(
+        pkg.join("Package.swift"),
+        "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"Pkg\",\n    targets: [\n        .executableTarget(name: \"App\")\n    ]\n)\n",
+    )
+    .expect("manifest");
+    std::fs::write(pkg.join("Sources/App/App.swift"), "// app\n").expect("app source");
+    std::fs::write(
+        pkg.join("hobereau.toml"),
+        "[project]\nname = \"Pkg\"\nplatforms = [\"macos\"]\nmin_os = \"13.0\"\nbundle_identifier = \"dev.elcoosp.link-lane\"\n\n[link]\nbackend = \"auto\"\n",
+    )
+    .expect("project manifest");
+    let ld = ld_path(&developer_dir);
+    let object = macho_object(b"App compile product".as_slice()).expect("fixture fits");
+    let binary = macho_object(b"App linked binary".as_slice()).expect("fixture fits");
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["swiftc", "-module-name", "App"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates("build/App/Sources/App/App.o", object)
+        .creates("build/App/App.swiftmodule", b"App interface".to_vec()),
+        ScriptStep::new(
+            &[ld.display().to_string().as_str(), "-o", "build/bin/App"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates("build/bin/App", binary),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the package builds: {err} {out}");
+    let invocations = fake.invocations();
+    let link = invocations
+        .iter()
+        .find(|request| {
+            request
+                .argv
+                .first()
+                .is_some_and(|part| part.as_str() == ld.display().to_string().as_str())
+        })
+        .expect("the executable links");
+    let pairs: Vec<(&str, &str)> = link
+        .argv
+        .windows(2)
+        .map(|pair| (pair[0].as_str(), pair[1].as_str()))
+        .collect();
+    let toolchain_swift = developer_dir
+        .join("Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/macosx")
+        .display()
+        .to_string();
+    assert!(
+        pairs.contains(&("-L", toolchain_swift.as_str())),
+        "the toolchain Swift runtime search path rides the link argv: {:?}",
+        link.argv
+    );
+    let sdk_swift = developer_dir
+        .join("Platforms/MacOSX.platform/Developer/SDKs/MacOSX13.0.sdk/usr/lib/swift")
+        .display()
+        .to_string();
+    assert!(
+        pairs.contains(&("-L", sdk_swift.as_str())),
+        "the SDK Swift stub search path rides the link argv: {:?}",
+        link.argv
+    );
+    assert!(
+        link.argv.contains(&"-lSystem".to_owned()),
+        "the link carries -lSystem: {:?}",
+        link.argv
+    );
+    assert!(
+        link.argv.contains(&"-lobjc".to_owned()),
+        "the link carries -lobjc: {:?}",
+        link.argv
     );
 }

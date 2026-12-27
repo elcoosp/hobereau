@@ -9,6 +9,8 @@ ios-simulator
 18.0
 -syslibroot
 /fake/sdk
+-L
+/fake/sdk/usr/lib/swift
 -fixup_chains
 build/obj/main.o
 -lSystem

@@ -1344,6 +1344,8 @@ fn dumped_manifest_at_revision(
     std::fs::write(scratch.join("Package.swift"), text)
         .map_err(|error| format!("the manifest probe is not writable: {error}"))?;
     let tmp_dir = seam.package_root.join(".hobereau").join("tmp");
+    std::fs::create_dir_all(&tmp_dir)
+        .map_err(|error| format!("the dump scratch directory is not creatable: {error}"))?;
     let env = EnvPolicy::from_env(seam.raw_env, &tmp_dir).scrub();
     let request = ToolRequest {
         argv: vec![

@@ -28,7 +28,8 @@ use hbr_swiftpm::{
 
 use crate::error::{CliError, CliResult};
 use crate::project::{
-    DriverBridge, ensure_synthesized_module_map, join_rel, load_package_manifest, materialize_target_sources, orchestration,
+    DriverBridge, ensure_synthesized_module_map, join_rel, load_package_manifest,
+    materialize_target_sources, orchestration,
 };
 
 /// The repo-relative directory the resolved checkouts live under.
@@ -268,9 +269,11 @@ fn load_dependency_package(
             } else {
                 root.join(declared)
             };
-            let canonical_root = root.canonicalize().map_err(|error| CliError::Orchestration {
-                detail: format!("the package root is unresolvable: {error}"),
-            })?;
+            let canonical_root = root
+                .canonicalize()
+                .map_err(|error| CliError::Orchestration {
+                    detail: format!("the package root is unresolvable: {error}"),
+                })?;
             let canonical_dep =
                 absolute
                     .canonicalize()
@@ -309,7 +312,10 @@ fn load_dependency_package(
     for mut target in lowered {
         let Some(target_dir) = target_dirs.get(&target.name) else {
             return Err(CliError::Orchestration {
-                detail: format!("dependency target {} in {rel} has no source path", target.name),
+                detail: format!(
+                    "dependency target {} in {rel} has no source path",
+                    target.name
+                ),
             });
         };
         if root_names.contains(target.name.as_str()) {
@@ -335,8 +341,12 @@ fn load_dependency_package(
             &dep_package.name,
             target_dir,
             (
-                target_sources.get(&target.name).map_or(&[][..], Vec::as_slice),
-                target_excludes.get(&target.name).map_or(&[][..], Vec::as_slice),
+                target_sources
+                    .get(&target.name)
+                    .map_or(&[][..], Vec::as_slice),
+                target_excludes
+                    .get(&target.name)
+                    .map_or(&[][..], Vec::as_slice),
             ),
             &mut target,
         )?;

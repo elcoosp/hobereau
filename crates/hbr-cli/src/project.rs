@@ -249,6 +249,13 @@ fn load_swiftpm_project(
         None => None,
     };
 
+    // A manifest-less package (no hobereau.toml) carries no bundle
+    // identifier anywhere: Package.swift has none, so the lowered
+    // executable targets would fail the HM-29 plist's required-key check.
+    // The loader synthesizes a deterministic SwiftPM-shaped identifier
+    // (`<package>.<target>`) for them; a hobereau.toml identifier still
+    // wins.
+    let manifest_less = !root.join("hobereau.toml").is_file();
     let mut targets = Vec::with_capacity(all_targets.len());
     for mut target in all_targets {
         if let Some(selection) = &selection
@@ -285,6 +292,21 @@ fn load_swiftpm_project(
         target
             .settings
             .insert("PRODUCT_MODULE_NAME".to_owned(), target.name.clone());
+        if manifest_less
+            && !target
+                .settings
+                .contains_key("INFOPLIST_KEY_CFBundleIdentifier")
+            && !target.settings.contains_key("PRODUCT_BUNDLE_IDENTIFIER")
+        {
+            target.settings.insert(
+                "INFOPLIST_KEY_CFBundleIdentifier".to_owned(),
+                format!(
+                    "{}.{}",
+                    bundle_component(&package.name),
+                    bundle_component(&target.name)
+                ),
+            );
+        }
         // SwiftPM resolves a c/cxx `headerSearchPath` relative to the
         // target's own directory; the lowered setting keeps the declared
         // relative text (HM-23 A4), and the compile stage emits each
@@ -522,6 +544,21 @@ fn load_xcodeproj_project(
         targets,
         project_settings: project.settings,
     })
+}
+
+/// One `CFBundleIdentifier` component: characters outside the identifier
+/// set (alphanumerics, `.`, `-`) become `-`, so a package or target name
+/// with an underscore still renders a valid identifier.
+fn bundle_component(text: &str) -> String {
+    text.chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || character == '-' || character == '.' {
+                character
+            } else {
+                '-'
+            }
+        })
+        .collect()
 }
 
 /// Strips the importer's `@repo/` namespace from a resolved path; any
@@ -877,10 +914,8 @@ mod tests {
 
     #[test]
     fn materialize_target_sources_honors_exclude_and_declared_sources() {
-        let root = std::env::temp_dir().join(format!(
-            "hbr-cli-hm55-sources-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("hbr-cli-hm55-sources-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for file in ["Lib/a.m", "Lib/b.m", "Lib/Sub/c.m"] {
             let path = root.join(file);
@@ -892,14 +927,13 @@ mod tests {
         let mut expected = vec!["Lib/a.m".to_owned(), "Lib/Sub/c.m".to_owned()];
         expected.sort();
         assert_eq!(excluded, expected);
-        let declared = materialize_target_sources(
-            &root,
-            "Lib",
-            &["Sub".to_owned()],
-            &["Sub/c.m".to_owned()],
-        )
-        .expect("walk");
-        assert!(declared.is_empty(), "the exclude prunes the declared source: {declared:?}");
+        let declared =
+            materialize_target_sources(&root, "Lib", &["Sub".to_owned()], &["Sub/c.m".to_owned()])
+                .expect("walk");
+        assert!(
+            declared.is_empty(),
+            "the exclude prunes the declared source: {declared:?}"
+        );
         let only_sub =
             materialize_target_sources(&root, "Lib", &["Sub".to_owned()], &[]).expect("walk");
         assert_eq!(only_sub, vec!["Lib/Sub/c.m".to_owned()]);
@@ -908,10 +942,7 @@ mod tests {
 
     #[test]
     fn synthesized_module_map_written_when_missing() {
-        let root = std::env::temp_dir().join(format!(
-            "hbr-cli-hm55-modmap-{}",
-            std::process::id()
-        ));
+        let root = std::env::temp_dir().join(format!("hbr-cli-hm55-modmap-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let include = root.join("Kit/include");
         std::fs::create_dir_all(&include).expect("include dir");
@@ -920,11 +951,16 @@ mod tests {
             "// swift-tools-version:5.9\nlet package = Package(name: \"P\", targets: [.target(name: \"Kit\")])\n",
         )
         .expect("manifest");
-        let mut target = hbr_swiftpm::lower_package(&manifest, None).expect("lowers").remove(0);
+        let mut target = hbr_swiftpm::lower_package(&manifest, None)
+            .expect("lowers")
+            .remove(0);
         target.sources = vec!["Kit/a.c".to_owned()];
         ensure_synthesized_module_map(&root, "Kit", &target).expect("module map");
         let map = std::fs::read_to_string(include.join("module.modulemap")).expect("map");
-        assert!(map.contains("module Kit {"), "the map names the module: {map}");
+        assert!(
+            map.contains("module Kit {"),
+            "the map names the module: {map}"
+        );
         assert!(
             map.contains("umbrella header \"./Kit.h\"") || map.contains("umbrella \".\""),
             "the header/dir path is map-relative: {map}"

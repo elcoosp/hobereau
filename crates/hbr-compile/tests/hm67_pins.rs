@@ -448,6 +448,7 @@ fn link_fixture(
         }],
         search_paths: Vec::new(),
         sdk_root: None,
+        toolchain_root: None,
         platform: platform_name.clone(),
         min_os: target.min_os.clone(),
         rpaths: vec![

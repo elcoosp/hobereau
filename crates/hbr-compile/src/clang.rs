@@ -320,7 +320,10 @@ mod tests {
                 "FRAMEWORK_SEARCH_PATHS".to_owned(),
                 "/Xcode/Platforms/MacOSX.platform/Developer/Library/Frameworks".to_owned(),
             ),
-            ("PRODUCT_MODULE_NAME".to_owned(), "SentryProfiling".to_owned()),
+            (
+                "PRODUCT_MODULE_NAME".to_owned(),
+                "SentryProfiling".to_owned(),
+            ),
         ]
         .into_iter()
         .collect();
