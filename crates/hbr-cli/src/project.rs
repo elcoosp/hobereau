@@ -174,18 +174,13 @@ fn load_swiftpm_project(
         .map_err(|error| orchestration(&error.diagnostic()))?;
 
     // The declarative target paths (SwiftPM defaults: `Sources/<name>`,
-    // `Tests/<name>` for a test target).
+    // `Tests/<name>` for a test target, `Plugins/<name>` for a plugin
+    // target).
     let mut paths: BTreeMap<String, String> = BTreeMap::new();
     let mut excludes: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut declared_sources: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for decl in &package.targets {
-        let path = decl.path.clone().unwrap_or_else(|| {
-            if matches!(decl.kind, hbr_swiftpm::TargetKind::Test) {
-                format!("Tests/{}", decl.name)
-            } else {
-                format!("Sources/{}", decl.name)
-            }
-        });
+        let path = crate::external::default_target_path(decl);
         paths.insert(decl.name.clone(), path);
         excludes.insert(decl.name.clone(), decl.exclude.clone());
         declared_sources.insert(decl.name.clone(), decl.sources.clone());

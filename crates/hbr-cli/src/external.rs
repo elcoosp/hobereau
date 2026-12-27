@@ -22,7 +22,7 @@ use std::sync::Arc;
 use hbr_exec::ToolDriver;
 use hbr_model::{Dependency, DependencyKind, Target};
 use hbr_swiftpm::{
-    CheckoutLedger, PackageManifest, PackageResolved, ResolvedDependency, TargetKind,
+    CheckoutLedger, PackageManifest, PackageResolved, ResolvedDependency, TargetDecl, TargetKind,
     lower_package, resolve_checkouts,
 };
 
@@ -416,22 +416,27 @@ pub(crate) fn rewrite_product_deps(
     Ok(())
 }
 
-/// The declared target paths of one package (the `SwiftPM` defaults:
-/// `Sources/<name>`, `Tests/<name>` for a test target).
+/// One declared target's path (the `SwiftPM` defaults: `Sources/<name>`,
+/// `Tests/<name>` for a test target, `Plugins/<name>` for a plugin
+/// target).
+pub(crate) fn default_target_path(decl: &TargetDecl) -> String {
+    decl.path.clone().unwrap_or_else(|| {
+        if matches!(decl.kind, TargetKind::Test) {
+            format!("Tests/{}", decl.name)
+        } else if matches!(decl.kind, TargetKind::Plugin { .. }) {
+            format!("Plugins/{}", decl.name)
+        } else {
+            format!("Sources/{}", decl.name)
+        }
+    })
+}
+
+/// The declared target paths of one package.
 fn target_paths(package: &PackageManifest) -> BTreeMap<String, String> {
     package
         .targets
         .iter()
-        .map(|decl| {
-            let path = decl.path.clone().unwrap_or_else(|| {
-                if matches!(decl.kind, TargetKind::Test) {
-                    format!("Tests/{}", decl.name)
-                } else {
-                    format!("Sources/{}", decl.name)
-                }
-            });
-            (decl.name.clone(), path)
-        })
+        .map(|decl| (decl.name.clone(), default_target_path(decl)))
         .collect()
 }
 
@@ -481,4 +486,22 @@ fn materialize_target(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::target_paths;
+    use hbr_swiftpm::parse_manifest;
+
+    #[test]
+    fn plugin_targets_default_to_the_plugins_directory() {
+        let manifest = parse_manifest(
+            "// swift-tools-version:5.9\nlet package = Package(name: \"P\", targets: [\n    \
+             .plugin(name: \"MyPlugin\", capability: .buildTool),\n    .target(name: \"Lib\"),\n])\n",
+        )
+        .expect("the manifest parses");
+        let paths = target_paths(&manifest);
+        assert_eq!(paths["MyPlugin"], "Plugins/MyPlugin");
+        assert_eq!(paths["Lib"], "Sources/Lib");
+    }
 }
