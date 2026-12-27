@@ -52,6 +52,10 @@ pub struct LoadedProject {
     /// load — `load_project_scoped` with a requested target): everything
     /// the manifest declares was seen, exactly the closure was loaded.
     pub load_stats: Option<hbr_model::LoadReport>,
+    /// The project-level settings layer: the `.xcodeproj` project
+    /// object's merged configurations; empty for a `SwiftPM` package
+    /// (whose project layer comes from `hobereau.toml`).
+    pub project_settings: BTreeMap<String, String>,
 }
 
 /// The env contract (A.11): `HBR_DEVELOPER_DIR` maps to the probe's
@@ -100,6 +104,14 @@ pub fn load_project(
 /// [`CliError::Orchestration`] (`HBR-0902`) for a missing `Package.swift`,
 /// an unreadable source tree, a lowering failure or an unknown requested
 /// target ([`hbr_model::ModelError::ScaleTargetUnknown`], `HBR-3207`).
+///
+/// The project frontier is detected once for every verb (build, verify,
+/// list, show-settings): a `Package.swift` at the root selects the
+/// `SwiftPM` path; otherwise exactly one root `.xcodeproj` bundle lowers
+/// through the real `hbr-pbxproj`/`hbr-model` stack. A missing frontier
+/// keeps the orchestration diagnostic (`HBR-0902`); an ambiguous root
+/// with several bundles or an unreadable bundle fails closed with
+/// [`CliError::ProjectFrontierInvalid`] (`HBR-0935`).
 pub fn load_project_scoped(
     root: &Path,
     raw_env: &BTreeMap<String, String>,
@@ -107,6 +119,21 @@ pub fn load_project_scoped(
     request: Option<&str>,
 ) -> CliResult<LoadedProject> {
     let manifest = load_manifest(root)?;
+    if root.join("Package.swift").exists() {
+        return load_swiftpm_project(root, raw_env, driver, request, manifest);
+    }
+    let bundle = detect_xcodeproj(root)?;
+    load_xcodeproj_project(root, &bundle, request, manifest)
+}
+
+/// The `SwiftPM` frontier: the existing manifest/package/resolved load.
+fn load_swiftpm_project(
+    root: &Path,
+    raw_env: &BTreeMap<String, String>,
+    driver: &Arc<dyn ToolDriver>,
+    request: Option<&str>,
+    manifest: Manifest,
+) -> CliResult<LoadedProject> {
     let package = load_package_manifest(root, raw_env, driver)?;
     let resolved = load_resolved(root)?;
     let lowered = lower_package(&package, resolved.as_ref())
@@ -256,7 +283,147 @@ pub fn load_project_scoped(
         }),
         manifest,
         targets,
+        project_settings: BTreeMap::new(),
     })
+}
+
+/// The root-relative name of the one `.xcodeproj` bundle under `root`
+/// (the `SwiftPM` frontier never reaches here: a present `Package.swift`
+/// wins). Missing and ambiguous roots fail closed (`HBR-0935`).
+fn detect_xcodeproj(root: &Path) -> CliResult<String> {
+    let entries = std::fs::read_dir(root).map_err(|error| CliError::ProjectFrontierInvalid {
+        detail: format!("the project root does not list: {error}"),
+    })?;
+    let mut bundles: Vec<String> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir()
+            && path
+                .extension()
+                .is_some_and(|extension| extension == "xcodeproj")
+            && let Some(name) = path.file_name().and_then(|name| name.to_str())
+        {
+            bundles.push(name.to_owned());
+        }
+    }
+    bundles.sort();
+    match bundles.len() {
+        // The pre-frontier contract (a bare directory is the orchestration
+        // failure) stays HBR-0902; the detail now names both frontiers.
+        0 => Err(CliError::Orchestration {
+            detail: "the project root carries neither a Package.swift nor an .xcodeproj \
+                     bundle"
+                .to_owned(),
+        }),
+        1 => Ok(bundles.remove(0)),
+        _ => Err(CliError::ProjectFrontierInvalid {
+            detail: format!(
+                "the project root carries {} .xcodeproj bundles ({}); select one with --project",
+                bundles.len(),
+                bundles.join(", ")
+            ),
+        }),
+    }
+}
+
+/// The `.xcodeproj` frontier: reads `<bundle>/project.pbxproj` and lowers
+/// it through the real [`hbr_pbxproj::import_project`] stack into the
+/// canonical [`hbr_model::Project`], then adapts it to [`LoadedProject`].
+///
+/// The pbxproj diagnostic rides through unchanged in [`CliError::Failure`]
+/// (a non-macOS `SDKROOT` is `HBR-0404`, an unsupported product type is
+/// `HBR-0408`, …) — the fail-closed refusal for the parts the phase-1
+/// pipeline cannot plan. Sources and resources are normalised from the
+/// importer's `@repo/<rel>` token renderings to repo-relative paths (the
+/// `@repo/` prefix is the model's namespace, not a filesystem path).
+fn load_xcodeproj_project(
+    root: &Path,
+    bundle: &str,
+    request: Option<&str>,
+    manifest: Manifest,
+) -> CliResult<LoadedProject> {
+    let pbxproj_path = root.join(bundle).join("project.pbxproj");
+    let text = std::fs::read_to_string(&pbxproj_path).map_err(|error| {
+        CliError::ProjectFrontierInvalid {
+            detail: format!("{bundle} has no readable project.pbxproj: {error}"),
+        }
+    })?;
+    let project = hbr_pbxproj::import_project(&text, root)
+        .map_err(|error| CliError::Failure(error.diagnostic()))?;
+
+    let mut manifest = manifest;
+    manifest.project.name.clone_from(&project.name);
+    let platforms: Vec<hbr_model::Platform> = hbr_model::Platform::ALL
+        .iter()
+        .copied()
+        .filter(|platform| {
+            project
+                .targets
+                .iter()
+                .any(|target| target.platforms.contains(platform))
+        })
+        .collect();
+    if !platforms.is_empty() {
+        manifest.project.platforms = platforms;
+    }
+
+    // The HM-122 A1 closure selection over the pbxproj targets' declared
+    // edges (the `PBXTargetDependency` / package edges the importer
+    // lowered), before any path normalisation.
+    let selection = match request {
+        Some(name) => {
+            let edges = hbr_model::declared_edges(&project.targets);
+            Some(
+                hbr_model::select_closure(name, &edges)
+                    .map_err(|error| orchestration(&error.diagnostic()))?,
+            )
+        }
+        None => None,
+    };
+    let targets: Vec<Target> = project
+        .targets
+        .into_iter()
+        .filter(|target| {
+            selection
+                .as_ref()
+                .is_none_or(|selection| selection.selected.contains(&target.name))
+        })
+        .map(|mut target| {
+            target.sources = target
+                .sources
+                .iter()
+                .map(|path| repo_relative(path))
+                .collect();
+            target.resources = target
+                .resources
+                .iter()
+                .map(|path| repo_relative(path))
+                .collect();
+            target.headers = target
+                .headers
+                .iter()
+                .map(|path| repo_relative(path))
+                .collect();
+            target
+        })
+        .collect();
+    Ok(LoadedProject {
+        load_stats: selection.map(|selection| hbr_model::LoadReport {
+            available: selection.available,
+            loaded: selection.selected.len(),
+        }),
+        manifest,
+        targets,
+        project_settings: project.settings,
+    })
+}
+
+/// Strips the importer's `@repo/` namespace from a resolved path; any
+/// other rendering (an `@sdk/`, `@products/` or absolute token) stays
+/// verbatim so the downstream stage refuses it typed.
+fn repo_relative(path: &str) -> String {
+    path.strip_prefix("@repo/")
+        .map_or_else(|| path.to_owned(), ToOwned::to_owned)
 }
 
 /// Loads `hobereau.toml`, or falls back to the documented defaults.

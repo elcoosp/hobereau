@@ -1058,3 +1058,241 @@ fn cached_link_hit_creates_the_missing_build_bin_directory() {
         "the cached binary materializes into the recreated directory"
     );
 }
+
+// --- the xcodeproj frontier (the corpus `xcodeproj-app` entries) --------
+
+/// A minimal but real `.pbxproj` document: one native application target
+/// `name` whose one Swift source lives at `Sources/<name>/main.swift`,
+/// built under `sdkroot`. The template's `__NAME__`/`__SDKROOT__` slots
+/// keep the `OpenStep` plist braces out of the format string.
+fn xcodeproj_document(name: &str, sdkroot: &str) -> String {
+    const TEMPLATE: &str = r#"// !$*UTF8*$!
+{
+	archiveVersion = "1";
+	objectVersion = "56";
+	classes = ();
+	objects = {
+		AA00000000000000000000A1 = { isa = PBXBuildFile; fileRef = AA00000000000000000000A2; };
+		AA00000000000000000000A2 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "main.swift"; sourceTree = "<group>"; };
+		AA00000000000000000000A3 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AA00000000000000000000A1); runOnlyForDeploymentPostprocessing = 0; };
+		AA00000000000000000000B1 = { isa = PBXFileReference; explicitFileType = "wrapper.application"; includeInIndex = 0; path = "__NAME__.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA00000000000000000000C1 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		AA00000000000000000000D1 = { isa = PBXGroup; children = (AA00000000000000000000D2, AA00000000000000000000D3); sourceTree = "<group>"; };
+		AA00000000000000000000D2 = { isa = PBXGroup; children = (AA00000000000000000000A2); path = "Sources/__NAME__"; sourceTree = "<group>"; };
+		AA00000000000000000000D3 = { isa = PBXGroup; name = Products; children = (AA00000000000000000000B1); sourceTree = "<group>"; };
+		AA00000000000000000000E1 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA00000000000000000000E2;
+			buildPhases = (AA00000000000000000000A3, AA00000000000000000000C1);
+			buildRules = ();
+			dependencies = ();
+			name = __NAME__;
+			productName = __NAME__;
+			productReference = AA00000000000000000000B1;
+			productType = "com.apple.product-type.application";
+		};
+		AA00000000000000000000E2 = { isa = XCConfigurationList; buildConfigurations = (AA00000000000000000000E3, AA00000000000000000000E4); };
+		AA00000000000000000000E3 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "dev.hobereau.__NAME__";
+				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_IDENTITY = "-";
+				SDKROOT = __SDKROOT__;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		AA00000000000000000000E4 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "dev.hobereau.__NAME__";
+				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_IDENTITY = "-";
+				SDKROOT = __SDKROOT__;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		AA00000000000000000000F1 = {
+			isa = PBXProject;
+			name = __NAME__;
+			buildConfigurationList = AA00000000000000000000F2;
+			mainGroup = AA00000000000000000000D1;
+			productRefGroup = AA00000000000000000000D3;
+			targets = (AA00000000000000000000E1);
+		};
+		AA00000000000000000000F2 = { isa = XCConfigurationList; buildConfigurations = (AA00000000000000000000F3, AA00000000000000000000F4); };
+		AA00000000000000000000F3 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				SDKROOT = __SDKROOT__;
+			};
+			name = Debug;
+		};
+		AA00000000000000000000F4 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				SDKROOT = __SDKROOT__;
+			};
+			name = Release;
+		};
+	};
+	rootObject = AA00000000000000000000F1;
+}
+"#;
+    TEMPLATE
+        .replace("__NAME__", name)
+        .replace("__SDKROOT__", sdkroot)
+}
+
+/// Places the xcodeproj fixture at `root`: `<Name>.xcodeproj/project.pbxproj`
+/// plus its one Swift source.
+fn place_xcodeproj(root: &Path, name: &str, sdkroot: &str) {
+    let project = root.join(format!("{name}.xcodeproj"));
+    std::fs::create_dir_all(&project).expect("xcodeproj dir");
+    std::fs::write(
+        project.join("project.pbxproj"),
+        xcodeproj_document(name, sdkroot),
+    )
+    .expect("pbxproj written");
+    let sources = root.join(format!("Sources/{name}"));
+    std::fs::create_dir_all(&sources).expect("sources dir");
+    std::fs::write(sources.join("main.swift"), "print(\"hello\")\n").expect("source written");
+}
+
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
+/// The corpus `xcodeproj-app` entries failed `hobereau verify` with
+/// "Package.swift is unreadable": the project frontier only knew
+/// `SwiftPM`. An `.xcodeproj` root lowers through the real
+/// `hbr-pbxproj`/`hbr-model` stack (`load_project`, the shared frontier
+/// `show-settings` and the build consume), and `verify` plans, compiles,
+/// links and mirrors the real target.
+#[test]
+fn a4_xcodeproj_project_root_loads_and_verifies_through_the_pbxproj_frontier() {
+    let root = FixtureGuard::new("xcodeproj-verify");
+    let app = root.path("app");
+    place_xcodeproj(&app, "HelloApp", "macosx");
+
+    // The frontier: the real pbxproj lowering fills the loaded project.
+    let env = BTreeMap::new();
+    let empty = Arc::new(hbr_fixtures::FakeDriver::new(Vec::new())) as Arc<dyn ToolDriver>;
+    let loaded = hbr_cli::project::load_project(&app, &env, &empty).expect("the xcodeproj loads");
+    assert_eq!(loaded.manifest.project.name, "HelloApp");
+    let target = loaded
+        .targets
+        .iter()
+        .find(|target| target.name == "HelloApp")
+        .expect("the native target lowers");
+    assert_eq!(target.sources, vec!["Sources/HelloApp/main.swift"]);
+    assert_eq!(
+        target.settings.get("SDKROOT").map(String::as_str),
+        Some("macosx")
+    );
+
+    // The query surface consumes the same frontier (no "Package.swift is
+    // unreadable"): `list` publishes the real target and `show-settings`
+    // resolves the tuple's table.
+    let repo = app.to_str().expect("utf8").to_owned();
+    let (exit, out, err) = run(&["hobereau", "--json", "--repo", &repo, "list"]);
+    assert_eq!(exit, 0, "list over the xcodeproj: {err}");
+    let listed: serde_json::Value = serde_json::from_str(out.trim()).expect("one JSON object");
+    assert_eq!(listed["schema"], "hobereau-list-v1");
+    assert_eq!(listed["project"], "HelloApp");
+    assert_eq!(listed["targets"][0]["name"], "HelloApp");
+
+    let (exit, out, err) = run(&[
+        "hobereau",
+        "--json",
+        "--repo",
+        &repo,
+        "show-settings",
+        "--target",
+        "HelloApp",
+    ]);
+    assert_eq!(exit, 0, "show-settings over the xcodeproj: {err}");
+    let settings: serde_json::Value = serde_json::from_str(out.trim()).expect("one JSON object");
+    assert_eq!(settings["schema"], "show-settings-v1");
+    assert_eq!(settings["settings"]["PRODUCT_NAME"], "HelloApp");
+
+    // `verify` plans and builds the xcodeproj at the original root and in
+    // the mirror checkout with the scripted tools (T2) and reports R0.
+    let developer_dir = fake_developer_dir("xcodeproj-verify-dev");
+    let fake = driver(&ld_path(&developer_dir));
+    let verify_env = build_env(&root.path("."), &developer_dir);
+    let (exit, out, err) = run_fake(
+        &["hobereau", "--json", "--repo", &repo, "verify"],
+        &fake,
+        &verify_env,
+    );
+    assert_eq!(exit, 0, "verify over the xcodeproj: {err} {out}");
+    let verdict: serde_json::Value = serde_json::from_str(out.trim()).expect("one JSON object");
+    assert_eq!(verdict["reproducible"], true, "{verdict}");
+    assert_eq!(verdict["targets"][0]["name"], "HelloApp");
+}
+
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
+/// A root carrying neither `Package.swift` nor an `.xcodeproj` fails
+/// closed with the orchestration diagnostic naming both frontiers (never
+/// the old misleading "Package.swift is unreadable" when the root simply
+/// has no frontier), and an ambiguous root with two `.xcodeproj` bundles
+/// refuses naming both instead of guessing (`HBR-0935`).
+#[test]
+fn a4_the_xcodeproj_frontier_fails_closed_when_missing_or_ambiguous() {
+    let root = FixtureGuard::new("xcodeproj-frontier-negative");
+    let empty = root.path("empty");
+    std::fs::create_dir_all(&empty).expect("empty root");
+    let env = BTreeMap::new();
+    let driver = Arc::new(hbr_fixtures::FakeDriver::new(Vec::new())) as Arc<dyn ToolDriver>;
+    let error = hbr_cli::project::load_project(&empty, &env, &driver)
+        .err()
+        .expect("a root without a frontier refuses");
+    assert_eq!(error.diagnostic().code().to_string(), "HBR-0902");
+    let message = error.diagnostic().message().to_owned();
+    assert!(message.contains("Package.swift"), "{message}");
+    assert!(message.contains(".xcodeproj"), "{message}");
+
+    let ambiguous = root.path("ambiguous");
+    place_xcodeproj(&ambiguous, "First", "macosx");
+    place_xcodeproj(&ambiguous, "Second", "macosx");
+    let error = hbr_cli::project::load_project(&ambiguous, &env, &driver)
+        .err()
+        .expect("two xcodeproj bundles refuse");
+    assert_eq!(error.diagnostic().code().to_string(), "HBR-0935");
+    let message = error.diagnostic().message().to_owned();
+    assert!(message.contains("First.xcodeproj"), "{message}");
+    assert!(message.contains("Second.xcodeproj"), "{message}");
+}
+
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
+/// The non-macOS `xcodeproj-app` entries (iOS, watchOS, visionOS) load
+/// through the real pbxproj stack and stop at its phase-1 platform fence
+/// with the pbxproj diagnostic (`HBR-0404`), not a generic frontier
+/// error — the honest refusal for the parts this slice cannot reach.
+#[test]
+fn a4_xcodeproj_non_macos_sdkroot_fails_closed_with_the_pbxproj_diagnostic() {
+    let root = FixtureGuard::new("xcodeproj-platform");
+    let app = root.path("ios-app");
+    place_xcodeproj(&app, "IosApp", "iphoneos");
+    let env = BTreeMap::new();
+    let driver = Arc::new(hbr_fixtures::FakeDriver::new(Vec::new())) as Arc<dyn ToolDriver>;
+    let error = hbr_cli::project::load_project(&app, &env, &driver)
+        .err()
+        .expect("an iOS xcodeproj refuses at the phase-1 platform fence");
+    assert_eq!(error.diagnostic().code().to_string(), "HBR-0404");
+    assert!(
+        error.diagnostic().message().contains("iphoneos"),
+        "the diagnostic names the SDKROOT: {}",
+        error.diagnostic().message()
+    );
+}
