@@ -3642,3 +3642,13 @@ Cleanup: all worktrees and branch pairs removed; the remote holds only
   `partial` at 2 of 13.
 - Tests: `cargo test -p hbr-swiftpm` 14 suites green, pedantic clippy,
   rustfmt and rustdoc clean; CI green on every check including `macos`.
+
+- **#165** `7d4b7bb7` — `fix(swiftpm)`: imperative candidate manifests now
+  evaluate through the dump fallback; a candidate needing a newer
+  `swift-tools-version` than the host is dropped instead of failing the
+  solve; test targets default to `Tests/<name>`; the clang argv carries
+  `-D__APPLE_USE_RFC_3542=1` (the hm43 golden was updated through
+  `HBR_UPDATE_GOLDENS=1`). `hobereau resolve` over `apple/swift-nio` now
+  writes `Package.resolved` and `hobereau verify` compiles through the C
+  targets. Next gap: test targets import `XCTest` and need the framework
+  search path. R0 count unchanged (2 of 13).
