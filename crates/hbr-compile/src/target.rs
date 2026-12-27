@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use hbr_cas::ActionKey;
 use hbr_graph::Action;
-use hbr_model::{Platform, Target};
+use hbr_model::{Platform, Product, Target};
 
 use crate::actions::{ClangUnit, CompileConfig, PchInput, PchUnit, module_output_dir};
 use crate::actions::{
@@ -217,7 +217,10 @@ pub fn target_compile_plan(
     config: &CompileConfig,
     target: &Target,
 ) -> CompileResult<TargetCompilePlan> {
-    let settings = expanded_settings(config, target)?;
+    let mut settings = expanded_settings(config, target)?;
+    if target.product == Product::TestBundle {
+        apply_xctest_search_paths(&mut settings, config);
+    }
     let notices = target_setting_notices(config, target);
     // HM-45 A2/A3: the notices ride the plan; the LTO decision refuses
     // at plan time when the backend lacks support.
@@ -569,9 +572,84 @@ pub(crate) fn swift_extension(source: &str) -> bool {
         .is_some_and(|extension| extension == "swift")
 }
 
+/// Adds the `XCTest` search paths to a test bundle's settings: the Swift
+/// module lives in the platform's `Developer/usr/lib` (`-I`) and the
+/// framework in `Developer/Library/Frameworks` (`-F`), the same pair
+/// Xcode compose for a test target. Without them a `SwiftPM` test target
+/// fails `no such module 'XCTest'`.
+fn apply_xctest_search_paths(settings: &mut BTreeMap<String, String>, config: &CompileConfig) {
+    let Some(sdk_root) = config.sdk_root.as_deref() else {
+        return;
+    };
+    let Some(developer) = sdk_root.parent().and_then(Path::parent) else {
+        return;
+    };
+    let module_dir = developer.join("usr").join("lib").display().to_string();
+    let framework_dir = developer
+        .join("Library")
+        .join("Frameworks")
+        .display()
+        .to_string();
+    for (key, dir) in [
+        ("HEADER_SEARCH_PATHS", module_dir),
+        ("FRAMEWORK_SEARCH_PATHS", framework_dir),
+    ] {
+        let entry = settings.entry(key.to_owned()).or_default();
+        if !entry.split_whitespace().any(|existing| existing == dir) {
+            if !entry.is_empty() {
+                entry.push(' ');
+            }
+            entry.push_str(&dir);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_test_bundle_adds_the_xctest_search_paths() {
+        let mut settings = BTreeMap::new();
+        let config = CompileConfig {
+            jobs: 0,
+            swift_module_closure: Vec::new(),
+            root: std::path::PathBuf::from("/repo"),
+            driver: Arc::new(hbr_fixtures::FakeDriver::new(Vec::new())),
+            toolchain_fingerprint: "fp".to_owned(),
+            sdk_fingerprint: None,
+            sdk_root: Some(std::path::PathBuf::from(
+                "/Xcode/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk",
+            )),
+            settings_stack: None,
+            toolchain_plugins: Vec::new(),
+            sdk: None,
+            link_backend: crate::flags::LinkBackend::Ld64,
+            toolchain_dir: None,
+            swift_incremental: crate::incremental::SwiftIncremental::Off,
+            env_path: "/usr/bin:/bin".to_owned(),
+            platform: "macos".to_owned(),
+            min_os: "13.0".to_owned(),
+            destination: None,
+            arch: None,
+            build_dir_prefix: None,
+        };
+        apply_xctest_search_paths(&mut settings, &config);
+        assert_eq!(
+            settings.get("HEADER_SEARCH_PATHS").map(String::as_str),
+            Some("/Xcode/Platforms/MacOSX.platform/Developer/usr/lib")
+        );
+        assert_eq!(
+            settings.get("FRAMEWORK_SEARCH_PATHS").map(String::as_str),
+            Some("/Xcode/Platforms/MacOSX.platform/Developer/Library/Frameworks")
+        );
+        // Idempotent: a second pass never duplicates the entries.
+        apply_xctest_search_paths(&mut settings, &config);
+        assert_eq!(
+            settings["HEADER_SEARCH_PATHS"],
+            "/Xcode/Platforms/MacOSX.platform/Developer/usr/lib"
+        );
+    }
 
     #[test]
     fn source_routing_covers_the_phase_1_extension_set() {
