@@ -145,6 +145,7 @@ pub fn load_workspace(
         // scope: the multi-package lazy path rides the same selector when
         // a milestone owns it — reported as the slice boundary).
         load_stats: None,
+        project_settings: BTreeMap::new(),
     };
     Ok(LoadedWorkspace {
         loaded: merged,

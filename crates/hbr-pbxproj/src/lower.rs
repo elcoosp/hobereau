@@ -234,11 +234,18 @@ pub fn import_project_ast_report(
 ) -> PbxprojResult<(Project, LoweringReport)> {
     let graph = ObjectGraph::from_ast(ast)?;
     let project_object = graph.project()?;
-    let name = project_object
-        .str_field("name")
-        .ok_or_else(|| PbxprojError::InvalidDocument {
-            detail: "the PBXProject object has no name".to_owned(),
-        })?;
+    let name = match project_object.str_field("name") {
+        Some(name) => name.to_owned(),
+        // Xcode treats PBXProject.name as optional and derives the
+        // project name from the `.xcodeproj` bundle directory (iina's
+        // document carries no `name`); the filesystem-backed lowering
+        // mirrors that, and the root-free form still fails closed.
+        None => project_name_from_root(root).ok_or_else(|| PbxprojError::InvalidDocument {
+            detail: "the PBXProject object has no name and no single .xcodeproj bundle sits \
+                     at the project root"
+                .to_owned(),
+        })?,
+    };
 
     // Legacy targets are rejected outright (ADR-0017 decision 4): an
     // external build tool in a project file is a non-hermetic input P1
@@ -1184,6 +1191,32 @@ impl<'doc> LoweringContext<'_, 'doc> {
         }
         Ok(())
     }
+}
+
+/// The project name Xcode derives when `PBXProject` carries no `name`
+/// field: the one `.xcodeproj` bundle directory's stem under the project
+/// root (`iina.xcodeproj` → `iina`). A root carrying several bundles stays
+/// ambiguous and returns `None` (fail closed).
+fn project_name_from_root(root: Option<&Path>) -> Option<String> {
+    let root = root?;
+    let mut bundles: Vec<String> = std::fs::read_dir(root)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_dir()
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension == "xcodeproj")
+        })
+        .filter_map(|path| {
+            path.file_stem()
+                .and_then(|stem| stem.to_str())
+                .map(ToOwned::to_owned)
+        })
+        .collect();
+    bundles.sort();
+    (bundles.len() == 1).then(|| bundles.remove(0))
 }
 
 /// Deduplicates dependency edges by (kind, name), preserving the first

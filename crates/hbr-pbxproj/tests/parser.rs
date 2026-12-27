@@ -153,3 +153,29 @@ fn a1_parsing_is_repeatable_byte_for_byte() {
     let text = "{ a = ( \"x\", { b = <01>; } ); }";
     assert_eq!(parse_value(text), parse_value(text), "same input, same AST");
 }
+
+/// Real `.pbxproj` documents carry unquoted absolute paths (`shellPath =
+/// /bin/sh;`, `path = /System/Library/PrivateFrameworks/PIP.framework;` —
+/// the iina corpus entry): `/` is an ordinary atom character unless it
+/// opens a `//` or `/*` comment.
+#[test]
+fn unquoted_atoms_carry_slashes_unless_a_comment_starts() {
+    let value = parse_value("( /System/Library/PIP.framework, /bin/sh, usr/share/man )")
+        .expect("slashes are ordinary atom characters");
+    assert_eq!(
+        value,
+        PlistValue::Array(vec![
+            PlistValue::Str("/System/Library/PIP.framework".to_owned()),
+            PlistValue::Str("/bin/sh".to_owned()),
+            PlistValue::Str("usr/share/man".to_owned()),
+        ]),
+    );
+    let value = parse_value("( value/*comment*/, next )").expect("a comment ends the atom");
+    assert_eq!(
+        value,
+        PlistValue::Array(vec![
+            PlistValue::Str("value".to_owned()),
+            PlistValue::Str("next".to_owned()),
+        ]),
+    );
+}

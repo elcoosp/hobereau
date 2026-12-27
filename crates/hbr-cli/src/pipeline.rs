@@ -1067,7 +1067,7 @@ fn project_view(loaded: &LoadedProject) -> hbr_model::Project {
     hbr_model::Project {
         name: loaded.manifest.project.name.clone(),
         targets: loaded.targets.clone(),
-        settings: BTreeMap::new(),
+        settings: loaded.project_settings.clone(),
         provenance: None,
     }
 }

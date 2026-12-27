@@ -59,6 +59,10 @@ hbr-import = { path = "../hbr-import" }
 hbr-graph = { path = "../hbr-graph" }
 hbr-link = { path = "../hbr-link" }
 hbr-model = { path = "../hbr-model" }
+# The HM-55 A4 xcodeproj frontier: the real `hbr-pbxproj` lowering turns
+# an `.xcodeproj` project root into the canonical `hbr-model` project the
+# shared `load_project` returns to verify/list/show-settings/build.
+hbr-pbxproj = { path = "../hbr-pbxproj" }
 # The HM-101 `sdk import` verb rides the real importer (hbr-sdk's xar +
 # pbzx + cpio pipeline, ADR-0031); the CLI is the user-facing seam.
 hbr-resources = { path = "../hbr-resources" }
@@ -104,9 +108,6 @@ criterion = { workspace = true }
 # The HM-101 `sdk import` CLI test drives the real importer over a
 # fixture xip (hbr-fixtures::xip) under a temp cache root.
 tempfile = "3"
-# The HM-110 CLI pins import the generated document through the real
-# HM-36 lowering (the round-trip contract, asserted at the CLI level).
-hbr-pbxproj = { path = "../hbr-pbxproj" }
 
 [[bin]]
 name = "hobereau"

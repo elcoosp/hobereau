@@ -65,6 +65,20 @@ fn native_target_raw(id: &str, name: &str, body: &str) -> String {
     )
 }
 
+/// A `PBXProject` without a `name` field (iina's real document) takes the
+/// `.xcodeproj` bundle directory's stem when a project root is supplied;
+/// the root-free form keeps failing closed.
+#[test]
+fn a_pbxproj_project_without_a_name_takes_the_bundle_stem() {
+    let root = scratch("bundle-name");
+    fs::create_dir_all(root.join("iina.xcodeproj")).expect("bundle dir");
+    let doc = doc_with_objects("").replace("\t\t\tname = \"App\";\n", "");
+    let project = import_project(&doc, &root).expect("the bundle name fills the gap");
+    assert_eq!(project.name, "iina");
+    let error = import_project_str(&doc).expect_err("no root and no name fails closed");
+    assert_eq!(error.diagnostic().code().to_string(), "HBR-0406");
+}
+
 /// ---------------------------------------------------------------------------
 /// A1: "Unknown product types produce a diagnostic, never a silent skip."
 /// ---------------------------------------------------------------------------
