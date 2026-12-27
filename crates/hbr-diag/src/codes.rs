@@ -2917,6 +2917,12 @@ pub const SDK_SDK_CROSS_COMPILE_FAILED: u16 = 2608;
 /// The message template of `HBR-2608` from the registry.
 pub const SDK_SDK_CROSS_COMPILE_FAILED_MESSAGE: &str = "the cross-compile action failed: {detail}";
 
+/// `HBR-2609` message template.
+pub const SDK_SDK_SWIFT_RESOURCE_DIR_INVALID: u16 = 2609;
+/// The message template of `HBR-2609` from the registry.
+pub const SDK_SDK_SWIFT_RESOURCE_DIR_INVALID_MESSAGE: &str =
+    "the Darwin Swift resource directory is not usable: {detail}";
+
 /// `HBR-2701` message template.
 pub const BENCH_LEDGER_INVALID: u16 = 2701;
 /// The message template of `HBR-2701` from the registry.

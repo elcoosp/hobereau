@@ -52,6 +52,7 @@ fn hello_world_cross_compiles_over_the_fake_lane() {
         sdk_root: &sdk_root,
         target: AppleTarget::IosDevice,
         output: &output,
+        swift_resource_dir: None,
     };
 
     // The compat gate reads the SDK's version from its SDKSettings.plist
@@ -113,6 +114,7 @@ fn the_plan_lowers_to_the_exact_swiftc_argv() {
         sdk_root: &sdk_root,
         target: AppleTarget::IosDevice,
         output: &output,
+        swift_resource_dir: None,
     };
     let compile_plan = plan(&request, "Swift version 6.2.1", "26.4").expect("the go row plans");
     assert_eq!(
@@ -137,6 +139,106 @@ fn the_plan_lowers_to_the_exact_swiftc_argv() {
     );
 }
 
+/// The user-supplied Darwin Swift resource root (an Xcode toolchain's
+/// `usr/lib/swift`, or an SE-0387 Swift SDK's Swift resources) is threaded
+/// into the plan as `-resource-dir`, and the linker is selected with
+/// `-use-ld=lld`: the Linux swift.org toolchain ships neither the Darwin
+/// platform support files (`iphoneos/layouts-arm64.yaml`, the
+/// `libswiftCompatibility*` shims) nor a usable Darwin link step on its
+/// own, so both ride the deterministic argv (HM-101 A3, T4).
+#[test]
+fn the_plan_threads_the_darwin_swift_resource_dir_and_lld() {
+    let (_cache, sdk_root, source, work) = imported_sdk_lane();
+    let output = work.join("hello-ios");
+    let resource = tempfile::tempdir().expect("the resource root creates");
+    std::fs::create_dir_all(resource.path().join("iphoneos")).expect("the platform dir creates");
+    let request = CrossCompileRequest {
+        source: &source,
+        sdk_root: &sdk_root,
+        target: AppleTarget::IosDevice,
+        output: &output,
+        swift_resource_dir: Some(resource.path()),
+    };
+    let compile_plan = plan(&request, "Swift version 6.2.1", "26.4").expect("the go row plans");
+    assert_eq!(
+        compile_plan.argv,
+        vec![
+            "swiftc".to_owned(),
+            "-target".to_owned(),
+            "arm64-apple-ios".to_owned(),
+            "-sdk".to_owned(),
+            sdk_root.display().to_string(),
+            "-resource-dir".to_owned(),
+            resource.path().display().to_string(),
+            "-use-ld=lld".to_owned(),
+            "-emit-executable".to_owned(),
+            "-o".to_owned(),
+            output.display().to_string(),
+            source.display().to_string(),
+        ],
+        "the resource root and the lld selection ride the deterministic argv"
+    );
+    let artifact = macho_object(b"hello world for an apple target").expect("the fixture builds");
+    let output_relative = output
+        .strip_prefix(&work)
+        .expect("the output sits under the work dir")
+        .to_path_buf();
+    let driver = FakeDriver::new(vec![
+        ScriptStep::new(&["swiftc"], ToolResponse::plain(0, Vec::new(), Vec::new()))
+            .creates(output_relative, artifact),
+    ]);
+    let report =
+        run_cross_compile(&compile_plan, &driver, &work, &output).expect("the fake lane compiles");
+    assert_eq!(
+        driver.invocations()[0].argv,
+        compile_plan.argv,
+        "the plan argv is the argv the seam executes"
+    );
+    assert!(report.output_bytes > 0, "the artifact carries bytes");
+}
+
+/// A `swift_resource_dir` that does not carry the target's platform
+/// support directory is refused before any tool runs (`HBR-2609`): a
+/// wrong host resource root would otherwise fail deep inside swiftc.
+#[test]
+fn an_unusable_darwin_swift_resource_dir_refuses_before_any_tool_runs() {
+    let (_cache, sdk_root, source, work) = imported_sdk_lane();
+    let output = work.join("hello-ios");
+    let missing = work.join("no-such-swift-resource-dir");
+    let request = CrossCompileRequest {
+        source: &source,
+        sdk_root: &sdk_root,
+        target: AppleTarget::IosDevice,
+        output: &output,
+        swift_resource_dir: Some(&missing),
+    };
+    let error = plan(&request, "Swift version 6.2.1", "26.4").expect_err("the missing dir refuses");
+    assert!(
+        matches!(error, SdkError::ResourceDirInvalid { .. }),
+        "the refusal is typed: {error:?}"
+    );
+    assert_eq!(error.diagnostic().code().to_string(), "HBR-2609");
+
+    let resource = tempfile::tempdir().expect("the resource root creates");
+    let request = CrossCompileRequest {
+        source: &source,
+        sdk_root: &sdk_root,
+        target: AppleTarget::IosDevice,
+        output: &output,
+        swift_resource_dir: Some(resource.path()),
+    };
+    let error = plan(&request, "Swift version 6.2.1", "26.4").expect_err("the empty dir refuses");
+    assert!(
+        matches!(error, SdkError::ResourceDirInvalid { .. }),
+        "the refusal is typed: {error:?}"
+    );
+    assert!(
+        error.diagnostic().message().contains("iphoneos"),
+        "the refusal names the platform directory: {}",
+        error.diagnostic().message()
+    );
+}
+
 /// The run request carries the plan argv verbatim, the caller's work dir
 /// and `SDKROOT` on the environment whitelist channel (A.6: never a key).
 #[test]
@@ -148,6 +250,7 @@ fn the_run_request_carries_the_sdkroot_environment_and_work_dir() {
         sdk_root: &sdk_root,
         target: AppleTarget::IosDevice,
         output: &output,
+        swift_resource_dir: None,
     };
     let compile_plan = plan(&request, "Swift version 6.2.1", "26.4").expect("the go row plans");
     let artifact = macho_object(b"hello world for an apple target").expect("the fixture builds");
@@ -189,6 +292,7 @@ fn an_unsupported_pair_refuses_before_any_tool_runs() {
         sdk_root: &sdk_root,
         target: AppleTarget::IosDevice,
         output: &output,
+        swift_resource_dir: None,
     };
     let driver = FakeDriver::new(Vec::new());
 
@@ -229,6 +333,7 @@ fn a_failing_tool_refuses_with_the_tool_stderr() {
         sdk_root: &sdk_root,
         target: AppleTarget::IosDevice,
         output: &output,
+        swift_resource_dir: None,
     };
     let compile_plan = plan(&request, "Swift version 6.2.1", "26.4").expect("the go row plans");
     let driver = FakeDriver::new(vec![ScriptStep::new(
@@ -262,6 +367,7 @@ fn the_macos_target_plans_through_the_same_gate() {
         sdk_root: &sdk_root,
         target: AppleTarget::MacOS,
         output: &output,
+        swift_resource_dir: None,
     };
     let compile_plan = plan(&request, "Swift version 6.2.1", "26.4").expect("the go row plans");
     assert_eq!(compile_plan.target.triple(), "arm64-apple-macos13.0");
@@ -272,6 +378,7 @@ fn the_macos_target_plans_through_the_same_gate() {
         sdk_root: &sdk_root,
         target: AppleTarget::IosSimulator,
         output: &output,
+        swift_resource_dir: None,
     };
     let compile_plan = plan(&request, "Swift version 6.2.1", "26.4").expect("the go row plans");
     assert_eq!(compile_plan.target.triple(), "arm64-apple-ios-simulator");
@@ -297,6 +404,13 @@ fn hello_world_cross_compiles_with_the_real_toolchain() {
     let sdk_root = std::path::PathBuf::from(
         std::env::var("HBR_SDK_ROOT").expect("HBR_SDK_ROOT names an imported SDK"),
     );
+    // The Linux swift.org toolchain carries no Darwin Swift platform
+    // support files: the operator supplies the resource root (an Xcode
+    // toolchain's `usr/lib/swift` or an SE-0387 Swift SDK's Swift
+    // resources) through `HBR_SWIFT_RESOURCE_DIR`.
+    let resource_root = std::env::var("HBR_SWIFT_RESOURCE_DIR")
+        .ok()
+        .map(std::path::PathBuf::from);
     let env: BTreeMap<String, String> = std::env::vars().collect();
     let work = tempfile::tempdir().expect("the work dir creates");
     let driver = RealDriver::new();
@@ -314,6 +428,7 @@ fn hello_world_cross_compiles_with_the_real_toolchain() {
         sdk_root: &sdk_root,
         target: AppleTarget::IosDevice,
         output: &output,
+        swift_resource_dir: resource_root.as_deref(),
     };
     let compile_plan = plan(&request, &swift, &version).expect("the matrix row decides");
     let report =
@@ -387,6 +502,7 @@ fn hello_world_macos_target_compiles_links_and_runs_with_the_real_toolchain() {
         sdk_root: &sdk_root,
         target: AppleTarget::MacOS,
         output: &output,
+        swift_resource_dir: None,
     };
     let compile_plan = plan(&request, &swift, &version).expect("the macOS row decides");
     let report =
@@ -441,6 +557,7 @@ fn a_driver_refusal_refuses_the_compile() {
         sdk_root: &sdk_root,
         target: AppleTarget::IosDevice,
         output: &output,
+        swift_resource_dir: None,
     };
     let compile_plan = plan(&request, "Swift version 6.2.1", "26.4").expect("the go row plans");
     let driver = FakeDriver::new(Vec::new());
@@ -475,6 +592,7 @@ fn a_directory_at_the_output_path_refuses_as_no_artifact() {
         sdk_root: &sdk_root,
         target: AppleTarget::IosDevice,
         output: &output,
+        swift_resource_dir: None,
     };
     let compile_plan = plan(&request, "Swift version 6.2.1", "26.4").expect("the go row plans");
     let driver = FakeDriver::new(vec![ScriptStep::new(
@@ -505,6 +623,7 @@ fn a_zero_exit_without_an_artifact_refuses() {
         sdk_root: &sdk_root,
         target: AppleTarget::IosDevice,
         output: &output,
+        swift_resource_dir: None,
     };
     let compile_plan = plan(&request, "Swift version 6.2.1", "26.4").expect("the go row plans");
     let driver = FakeDriver::new(vec![ScriptStep::new(

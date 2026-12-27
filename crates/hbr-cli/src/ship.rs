@@ -494,6 +494,11 @@ pub struct LinuxShipRequest<'a> {
     pub min_os: &'a str,
     /// The imported SDK root (`hobereau sdk import` produced it).
     pub sdk_root: &'a Path,
+    /// The user-supplied Darwin Swift resource root (a toolchain's
+    /// `usr/lib/swift` or an SE-0387 Swift SDK's Swift resources) the
+    /// plan passes as `-resource-dir`; `None` on a macOS host, where the
+    /// toolchain default carries the platform support files.
+    pub swift_resource_dir: Option<&'a Path>,
     /// The probe's `swift --version` first line (ADR-0031's matrix input).
     pub swift_version: &'a str,
     /// The scratch root: the staging tree, the resources compile and the
@@ -715,6 +720,7 @@ fn ship(
         sdk_root: request.sdk_root,
         target: AppleTarget::IosDevice,
         output: &output,
+        swift_resource_dir: request.swift_resource_dir,
     };
     let cross_plan = hbr_sdk::compile::plan(&cross, request.swift_version, &sdk_version)
         .map_err(|error| foreign(error.diagnostic()))?;

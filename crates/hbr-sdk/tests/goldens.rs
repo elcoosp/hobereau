@@ -59,6 +59,7 @@ fn the_cross_compile_report_matches_the_golden() {
         sdk_root: &sdk_root,
         target: AppleTarget::IosDevice,
         output: &output,
+        swift_resource_dir: None,
     };
     let compile_plan = plan(&request, "Swift version 6.2.1", "26.4").expect("the go row plans");
     let artifact = macho_object(b"hello world for an apple target").expect("the fixture builds");

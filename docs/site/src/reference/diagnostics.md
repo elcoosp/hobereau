@@ -3680,6 +3680,13 @@ HBR-xxxx` renders one entry.
 - message: the cross-compile action failed: {detail}
 - remediation: read the tool's stderr in the detail; the plan the lane executes is deterministic (ADR-0031), so a failing action means the toolchain or the SDK disagrees with the plan — fix the host lane, never patch the plan
 
+### HBR-2609
+
+- crate: `hbr-sdk`
+- name: `sdk_swift_resource_dir_invalid`
+- message: the Darwin Swift resource directory is not usable: {detail}
+- remediation: supply the Xcode toolchain's usr/lib/swift directory (or an SE-0387 Swift SDK's Swift resources) that carries the target platform's support files under iphoneos, iphonesimulator or macosx; never point at the platform SDK itself
+
 ### HBR-2701
 
 - crate: `hbr-bench`
