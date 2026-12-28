@@ -278,14 +278,10 @@ pub fn kill_daemon_mid_session() -> Result<KillChaosReport, DaemonError> {
         move || serve(env, &config)
     });
     let socket_path = socket_dir.join("daemon.sock");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !socket_path.exists() {
-        if Instant::now() > deadline {
-            return Err(DaemonError::Unavailable {
-                detail: String::from("the chaos daemon never started"),
-            });
-        }
-        std::thread::sleep(Duration::from_millis(20));
+    if !wait_until_accepting(&socket_path, Duration::from_secs(10)) {
+        return Err(DaemonError::Unavailable {
+            detail: String::from("the chaos daemon never started"),
+        });
     }
     crate::client::status(&socket_path, &socket_dir, &env).map_err(|error| {
         DaemonError::Unavailable {
@@ -319,14 +315,10 @@ pub fn kill_daemon_mid_session() -> Result<KillChaosReport, DaemonError> {
         move || serve(env, &config)
     });
     let socket_path = socket_dir.join("daemon.sock");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !socket_path.exists() {
-        if Instant::now() > deadline {
-            return Err(DaemonError::Unavailable {
-                detail: String::from("the restarted daemon never started"),
-            });
-        }
-        std::thread::sleep(Duration::from_millis(20));
+    if !wait_until_accepting(&socket_path, Duration::from_secs(10)) {
+        return Err(DaemonError::Unavailable {
+            detail: String::from("the restarted daemon never started"),
+        });
     }
     let reconnected = crate::client::status(&socket_path, &socket_dir, &env).is_ok();
     let _ = crate::client::stop(&socket_path, &socket_dir, &env);
@@ -336,4 +328,17 @@ pub fn kill_daemon_mid_session() -> Result<KillChaosReport, DaemonError> {
         typed_error,
         reconnected,
     })
+}
+
+/// Waits until a unix socket accepts a connection (bind can land before
+/// listen, so the socket file existing is not enough), or `timeout` passes.
+fn wait_until_accepting(socket: &std::path::Path, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if std::os::unix::net::UnixStream::connect(socket).is_ok() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    false
 }
