@@ -26,7 +26,7 @@ use crate::swift::parses_as_library;
 /// (HM-24 C-family set; HM-25 swift set; HM-43 the mixed-target set): the
 /// closed set this crate maps onto flags. Anything else in the stack is
 /// other milestones' surface and stays untouched.
-const KNOWN_SETTINGS: [&str; 23] = [
+const KNOWN_SETTINGS: [&str; 24] = [
     "GCC_PREPROCESSOR_DEFINITIONS",
     "HEADER_SEARCH_PATHS",
     "OTHER_CFLAGS",
@@ -50,6 +50,7 @@ const KNOWN_SETTINGS: [&str; 23] = [
     "OTHER_SWIFT_FLAGS",
     "SWIFT_PACKAGE_NAME",
     "PRODUCT_MODULE_NAME",
+    "ENABLE_TESTING_SEARCH_PATHS",
 ];
 
 /// The settings the expansion resolves for the argv syntheses (HM-45): the
@@ -219,7 +220,13 @@ pub fn target_compile_plan(
     target: &Target,
 ) -> CompileResult<TargetCompilePlan> {
     let mut settings = expanded_settings(config, target)?;
-    if target.product == Product::TestBundle {
+    // `ENABLE_TESTING_SEARCH_PATHS` is SwiftPM's project-wide switch (a
+    // plain test-support target imports XCTest through it); the model's
+    // `Product::TestBundle` keeps the Xcode test-bundle default.
+    let testing_search_paths = settings
+        .get("ENABLE_TESTING_SEARCH_PATHS")
+        .is_some_and(|value| value == "YES");
+    if target.product == Product::TestBundle || testing_search_paths {
         apply_xctest_search_paths(&mut settings, config);
     }
     let notices = target_setting_notices(config, target);
@@ -573,11 +580,12 @@ pub(crate) fn swift_extension(source: &str) -> bool {
         .is_some_and(|extension| extension == "swift")
 }
 
-/// Adds the `XCTest` search paths to a test bundle's settings: the Swift
-/// module lives in the platform's `Developer/usr/lib` (`-I`) and the
-/// framework in `Developer/Library/Frameworks` (`-F`), the same pair
-/// Xcode compose for a test target. Without them a `SwiftPM` test target
-/// fails `no such module 'XCTest'`.
+/// Adds the `XCTest` search paths to a target's settings: the Swift module
+/// lives in the platform's `Developer/usr/lib` (`-I`) and the framework in
+/// `Developer/Library/Frameworks` (`-F`), the same pair Xcode composes for
+/// a test target and `SwiftPM` gives every target of a package. Without
+/// them a `SwiftPM` test target fails `no such module 'XCTest'` and a
+/// test-support target fails on `#import <XCTest/XCTest.h>`.
 fn apply_xctest_search_paths(settings: &mut BTreeMap<String, String>, config: &CompileConfig) {
     let Some(sdk_root) = config.sdk_root.as_deref() else {
         return;

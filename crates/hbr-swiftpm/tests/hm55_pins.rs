@@ -675,3 +675,41 @@ fn resolve_pins_an_unpinned_transitive_of_a_reused_pin() {
     );
     let _ = std::fs::remove_dir_all(&guard);
 }
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// SwiftPM applies the testing search paths to every target of the package
+// (Swift Build sets `ENABLE_TESTING_SEARCH_PATHS=YES` project-wide), so
+// the lowered settings carry the switch on a plain test-support target as
+// well as the test target (sentry-cocoa's `SentryTestUtilsObjC`).
+#[test]
+fn swiftpm_lowers_the_testing_search_paths_for_every_target() {
+    let root = scratch("testing-paths");
+    let pkg = root.join("pkg");
+    std::fs::create_dir_all(pkg.join("Sources/Utils")).expect("target dir");
+    std::fs::write(pkg.join("Sources/Utils/Utils.m"), "void u(void) {}\n").expect("source");
+    std::fs::create_dir_all(pkg.join("Tests/UtilsTests")).expect("test dir");
+    std::fs::write(
+        pkg.join("Tests/UtilsTests/UtilsTests.swift"),
+        "import XCTest\n",
+    )
+    .expect("test source");
+    let manifest = parse_manifest(
+        "// swift-tools-version:5.9\nlet package = Package(\n    name: \"P\",\n    \
+         targets: [\n        .target(name: \"Utils\"),\n        \
+         .testTarget(name: \"UtilsTests\", dependencies: [\"Utils\"])\n    ]\n)\n",
+    )
+    .expect("the manifest parses");
+    let lowered = lower_package_at(&pkg, &manifest, None).expect("the package lowers");
+    for target in &lowered.targets {
+        assert_eq!(
+            target
+                .settings
+                .get("ENABLE_TESTING_SEARCH_PATHS")
+                .map(String::as_str),
+            Some("YES"),
+            "{} carries SwiftPM's project-wide testing search path switch",
+            target.name
+        );
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
