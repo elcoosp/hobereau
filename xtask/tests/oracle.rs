@@ -314,11 +314,11 @@ fn a1_the_checked_in_captures_and_seeded_ratchet_hold_parity() {
     );
     assert_eq!(report.tuples_checked, 2);
     assert_eq!(report.keys_compared, 840);
-    assert_eq!(report.matched, 18);
-    assert_eq!(report.ratcheted, 822);
+    assert_eq!(report.matched, 36);
+    assert_eq!(report.ratcheted, 804);
     assert_eq!(report.allowlisted, 244);
     assert_eq!(report.regressions.len(), 0);
-    assert_eq!(report.coverage_percent, 2);
+    assert_eq!(report.coverage_percent, 4);
     assert!(
         report.improvements.is_empty(),
         "the seeded ratchet carries no stale entry: {:?}",
@@ -326,8 +326,8 @@ fn a1_the_checked_in_captures_and_seeded_ratchet_hold_parity() {
     );
     for row in &report.tuples {
         assert_eq!(row.keys_compared, 420, "{} compared keys", row.tuple);
-        assert_eq!(row.matched, 9, "{} matched keys", row.tuple);
-        assert_eq!(row.ratcheted, 411, "{} ratcheted keys", row.tuple);
+        assert_eq!(row.matched, 18, "{} matched keys", row.tuple);
+        assert_eq!(row.ratcheted, 402, "{} ratcheted keys", row.tuple);
         assert_eq!(row.allowlisted, 122, "{} allowlisted keys", row.tuple);
     }
 }
