@@ -211,6 +211,7 @@ pub fn show_settings(pipeline: &Pipeline, selection: &Selection) -> CliResult<se
         configuration: configuration.clone(),
         platform: Platform::MacOs,
         sdk: Some(sdk.clone()),
+        sdk_version: None,
         arch: selection.arch.clone(),
     };
     // Every catalogued setting: the show-settings product is the full

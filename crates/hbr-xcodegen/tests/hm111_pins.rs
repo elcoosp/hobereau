@@ -306,6 +306,7 @@ fn a4_show_build_settings_json_matches_the_settings_oracle_shape() {
         configuration: String::from("Debug"),
         platform: Platform::MacOs,
         sdk: Some(String::from("macosx")),
+        sdk_version: None,
         arch: None,
     };
     let keys: Vec<String> = hbr_model::SettingsCatalog::load()

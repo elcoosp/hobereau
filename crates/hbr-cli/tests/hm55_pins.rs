@@ -1953,6 +1953,134 @@ GCC_PREPROCESSOR_DEFINITIONS = (\n\t\t\t\t\t\"DEBUG=1\",\n\t\t\t\t\t\"EXTRA=2\",
     assert_eq!(settings["settings"]["PRODUCT_NAME"], "HelloApp");
 }
 
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
+/// The iina `xcodeproj-app` entry carries a base xcconfig whose
+/// `SWIFT_ACTIVE_COMPILATION_CONDITIONS` is the deprecated unbracketed
+/// macro form `$AVAILABLE_$(SDK_VERSION_MAJOR)`: the probed SDK's
+/// version supplies `SDK_VERSION_MAJOR` (13.0 → 130000 on the fake
+/// developer dir), the availability chain expands, and the swiftc argv
+/// carries one `-D` per condition.
+#[test]
+fn a4_iina_availability_xcconfig_expands_through_the_probed_sdk_version() {
+    let root = FixtureGuard::new("iina-xcconfig");
+    let app = root.path("app");
+    let project = app.join("HelloApp.xcodeproj");
+    std::fs::create_dir_all(&project).expect("xcodeproj dir");
+    let mut document = xcodeproj_document("HelloApp", "macosx");
+    document = document.replace(
+        "\t\tAA00000000000000000000B1 = {",
+        "\t\tAA00000000000000000000BF = { isa = PBXFileReference; lastKnownFileType = \
+text.xcconfig; path = \"Configs/Availability.xcconfig\"; sourceTree = SOURCE_ROOT; };\n\t\t\
+AA00000000000000000000B1 = {",
+    );
+    document = document.replace(
+        "\t\tAA00000000000000000000E3 = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n",
+        "\t\tAA00000000000000000000E3 = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\t\
+baseConfigurationReference = AA00000000000000000000BF;\n\t\t\tbuildSettings = {\n",
+    );
+    std::fs::write(project.join("project.pbxproj"), &document).expect("pbxproj written");
+    let configs = app.join("Configs");
+    std::fs::create_dir_all(&configs).expect("configs dir");
+    std::fs::write(
+        configs.join("Availability.xcconfig"),
+        "AVAILABLE_120000 = OS_X_10_12_AVAILABLE MACOS_12_AVAILABLE\n\
+         AVAILABLE_130000 = $(AVAILABLE_120000) MACOS_13_AVAILABLE\n\
+         SWIFT_ACTIVE_COMPILATION_CONDITIONS = $AVAILABLE_$(SDK_VERSION_MAJOR)\n",
+    )
+    .expect("xcconfig written");
+    let sources = app.join("Sources/HelloApp");
+    std::fs::create_dir_all(&sources).expect("sources dir");
+    std::fs::write(sources.join("main.swift"), "print(\"hello\")\n").expect("source written");
+
+    let developer_dir = fake_developer_dir("iina-xcconfig-dev");
+    let fake = driver(&ld_path(&developer_dir));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = app.to_str().expect("utf8").to_owned();
+    let (exit, out, err) = run_fake(
+        &["hobereau", "--json", "--repo", &repo, "verify"],
+        &fake,
+        &env,
+    );
+    assert_eq!(exit, 0, "verify over the xcconfig: {err} {out}");
+    let swiftc = fake
+        .invocations()
+        .into_iter()
+        .find(|request| {
+            request
+                .argv
+                .first()
+                .is_some_and(|tool| tool.ends_with("swiftc"))
+        })
+        .expect("the swift module compiles");
+    for condition in [
+        "-DOS_X_10_12_AVAILABLE",
+        "-DMACOS_12_AVAILABLE",
+        "-DMACOS_13_AVAILABLE",
+    ] {
+        assert!(
+            swiftc.argv.iter().any(|arg| arg == condition),
+            "the swiftc argv carries {condition}: {:?}",
+            swiftc.argv
+        );
+    }
+}
+
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
+/// An unknown reference in the availability chain still fails closed
+/// (`HBR-0610`) naming the setting: the probed SDK version resolves the
+/// nested name, and the assembled macro must exist on the stack.
+#[test]
+fn a4_iina_availability_unknown_chain_fails_closed() {
+    let root = FixtureGuard::new("iina-xcconfig-unknown");
+    let app = root.path("app");
+    let project = app.join("HelloApp.xcodeproj");
+    std::fs::create_dir_all(&project).expect("xcodeproj dir");
+    let mut document = xcodeproj_document("HelloApp", "macosx");
+    document = document.replace(
+        "\t\tAA00000000000000000000B1 = {",
+        "\t\tAA00000000000000000000BF = { isa = PBXFileReference; lastKnownFileType = \
+text.xcconfig; path = \"Configs/Availability.xcconfig\"; sourceTree = SOURCE_ROOT; };\n\t\t\
+AA00000000000000000000B1 = {",
+    );
+    document = document.replace(
+        "\t\tAA00000000000000000000E3 = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n",
+        "\t\tAA00000000000000000000E3 = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\t\
+baseConfigurationReference = AA00000000000000000000BF;\n\t\t\tbuildSettings = {\n",
+    );
+    std::fs::write(project.join("project.pbxproj"), &document).expect("pbxproj written");
+    let configs = app.join("Configs");
+    std::fs::create_dir_all(&configs).expect("configs dir");
+    std::fs::write(
+        configs.join("Availability.xcconfig"),
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS = $AVAILABLE_$(SDK_VERSION_MAJOR)\n",
+    )
+    .expect("xcconfig written");
+    let sources = app.join("Sources/HelloApp");
+    std::fs::create_dir_all(&sources).expect("sources dir");
+    std::fs::write(sources.join("main.swift"), "print(\"hello\")\n").expect("source written");
+
+    let developer_dir = fake_developer_dir("iina-xcconfig-unknown-dev");
+    let fake = driver(&ld_path(&developer_dir));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = app.to_str().expect("utf8").to_owned();
+    let (exit, out, err) = run_fake(
+        &["hobereau", "--json", "--repo", &repo, "build"],
+        &fake,
+        &env,
+    );
+    assert_ne!(exit, 0, "an unknown assembled macro refuses: {out}");
+    let combined = format!("{out}{err}");
+    assert!(
+        combined.contains("build setting failed to expand")
+            && combined.contains("SWIFT_ACTIVE_COMPILATION_CONDITIONS"),
+        "the failure is the typed expansion diagnostic naming the setting: {combined}"
+    );
+}
+
 /// A manifest-less `SwiftPM` package carries no bundle identifier (there is
 /// no `hobereau.toml` to supply one and `Package.swift` has none): the
 /// loader synthesizes the deterministic SwiftPM-shaped
@@ -2583,7 +2711,124 @@ fn swiftpm_dependency_source_link_escaping_the_package_root_fails_closed() {
         "the refusal names the escaping link: {combined}"
     );
 }
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+// projects build and pass R0 on macOS CI (T3)."
+//
+// sentry-cocoa's `SentryTestUtilsObjC` is an Objective-C target with
+// resources: it imports SwiftPM's generated `resource_bundle_accessor.h`
+// and calls `SWIFTPM_MODULE_BUNDLE`. The loader writes the hermetic
+// `.h`/`.m` pair under `build/<target>/DerivedSources/`, compiles the
+// generated `.m` as a target source, and pre-includes the header on the
+// target's Objective-C compiles.
+#[test]
+fn swiftpm_objc_target_with_resources_gets_the_generated_resource_accessor() {
+    let root = FixtureGuard::new("swiftpm-resource-accessor");
+    let developer_dir = fake_developer_dir("swiftpm-resource-accessor-dev");
+    let pkg = root.path("pkg");
+    std::fs::create_dir_all(pkg.join("Sources/SentryTestUtilsObjC/Fixtures"))
+        .expect("objc sources");
+    std::fs::write(
+        pkg.join("Package.swift"),
+        "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"SentryPkg\",\n    targets: [\n        .target(\n            \
+         name: \"SentryTestUtilsObjC\",\n            resources: [.copy(\"Fixtures\")],\n            \
+         cSettings: [.define(\"SWIFT_PACKAGE\")]\n        )\n    ]\n)\n",
+    )
+    .expect("manifest");
+    std::fs::write(
+        pkg.join("Sources/SentryTestUtilsObjC/SentryTestResourceBundle.m"),
+        "#if SWIFT_PACKAGE && !defined(SWIFTPM_MODULE_BUNDLE)\n\
+         #    import \"resource_bundle_accessor.h\"\n\
+         #endif\n\
+         void *SentryTestResourceBundle(void) { return (__bridge void *)SWIFTPM_MODULE_BUNDLE; }\n",
+    )
+    .expect("objc source");
+    std::fs::write(
+        pkg.join("Sources/SentryTestUtilsObjC/Fixtures/a.txt"),
+        "fixture\n",
+    )
+    .expect("resource");
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(&["clang"], ToolResponse::plain(0, Vec::new(), Vec::new()))
+            .creates(
+                "build/SentryTestUtilsObjC/Sources/SentryTestUtilsObjC/SentryTestResourceBundle.o",
+                macho_object(b"SentryTestUtilsObjC compile product".as_slice())
+                    .expect("fixture fits"),
+            )
+            .creates(
+                "build/SentryTestUtilsObjC/build/SentryTestUtilsObjC/DerivedSources/resource_bundle_accessor.o",
+                macho_object(b"resource accessor compile product".as_slice())
+                    .expect("fixture fits"),
+            ),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec![
+        "hobereau",
+        "--json",
+        "--repo",
+        repo.as_str(),
+        "build",
+        "--target",
+        "SentryTestUtilsObjC",
+    ];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(
+        exit, 0,
+        "the Objective-C target with resources builds: {err} {out}"
+    );
 
+    let header_path =
+        pkg.join("build/SentryTestUtilsObjC/DerivedSources/resource_bundle_accessor.h");
+    let impl_path = pkg.join("build/SentryTestUtilsObjC/DerivedSources/resource_bundle_accessor.m");
+    let header =
+        std::fs::read_to_string(&header_path).expect("the generated accessor header lands on disk");
+    assert!(
+        header
+            .contains("#define SWIFTPM_MODULE_BUNDLE SentryTestUtilsObjC_SWIFTPM_MODULE_BUNDLE()"),
+        "the header defines the macro the corpus source imports: {header}"
+    );
+    let implementation = std::fs::read_to_string(&impl_path)
+        .expect("the generated accessor implementation lands on disk");
+    assert!(
+        implementation.contains("SentryPkg_SentryTestUtilsObjC.bundle"),
+        "the implementation resolves the SwiftPM bundle name: {implementation}"
+    );
+    assert!(
+        !implementation.contains("/Users/") && !implementation.contains("/tmp/"),
+        "the generated accessor is path-independent: {implementation}"
+    );
+
+    let invocations = fake.invocations();
+    let source = invocations
+        .iter()
+        .find(|request| {
+            request
+                .argv
+                .iter()
+                .any(|part| part == "Sources/SentryTestUtilsObjC/SentryTestResourceBundle.m")
+        })
+        .expect("the corpus-shaped Objective-C source compiles");
+    let include = source
+        .argv
+        .iter()
+        .position(|part| part == "-include")
+        .expect("the Objective-C compile pre-includes the generated header");
+    assert_eq!(
+        source.argv.get(include + 1).map(String::as_str),
+        Some("build/SentryTestUtilsObjC/DerivedSources/resource_bundle_accessor.h"),
+        "the pre-include names the generated header: {:?}",
+        source.argv
+    );
+    assert!(
+        invocations.iter().any(|request| {
+            request.argv.iter().any(|part| {
+                part == "build/SentryTestUtilsObjC/DerivedSources/resource_bundle_accessor.m"
+            })
+        }),
+        "the generated implementation compiles as a target source: {invocations:?}"
+    );
+}
 // --- the remote binary-target lane (the `sparkle` corpus entry) ---------
 
 /// The remote binary target's fixture archive bytes; the declared checksum

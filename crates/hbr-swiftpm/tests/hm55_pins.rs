@@ -851,3 +851,118 @@ fn transitive_pins_resolve_through_the_fetch_lane_and_fail_closed_without_a_revi
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// sentry-cocoa's `SentryTestUtilsObjC` is an Objective-C target with
+// resources: SwiftPM generates the C-family `resource_bundle_accessor.h` /
+// `resource_bundle_accessor.m` pair (the header defines
+// `SWIFTPM_MODULE_BUNDLE`, the implementation resolves the
+// `<Pkg>_<Target>.bundle` directory) — and only for a target whose sources
+// include Objective-C. The hermetic accessor drops SwiftPM's absolute
+// build-path fallback (a keyed record never embeds a checkout path).
+#[test]
+fn swiftpm_generates_the_clang_resource_bundle_accessor_pair() {
+    let accessor = hbr_swiftpm::clang_resource_accessor(
+        "SentryTestUtilsObjC",
+        "sentry-cocoa_SentryTestUtilsObjC",
+    );
+    assert!(
+        accessor
+            .header
+            .contains("NSBundle* SentryTestUtilsObjC_SWIFTPM_MODULE_BUNDLE(void);"),
+        "the header declares the accessor function: {}",
+        accessor.header
+    );
+    assert!(
+        accessor
+            .header
+            .contains("#define SWIFTPM_MODULE_BUNDLE SentryTestUtilsObjC_SWIFTPM_MODULE_BUNDLE()"),
+        "the header defines the SwiftPM macro the corpus source imports: {}",
+        accessor.header
+    );
+    assert!(
+        accessor.header.contains("#if __OBJC__"),
+        "the header only carries Objective-C declarations: {}",
+        accessor.header
+    );
+    assert!(
+        accessor
+            .implementation
+            .contains("sentry-cocoa_SentryTestUtilsObjC.bundle"),
+        "the implementation resolves the package's bundle name: {}",
+        accessor.implementation
+    );
+    assert!(
+        accessor
+            .implementation
+            .contains("NSBundle* SentryTestUtilsObjC_SWIFTPM_MODULE_BUNDLE(void)"),
+        "the implementation defines the declared function: {}",
+        accessor.implementation
+    );
+    assert!(
+        !accessor.implementation.contains("/tmp")
+            && !accessor.implementation.contains("/Users")
+            && !accessor.implementation.contains(".build"),
+        "the hermetic accessor embeds no build path: {}",
+        accessor.implementation
+    );
+
+    // The C99 mangling of a target name with a non-identifier character.
+    let mangled = hbr_swiftpm::clang_resource_accessor("ObjC-Kit", "Pkg_ObjC-Kit");
+    assert!(
+        mangled
+            .header
+            .contains("NSBundle* ObjC_Kit_SWIFTPM_MODULE_BUNDLE(void);"),
+        "the function name is the C99-mangled target name: {}",
+        mangled.header
+    );
+}
+
+#[test]
+fn swiftpm_lowers_the_clang_accessor_only_for_objc_targets_with_resources() {
+    let root = scratch("clang-accessor");
+    let pkg = root.join("pkg");
+    std::fs::create_dir_all(pkg.join("Sources/ObjCKit/include")).expect("objc target dir");
+    std::fs::create_dir_all(pkg.join("Sources/ObjCKit/Fixtures")).expect("fixture dir");
+    std::fs::create_dir_all(pkg.join("Sources/CKit/include")).expect("c target dir");
+    std::fs::create_dir_all(pkg.join("Sources/CKit/Fixtures")).expect("fixture dir");
+    std::fs::write(pkg.join("Sources/ObjCKit/Kit.m"), "void kit(void) {}\n").expect("objc source");
+    std::fs::write(pkg.join("Sources/ObjCKit/Fixtures/a.txt"), "fixture\n").expect("resource");
+    std::fs::write(
+        pkg.join("Sources/CKit/kit.c"),
+        "int kit(void) { return 0; }\n",
+    )
+    .expect("c source");
+    std::fs::write(pkg.join("Sources/CKit/Fixtures/b.txt"), "fixture\n").expect("resource");
+    let manifest = parse_manifest(
+        "// swift-tools-version:5.9\nlet package = Package(\n    name: \"P\",\n    \
+         targets: [\n        .target(name: \"ObjCKit\", resources: [.copy(\"Fixtures\")]),\n        \
+         .target(name: \"CKit\", resources: [.copy(\"Fixtures\")])\n    ]\n)\n",
+    )
+    .expect("the manifest parses");
+    let lowered = lower_package_at(&pkg, &manifest, None).expect("the package lowers");
+    let objc = lowered
+        .resource_bundles
+        .iter()
+        .find(|bundle| bundle.target == "ObjCKit")
+        .expect("the Objective-C bundle lowers");
+    let clang = objc
+        .clang_accessor
+        .as_ref()
+        .expect("an Objective-C target with resources gets the C-family accessor pair");
+    assert!(
+        clang.implementation.contains("P_ObjCKit.bundle"),
+        "the accessor resolves the package's bundle: {}",
+        clang.implementation
+    );
+    let c_only = lowered
+        .resource_bundles
+        .iter()
+        .find(|bundle| bundle.target == "CKit")
+        .expect("the C bundle lowers");
+    assert!(
+        c_only.clang_accessor.is_none(),
+        "a C-only target gets no Objective-C resource accessor"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -429,6 +429,7 @@ fn b_show_build_settings_json_matches_the_oracle_shape() {
         configuration: String::from("Debug"),
         platform: hbr_model::Platform::MacOs,
         sdk: Some(String::from("macosx")),
+        sdk_version: None,
         arch: None,
     };
     let keys: Vec<String> = hbr_model::SettingsCatalog::load()

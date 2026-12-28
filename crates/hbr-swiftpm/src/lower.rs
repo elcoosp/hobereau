@@ -77,8 +77,9 @@ pub struct LoweredPackage {
     /// file lists (A2).
     pub targets: Vec<Target>,
     /// One record per target with discovered resources (A1): the
-    /// `<Pkg>_<Target>` bundle name, its files with rules, and the
-    /// synthesized `Bundle.module` accessor source.
+    /// `<Pkg>_<Target>` bundle name, its files with rules, the
+    /// synthesized `Bundle.module` accessor source and — for an
+    /// Objective-C target — the C-family accessor pair.
     pub resource_bundles: Vec<ResourceBundle>,
     /// One record per C target with a public headers directory (A3): the
     /// c99 module name and the synthesized module map content.
@@ -96,8 +97,26 @@ pub struct ResourceBundle {
     /// The synthesized `resource_bundle_accessor.swift` source with the
     /// bundle name baked in.
     pub accessor_source: String,
+    /// The synthesized C-family `resource_bundle_accessor.h` /
+    /// `resource_bundle_accessor.m` pair (`SwiftPM` generates it for an
+    /// Objective-C target with resources).
+    pub clang_accessor: Option<ClangResourceAccessor>,
     /// The discovered resource files with their rules, sorted by path.
     pub resources: Vec<DiscoveredResource>,
+}
+
+/// The synthesized C-family resource bundle accessor pair (the
+/// `resource_bundle_accessor.h` + `resource_bundle_accessor.m` files
+/// `SwiftPM` writes into an Objective-C target's derived sources).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClangResourceAccessor {
+    /// The `resource_bundle_accessor.h` content: the C99-mangled
+    /// `SWIFTPM_MODULE_BUNDLE` declaration and macro inside the
+    /// `__OBJC__` guard.
+    pub header: String,
+    /// The `resource_bundle_accessor.m` content: the function resolving
+    /// the `<Pkg>_<Target>.bundle` directory from the main bundle.
+    pub implementation: String,
 }
 
 /// The module map record of one target (HM-23 A3, HM-50 scope): a
@@ -302,10 +321,21 @@ pub fn lower_package_at(
             .collect();
 
         if !discovery.resources.is_empty() {
+            let bundle_name = format!("{}_{}", manifest.name, decl.name);
+            let clang_accessor = discovery
+                .sources
+                .iter()
+                .any(|source| {
+                    Path::new(source)
+                        .extension()
+                        .is_some_and(|extension| matches!(extension.to_str(), Some("m" | "mm")))
+                })
+                .then(|| clang_resource_accessor(&decl.name, &bundle_name));
             bundles.push(ResourceBundle {
-                bundle_name: format!("{}_{}", manifest.name, decl.name),
+                bundle_name,
                 target: decl.name.clone(),
                 accessor_source: resource_accessor(&format!("{}_{}", manifest.name, decl.name)),
+                clang_accessor,
                 resources: discovery.resources.clone(),
             });
         }
@@ -454,6 +484,66 @@ private class BundleFinder {{}}
 "#,
         bundle_name.replace('"', "\\\"")
     )
+}
+
+/// The synthesized C-family `resource_bundle_accessor.h` /
+/// `resource_bundle_accessor.m` pair (HM-55 sentry-cocoa corpus):
+/// `SwiftPM` generates it for an Objective-C target with resources, the
+/// header declaring the C99-mangled `<c99>_SWIFTPM_MODULE_BUNDLE()`
+/// function and the `SWIFTPM_MODULE_BUNDLE` macro the target's sources
+/// import, the Objective-C implementation resolving the
+/// `<bundle_name>.bundle` directory beside the main bundle's resource URL
+/// (then its bundle URL). `SwiftPM`'s current template additionally
+/// embeds the absolute build path in a `bundleWithPath:` fallback; a
+/// keyed record cannot carry an absolute path (P1), so the accessor
+/// keeps the name-derived candidates only (the same hermetic deviation as
+/// [`resource_accessor`], PR drift note).
+#[must_use]
+pub fn clang_resource_accessor(target: &str, bundle_name: &str) -> ClangResourceAccessor {
+    let c99 = discover::c99name(target);
+    let bundle = bundle_name.replace('\\', "\\\\").replace('"', "\\\"");
+    let header = format!(
+        r#"#if __OBJC__
+#import <Foundation/Foundation.h>
+
+#if __cplusplus
+extern "C" {{
+#endif
+
+NSBundle* {c99}_SWIFTPM_MODULE_BUNDLE(void);
+
+#define SWIFTPM_MODULE_BUNDLE {c99}_SWIFTPM_MODULE_BUNDLE()
+
+#if __cplusplus
+}}
+#endif
+#endif
+"#
+    );
+    let implementation = format!(
+        r#"#import <Foundation/Foundation.h>
+
+NSBundle* {c99}_SWIFTPM_MODULE_BUNDLE(void) {{
+    NSBundle *mainBundle = [NSBundle mainBundle];
+    NSURL *bases[2] = {{ [mainBundle resourceURL], [mainBundle bundleURL] }};
+    for (int index = 0; index < 2; index++) {{
+        NSURL *url = [bases[index] URLByAppendingPathComponent:@"{bundle}.bundle"];
+        if (url == nil) {{
+            continue;
+        }}
+        NSBundle *bundle = [NSBundle bundleWithURL:url];
+        if (bundle != nil) {{
+            return bundle;
+        }}
+    }}
+    return nil;
+}}
+"#
+    );
+    ClangResourceAccessor {
+        header,
+        implementation,
+    }
 }
 
 /// Lowers the four settings arrays into the model target layer (HM-23 A4):
