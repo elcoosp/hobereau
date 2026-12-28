@@ -660,7 +660,7 @@ fn workspace_context(pipeline: &Pipeline) -> CliResult<BuildContext> {
         edges,
         summary: _,
     } = crate::workspace::load_workspace(&pipeline.root, &env, &pipeline.driver)?;
-    let settings = default_settings_context(&loaded);
+    let settings = default_settings_context(&loaded, &layout);
     Ok(BuildContext {
         loaded,
         layout,
@@ -1422,7 +1422,7 @@ pub(crate) fn prepare_with_scope(
     let loaded =
         load_project_with_dependencies_scoped(&pipeline.root, &env, &pipeline.driver, request)?;
     let (layout, fingerprints, cas) = probed(pipeline, &env)?;
-    let settings = default_settings_context(&loaded);
+    let settings = default_settings_context(&loaded, &layout);
     Ok(BuildContext {
         loaded,
         layout,
@@ -1479,15 +1479,31 @@ fn probed(
 /// The phase-1 settings context (HM-55 slice b): the `Debug`/`macosx`
 /// tuple the selection-less commands resolve under; the v0.2 build
 /// overwrites it from the selection flags.
-fn default_settings_context(loaded: &LoadedProject) -> hbr_model::SettingsContext {
+fn default_settings_context(
+    loaded: &LoadedProject,
+    layout: &hbr_toolchain::ToolchainLayout,
+) -> hbr_model::SettingsContext {
     hbr_model::SettingsContext {
         project_name: loaded.manifest.project.name.clone(),
         target_name: String::new(),
         configuration: "Debug".to_owned(),
         platform: hbr_model::Platform::MacOs,
         sdk: Some("macosx".to_owned()),
+        sdk_version: probed_sdk_version(layout),
         arch: None,
     }
+}
+
+/// The probed SDK's version string (the `SDK_VERSION*` builtins' input):
+/// the SDK probe's own `Version` (`"26.4"`), never invented when the SDK
+/// is absent or its settings do not parse.
+fn probed_sdk_version(layout: &hbr_toolchain::ToolchainLayout) -> Option<String> {
+    let root = layout.sdk_root.as_deref()?;
+    hbr_toolchain::Sdk::open("macosx", root)
+        .settings()
+        .ok()?
+        .version
+        .clone()
 }
 
 /// The pipeline re-rooted at the selection's project root (HM-55 slice b):

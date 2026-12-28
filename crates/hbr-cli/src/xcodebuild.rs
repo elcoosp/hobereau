@@ -120,6 +120,7 @@ pub fn xcodebuild_command_exit(
                 configuration: configuration.clone(),
                 platform: Platform::MacOs,
                 sdk: Some(sdk.clone()),
+                sdk_version: None,
                 arch: None,
             };
             let keys: Vec<String> = hbr_model::SettingsCatalog::load()
