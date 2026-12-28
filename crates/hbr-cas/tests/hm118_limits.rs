@@ -77,3 +77,39 @@ fn a_whole_record_indexes_cleanly() {
     );
     assert_eq!(store.len(), 1, "exactly one record indexed");
 }
+
+#[test]
+fn a_compressed_record_over_the_decompression_limit_refuses_typed() {
+    let cache = tempfile::tempdir().expect("tempdir");
+    let root = cache.path().join("pack").join("v1");
+    std::fs::create_dir_all(&root).expect("layout");
+    // A zstd bomb: 64 MiB + 1 zero bytes compress to a few kilobytes, so
+    // the stored record sits inside the segment cap while the inflated
+    // payload crosses the decompression budget.
+    let raw = vec![0_u8; 64 * 1024 * 1024 + 1];
+    let stored = zstd::stream::encode_all(raw.as_slice(), 3).expect("zstd compresses");
+    let mut record = Vec::new();
+    record.push(1_u8); // payload is zstd-compressed
+    record.extend_from_slice(&digest_bytes(&raw));
+    record.extend_from_slice(
+        &u32::try_from(stored.len())
+            .expect("the compressed blob fits u32")
+            .to_be_bytes(),
+    );
+    record.extend_from_slice(&stored);
+    let crc = crc32(&record);
+    record.extend_from_slice(&crc.to_be_bytes());
+    std::fs::write(root.join("pack-000001.pack"), &record).expect("segment");
+    let store = PackStore::open(cache.path()).expect("the record indexes");
+    let error = store
+        .get(&hbr_cas::Digest::of_bytes(&raw))
+        .expect_err("the inflated payload crosses the decompression limit");
+    let hbr_cas::CasError::Read { source, .. } = error else {
+        panic!("expected a typed read refusal, found {error:?}");
+    };
+    let rendered = source.to_string();
+    assert!(
+        rendered.contains("parse limit"),
+        "the refusal names the parse limit: {rendered}"
+    );
+}
