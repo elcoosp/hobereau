@@ -2181,3 +2181,91 @@ fn external_swiftpm_dependency_prunes_a_macos_inactive_unpinned_dependency() {
         "the active dependency package still compiles: {invocations:?}"
     );
 }
+
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+// projects build and pass R0 on macOS CI (T3)."
+//
+// A SwiftPM test-support target is a plain `.target` (not a TestBundle):
+// sentry-cocoa's `SentryTestUtilsObjC` imports `<XCTest/XCTest.h>`. SwiftPM
+// gives every target of a package the platform's testing search paths
+// (Swift Build sets `ENABLE_TESTING_SEARCH_PATHS=YES` project-wide and the
+// native toolchain adds the same `-F`/`-I` to every compiler pass), so the
+// non-test target resolves XCTest through the Developer directories.
+#[test]
+fn swiftpm_test_support_target_gets_the_xctest_search_paths() {
+    let root = FixtureGuard::new("swiftpm-xctest-support");
+    let developer_dir = fake_developer_dir("swiftpm-xctest-support-dev");
+    let pkg = root.path("pkg");
+    std::fs::create_dir_all(pkg.join("Sources/SentryTestUtilsObjC")).expect("objc sources");
+    std::fs::create_dir_all(pkg.join("Tests/SentryTests")).expect("test sources");
+    std::fs::write(
+        pkg.join("Package.swift"),
+        "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"SentryPkg\",\n    targets: [\n        \
+         .target(name: \"SentryTestUtilsObjC\"),\n        \
+         .testTarget(name: \"SentryTests\", dependencies: [\"SentryTestUtilsObjC\"])\n    ]\n)\n",
+    )
+    .expect("manifest");
+    std::fs::write(
+        pkg.join("Sources/SentryTestUtilsObjC/Utils.m"),
+        "#import <XCTest/XCTest.h>\nvoid sentry_test_utils(void) {}\n",
+    )
+    .expect("objc source");
+    std::fs::write(
+        pkg.join("Tests/SentryTests/SentryTests.swift"),
+        "import XCTest\n",
+    )
+    .expect("test source");
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["clang", "-x", "objective-c"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates(
+            "build/SentryTestUtilsObjC/Sources/SentryTestUtilsObjC/Utils.o",
+            macho_object(b"SentryTestUtilsObjC compile product".as_slice()).expect("fixture fits"),
+        ),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec![
+        "hobereau",
+        "--json",
+        "--repo",
+        repo.as_str(),
+        "build",
+        "--target",
+        "SentryTestUtilsObjC",
+    ];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the test-support target builds: {err} {out}");
+    let invocations = fake.invocations();
+    let clang = invocations
+        .iter()
+        .find(|request| request.argv.first().map(String::as_str) == Some("clang"))
+        .expect("the Objective-C target compiles");
+    let framework = developer_dir
+        .join("Platforms/MacOSX.platform/Developer/Library/Frameworks")
+        .display()
+        .to_string();
+    let modules = developer_dir
+        .join("Platforms/MacOSX.platform/Developer/usr/lib")
+        .display()
+        .to_string();
+    assert!(
+        clang
+            .argv
+            .iter()
+            .any(|part| part == &format!("-F{framework}")),
+        "the Developer framework search path reaches the test-support target: {:?}",
+        clang.argv
+    );
+    assert!(
+        clang
+            .argv
+            .iter()
+            .any(|part| part == &format!("-I{modules}")),
+        "the Developer module search path reaches the test-support target: {:?}",
+        clang.argv
+    );
+}
