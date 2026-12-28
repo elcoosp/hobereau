@@ -13,6 +13,32 @@ use crate::error::SdkError;
 
 /// The optional `pbzx` magic the file may open with.
 const PBZX_MAGIC: [u8; 4] = [0x70, 0x62, 0x7a, 0x78];
+
+/// The bounded inflation sink: a chunk's decoded bytes may never grow
+/// past the uncompressed length its header declared, so a small xz bomb
+/// cannot expand unbounded in memory.
+struct LimitedWriter {
+    buf: Vec<u8>,
+    limit: usize,
+    exceeded: bool,
+}
+
+impl Write for LimitedWriter {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if self.buf.len() + data.len() > self.limit {
+            self.exceeded = true;
+            return Err(std::io::Error::other(
+                "the chunk expansion past its declared uncompressed length",
+            ));
+        }
+        self.buf.extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
 /// The uncompressed-length sanity ceiling per chunk (a real pbzx chunk is
 /// 16 MiB; anything past the ceiling is a corrupt header, not a chunk).
 const CHUNK_CEILING: u64 = 256 * 1024 * 1024;
@@ -105,12 +131,23 @@ fn decode_rest(input: &mut impl Read, output: &mut impl Write) -> Result<u64, Sd
             .map_err(|error| SdkError::PayloadCorrupt {
                 detail: format!("the chunk stream is truncated: {error}"),
             })?;
-        let mut inflated = Vec::with_capacity(uncompressed_len);
-        lzma_rs::xz_decompress(&mut std::io::Cursor::new(&chunk), &mut inflated).map_err(
+        let mut limited = LimitedWriter {
+            buf: Vec::with_capacity(uncompressed_len),
+            limit: uncompressed_len,
+            exceeded: false,
+        };
+        lzma_rs::xz_decompress(&mut std::io::Cursor::new(&chunk), &mut limited).map_err(
             |error| SdkError::PayloadCorrupt {
-                detail: format!("chunk {written} failed to decode: {error}"),
+                detail: if limited.exceeded {
+                    format!(
+                        "chunk {written} exceeds its declared {uncompressed_len} uncompressed                          bytes (parse limit)"
+                    )
+                } else {
+                    format!("chunk {written} failed to decode: {error}")
+                },
             },
         )?;
+        let inflated = limited.buf;
         if inflated.len() != uncompressed_len {
             return Err(SdkError::PayloadCorrupt {
                 detail: format!(
@@ -230,5 +267,30 @@ mod tests {
         let mut out = Vec::new();
         let error = decode(&mut stream.as_slice(), &mut out).expect_err("the lie refuses");
         assert!(matches!(error, SdkError::PayloadCorrupt { .. }));
+    }
+
+    #[test]
+    fn an_xz_bomb_refuses_past_its_declared_length() {
+        // 1 MiB of zeros compresses to a few hundred bytes; the header
+        // declares 16 uncompressed bytes. The decoder must stop at the
+        // declared length, not allocate the expansion first.
+        let mut stream = b"pbzx".to_vec();
+        stream.extend_from_slice(&[0, 0, 0, 0]);
+        let mut compressed = Vec::new();
+        lzma_rs::xz_compress(
+            &mut std::io::Cursor::new(vec![0u8; 1024 * 1024]),
+            &mut compressed,
+        )
+        .expect("xz compresses");
+        stream.extend_from_slice(&(compressed.len() as u64).to_be_bytes());
+        stream.extend_from_slice(&16u64.to_be_bytes());
+        stream.extend_from_slice(&compressed);
+        let mut out = Vec::new();
+        let error = decode(&mut stream.as_slice(), &mut out).expect_err("the bomb refuses");
+        let rendered = error.to_string();
+        assert!(
+            rendered.contains("declared"),
+            "the refusal names the declared-length limit: {rendered}"
+        );
     }
 }
