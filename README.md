@@ -34,7 +34,7 @@ flowchart LR
   E --> F[verify<br/>cross-root byte identity]
 ```
 
-The workspace is a Cargo monorepo of 15 `hbr-*` crates plus `xtask`: `hbr-graph` (DAG scheduler and cache short-circuit), `hbr-cas` (content-addressed store), `hbr-compile`, `hbr-link`, `hbr-bundle`, `hbr-sign`, `hbr-cli`, and supporting crates for diagnostics, fixtures, toolchain probing, SwiftPM/PBXProj lowering, and filesystem tokens.
+The workspace is a Cargo monorepo of 34 `hbr-*` crates plus `xtask`: `hbr-graph` (DAG scheduler and cache short-circuit), `hbr-cas` (content-addressed store), `hbr-compile`, `hbr-link`, `hbr-bundle`, `hbr-sign`, `hbr-cli`, and supporting crates for diagnostics, fixtures, toolchain probing, SwiftPM/PBXProj lowering, and filesystem tokens.
 
 ## Quickstart
 
@@ -60,17 +60,22 @@ cargo run -p hbr-cli -- doctor --repo examples/hello-macos
 
 `plan --json` prints the action graph as one JSON object. `doctor` reports each toolchain check as `ok`, `warn`, or `fail`.
 
+The fake-tool integration suite proves the identical pipeline on Linux without Xcode:
+
+```bash
+cargo test -p hbr-cli
+```
+
+Run it before building the demo, or clean the demo first with
+`cargo run -p hbr-cli -- clean --repo examples/hello-macos`: the suite copies
+`examples/hello-macos`, so generated `build/` and `.hobereau/` state left in
+that directory would be copied too.
+
 On macOS with Xcode, run the full pipeline and prove reproducibility:
 
 ```bash
 cargo run -p hbr-cli -- build --repo examples/hello-macos
 cargo run -p hbr-cli -- verify --repo examples/hello-macos
-```
-
-The fake-tool integration suite proves the identical pipeline on Linux without Xcode:
-
-```bash
-cargo test -p hbr-cli
 ```
 
 ## Features
@@ -94,7 +99,7 @@ cargo test -p hbr-cli
 | `hobereau verify` | Proves cross-root byte identity of the final binary (R0). |
 | `hobereau clean` | Removes `/build` and `/.hobereau`. |
 
-Global flags: `--repo`, `--json`, `--dry-run`, `--jobs`, `--linker auto|peregrine|ld64`, and `--verify-cas`.
+Global flags: `--repo`, `--json`, `--dry-run`, `--verbose`, `--ci`, `--jobs`, `--linker auto|peregrine|ld64`, `--verify-cas true|false`, `--chaos [SEED]`, and `--unstable <FEATURE>`.
 
 ```bash
 # Dry-run a build: print the plan instead of executing it
@@ -104,7 +109,7 @@ cargo run -p hbr-cli -- build --dry-run --repo examples/hello-macos
 cargo run -p hbr-cli -- build --linker peregrine --repo examples/hello-macos
 
 # Re-execute cache hits and compare digests
-cargo run -p hbr-cli -- build --verify-cas --repo examples/hello-macos
+cargo run -p hbr-cli -- build --verify-cas true --repo examples/hello-macos
 ```
 
 Runnable examples for each milestone live in the crate sources. See `cargo run -p xtask --example plan_v2`, `cargo run -p hbr-cas --example cas_roundtrip`, and the other examples listed in the repository README.
