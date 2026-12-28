@@ -83,13 +83,31 @@ spawns, with `HBR-0913` naming the tool. A successful run's ledger is exactly
 >
 > **A1** "For the fixture app the pre-signature binary digest from a Linux host equals the macOS host's (T4 comparison job)."
 
-The report's `seal.pre_signature_digest` is the BLAKE3 hex over the shipped
-executable with its embedded signature stripped
-(`hbr_dist::identity::pre_signature_digest`, through `hbr_sign::strip_signature`)
-— the digest of the unsealed image, so two hosts compare equal however each
-sealed. `hbr_dist::identity::require_identity` compares a Linux digest with a
-macOS reference: equal digests pass, a differing digest refuses with `HBR-1530`
-(both digests in the message); an unreadable image refuses with `HBR-1529`.
+The report's `seal.pre_signature_digest` is the BLAKE3 hex over the executable
+**before** the seal (taken from the assembled bundle just ahead of
+`reseal_flat`, through `hbr_dist::identity::pre_signature_digest`) — the exact
+image the seal covers on every host. (Stripping a sealed image is not a
+byte-identical round-trip on an `ld64.lld`-shaped binary: the seal resizes
+`__LINKEDIT`, and the strip restores its `vmsize` page-aligned where `lld` wrote
+it equal to `filesize`.) `hbr_dist::identity::require_identity` compares a
+Linux digest with a macOS reference: equal digests pass, a differing digest
+refuses with `HBR-1530` (both digests in the message); an unreadable image
+refuses with `HBR-1529`.
+
+**Residual (observed 2026-12-27, real hardware).** On Docker
+`swift:6.3.3-noble` (Ubuntu 24.04 arm64, Rust 1.99.1, Ubuntu LLD 18.1.3, the
+iPhoneOS 26.4 SDK and the Darwin Swift resource root) the fixture app ships end
+to end (A2 passes) and its pre-signature digest is
+`0d06a4a809cc6a552340f33171d1088bb88b9a8ae3bd2051b4f2dc6ce9b28cc8`; the macOS
+reference (Xcode 26.4, Apple Swift 6.3, `ld64`) is
+`c93486c60cb81e5991cd44805d70d76b275f2f04756eb7cbb90e84d894d09fc2`. They differ
+— `HBR-1530` refuses the comparison — because the two hosts use different
+compiler and linker lineages: `__TEXT,__text` (same size, different bytes),
+`__TEXT,__unwind_info` (4188 vs 392 bytes), the load-command set and order
+(`LC_UUID`, `LC_ENCRYPTION_INFO_64`, `LC_RPATH`), `__LINKEDIT`, and the
+`LC_VERSION_MIN_IPHONEOS` fields. A1 stays open (C.9): meeting it needs either a
+normalised digest definition or byte-identical toolchains, neither of which is
+in this milestone's plan.
 
 `.github/workflows/linux-ship-t4.yml` runs the comparison: a macOS job ships the
 fixture app with Xcode's toolchain and uploads its digest as the reference
