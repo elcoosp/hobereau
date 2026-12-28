@@ -367,6 +367,7 @@ fn load_swiftpm_project(
         .collect();
     add_include_dirs(&mut targets, &include_dirs)?;
     wire_swift_objc_interfaces(root, &mut targets)?;
+    wire_clang_resource_accessors(root, &mut targets)?;
     Ok(LoadedProject {
         load_stats: selection.map(|selection| hbr_model::LoadReport {
             available: selection.available,
@@ -558,6 +559,78 @@ fn wire_swift_objc_interfaces(root: &Path, targets: &mut [Target]) -> CliResult<
         target
             .settings
             .insert("HEADER_SEARCH_PATHS".to_owned(), entries.join(" "));
+    }
+    Ok(())
+}
+
+/// Whether the target compiles any Objective-C source (`SwiftPM`
+/// generates the C-family resource bundle accessor only for a target
+/// whose sources include Objective-C files).
+fn has_objc_sources(target: &Target) -> bool {
+    target.sources.iter().any(|source| {
+        Path::new(source)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| matches!(extension, "m" | "mm"))
+    })
+}
+
+/// Wires `SwiftPM`'s generated C-family resource bundle accessor (HM-55
+/// sentry-cocoa corpus: `SentryTestUtilsObjC`'s `SentryTestResourceBundle.m`
+/// imports `resource_bundle_accessor.h`): every target with resources and
+/// Objective-C sources gets the hermetic `.h`/`.m` pair under
+/// `build/<target>/DerivedSources/`, the `.m` joins the target's sources
+/// so the implementation compiles with the target, and the
+/// `SWIFTPM_RESOURCE_ACCESSOR_HEADER` setting names the header the
+/// compile stage pre-includes on the target's non-C units.
+///
+/// # Errors
+///
+/// [`CliError::Orchestration`] (`HBR-0902`) when the generated files
+/// cannot be written under the build directory.
+fn wire_clang_resource_accessors(root: &Path, targets: &mut [Target]) -> CliResult<()> {
+    for target in targets.iter_mut() {
+        if target.resources.is_empty() || !has_objc_sources(target) {
+            continue;
+        }
+        let Some(package_name) = target
+            .settings
+            .get("SWIFT_PACKAGE_NAME")
+            .filter(|name| !name.is_empty())
+            .cloned()
+        else {
+            continue;
+        };
+        let bundle_name = format!("{package_name}_{}", target.name);
+        let accessor = hbr_swiftpm::clang_resource_accessor(&target.name, &bundle_name);
+        let dir = format!("build/{}/DerivedSources", target.name);
+        let header = format!("{dir}/resource_bundle_accessor.h");
+        let implementation = format!("{dir}/resource_bundle_accessor.m");
+        std::fs::create_dir_all(root.join(&dir)).map_err(|error| CliError::Orchestration {
+            detail: format!(
+                "the resource accessor directory for target {} is unwritable: {error}",
+                target.name
+            ),
+        })?;
+        for (path, content) in [
+            (&header, accessor.header.as_bytes()),
+            (&implementation, accessor.implementation.as_bytes()),
+        ] {
+            write_atomic(&root.join(path), content).map_err(|error| CliError::Orchestration {
+                detail: format!(
+                    "a resource accessor file for target {} is unwritable: {}",
+                    target.name,
+                    error.diagnostic().message()
+                ),
+            })?;
+        }
+        target
+            .settings
+            .insert("SWIFTPM_RESOURCE_ACCESSOR_HEADER".to_owned(), header);
+        if !target.sources.contains(&implementation) {
+            target.sources.push(implementation);
+            target.sources.sort();
+        }
     }
     Ok(())
 }
