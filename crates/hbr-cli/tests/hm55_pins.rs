@@ -2459,3 +2459,127 @@ fn swiftpm_test_support_target_gets_the_xctest_search_paths() {
         clang.argv
     );
 }
+
+/// A pinned dependency package `MathKit` whose `MathKit` target shares
+/// the `MathKitSupport` sources through an in-package directory link
+/// (`Sources/MathKit/Symbolic Links/MathKitSupport -> ../../MathKitSupport`,
+/// the xctest-dynamic-overlay layout): `SwiftPM` follows in-package
+/// directory links when it collects a target's sources.
+fn symlinked_dependency_sources_at(root: &FixtureGuard) -> PathBuf {
+    let manifest = "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+                    name: \"MathKit\",\n    products: [\n        .library(name: \"MathKit\", \
+                    targets: [\"MathKit\"])\n    ],\n    targets: [\n        \
+                    .target(name: \"MathKit\"),\n        .target(name: \"MathKitSupport\")\n    ]\n)\n";
+    let pkg = external_dep_at(
+        root,
+        manifest,
+        &[
+            (
+                "Sources/MathKit/MathKit.swift",
+                "package func currentTest() -> _Test? { nil }\n",
+            ),
+            (
+                "Sources/MathKitSupport/_Test.swift",
+                "package struct _Test {}\n",
+            ),
+        ],
+    );
+    let checkout = pkg.join(".hobereau/deps/mathkit");
+    let links = checkout.join("Sources/MathKit/Symbolic Links");
+    std::fs::create_dir_all(&links).expect("link dir");
+    std::os::unix::fs::symlink("../../MathKitSupport", links.join("MathKitSupport"))
+        .expect("source link");
+    pkg
+}
+
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+// projects build and pass R0 on macOS CI (T3)."
+//
+// A pinned dependency target compiles the source files its in-package
+// directory links point at: xctest-dynamic-overlay's `IssueReporting`
+// target shares `IssueReportingPackageSupport/_Test.swift` through a
+// `Symbolic Links` directory link, and without the linked source the
+// module fails `cannot find type '_Test' in scope`.
+#[test]
+fn swiftpm_dependency_sources_follow_in_package_directory_links() {
+    let root = FixtureGuard::new("extdeps-linked-sources");
+    let developer_dir = fake_developer_dir("extdeps-linked-sources-dev");
+    let pkg = symlinked_dependency_sources_at(&root);
+    let ld = ld_path(&developer_dir);
+    let math = fake_module_step("MathKit", ".hobereau/deps/mathkit/Sources/MathKit/MathKit")
+        .creates(
+            "build/MathKit/.hobereau/deps/mathkit/Sources/MathKit/Symbolic Links/MathKitSupport/_Test.o",
+            macho_object(b"MathKit linked compile product").expect("fixture fits"),
+        );
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["git", "rev-parse", "HEAD"],
+            ToolResponse::plain(0, format!("{EXT_REV}\n"), Vec::new()),
+        ),
+        math,
+        fake_module_step("Root", "Sources/Root/main"),
+        fake_link_step(&ld, "build/bin/Root"),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the linked dependency target builds: {err} {out}");
+    let invocations = fake.invocations();
+    let math = invocations
+        .iter()
+        .find(|request| {
+            request.argv.len() > 2
+                && request.argv[0] == "swiftc"
+                && request.argv[1] == "-module-name"
+                && request.argv[2] == "MathKit"
+        })
+        .expect("the dependency target compiles");
+    assert!(
+        math.argv.iter().any(|part| {
+            part == ".hobereau/deps/mathkit/Sources/MathKit/Symbolic Links/MathKitSupport/_Test.swift"
+        }),
+        "the source under the directory link joins the target's sources: {:?}",
+        math.argv
+    );
+}
+
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+// projects build and pass R0 on macOS CI (T3)."
+//
+// A directory link escaping the package root is refused fail-closed (the
+// walk's `FollowWithin` policy): a target link resolving outside the
+// checkout named its refusal instead of silently dropping the sources.
+#[test]
+fn swiftpm_dependency_source_link_escaping_the_package_root_fails_closed() {
+    let root = FixtureGuard::new("extdeps-link-escape");
+    let developer_dir = fake_developer_dir("extdeps-link-escape-dev");
+    let pkg = external_dep_at(
+        &root,
+        EXT_DEP_MANIFEST,
+        &[("Sources/MathKit/MathKit.swift", "// kit\n")],
+    );
+    let outside = root.path("outside");
+    std::fs::create_dir_all(&outside).expect("outside dir");
+    std::fs::write(outside.join("Evil.swift"), "// outside the package\n").expect("evil source");
+    let checkout = pkg.join(".hobereau/deps/mathkit");
+    std::os::unix::fs::symlink(&outside, checkout.join("Sources/MathKit/Linked"))
+        .expect("escape link");
+    let fake = Arc::new(FakeDriver::new(vec![ScriptStep::new(
+        &["git", "rev-parse", "HEAD"],
+        ToolResponse::plain(0, format!("{EXT_REV}\n"), Vec::new()),
+    )]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(
+        exit, 1,
+        "an out-of-package source link fails closed: {out} {err}"
+    );
+    let combined = format!("{out}{err}");
+    assert!(
+        combined.contains("symlink") && combined.contains("resolves outside the root"),
+        "the refusal names the escaping link: {combined}"
+    );
+}
