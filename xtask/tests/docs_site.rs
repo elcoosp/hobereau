@@ -20,8 +20,14 @@ fn repo_root() -> PathBuf {
 /// Copies the committed site tree into a scratch checkout so the stale
 /// and broken-link paths can be proven without touching the real tree.
 fn scratch_site() -> PathBuf {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
     let root = repo_root();
-    let scratch = root.join("target/docs-site-scratch");
+    let scratch = root.join(format!(
+        "target/docs-site-scratch-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
     let _ = fs::remove_dir_all(&scratch);
     fs::create_dir_all(&scratch).expect("scratch dir");
     copy_dir(&root.join("docs/site"), &scratch.join("docs/site"));
