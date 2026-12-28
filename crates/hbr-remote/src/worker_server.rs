@@ -69,8 +69,7 @@ const EXECUTION_SERVICE: &str = "build.bazel.remote.execution.v2.Execution";
 /// The `GetCapabilities` method path.
 const CAPABILITIES_PATH: &str = "/build.bazel.remote.execution.v2.Capabilities/GetCapabilities";
 /// The `GetActionResult` method path.
-const GET_ACTION_RESULT_PATH: &str =
-    "/build.bazel.remote.execution.v2.ActionCache/GetActionResult";
+const GET_ACTION_RESULT_PATH: &str = "/build.bazel.remote.execution.v2.ActionCache/GetActionResult";
 /// The `UpdateActionResult` method path.
 const UPDATE_ACTION_RESULT_PATH: &str =
     "/build.bazel.remote.execution.v2.ActionCache/UpdateActionResult";
@@ -272,24 +271,22 @@ impl tonic::codegen::Service<Request<Body>> for ActionCacheSvc {
                     move |request: tonic::Request<reapi::GetActionResultRequest>| {
                         let state = Arc::clone(&state);
                         async move {
-                            let wire = request
-                                .into_inner()
-                                .action_digest
-                                .ok_or_else(|| {
-                                    Status::invalid_argument(
-                                        "the GetActionResult request names no action digest",
-                                    )
-                                })?;
+                            let wire = request.into_inner().action_digest.ok_or_else(|| {
+                                Status::invalid_argument(
+                                    "the GetActionResult request names no action digest",
+                                )
+                            })?;
                             let digest = digest_of_wire(&wire)?;
                             let sandbox = Arc::clone(&state.sandbox);
-                            let stored =
-                                tokio::task::spawn_blocking(move || sandbox.get_action_result(&digest))
-                                    .await
-                                    .map_err(|error| {
-                                        Status::internal(format!(
-                                            "the action-cache lookup task failed: {error}"
-                                        ))
-                                    })?;
+                            let stored = tokio::task::spawn_blocking(move || {
+                                sandbox.get_action_result(&digest)
+                            })
+                            .await
+                            .map_err(|error| {
+                                Status::internal(format!(
+                                    "the action-cache lookup task failed: {error}"
+                                ))
+                            })?;
                             match stored {
                                 Ok(Some(result)) => Ok(tonic::Response::new(result)),
                                 Ok(None) => Err(Status::not_found(format!(
@@ -390,7 +387,8 @@ impl tonic::codegen::Service<Request<Body>> for ExecutionSvc {
                             let name = operation_name(&digest);
                             let queued = queued_operation(&name, &wire, state.function);
                             let skip_cache_lookup = inner.skip_cache_lookup;
-                            let store_in_cache = store_in_cache(inner.results_cache_policy.as_ref());
+                            let store_in_cache =
+                                store_in_cache(inner.results_cache_policy.as_ref());
                             let sandbox = Arc::clone(&state.sandbox);
                             let task_digest = digest.clone();
                             let outcome = tokio::task::spawn_blocking(move || {
@@ -649,10 +647,7 @@ mod tests {
         let fingerprint = RemoteError::WorkerFingerprint {
             detail: String::from("moved"),
         };
-        assert_eq!(
-            refusal_code(&fingerprint),
-            tonic::Code::FailedPrecondition
-        );
+        assert_eq!(refusal_code(&fingerprint), tonic::Code::FailedPrecondition);
         let escape = RemoteError::WorkerSandboxEscape {
             detail: String::from("escaped"),
         };

@@ -317,7 +317,10 @@ fn scope_worker_serves_action_cache_and_execute_hits_it() {
     let second = executor
         .execute(&digest)
         .expect("the served worker answers from the action cache");
-    assert_eq!(second.result.exit_code, 0, "the cached result carries the exit");
+    assert_eq!(
+        second.result.exit_code, 0,
+        "the cached result carries the exit"
+    );
     assert!(
         second.cached,
         "the second execution is an honest cache hit (cached_result: true)"
@@ -351,7 +354,10 @@ fn scope_worker_serves_action_cache_and_execute_hits_it() {
         .get_action_result(&digest)
         .expect("the served GetActionResult answers")
         .expect("the worker stored the executed result in the lane's ActionCache");
-    assert_eq!(stored.exit_code, 0, "the stored result carries the exit code");
+    assert_eq!(
+        stored.exit_code, 0,
+        "the stored result carries the exit code"
+    );
 
     worker.stop();
     assert_eq!(
@@ -527,7 +533,11 @@ fn a_failed_execution_is_never_cached() {
     );
 
     worker.stop();
-    assert_eq!(root_is_empty(&pool_root), 0, "no sandbox survives a refusal");
+    assert_eq!(
+        root_is_empty(&pool_root),
+        0,
+        "no sandbox survives a refusal"
+    );
 }
 
 /// A CAS lane that cannot answer the action-cache lookup: the worker
@@ -548,11 +558,8 @@ fn a_cache_lane_failure_fails_closed() {
         Arc::new(UnreachableCacheBackend) as Arc<dyn BlobBackend>,
         pool_root.clone(),
     ));
-    let server = WorkerServer::spawn(
-        "127.0.0.1:0".parse().expect("loopback address"),
-        sandbox,
-    )
-    .expect("the worker server binds");
+    let server = WorkerServer::spawn("127.0.0.1:0".parse().expect("loopback address"), sandbox)
+        .expect("the worker server binds");
     let executor = RemoteExecutor::connect(server.addr(), "").expect("the client negotiates");
     let digest = RemoteDigest {
         hash: String::from("64-hex-unreachable-cache"),

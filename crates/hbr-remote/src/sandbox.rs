@@ -160,9 +160,7 @@ impl WorkerSandbox {
         skip_cache_lookup: bool,
         store_in_cache: bool,
     ) -> RemoteResult<SandboxExecution> {
-        if !skip_cache_lookup
-            && let Some(result) = self.backend.get_action_result(action_digest)?
-        {
+        if !skip_cache_lookup && let Some(result) = self.backend.get_action_result(action_digest)? {
             return Ok(SandboxExecution {
                 result,
                 cached: true,
@@ -1042,7 +1040,9 @@ mod tests {
             &self,
             _action_digest: &RemoteDigest,
         ) -> RemoteResult<Option<reapi::ActionResult>> {
-            let _ = self.lookups.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let _ = self
+                .lookups
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             if self.lookup_fails {
                 return Err(RemoteError::BackendUnreachable {
                     detail: String::from("the action-cache lane is unreachable"),
@@ -1056,7 +1056,9 @@ mod tests {
             _action_digest: &RemoteDigest,
             _result: &reapi::ActionResult,
         ) -> RemoteResult<()> {
-            let _ = self.updates.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let _ = self
+                .updates
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Ok(())
         }
     }
