@@ -66,11 +66,13 @@ pub mod mock_reapi;
 pub mod policy;
 pub mod pool;
 pub mod reapi;
+mod rpc_server;
 pub mod runner;
 pub mod sandbox;
 pub mod trust;
 pub mod worker;
 pub mod worker_serve;
+pub mod worker_server;
 
 pub use action::ActionSpec;
 pub use audit::MetadataAudit;
@@ -101,3 +103,4 @@ pub use pool::{PoolManager, PoolSpec, WorkerHandle};
 pub use sandbox::WorkerSandbox;
 pub use trust::{Enforcement, PoisonGuard, SignedEntry, TrustVerdict, TrustedWriters, WriterKey};
 pub use worker_serve::{ENROLLMENT_RECORD_SCHEMA, EXECUTION_SCHEMA, STARTUP_SCHEMA};
+pub use worker_server::WorkerServer;

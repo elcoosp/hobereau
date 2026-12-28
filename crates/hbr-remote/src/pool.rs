@@ -26,6 +26,7 @@
 //! (`HBR-1923`), never a silent orphan process.
 
 use std::collections::BTreeMap;
+use std::net::SocketAddr;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -74,6 +75,10 @@ pub struct WorkerHandle {
     pub fingerprint: String,
     /// The readiness document the worker mirrored (removed on retire).
     pub readiness: PathBuf,
+    /// The REAPI endpoint the worker's startup document reported when it
+    /// bound one (HM-129 slice i) — the address a client executes
+    /// against; `None` for a document that carried no `listen` field.
+    pub listen: Option<SocketAddr>,
 }
 
 /// One tracked worker: the live process, the fingerprints its own
@@ -85,6 +90,7 @@ struct PoolWorker {
     readiness: PathBuf,
     child: hbr_exec::StreamingChild,
     agent: WorkerAgent,
+    listen: Option<SocketAddr>,
 }
 
 impl PoolWorker {
@@ -94,6 +100,7 @@ impl PoolWorker {
             pid: self.child.pid(),
             fingerprint: self.fingerprint.clone(),
             readiness: self.readiness.clone(),
+            listen: self.listen,
         }
     }
 }
@@ -332,13 +339,14 @@ impl PoolManager {
                 ));
             }
         };
-        let fingerprints = match readiness_fingerprints(&bytes) {
-            Ok(fingerprints) => fingerprints,
+        let readiness_parse = match readiness_document(&bytes) {
+            Ok(readiness) => readiness,
             Err(error) => {
                 let detail = error.to_string();
                 return Err(discard_start(child, &readiness, detail));
             }
         };
+        let fingerprints = readiness_parse.fingerprints;
         if fingerprints.toolchain != fingerprint {
             return Err(discard_start(
                 child,
@@ -356,6 +364,7 @@ impl PoolManager {
             readiness,
             child,
             agent,
+            listen: readiness_parse.listen,
         });
         self.next_serial += 1;
         Ok(())
@@ -487,13 +496,24 @@ fn retirement_victims(serving: &[(bool, u64)], count: usize) -> Option<Vec<u64>>
     Some(serials)
 }
 
+/// The trusted content of one readiness document: the fingerprints the
+/// worker advertises and the REAPI endpoint it reported when it bound
+/// one.
+#[derive(Debug)]
+struct Readiness {
+    fingerprints: hbr_toolchain::Fingerprints,
+    listen: Option<SocketAddr>,
+}
+
 /// Parses the worker's readiness document into the fingerprints it
-/// advertises — fail-closed exactly like the enrollment replay path
+/// advertises and its optional served endpoint — fail-closed exactly
+/// like the enrollment replay path
 /// ([`crate::worker_serve::enroll_from_record`]): the schema stamp must
 /// be the startup one, the property names must be exactly the two
 /// advertisement wire constants, the toolchain fingerprint is required
-/// and non-empty, the SDK fingerprint is optional.
-fn readiness_fingerprints(bytes: &[u8]) -> RemoteResult<hbr_toolchain::Fingerprints> {
+/// and non-empty, the SDK fingerprint is optional and a present `listen`
+/// field must be a real `ip:port`.
+fn readiness_document(bytes: &[u8]) -> RemoteResult<Readiness> {
     let untrusted = || RemoteError::PoolStart {
         detail: String::from("the readiness document is not a trustworthy advertisement"),
     };
@@ -533,7 +553,19 @@ fn readiness_fingerprints(bytes: &[u8]) -> RemoteResult<hbr_toolchain::Fingerpri
             .ok_or_else(|| RemoteError::PoolStart {
                 detail: String::from("the readiness document carries no toolchain fingerprint"),
             })?;
-    Ok(hbr_toolchain::Fingerprints { toolchain, sdk })
+    let listen = match document.get("listen") {
+        None => None,
+        Some(value) => Some(
+            value
+                .as_str()
+                .and_then(|raw| raw.parse::<SocketAddr>().ok())
+                .ok_or_else(untrusted)?,
+        ),
+    };
+    Ok(Readiness {
+        fingerprints: hbr_toolchain::Fingerprints { toolchain, sdk },
+        listen,
+    })
 }
 
 #[cfg(test)]
@@ -601,7 +633,9 @@ mod tests {
     /// T1 (pure logic): the readiness parse is fail-closed exactly like
     /// the enrollment replay path — the exact schema stamp, only the two
     /// wire property names, a required non-empty toolchain fingerprint,
-    /// the SDK optional.
+    /// the SDK optional, and a present `listen` field must be a real
+    /// `ip:port` (a served endpoint the pool can reach) while an absent
+    /// one stays `None`.
     #[test]
     fn the_readiness_parse_is_fail_closed() {
         let document = |properties: Value| serde_json::json!({ "schema": STARTUP_SCHEMA, "properties": properties });
@@ -609,10 +643,32 @@ mod tests {
             { "name": PROPERTY_SDK_FINGERPRINT, "value": "sdk-digest" },
             { "name": PROPERTY_TOOLCHAIN_FINGERPRINT, "value": "tc-digest" },
         ]));
-        let parsed = readiness_fingerprints(&serde_json::to_vec(&both).expect("serializes"))
+        let parsed = readiness_document(&serde_json::to_vec(&both).expect("serializes"))
             .expect("a trustworthy advertisement parses");
-        assert_eq!(parsed.toolchain, "tc-digest");
-        assert_eq!(parsed.sdk.as_deref(), Some("sdk-digest"));
+        assert_eq!(parsed.fingerprints.toolchain, "tc-digest");
+        assert_eq!(parsed.fingerprints.sdk.as_deref(), Some("sdk-digest"));
+        assert!(
+            parsed.listen.is_none(),
+            "a document without a served endpoint parses with no listen address"
+        );
+        let mut served = both.clone();
+        served["listen"] = serde_json::json!("127.0.0.1:50051");
+        let parsed = readiness_document(&serde_json::to_vec(&served).expect("serializes"))
+            .expect("a served advertisement parses");
+        assert_eq!(
+            parsed.listen,
+            Some("127.0.0.1:50051".parse().expect("parsed")),
+            "the served endpoint rides the readiness document"
+        );
+        let mut broken_listen = both.clone();
+        broken_listen["listen"] = serde_json::json!("not-an-address");
+        let error = readiness_document(&serde_json::to_vec(&broken_listen).expect("serializes"))
+            .expect_err("a malformed listen address refuses");
+        assert_eq!(
+            error.diagnostic().code().raw(),
+            1922,
+            "the refusal is the typed pool-start diagnostic: {error}"
+        );
 
         for (label, broken) in [
             (
@@ -651,7 +707,7 @@ mod tests {
             ),
         ] {
             let rendered = serde_json::to_vec(&broken).expect("serializes");
-            let error = readiness_fingerprints(&rendered)
+            let error = readiness_document(&rendered)
                 .expect_err(&format!("a broken advertisement refuses: {label}"));
             assert_eq!(
                 error.diagnostic().code().raw(),

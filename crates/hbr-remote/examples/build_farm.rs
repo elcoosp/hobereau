@@ -298,6 +298,7 @@ fn main() {
         std::path::Path::new("enrollment.json"),
         &cas,
         std::path::Path::new("/srv/hobereau/pool"),
+        None,
     );
     println!(
         "worker program startup document: {}",
@@ -307,6 +308,90 @@ fn main() {
     run_pool_demo(&agent, developer_dir.path());
     run_hardening_demo(&agent);
     run_tree_fidelity_demo(&agent);
+    run_served_worker_demo(&agent);
+}
+
+/// Slice i: the worker's served REAPI endpoint. The `WorkerServer` binds
+/// a real gRPC listener over the worker's sandbox edge, the HM-99
+/// `RemoteExecutor` negotiates the digest function through the real
+/// `Capabilities` verb and executes one action over the real wire; the
+/// result carries the output digest and the sandbox root stays empty.
+fn run_served_worker_demo(agent: &WorkerAgent) {
+    use hbr_remote::exec::RemoteExecutor;
+    use hbr_remote::reapi::build::bazel::remote::execution::v2 as reapi;
+    use hbr_remote::worker_server::WorkerServer;
+    let server = MockReapiServer::spawn().expect("reference server spawns");
+    let backend = Arc::new(GrpcCasBackend::connect(server.addr(), "").expect("backend connects"));
+    let upload = |bytes: &[u8]| {
+        let identity = hbr_remote::digest::RemoteDigest::of(backend.digest_function(), bytes);
+        backend.put(&identity.hash, bytes).expect("blob uploads");
+        reapi::Digest {
+            hash: identity.hash,
+            size_bytes: i64::try_from(identity.size).expect("size fits"),
+        }
+    };
+    let empty_tree = upload(&reapi::Directory::default().encode_to_vec());
+    let command = reapi::Command {
+        arguments: vec![
+            String::from("/bin/sh"),
+            String::from("-c"),
+            String::from("printf 'served-bytes' > out.txt"),
+        ],
+        output_paths: vec![String::from("out.txt")],
+        platform: Some(reapi::Platform {
+            properties: agent
+                .advertises()
+                .into_iter()
+                .map(|(name, value)| reapi::platform::Property { name, value })
+                .collect(),
+        }),
+        ..reapi::Command::default()
+    };
+    let command_digest = upload(&command.encode_to_vec());
+    let action = reapi::Action {
+        command_digest: Some(command_digest),
+        input_root_digest: Some(empty_tree),
+        ..reapi::Action::default()
+    };
+    let action_bytes = action.encode_to_vec();
+    let digest = hbr_remote::digest::RemoteDigest::of(backend.digest_function(), &action_bytes);
+    backend
+        .put(&digest.hash, &action_bytes)
+        .expect("action uploads");
+
+    let root = tempfile::tempdir().expect("served pool root created");
+    let sandbox = Arc::new(WorkerSandbox::new(
+        agent.clone(),
+        Arc::clone(&backend) as Arc<dyn BlobBackend>,
+        root.path().to_path_buf(),
+    ));
+    let listener = WorkerServer::spawn("127.0.0.1:0".parse().expect("loopback address"), sandbox)
+        .expect("the worker server binds");
+    let executor = RemoteExecutor::connect(listener.addr(), "").expect("the client negotiates");
+    println!(
+        "worker serving REAPI Execution on {} (digest function {})",
+        listener.addr(),
+        executor.digest_function()
+    );
+    match executor.execute(&digest) {
+        Ok(outcome) => {
+            let output = outcome
+                .result
+                .output_files
+                .first()
+                .and_then(|file| file.digest.as_ref())
+                .map_or_else(|| "(none)".to_owned(), |digest| digest.hash.clone());
+            println!(
+                "served action: exit {}, output out.txt digest {}...",
+                outcome.result.exit_code,
+                &output[..12.min(output.len())]
+            );
+        }
+        Err(error) => panic!("the served worker executes the action: {error}"),
+    }
+    let leaked = fs::read_dir(root.path()).map_or(usize::MAX, std::iter::Iterator::count);
+    println!("sandbox root holds {leaked} entries after the served action (0 = no leak)");
+    assert_eq!(leaked, 0, "the served action cleaned its sandbox");
 }
 
 /// Slice h: the input tree is materialized WITH its symlinks — a safe
