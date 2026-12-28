@@ -621,6 +621,7 @@ fn ensure_cli_binary(root: &Path, runner: Runner<'_>) -> XtaskResult<PathBuf> {
 
 /// The verify evidence of one attempt: the raw JSON and the extracted
 /// verdict fields, plus the measured wall-clock seconds of the spawn.
+#[derive(Clone)]
 struct VerifyEvidence {
     verify: serde_json::Value,
     reproducible: bool,
@@ -698,8 +699,9 @@ fn run_verify(
     if response.exit != 0 && response.exit != 1 {
         if tolerant {
             return Ok(unsupported(format!(
-                "verify exited {} without a verdict",
-                response.exit
+                "verify exited {} without a verdict: {}",
+                response.exit,
+                stderr_tail(&response.stderr)
             )));
         }
         return Err(XtaskError::CorpusStep {
@@ -715,7 +717,8 @@ fn run_verify(
         Err(detail) => {
             if tolerant {
                 return Ok(unsupported(format!(
-                    "the verify output is not a verdict: {detail}"
+                    "the verify output is not a verdict: {detail}: {}",
+                    stderr_tail(&response.stderr)
                 )));
             }
             return Err(XtaskError::CorpusStep {
@@ -741,6 +744,84 @@ fn run_verify(
         differing,
         seconds: Some(seconds),
     })
+}
+
+/// The trimmed diagnostic tail of a failed spawn's stderr (capped at 600
+/// characters, keeping the end) — the evidence detail a non-verdict
+/// failure carries instead of a bare JSON parse error.
+fn stderr_tail(stderr: &[u8]) -> String {
+    const MAX_CHARS: usize = 600;
+    let text = String::from_utf8_lossy(stderr);
+    let trimmed = text.trim();
+    let lines: Vec<&str> = trimmed.lines().collect();
+    // A long compile log can end in warnings after its root error: prefer
+    // the last error-bearing line and everything after it.
+    let chosen = lines
+        .iter()
+        .rposition(|line| line.contains("error:"))
+        .map_or_else(
+            || trimmed.to_owned(),
+            |index| lines[index..].join("\n").trim().to_owned(),
+        );
+    chosen.chars().take(MAX_CHARS).collect()
+}
+
+/// Spawns the explicit `SwiftPM` solve (`hobereau resolve --repo <repo_arg>
+/// --json`) over a cloned external `SwiftPM` entry before the hermetic
+/// `verify`: a fresh clone carries no `Package.resolved` and builds never
+/// resolve implicitly (HM-51), so without the solve every dependency-bearing
+/// `SwiftPM` entry fails its verify with `unpinned remote dependency` (the
+/// corpus run's swift-nio and sentry-cocoa rows). Returns `Some(evidence)`
+/// when the solve fails, so the entry degrades to an honest regressed row
+/// carrying the solve diagnostic (the tolerant path, like [`run_verify`]).
+fn run_resolve(
+    repo_arg: &str,
+    binary: &Path,
+    root: &Path,
+    runner: Runner<'_>,
+) -> Option<VerifyEvidence> {
+    let argv = vec![
+        binary.display().to_string(),
+        String::from("resolve"),
+        String::from("--repo"),
+        repo_arg.to_owned(),
+        String::from("--json"),
+    ];
+    let start = std::time::Instant::now();
+    let env: BTreeMap<String, String> = std::env::vars().collect();
+    let request = ToolRequest {
+        argv,
+        env,
+        cwd: PathBuf::from(root),
+        stdin: None,
+        timeout: None,
+        limits: hbr_exec::Limits::default(),
+        tag: String::from("corpus-resolve"),
+    };
+    let spawn = runner(&request);
+    let seconds = elapsed_secs(start);
+    let failed = |detail: String| VerifyEvidence {
+        verify: serde_json::json!({
+            "command": "resolve",
+            "unsupported": true,
+            "detail": detail,
+        }),
+        reproducible: false,
+        differing: Vec::new(),
+        seconds: Some(seconds),
+    };
+    let response = match spawn {
+        Ok(response) => response,
+        Err(diagnostic) => return Some(failed(diagnostic.message().to_owned())),
+    };
+    if response.exit != 0 {
+        return Some(failed(format!(
+            "resolve exited {}: {}",
+            response.exit,
+            stderr_tail(&response.stderr)
+        )));
+    }
+    None
 }
 
 /// Copies one artifact (a file or a directory tree) from `source` to
@@ -920,11 +1001,13 @@ struct DiffReportEnv<'a> {
 /// (the recorded retry policy: [`DEFAULT_ATTEMPTS`]) and — on a
 /// regression — the differing-artifacts report (A3). HM-120 extends the
 /// flow over the expanded corpus: external entries clone at their pinned
-/// SHA through the seam before verifying (a project the pipeline cannot
-/// yet build degrades to an honest regressed row, never an abort), every
-/// attempt records its measured duration, and an entry with a `reference`
-/// argv gets one timed [`REFERENCE_CLAIM`] row (A2's speedup raw
-/// material).
+/// SHA through the seam before verifying, a cloned `SwiftPM` entry gets its
+/// dependency pins through the explicit `hobereau resolve` solve the
+/// corpus recipe documents (builds never resolve implicitly, HM-51) and a
+/// project the pipeline cannot yet build degrades to an honest regressed
+/// row, never an abort; every attempt records its measured duration, and an
+/// entry with a `reference` argv gets one timed [`REFERENCE_CLAIM`] row
+/// (A2's speedup raw material).
 ///
 /// The A1 refusal is a verdict, not an error: the caller renders it and
 /// exits with the usage code; no entry work happens and no ledger is
@@ -997,10 +1080,23 @@ pub fn run(
         } else {
             (root.join(&entry.repo), entry.repo.clone())
         };
+        // The explicit solve step of the corpus recipe (HM-51: builds
+        // never resolve implicitly): a cloned external SwiftPM entry gets
+        // its `Package.resolved` pins through `hobereau resolve` before
+        // the hermetic verify. A solve failure is honest regressed
+        // evidence, never an abort.
+        let resolve_failure = if tolerant && entry_root.join("Package.swift").is_file() {
+            run_resolve(&repo_arg, &binary, root, runner)
+        } else {
+            None
+        };
         let mut final_evidence: Option<VerifyEvidence> = None;
         let mut final_attempt = 1usize;
         for attempt in 1..=attempts {
-            let evidence = run_verify(&repo_arg, &binary, root, runner, tolerant)?;
+            let evidence = match &resolve_failure {
+                Some(evidence) => evidence.clone(),
+                None => run_verify(&repo_arg, &binary, root, runner, tolerant)?,
+            };
             let row = LedgerRow {
                 entry: entry.id.clone(),
                 commit: entry.commit.clone(),
@@ -1019,6 +1115,7 @@ pub fn run(
             if final_evidence
                 .as_ref()
                 .is_some_and(|evidence| evidence.reproducible)
+                || resolve_failure.is_some()
             {
                 break;
             }
@@ -1130,6 +1227,33 @@ mod tests {
         assert_eq!(parsed, row);
         // Field order is the declaration order (deterministic rendering).
         assert!(line.starts_with("{\"entry\":"));
+    }
+
+    #[test]
+    fn the_stderr_tail_prefers_the_last_error_line_over_trailing_warnings() {
+        let stderr = b"Sources/Foo.swift:12:3: warning: deprecated\n\
+                       Sources/Foo.swift:40:1: error: 'compiler(>=6.3.1)' gate\n\
+                       Sources/Foo.swift:44:1: warning: another warning\n";
+        let tail = super::stderr_tail(stderr);
+        assert!(
+            tail.contains("compiler(>=6.3.1)"),
+            "the error rides: {tail}"
+        );
+        assert!(
+            tail.contains("another warning"),
+            "the trailing context stays: {tail}"
+        );
+        assert!(
+            !tail.contains("deprecated"),
+            "the leading warning before the error is dropped: {tail}"
+        );
+        let plain = super::stderr_tail(b"build orchestration failed: target path does not exist");
+        assert_eq!(
+            plain,
+            "build orchestration failed: target path does not exist"
+        );
+        let long = "x".repeat(700);
+        assert_eq!(super::stderr_tail(long.as_bytes()).chars().count(), 600);
     }
 
     #[test]

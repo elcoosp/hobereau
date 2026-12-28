@@ -790,3 +790,251 @@ fn the_rendered_scoreboard_is_golden_pinned() {
     let golden = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/goldens/hm120_report_v1.md");
     hbr_fixtures::golden_check_str(&golden, &markdown).expect("the scoreboard golden");
 }
+
+// --- the corpus recipe's explicit SwiftPM solve step ---------------------
+
+/// HM-55 A4, quoted verbatim:
+/// "Corpus gate: at least three pinned real projects build and pass R0 on \
+/// macOS CI (T3)."
+const PIN_HM55_A4: &str = "Corpus gate: at least three pinned real projects \
+build and pass R0 on macOS CI (T3).";
+
+/// The external `SwiftPM` entry the corpus run clones at its pinned SHA.
+const EXTERNAL_EXT_MANIFEST: &str = "schema = \"corpus-manifest-v1\"\n\n[[entry]]\nid = \
+                    \"ext\"\nkind = \"swiftpm-package\"\nsource = \"external\"\nrepo = \
+                    \"https://github.com/example/ext\"\ncommit = \
+                    \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\nlicense = \"MIT\"\
+                    \ntool_expectation = \"swift >= 5.9\"\ncategory = \"large SPM graph\"\n";
+
+/// A fresh external `SwiftPM` clone carries no `Package.resolved`: the
+/// corpus recipe prepares it with the explicit solve command (`hobereau
+/// resolve`, HM-51: builds never resolve implicitly) before the hermetic
+/// `hobereau verify` — otherwise every `SwiftPM` entry with remote
+/// dependencies fails `unpinned remote dependency` on a fresh clone (the
+/// corpus run's swift-nio and sentry-cocoa rows).
+#[test]
+fn the_run_resolves_an_external_swiftpm_clone_before_verify() {
+    println!("pin: {PIN_HM55_A4}");
+    let scratch = scratch("resolve-before-verify");
+    let manifest_path = scratch.join("manifest.toml");
+    std::fs::write(&manifest_path, EXTERNAL_EXT_MANIFEST).expect("the manifest writes");
+    let ledger = scratch.join("ledger.jsonl");
+    let mut spawns: Vec<Vec<String>> = Vec::new();
+    let mut runner = |request: &ToolRequest| -> Result<ToolResponse, Diagnostic> {
+        spawns.push(request.argv.clone());
+        let argv = &request.argv;
+        if argv.len() >= 2 && argv[0] == "rustc" && argv[1] == "-vV" {
+            return Ok(ToolResponse::plain(
+                0,
+                "rustc 1.99.1\nhost: aarch64-apple-darwin\n",
+                "",
+            ));
+        }
+        if argv.first().is_some_and(|program| program == "xcodebuild") {
+            return Ok(ToolResponse::plain(
+                0,
+                "Xcode 99.0\nBuild version 99F1000\n",
+                "",
+            ));
+        }
+        if argv.len() >= 2 && argv[0] == "cargo" && argv[1] == "build" {
+            return Ok(ToolResponse::plain(0, "", ""));
+        }
+        if argv.first().is_some_and(|program| program == "git") {
+            if argv.len() >= 2
+                && argv[1] == "clone"
+                && let Some(dir) = argv.last()
+            {
+                let dir = PathBuf::from(dir);
+                std::fs::create_dir_all(&dir).expect("the clone dir creates");
+                std::fs::write(dir.join("Package.swift"), "// swift-tools-version:5.9\n")
+                    .expect("the clone carries a SwiftPM manifest");
+            }
+            return Ok(ToolResponse::plain(0, "", ""));
+        }
+        if argv.len() >= 2 && argv[1] == "resolve" {
+            return Ok(ToolResponse::plain(0, "{\"command\":\"resolve\"}", ""));
+        }
+        if argv.len() >= 2 && argv[1] == "verify" {
+            return Ok(ToolResponse::plain(0, HONEST_VERIFY, ""));
+        }
+        Ok(ToolResponse::plain(0, "", ""))
+    };
+    let verdict = corpus::run(
+        &repo_root(),
+        Some(&manifest_path),
+        Some(&ledger),
+        DEFAULT_ATTEMPTS,
+        &mut runner,
+    )
+    .expect("the external-entry run completes");
+    assert!(
+        verdict.reproducible,
+        "the honest scripted entry passes: {:?}",
+        verdict.entries
+    );
+    let resolve_pos = spawns
+        .iter()
+        .position(|argv| argv.len() >= 2 && argv[1] == "resolve")
+        .expect("the run resolves the cloned SwiftPM entry first");
+    let verify_pos = spawns
+        .iter()
+        .position(|argv| argv.len() >= 2 && argv[1] == "verify")
+        .expect("the run verifies the clone");
+    assert!(
+        resolve_pos < verify_pos,
+        "the explicit solve runs before the hermetic verify"
+    );
+    let resolve_argv = &spawns[resolve_pos];
+    assert!(
+        resolve_argv
+            .iter()
+            .any(|word| word.contains("corpus-clone")),
+        "resolve drives the cloned tree: {resolve_argv:?}"
+    );
+    assert!(
+        resolve_argv
+            .iter()
+            .any(|word| word.ends_with("/hobereau") || word.ends_with("hobereau.exe")),
+        "resolve rides the built CLI binary: {resolve_argv:?}"
+    );
+}
+
+/// A solve failure is honest evidence: the entry degrades to a regressed
+/// row carrying the solve diagnostic, and the hermetic verify never runs
+/// over a tree whose pins are missing.
+#[test]
+fn a_failed_resolve_degrades_the_entry_to_honest_regressed_evidence() {
+    let scratch = scratch("resolve-fails");
+    let manifest_path = scratch.join("manifest.toml");
+    let manifest = EXTERNAL_EXT_MANIFEST.replace("id = \"ext\"", "id = \"extfail\"");
+    std::fs::write(&manifest_path, manifest).expect("the manifest writes");
+    let ledger = scratch.join("ledger.jsonl");
+    let mut verify_spawns = 0usize;
+    let mut runner = |request: &ToolRequest| -> Result<ToolResponse, Diagnostic> {
+        let argv = &request.argv;
+        if argv.len() >= 2 && argv[0] == "rustc" && argv[1] == "-vV" {
+            return Ok(ToolResponse::plain(
+                0,
+                "rustc 1.99.1\nhost: aarch64-apple-darwin\n",
+                "",
+            ));
+        }
+        if argv.first().is_some_and(|program| program == "xcodebuild") {
+            return Ok(ToolResponse::plain(
+                0,
+                "Xcode 99.0\nBuild version 99F1000\n",
+                "",
+            ));
+        }
+        if argv.len() >= 2 && argv[0] == "cargo" && argv[1] == "build" {
+            return Ok(ToolResponse::plain(0, "", ""));
+        }
+        if argv.first().is_some_and(|program| program == "git") {
+            if argv.len() >= 2
+                && argv[1] == "clone"
+                && let Some(dir) = argv.last()
+            {
+                let dir = PathBuf::from(dir);
+                std::fs::create_dir_all(&dir).expect("the clone dir creates");
+                std::fs::write(dir.join("Package.swift"), "// swift-tools-version:5.9\n")
+                    .expect("the clone carries a SwiftPM manifest");
+            }
+            return Ok(ToolResponse::plain(0, "", ""));
+        }
+        if argv.len() >= 2 && argv[1] == "resolve" {
+            return Ok(ToolResponse::plain(
+                1,
+                "",
+                "build orchestration failed: unpinned remote dependency: swift-atomics has \
+                 no usable pin in Package.resolved\n",
+            ));
+        }
+        if argv.len() >= 2 && argv[1] == "verify" {
+            verify_spawns += 1;
+            return Ok(ToolResponse::plain(0, HONEST_VERIFY, ""));
+        }
+        Ok(ToolResponse::plain(0, "", ""))
+    };
+    let verdict = corpus::run(
+        &repo_root(),
+        Some(&manifest_path),
+        Some(&ledger),
+        DEFAULT_ATTEMPTS,
+        &mut runner,
+    )
+    .expect("the external-entry run completes");
+    assert!(!verdict.reproducible, "a failed solve never passes R0");
+    assert_eq!(verify_spawns, 0, "the verify never runs without its pins");
+    let entry = &verdict.entries[0];
+    assert_eq!(entry.verify["unsupported"], true, "{:?}", entry.verify);
+    let detail = entry.verify["detail"].as_str().unwrap_or_default();
+    assert!(
+        detail.contains("unpinned remote dependency"),
+        "the solve diagnostic rides the evidence: {detail}"
+    );
+}
+
+/// A verify that fails before printing its verdict (a typed orchestration
+/// failure) still leaves the real stderr diagnostic in the corpus evidence
+/// instead of the bare JSON parse error — the scoreboard's raw material
+/// names the blocker.
+#[test]
+fn a_verify_failure_without_a_verdict_carries_its_stderr_diagnostic() {
+    let manifest = "schema = \"corpus-manifest-v1\"\n\n[[entry]]\nid = \"exterr\"\nkind = \
+                    \"xcodeproj-app\"\nsource = \"external\"\nrepo = \
+                    \"https://github.com/example/ext\"\ncommit = \
+                    \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\nlicense = \"MIT\"\
+                    \ntool_expectation = \"Xcode 15+\"\ncategory = \"mixed framework\"\n";
+    let scratch = scratch("verify-stderr");
+    let manifest_path = scratch.join("manifest.toml");
+    std::fs::write(&manifest_path, manifest).expect("the manifest writes");
+    let ledger = scratch.join("ledger.jsonl");
+    let mut runner = |request: &ToolRequest| -> Result<ToolResponse, Diagnostic> {
+        let argv = &request.argv;
+        if argv.len() >= 2 && argv[0] == "rustc" && argv[1] == "-vV" {
+            return Ok(ToolResponse::plain(
+                0,
+                "rustc 1.99.1\nhost: aarch64-apple-darwin\n",
+                "",
+            ));
+        }
+        if argv.first().is_some_and(|program| program == "xcodebuild") {
+            return Ok(ToolResponse::plain(
+                0,
+                "Xcode 99.0\nBuild version 99F1000\n",
+                "",
+            ));
+        }
+        if argv.len() >= 2 && argv[0] == "cargo" && argv[1] == "build" {
+            return Ok(ToolResponse::plain(0, "", ""));
+        }
+        if argv.first().is_some_and(|program| program == "git") {
+            return Ok(ToolResponse::plain(0, "", ""));
+        }
+        if argv.len() >= 2 && argv[1] == "verify" {
+            return Ok(ToolResponse::plain(
+                1,
+                "",
+                "build orchestration failed: target path \"Sources/Sparkle\" does not exist\n",
+            ));
+        }
+        Ok(ToolResponse::plain(0, "", ""))
+    };
+    let verdict = corpus::run(
+        &repo_root(),
+        Some(&manifest_path),
+        Some(&ledger),
+        DEFAULT_ATTEMPTS,
+        &mut runner,
+    )
+    .expect("the external-entry run completes");
+    assert!(!verdict.reproducible);
+    let entry = &verdict.entries[0];
+    assert_eq!(entry.verify["unsupported"], true, "{:?}", entry.verify);
+    let detail = entry.verify["detail"].as_str().unwrap_or_default();
+    assert!(
+        detail.contains("Sources/Sparkle") && detail.contains("does not exist"),
+        "the verify stderr rides the evidence: {detail}"
+    );
+}
