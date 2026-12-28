@@ -100,7 +100,7 @@ pub use mock_cas::MockHttpCas;
 pub use mock_reapi::MockReapiServer;
 pub use policy::{CacheMode, WriteGate};
 pub use pool::{PoolManager, PoolSpec, WorkerHandle};
-pub use sandbox::WorkerSandbox;
+pub use sandbox::{SandboxExecution, WorkerSandbox};
 pub use trust::{Enforcement, PoisonGuard, SignedEntry, TrustVerdict, TrustedWriters, WriterKey};
 pub use worker_serve::{ENROLLMENT_RECORD_SCHEMA, EXECUTION_SCHEMA, STARTUP_SCHEMA};
 pub use worker_server::WorkerServer;

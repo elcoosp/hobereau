@@ -1,13 +1,17 @@
-//! The worker's served REAPI endpoint (HM-129 slice i): the Scope line
-//! names the program — "hobereau-worker implementing the REAPI worker
-//! side" — and until this slice the serve mode only advertised
-//! readiness and parked. This module is the served half: a real tonic
-//! endpoint speaking the three verbs a client needs to execute actions
-//! on the worker:
+//! The worker's served REAPI endpoint (HM-129 slices i and j): the
+//! Scope line names the program — "hobereau-worker implementing the
+//! REAPI worker side" — and until slice i the serve mode only
+//! advertised readiness and parked. This module is the served half: a
+//! real tonic endpoint speaking the verbs a client needs to execute
+//! actions on the worker and consult its action cache:
 //!
 //! - `Capabilities/GetCapabilities` advertises the digest function the
 //!   CAS lane the worker fronts negotiated (one vocabulary by
 //!   construction — the worker never invents a digest it cannot key);
+//! - `ActionCache/GetActionResult` and `ActionCache/UpdateActionResult`
+//!   (slice j) forward the REAPI action-cache verbs to the same CAS
+//!   lane the worker fronts — the cache capabilities the endpoint
+//!   advertises are actually served;
 //! - `Execution/Execute` runs the action through the REAL
 //!   [`WorkerSandbox`] edge (the fingerprint gate, ephemeral sandbox,
 //!   clean environment, declared outputs to the CAS, cleanup on every
@@ -15,7 +19,12 @@
 //!   `google.longrunning.Operation` whose `ExecuteResponse` Any carries
 //!   the `ActionResult` — or, for a refusal, the REAPI completion
 //!   status (a fingerprint mismatch is `FAILED_PRECONDITION`, the
-//!   HM-99 client's typed `WorkerUnavailable`, `HBR-1915`);
+//!   HM-99 client's typed `WorkerUnavailable`, `HBR-1915`). When
+//!   `skip_cache_lookup` is false the lane's `ActionCache` is consulted
+//!   first: an honest hit returns the stored result with
+//!   `cached_result: true` and creates no sandbox, and a successful
+//!   execution is written back unless the request's
+//!   `ResultsCachePolicy` forbids it (priority `0`);
 //! - `Execution/WaitExecution` re-attaches to a completed operation by
 //!   name (the reconnect after a dropped stream).
 //!
@@ -48,15 +57,23 @@ use crate::reapi::google::rpc::Status as RpcStatus;
 use crate::rpc_server::{
     GrpcFuture, OperationStream, Poll, streaming_route, unary_route, unimplemented_route,
 };
-use crate::sandbox::WorkerSandbox;
+use crate::sandbox::{SandboxExecution, WorkerSandbox};
 
 /// The `Capabilities` service name (the proto package spelling).
 const CAPABILITIES_SERVICE: &str = "build.bazel.remote.execution.v2.Capabilities";
+/// The `ActionCache` service name (the proto package spelling).
+const ACTION_CACHE_SERVICE: &str = "build.bazel.remote.execution.v2.ActionCache";
 /// The `Execution` service name (the proto package spelling).
 const EXECUTION_SERVICE: &str = "build.bazel.remote.execution.v2.Execution";
 
 /// The `GetCapabilities` method path.
 const CAPABILITIES_PATH: &str = "/build.bazel.remote.execution.v2.Capabilities/GetCapabilities";
+/// The `GetActionResult` method path.
+const GET_ACTION_RESULT_PATH: &str =
+    "/build.bazel.remote.execution.v2.ActionCache/GetActionResult";
+/// The `UpdateActionResult` method path.
+const UPDATE_ACTION_RESULT_PATH: &str =
+    "/build.bazel.remote.execution.v2.ActionCache/UpdateActionResult";
 /// The `Execute` method path.
 const EXECUTE_PATH: &str = "/build.bazel.remote.execution.v2.Execution/Execute";
 /// The `WaitExecution` method path.
@@ -120,6 +137,7 @@ impl WorkerServer {
                     let _ = addr_tx.send(addr);
                     let server = Server::builder()
                         .add_service(CapabilitiesSvc::new(Arc::clone(&thread_state)))
+                        .add_service(ActionCacheSvc::new(Arc::clone(&thread_state)))
                         .add_service(ExecutionSvc::new(Arc::clone(&thread_state)))
                         .serve_with_incoming(TcpListenerStream::new(listener));
                     tokio::select! {
@@ -218,6 +236,115 @@ impl tonic::codegen::Service<Request<Body>> for CapabilitiesSvc {
     }
 }
 
+/// The `ActionCache` service glue (two unary routes; HM-129 slice j):
+/// both verbs forward to the CAS lane the worker fronts, on a blocking
+/// task (the lane clients block on their own runtime).
+#[derive(Clone)]
+struct ActionCacheSvc {
+    state: Arc<WorkerState>,
+}
+
+impl ActionCacheSvc {
+    fn new(state: Arc<WorkerState>) -> Self {
+        Self { state }
+    }
+}
+
+impl NamedService for ActionCacheSvc {
+    const NAME: &'static str = ACTION_CACHE_SERVICE;
+}
+
+impl tonic::codegen::Service<Request<Body>> for ActionCacheSvc {
+    type Response = Response<Body>;
+    type Error = std::convert::Infallible;
+    type Future = GrpcFuture;
+
+    fn poll_ready(&mut self, _cx: &mut std::task::Context<'_>) -> Poll {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, req: Request<Body>) -> Self::Future {
+        match req.uri().path() {
+            GET_ACTION_RESULT_PATH => {
+                let state = Arc::clone(&self.state);
+                unary_route(
+                    req,
+                    move |request: tonic::Request<reapi::GetActionResultRequest>| {
+                        let state = Arc::clone(&state);
+                        async move {
+                            let wire = request
+                                .into_inner()
+                                .action_digest
+                                .ok_or_else(|| {
+                                    Status::invalid_argument(
+                                        "the GetActionResult request names no action digest",
+                                    )
+                                })?;
+                            let digest = digest_of_wire(&wire)?;
+                            let sandbox = Arc::clone(&state.sandbox);
+                            let stored =
+                                tokio::task::spawn_blocking(move || sandbox.get_action_result(&digest))
+                                    .await
+                                    .map_err(|error| {
+                                        Status::internal(format!(
+                                            "the action-cache lookup task failed: {error}"
+                                        ))
+                                    })?;
+                            match stored {
+                                Ok(Some(result)) => Ok(tonic::Response::new(result)),
+                                Ok(None) => Err(Status::not_found(format!(
+                                    "no action result for {}",
+                                    wire.hash
+                                ))),
+                                Err(error) => Err(refusal_status(&error)),
+                            }
+                        }
+                    },
+                )
+            }
+            UPDATE_ACTION_RESULT_PATH => {
+                let state = Arc::clone(&self.state);
+                unary_route(
+                    req,
+                    move |request: tonic::Request<reapi::UpdateActionResultRequest>| {
+                        let state = Arc::clone(&state);
+                        async move {
+                            let inner = request.into_inner();
+                            let wire = inner.action_digest.ok_or_else(|| {
+                                Status::invalid_argument(
+                                    "the UpdateActionResult request names no action digest",
+                                )
+                            })?;
+                            let digest = digest_of_wire(&wire)?;
+                            let result = inner.action_result.ok_or_else(|| {
+                                Status::invalid_argument(
+                                    "the UpdateActionResult request carries no action result",
+                                )
+                            })?;
+                            let stored = result.clone();
+                            let sandbox = Arc::clone(&state.sandbox);
+                            let updated = tokio::task::spawn_blocking(move || {
+                                sandbox.update_action_result(&digest, &result)
+                            })
+                            .await
+                            .map_err(|error| {
+                                Status::internal(format!(
+                                    "the action-cache store task failed: {error}"
+                                ))
+                            })?;
+                            match updated {
+                                Ok(()) => Ok(tonic::Response::new(stored)),
+                                Err(error) => Err(refusal_status(&error)),
+                            }
+                        }
+                    },
+                )
+            }
+            _ => unimplemented_route(),
+        }
+    }
+}
+
 /// The `Execution` service glue (server-streaming `Execute` and
 /// `WaitExecution`).
 #[derive(Clone)]
@@ -262,16 +389,23 @@ impl tonic::codegen::Service<Request<Body>> for ExecutionSvc {
                             let digest = digest_of_wire(&wire)?;
                             let name = operation_name(&digest);
                             let queued = queued_operation(&name, &wire, state.function);
+                            let skip_cache_lookup = inner.skip_cache_lookup;
+                            let store_in_cache = store_in_cache(inner.results_cache_policy.as_ref());
                             let sandbox = Arc::clone(&state.sandbox);
                             let task_digest = digest.clone();
-                            let outcome =
-                                tokio::task::spawn_blocking(move || sandbox.run(&task_digest))
-                                    .await
-                                    .map_err(|error| {
-                                        Status::internal(format!(
-                                            "the worker execution task failed: {error}"
-                                        ))
-                                    })?;
+                            let outcome = tokio::task::spawn_blocking(move || {
+                                sandbox.execute_cached(
+                                    &task_digest,
+                                    skip_cache_lookup,
+                                    store_in_cache,
+                                )
+                            })
+                            .await
+                            .map_err(|error| {
+                                Status::internal(format!(
+                                    "the worker execution task failed: {error}"
+                                ))
+                            })?;
                             let completed = completion_operation(&name, outcome);
                             {
                                 let mut operations = state
@@ -381,18 +515,20 @@ fn queued_operation(name: &str, wire: &reapi::Digest, function: DigestFunction) 
 }
 
 /// The completed operation: a success carries the `ActionResult` in the
-/// `ExecuteResponse` Any; a refusal carries the REAPI completion status
-/// and NO result (the documented failed-execution shape).
-fn completion_operation(name: &str, outcome: RemoteResult<reapi::ActionResult>) -> Operation {
+/// `ExecuteResponse` Any (with `cached_result` set on an action-cache
+/// hit); a refusal carries the REAPI completion status and NO result
+/// (the documented failed-execution shape).
+fn completion_operation(name: &str, outcome: RemoteResult<SandboxExecution>) -> Operation {
     let response = match outcome {
-        Ok(result) => reapi::ExecuteResponse {
-            result: Some(result),
+        Ok(executed) => reapi::ExecuteResponse {
+            result: Some(executed.result),
+            cached_result: executed.cached,
             ..reapi::ExecuteResponse::default()
         },
         Err(error) => reapi::ExecuteResponse {
             result: None,
             status: Some(RpcStatus {
-                code: completion_code(&error),
+                code: i32::from(refusal_code(&error)),
                 message: error.to_string(),
                 ..RpcStatus::default()
             }),
@@ -411,20 +547,35 @@ fn completion_operation(name: &str, outcome: RemoteResult<reapi::ActionResult>) 
     }
 }
 
-/// The REAPI completion status for one worker refusal: a fingerprint
+/// Whether an `ExecuteRequest` permits storing its result in the
+/// `ActionCache` (HM-129 slice j): the REAPI `ResultsCachePolicy`
+/// priority `0` forbids caching, an absent policy accepts the server
+/// default, every other priority permits it. Pure, so the wire policy
+/// is T1-tested.
+fn store_in_cache(policy: Option<&reapi::ResultsCachePolicy>) -> bool {
+    policy.is_none_or(|policy| policy.priority != 0)
+}
+
+/// The `tonic` status class for one worker refusal: a fingerprint
 /// mismatch is `FAILED_PRECONDITION` (the HM-99 client types it
 /// `WorkerUnavailable`, `HBR-1915`); an action that escapes its sandbox
 /// or is malformed is `INVALID_ARGUMENT`; everything else is the
 /// worker's own failure (`INTERNAL`). Pure, so the mapping is
 /// T1-tested.
-fn completion_code(error: &RemoteError) -> i32 {
+fn refusal_code(error: &RemoteError) -> tonic::Code {
     match error {
-        RemoteError::WorkerFingerprint { .. } => i32::from(tonic::Code::FailedPrecondition),
+        RemoteError::WorkerFingerprint { .. } => tonic::Code::FailedPrecondition,
         RemoteError::WorkerSandboxEscape { .. } | RemoteError::ResponseInvalid { .. } => {
-            i32::from(tonic::Code::InvalidArgument)
+            tonic::Code::InvalidArgument
         }
-        _ => i32::from(tonic::Code::Internal),
+        _ => tonic::Code::Internal,
     }
+}
+
+/// The typed status a unary refusal answers with (`ActionCache` verbs):
+/// the same class mapping the `Execute` completion rides.
+fn refusal_status(error: &RemoteError) -> Status {
+    Status::new(refusal_code(error), error.to_string())
 }
 
 #[cfg(test)]
@@ -499,40 +650,43 @@ mod tests {
             detail: String::from("moved"),
         };
         assert_eq!(
-            completion_code(&fingerprint),
-            i32::from(tonic::Code::FailedPrecondition)
+            refusal_code(&fingerprint),
+            tonic::Code::FailedPrecondition
         );
         let escape = RemoteError::WorkerSandboxEscape {
             detail: String::from("escaped"),
         };
-        assert_eq!(
-            completion_code(&escape),
-            i32::from(tonic::Code::InvalidArgument)
-        );
+        assert_eq!(refusal_code(&escape), tonic::Code::InvalidArgument);
         let malformed = RemoteError::ResponseInvalid {
             detail: String::from("bad"),
         };
-        assert_eq!(
-            completion_code(&malformed),
-            i32::from(tonic::Code::InvalidArgument)
-        );
+        assert_eq!(refusal_code(&malformed), tonic::Code::InvalidArgument);
         let failed = RemoteError::ExecFailed {
             detail: String::from("missing output"),
         };
-        assert_eq!(completion_code(&failed), i32::from(tonic::Code::Internal));
+        assert_eq!(refusal_code(&failed), tonic::Code::Internal);
+        assert_eq!(
+            refusal_status(&failed).code(),
+            tonic::Code::Internal,
+            "the unary refusal status carries the same class"
+        );
     }
 
-    /// T1 (pure logic): a successful action result rides the
-    /// `ExecuteResponse` Any and a refusal carries the status with NO
-    /// result — the REAPI completion shapes.
+    /// T1 (pure logic): the completion document — a successful action
+    /// result rides the `ExecuteResponse` Any with the `cached_result`
+    /// flag it was reported with, and a refusal carries the status with
+    /// NO result. The REAPI completion shapes.
     #[test]
     fn the_completion_document_carries_the_typed_outcome() {
         let success = completion_operation(
             "operations/abc",
-            Ok(reapi::ActionResult {
-                exit_code: 3,
-                stdout_raw: b"out".to_vec(),
-                ..reapi::ActionResult::default()
+            Ok(SandboxExecution {
+                result: reapi::ActionResult {
+                    exit_code: 3,
+                    stdout_raw: b"out".to_vec(),
+                    ..reapi::ActionResult::default()
+                },
+                cached: false,
             }),
         );
         assert!(success.done);
@@ -547,7 +701,28 @@ mod tests {
             result.exit_code, 3,
             "a nonzero exit is a result, not a refusal"
         );
+        assert!(!response.cached_result, "a fresh execution is not a hit");
         assert!(response.status.is_none());
+
+        let cached = completion_operation(
+            "operations/ghi",
+            Ok(SandboxExecution {
+                result: reapi::ActionResult {
+                    exit_code: 0,
+                    ..reapi::ActionResult::default()
+                },
+                cached: true,
+            }),
+        );
+        let Some(longrunning::operation::Result::Response(any)) = cached.result else {
+            panic!("the completion is a response Any");
+        };
+        let response =
+            reapi::ExecuteResponse::decode(any.value.as_slice()).expect("the response decodes");
+        assert!(
+            response.cached_result,
+            "an action-cache hit sets the wire cached_result flag"
+        );
 
         let refused = completion_operation(
             "operations/def",
@@ -567,6 +742,25 @@ mod tests {
         assert_eq!(
             response.status.expect("the status rides").code,
             i32::from(tonic::Code::Internal)
+        );
+    }
+
+    /// T1 (pure logic): the REAPI `ResultsCachePolicy` — an absent
+    /// policy accepts the server default (store), priority `0` forbids
+    /// caching, and any other priority permits it.
+    #[test]
+    fn the_results_cache_policy_is_honored() {
+        assert!(
+            store_in_cache(None),
+            "an absent results cache policy takes the server default"
+        );
+        assert!(
+            !store_in_cache(Some(&reapi::ResultsCachePolicy { priority: 0 })),
+            "priority 0 forbids caching"
+        );
+        assert!(
+            store_in_cache(Some(&reapi::ResultsCachePolicy { priority: 1 })),
+            "a positive priority permits caching"
         );
     }
 

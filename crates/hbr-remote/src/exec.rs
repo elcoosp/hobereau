@@ -159,9 +159,33 @@ impl RemoteExecutor {
     /// [`RemoteError::ResponseInvalid`] when the stream ends without a
     /// completion or the completion Any is outside the documented shape.
     pub fn execute(&self, action_digest: &RemoteDigest) -> RemoteResult<ExecutionOutcome> {
+        self.execute_with_skip_cache_lookup(action_digest, false)
+    }
+
+    /// The `Execute` verb with the wire `skip_cache_lookup` field set
+    /// (HM-129 slice j): the server re-executes the action even when its
+    /// action cache holds a stored result, so the answer is a fresh
+    /// execution (`cached: false`). The decoded outcome is the same
+    /// shape as [`RemoteExecutor::execute`].
+    ///
+    /// # Errors
+    ///
+    /// As [`RemoteExecutor::execute`].
+    pub fn execute_skipping_cache(
+        &self,
+        action_digest: &RemoteDigest,
+    ) -> RemoteResult<ExecutionOutcome> {
+        self.execute_with_skip_cache_lookup(action_digest, true)
+    }
+
+    fn execute_with_skip_cache_lookup(
+        &self,
+        action_digest: &RemoteDigest,
+        skip_cache_lookup: bool,
+    ) -> RemoteResult<ExecutionOutcome> {
         let request = reapi::ExecuteRequest {
             instance_name: self.instance.clone(),
-            skip_cache_lookup: false,
+            skip_cache_lookup,
             action_digest: Some(reapi::Digest {
                 hash: action_digest.hash.clone(),
                 size_bytes: i64::try_from(action_digest.size).unwrap_or(i64::MAX),

@@ -38,15 +38,31 @@ address, the pool root and the bound `listen` address — as one JSON
 line on stdout, mirrors it into the `--readiness` file when given, and
 serves until terminated. The endpoint speaks the REAPI verbs a client
 needs: `Capabilities/GetCapabilities` advertises the digest function
-the CAS lane negotiated; `Execution/Execute` runs the action through
-the sandbox edge and streams the queued update plus the completed
-`google.longrunning.Operation` whose `ExecuteResponse` carries the
-`ActionResult`; `Execution/WaitExecution` re-attaches to a completed
-operation by name. A fingerprint mismatch completes with the REAPI
-`FAILED_PRECONDITION` status — the HM-99 `RemoteExecutor` client types
-it as `WorkerUnavailable` (`HBR-1915`), the worker-side `HBR-1916`
-refusal — and nothing executes. A nonzero command exit is a result
-(`ActionResult.exit_code`), never a refusal.
+the CAS lane negotiated; `ActionCache/GetActionResult` and
+`ActionCache/UpdateActionResult` forward the REAPI action-cache verbs
+to the same lane the worker fronts; `Execution/Execute` runs the action
+through the sandbox edge and streams the queued update plus the
+completed `google.longrunning.Operation` whose `ExecuteResponse`
+carries the `ActionResult`; `Execution/WaitExecution` re-attaches to a
+completed operation by name. A fingerprint mismatch completes with the
+REAPI `FAILED_PRECONDITION` status — the HM-99 `RemoteExecutor` client
+types it as `WorkerUnavailable` (`HBR-1915`), the worker-side
+`HBR-1916` refusal — and nothing executes. A nonzero command exit is a
+result (`ActionResult.exit_code`), never a refusal.
+
+## The action cache
+
+`Execution/Execute` honors the REAPI action-cache contract: unless the
+request sets `skip_cache_lookup`, the worker consults the lane's
+`ActionCache` under the action digest first. An honest hit returns the
+stored `ActionResult` with `ExecuteResponse.cached_result = true` and
+creates NO sandbox; a miss executes the action and writes the
+successful result back (a request whose `ResultsCachePolicy` priority
+is `0` forbids caching). Refusals are never stored, and a cache-lane
+failure fails closed — the typed error completes the operation with an
+error status (`HBR-1913` on the client) instead of silently running the
+action as if the cache had missed. `RemoteExecutor::execute_skipping_cache`
+sets the wire `skip_cache_lookup` field to force a fresh execution.
 With `--exec <hash>:<size>` the worker executes exactly one action
 without binding a listener: the fingerprint gate runs first
 (`HBR-1916` on a mismatch, before any directory exists), the action's

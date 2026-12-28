@@ -52,6 +52,18 @@ pub struct WorkerSandbox {
     root: PathBuf,
 }
 
+/// The outcome of one cache-aware execution (HM-129 slice j): the
+/// action result and whether the REAPI `ActionCache` answered it — a
+/// cache hit never creates a sandbox.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SandboxExecution {
+    /// The action result the worker reports.
+    pub result: reapi::ActionResult,
+    /// `true` when the result came from the `ActionCache` (the wire
+    /// `ExecuteResponse.cached_result` flag).
+    pub cached: bool,
+}
+
 impl WorkerSandbox {
     /// Builds the edge over the workspace's real process driver
     /// ([`hbr_exec::RealDriver`]): the sandbox root must exist (the pool
@@ -97,6 +109,73 @@ impl WorkerSandbox {
     #[must_use]
     pub fn digest_function(&self) -> crate::digest::DigestFunction {
         self.backend.digest_function()
+    }
+
+    /// The `ActionCache` read verb forwarded to the CAS lane (HM-129
+    /// slice j): the stored action result under the action digest, or
+    /// `None` for the documented miss.
+    ///
+    /// # Errors
+    ///
+    /// As [`BlobBackend::get_action_result`].
+    pub fn get_action_result(
+        &self,
+        action_digest: &RemoteDigest,
+    ) -> RemoteResult<Option<reapi::ActionResult>> {
+        self.backend.get_action_result(action_digest)
+    }
+
+    /// The `ActionCache` write verb forwarded to the CAS lane (HM-129
+    /// slice j).
+    ///
+    /// # Errors
+    ///
+    /// As [`BlobBackend::update_action_result`].
+    pub fn update_action_result(
+        &self,
+        action_digest: &RemoteDigest,
+        result: &reapi::ActionResult,
+    ) -> RemoteResult<()> {
+        self.backend.update_action_result(action_digest, result)
+    }
+
+    /// Executes one action under the REAPI action-cache contract
+    /// (HM-129 slice j): when `skip_cache_lookup` is false the lane's
+    /// `ActionCache` is consulted first and a hit returns the stored
+    /// result (`cached: true`) WITHOUT creating a sandbox; a miss runs
+    /// the action through [`WorkerSandbox::run`] and, when
+    /// `store_in_cache` is true, writes the successful result back.
+    /// Refusals are never cached and a lane failure fails closed (the
+    /// typed error propagates, nothing executes on an unverifiable
+    /// cache).
+    ///
+    /// # Errors
+    ///
+    /// As [`WorkerSandbox::run`], plus the lane's
+    /// [`BlobBackend::get_action_result`] /
+    /// [`BlobBackend::update_action_result`] errors.
+    pub fn execute_cached(
+        &self,
+        action_digest: &RemoteDigest,
+        skip_cache_lookup: bool,
+        store_in_cache: bool,
+    ) -> RemoteResult<SandboxExecution> {
+        if !skip_cache_lookup
+            && let Some(result) = self.backend.get_action_result(action_digest)?
+        {
+            return Ok(SandboxExecution {
+                result,
+                cached: true,
+            });
+        }
+        let result = self.run(action_digest)?;
+        if store_in_cache {
+            self.backend.update_action_result(action_digest, &result)?;
+        }
+        Ok(SandboxExecution {
+            result,
+            cached: false,
+        })
     }
 
     /// Executes one action: fetches the `Action` and its `Command` from
@@ -905,6 +984,186 @@ fn action_digest_tag(action: &reapi::Action) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A cache-only backend for the `execute_cached` T1 units: answers
+    /// the action-cache lookup with a scripted outcome and fails every
+    /// blob verb (a cache hit must never reach the CAS or a sandbox).
+    struct CacheOnlyBackend {
+        cached: Option<reapi::ActionResult>,
+        lookup_fails: bool,
+        lookups: std::sync::atomic::AtomicUsize,
+        updates: std::sync::atomic::AtomicUsize,
+    }
+
+    impl CacheOnlyBackend {
+        fn hit(result: reapi::ActionResult) -> Self {
+            Self {
+                cached: Some(result),
+                lookup_fails: false,
+                lookups: std::sync::atomic::AtomicUsize::new(0),
+                updates: std::sync::atomic::AtomicUsize::new(0),
+            }
+        }
+
+        fn failing() -> Self {
+            Self {
+                cached: None,
+                lookup_fails: true,
+                lookups: std::sync::atomic::AtomicUsize::new(0),
+                updates: std::sync::atomic::AtomicUsize::new(0),
+            }
+        }
+    }
+
+    impl BlobBackend for CacheOnlyBackend {
+        fn digest_function(&self) -> crate::digest::DigestFunction {
+            crate::digest::DigestFunction::Blake3
+        }
+
+        fn fetch(&self, _hash_hex: &str, _size: u64) -> RemoteResult<Option<Vec<u8>>> {
+            Err(RemoteError::BackendUnreachable {
+                detail: String::from("the CAS lane is unreachable"),
+            })
+        }
+
+        fn contains(&self, _hash_hex: &str, _size: u64) -> RemoteResult<bool> {
+            Err(RemoteError::BackendUnreachable {
+                detail: String::from("the CAS lane is unreachable"),
+            })
+        }
+
+        fn put(&self, _hash_hex: &str, _bytes: &[u8]) -> RemoteResult<()> {
+            Err(RemoteError::BackendUnreachable {
+                detail: String::from("the CAS lane is unreachable"),
+            })
+        }
+
+        fn get_action_result(
+            &self,
+            _action_digest: &RemoteDigest,
+        ) -> RemoteResult<Option<reapi::ActionResult>> {
+            let _ = self.lookups.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if self.lookup_fails {
+                return Err(RemoteError::BackendUnreachable {
+                    detail: String::from("the action-cache lane is unreachable"),
+                });
+            }
+            Ok(self.cached.clone())
+        }
+
+        fn update_action_result(
+            &self,
+            _action_digest: &RemoteDigest,
+            _result: &reapi::ActionResult,
+        ) -> RemoteResult<()> {
+            let _ = self.updates.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Ok(())
+        }
+    }
+
+    fn test_agent() -> WorkerAgent {
+        WorkerAgent::from_fingerprints(hbr_toolchain::Fingerprints {
+            toolchain: String::from("tc-digest"),
+            sdk: None,
+        })
+    }
+
+    fn test_digest() -> RemoteDigest {
+        RemoteDigest {
+            hash: String::from("abc123"),
+            size: 7,
+        }
+    }
+
+    /// T1 (pure logic + fake backend): an action-cache hit answers the
+    /// stored result with `cached: true`, consults the cache once, and
+    /// creates NO sandbox directory (the root stays empty).
+    #[test]
+    fn the_cache_hit_never_creates_a_sandbox() {
+        let root = tempfile::tempdir().expect("root created");
+        let backend = Arc::new(CacheOnlyBackend::hit(reapi::ActionResult {
+            exit_code: 5,
+            ..reapi::ActionResult::default()
+        }));
+        let sandbox = WorkerSandbox::new(test_agent(), Arc::clone(&backend) as _, root.path());
+        let executed = sandbox
+            .execute_cached(&test_digest(), false, true)
+            .expect("the cache hit answers");
+        assert!(executed.cached, "the hit is reported as cached");
+        assert_eq!(executed.result.exit_code, 5);
+        assert_eq!(
+            backend.lookups.load(std::sync::atomic::Ordering::Relaxed),
+            1,
+            "the cache was consulted exactly once"
+        );
+        assert_eq!(
+            backend.updates.load(std::sync::atomic::Ordering::Relaxed),
+            0,
+            "a hit is not written back"
+        );
+        assert_eq!(
+            std::fs::read_dir(root.path())
+                .expect("root readable")
+                .count(),
+            0,
+            "a cache hit creates no sandbox"
+        );
+    }
+
+    /// T1 (pure logic + fake backend): `skip_cache_lookup` bypasses the
+    /// stored result entirely — the cache is never consulted and the
+    /// execution path runs (the unreachable CAS refuses typed).
+    #[test]
+    fn skipping_the_cache_bypasses_the_stored_result() {
+        let root = tempfile::tempdir().expect("root created");
+        let backend = Arc::new(CacheOnlyBackend::hit(reapi::ActionResult {
+            exit_code: 0,
+            ..reapi::ActionResult::default()
+        }));
+        let sandbox = WorkerSandbox::new(test_agent(), Arc::clone(&backend) as _, root.path());
+        let error = sandbox
+            .execute_cached(&test_digest(), true, true)
+            .expect_err("the skip path runs the execution (the CAS refuses)");
+        assert!(
+            matches!(error, RemoteError::BackendUnreachable { .. }),
+            "the execution path was taken: {error:?}"
+        );
+        assert_eq!(
+            backend.lookups.load(std::sync::atomic::Ordering::Relaxed),
+            0,
+            "skip_cache_lookup never consults the action cache"
+        );
+        assert_eq!(
+            std::fs::read_dir(root.path())
+                .expect("root readable")
+                .count(),
+            0,
+            "the failed lookup path created no sandbox"
+        );
+    }
+
+    /// T1 (pure logic + fake backend): a cache-lane failure fails CLOSED
+    /// — the typed error propagates and nothing executes.
+    #[test]
+    fn a_cache_lane_failure_fails_closed_in_the_sandbox() {
+        let root = tempfile::tempdir().expect("root created");
+        let backend = Arc::new(CacheOnlyBackend::failing());
+        let sandbox = WorkerSandbox::new(test_agent(), Arc::clone(&backend) as _, root.path());
+        let error = sandbox
+            .execute_cached(&test_digest(), false, true)
+            .expect_err("the unreachable cache refuses");
+        assert!(
+            matches!(error, RemoteError::BackendUnreachable { .. }),
+            "the lane failure propagates typed: {error:?}"
+        );
+        assert_eq!(
+            std::fs::read_dir(root.path())
+                .expect("root readable")
+                .count(),
+            0,
+            "the fail-closed lookup created no sandbox"
+        );
+    }
 
     /// T1 (pure logic): the containment check — relative paths inside
     /// pass, absolute paths, parent components and current-directory
