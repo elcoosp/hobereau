@@ -1024,7 +1024,7 @@ fn a1_the_pre_signature_digest_is_the_binary_before_sealing() {
 #[test]
 #[ignore = "T4: needs HBR_SDK_ROOT (an imported iPhoneOS SDK) and a swift.org toolchain on PATH"]
 fn a2_t4_the_real_toolchain_ships_the_fixture_app() {
-    let ship = ship_with_the_real_toolchain("a2-t4");
+    let (_work, ship) = ship_with_the_real_toolchain("a2-t4");
     assert_eq!(ship.tools, vec!["swiftc".to_owned()], "{:?}", ship.tools);
     assert_eq!(ship.macos_processes, 0);
     assert!(ship.compile.output_bytes > 0);
@@ -1050,7 +1050,9 @@ fn a2_t4_the_real_toolchain_ships_the_fixture_app() {
 // helper too keeps the G7 1.90 check (which runs without the feature)
 // from seeing it as dead code (the session-126 handoff micro-debt).
 #[cfg(feature = "ship-t4")]
-fn ship_with_the_real_toolchain(label: &str) -> hbr_cli::ship::LinuxShipReport {
+fn ship_with_the_real_toolchain(
+    label: &str,
+) -> (tempfile::TempDir, hbr_cli::ship::LinuxShipReport) {
     use hbr_cli::ship::{LinuxShipRequest, run_linux_ship};
     use hbr_exec::{RealDriver, ToolDriver};
 
@@ -1084,7 +1086,8 @@ fn ship_with_the_real_toolchain(label: &str) -> hbr_cli::ship::LinuxShipReport {
         as_of: "2026-12-16",
         upload: None,
     };
-    run_linux_ship(&request, &driver).expect("the real lane ships")
+    let ship = run_linux_ship(&request, &driver).expect("the real lane ships");
+    (work, ship)
 }
 
 /// HM-102 A1 (quoted verbatim from `milestones/HM-102.md`):
@@ -1100,7 +1103,7 @@ fn ship_with_the_real_toolchain(label: &str) -> hbr_cli::ship::LinuxShipReport {
 #[test]
 #[ignore = "T4: the macOS reference job of linux-ship-t4.yml only (HBR_REFERENCE_DIGEST names the output file)"]
 fn a1_t4_the_macos_reference_digest() {
-    let ship = ship_with_the_real_toolchain("a1-macos");
+    let (_work, ship) = ship_with_the_real_toolchain("a1-macos");
     let output = PathBuf::from(
         std::env::var_os("HBR_REFERENCE_DIGEST")
             .expect("HBR_REFERENCE_DIGEST names the output file"),
@@ -1124,7 +1127,7 @@ fn a1_t4_the_linux_digest_equals_the_macos_reference() {
     .expect("the reference reads")
     .trim()
     .to_owned();
-    let ship = ship_with_the_real_toolchain("a1-linux");
+    let (_work, ship) = ship_with_the_real_toolchain("a1-linux");
     let comparison = hbr_dist::identity::require_identity(&ship.pre_signature_digest, &reference)
         .expect("A1: the Linux digest equals the macOS reference");
     assert!(comparison.identical);
