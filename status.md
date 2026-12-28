@@ -3754,3 +3754,35 @@ HM-55 stays `partial`; the three-project R0 evidence is local.
 
 Merge conflicts in `milestones/HM-55.md` and the `hm55_pins.rs` suites were
 resolved by hand three times as PRs landed on each other.
+
+## Session one hundred forty-one (2026-12-28) — the sixth wave
+
+> Session summary (the maintainer: "ok continue avec massive swarm
+> d'agent local et cleanup les stales worktree"): six subagents, five PRs
+> merged, the corpus count re-measured.
+
+- **#182** `f6bf4f0a` — `ENABLE_TESTING_SEARCH_PATHS` lowered onto every
+  SwiftPM target (verified against Swift Build's own PIF builder: the
+  XCTest search paths are project-wide, not test-bundle-only). Sentry now
+  compiles 334 of 364 actions and stops at the C-family resource bundle
+  accessor (`resource_bundle_accessor.h`).
+- **#181** `a6615dc8` — transitively pinned packages load into the plan
+  (`resolve_transitive_checkouts` through the same pin gate). The
+  `composable-architecture` `opencombine` wall is gone; next stop is a
+  Swift Testing `_Test` type gap in `xctest-dynamic-overlay`.
+- **#179** `45c2a180` — `/System/Library/{,Private}Frameworks` paths
+  resolve to `@sdk/…` under any sourceTree (iina: `list` succeeds, 4
+  targets, 210 sources); a hand-authored non-24-hex object id fails
+  closed with a message naming the rule (wikipedia-ios).
+- **#178** `52db44d4` — HM-102 A1 re-run on Linux in Docker: the pipeline
+  completes but the measured pre-signature digests differ (Linux
+  `0d06a4a8…` vs macOS `c93486c6…`); `require_identity` refuses
+  `HBR-1530` as designed, so A1 stays unmet (compiler/linker lineage).
+  Two real fixes rode along: the pre-signature digest is now taken before
+  the seal, and the T4 helper no longer drops its TempDir early.
+- **#180** `aa7955bf` — HM-129 slice i: `hobereau-worker` serves REAPI
+  `GetCapabilities`/`Execute`/`WaitExecution` over a real gRPC endpoint
+  with a `--listen` address; T4 image execution stays open.
+
+Worktrees and branches cleaned as each PR merged; only the corpus-run
+agent's worktree is expected to outlive this block.
