@@ -1,5 +1,5 @@
 //! The `hbr-swiftpm` error type and its mapping into [`Diagnostic`]s
-//! (`HBR-0501`…`HBR-0528`, docs/ARCHITECTURE.md §A.10).
+//! (`HBR-0501`…`HBR-0529`, docs/ARCHITECTURE.md §A.10).
 
 use hbr_diag::{Code, Diagnostic};
 
@@ -93,6 +93,11 @@ mod codes {
     /// `HBR-0528`: a plugin run (or compile) failed with a non-zero
     /// exit; the detail carries the stderr tail (HM-53).
     pub const PLUGIN_RUN_FAILED: u16 = 528;
+    /// `HBR-0529`: a verified binary artifact's extracted layout is not
+    /// consumable by the phase-1 binary lane — no `.xcframework` at the
+    /// archive root, several, both an xcframework and an artifact bundle,
+    /// or an artifact bundle (HM-55 `sparkle` corpus entry).
+    pub const BINARY_ARTIFACT_LAYOUT_UNSUPPORTED: u16 = 529;
 }
 
 /// Errors raised by `hbr-swiftpm` loading and lowering. Every variant maps
@@ -246,6 +251,15 @@ pub enum SwiftpmError {
     #[error("no XCFramework slice matches the destination: {detail}")]
     XcFrameworkSliceMissing {
         /// The destination and the available identifiers.
+        detail: String,
+    },
+    /// A verified binary artifact's extracted layout is not consumable by
+    /// the phase-1 binary lane (HM-55): no `.xcframework` at the archive
+    /// root, several, both an xcframework and an artifact bundle, or an
+    /// artifact bundle the lane does not consume yet.
+    #[error("binary artifact layout is unsupported: {detail}")]
+    BinaryArtifactLayoutUnsupported {
+        /// The target and the observed layout.
         detail: String,
     },
     /// The traits declaration is invalid (HM-50 A4): a duplicate name, a
@@ -523,6 +537,13 @@ fn hm50_parts(error: &SwiftpmError) -> (u16, String, &'static str, &String) {
             format!("no XCFramework slice matches the destination: {detail}"),
             "check the destination's platform, arch and variant against the framework's \
              AvailableLibraries; re-export with the missing slice",
+            detail,
+        ),
+        SwiftpmError::BinaryArtifactLayoutUnsupported { detail } => (
+            codes::BINARY_ARTIFACT_LAYOUT_UNSUPPORTED,
+            format!("binary artifact layout is unsupported: {detail}"),
+            "archive the binary target as a zip with one .xcframework directory at its root; \
+             an artifact bundle is not consumed by the phase-1 binary lane",
             detail,
         ),
         SwiftpmError::TraitDeclInvalid { detail } => (

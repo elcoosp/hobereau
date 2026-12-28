@@ -54,7 +54,7 @@ mod xcframework;
 
 pub use binary::{
     ArtifactLedger, ArtifactRecord, ArtifactResolution, BinaryArtifact, binary_artifact_digest,
-    resolve_binary_artifacts,
+    locate_xcframework, resolve_binary_artifacts,
 };
 pub use config::{
     MirrorRule, MirrorsConfig, Netrc, NetrcCredential, host_of, registry_identity,

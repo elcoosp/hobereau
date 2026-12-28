@@ -38,6 +38,11 @@ const BINARY_TAG: &str = "swiftpm-binary";
 /// The extension `SwiftPM` requires of a vendored (path) binary target.
 const XCFRAMEWORK_EXT: &str = "xcframework";
 
+/// The other artifact layout `SwiftPM` accepts for a remote binary target
+/// (SE-0305's artifact bundle). The phase-1 binary lane does not consume
+/// it yet, so it is named in the fail-closed diagnostic.
+const ARTIFACT_BUNDLE_EXT: &str = "artifactbundle";
+
 /// The BLAKE3 hex digest of a remote artifact's immutable identity: the
 /// (url, checksum) pair. The declared checksum pins the exact bytes, so
 /// the identity is the skip key and the artifact directory name (the
@@ -443,4 +448,171 @@ pub fn resolve_binary_artifacts(
         }
     }
     Ok(ArtifactResolution { artifacts })
+}
+
+/// Locates the `.xcframework` a verified binary artifact extracted
+/// (`SwiftPM`'s layout rule: the archive root carries exactly one
+/// `.xcframework` — or, per SE-0305, one `.artifactbundle`, never both).
+///
+/// # Errors
+///
+/// [`SwiftpmError::BinaryArtifactLayoutUnsupported`] (`HBR-0529`) when the
+/// extracted directory carries no `.xcframework` at its root (the entries
+/// found are named), several, both an `.xcframework` and an
+/// `.artifactbundle`, or an `.artifactbundle` — the phase-1 binary lane
+/// consumes only the `.xcframework` layout, so the bundle fails closed
+/// naming the missing capability.
+pub fn locate_xcframework(artifact_dir: &Path, identity: &str) -> SwiftpmResult<PathBuf> {
+    let listing =
+        std::fs::read_dir(artifact_dir).map_err(|error| SwiftpmError::BinaryArtifactInvalid {
+            detail: format!(
+                "the extracted artifact directory of {identity} could not be listed: {error}"
+            ),
+        })?;
+    let mut entries: Vec<PathBuf> = listing
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .collect();
+    entries.sort();
+    let kind = |ext: &str| -> Vec<PathBuf> {
+        entries
+            .iter()
+            .filter(|entry| {
+                entry.is_dir()
+                    && entry
+                        .extension()
+                        .and_then(|extension| extension.to_str())
+                        .is_some_and(|extension| extension.eq_ignore_ascii_case(ext))
+            })
+            .cloned()
+            .collect()
+    };
+    let frameworks = kind(XCFRAMEWORK_EXT);
+    let bundles = kind(ARTIFACT_BUNDLE_EXT);
+    let names = |paths: &[PathBuf]| -> String {
+        paths
+            .iter()
+            .map(|path| {
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    if frameworks.len() == 1 && bundles.is_empty() {
+        return Ok(frameworks[0].clone());
+    }
+    let detail = if !frameworks.is_empty() && !bundles.is_empty() {
+        format!(
+            "{identity} carries both an .xcframework ({}) and an .artifactbundle ({}); \
+             SwiftPM allows one artifact per binary target",
+            names(&frameworks),
+            names(&bundles)
+        )
+    } else if !bundles.is_empty() {
+        format!(
+            "{identity} ships an .artifactbundle ({}); artifact bundles are not consumed by \
+             the phase-1 binary lane — export an .xcframework instead",
+            names(&bundles)
+        )
+    } else if frameworks.len() > 1 {
+        format!(
+            "{identity} carries several .xcframework directories ({}); SwiftPM requires \
+             exactly one at the archive root",
+            names(&frameworks)
+        )
+    } else {
+        let entries: Vec<String> = entries
+            .iter()
+            .map(|path| {
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        format!(
+            "{identity} carries no .xcframework directory at the archive root (entries: [{}])",
+            entries.join(", ")
+        )
+    };
+    Err(SwiftpmError::BinaryArtifactLayoutUnsupported { detail })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A scratch artifact root named per test (no wall-clock in anything).
+    fn scratch(label: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("hbr-swiftpm-binary-{label}"));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("scratch root");
+        root
+    }
+
+    #[test]
+    fn locate_xcframework_accepts_one_xcframework_at_the_root() {
+        let root = scratch("layout-ok");
+        std::fs::create_dir_all(root.join("Sparkle.xcframework/macos-arm64")).expect("slice");
+        std::fs::create_dir_all(root.join("bin")).expect("sibling");
+        let found = locate_xcframework(&root, "Sparkle").expect("the xcframework is located");
+        assert_eq!(found, root.join("Sparkle.xcframework"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn locate_xcframework_names_the_missing_xcframework() {
+        let root = scratch("layout-none");
+        std::fs::create_dir_all(root.join("bin")).expect("sibling");
+        let error = locate_xcframework(&root, "Sparkle").expect_err("no xcframework fails closed");
+        assert_eq!(error.diagnostic().code().to_string(), "HBR-0529");
+        let message = error.diagnostic().message().to_owned();
+        assert!(
+            message.contains("Sparkle") && message.contains("no .xcframework"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn locate_xcframework_refuses_an_artifact_bundle_naming_the_capability() {
+        let root = scratch("layout-bundle");
+        std::fs::create_dir_all(root.join("Sparkle.artifactbundle/info.json")).expect("bundle");
+        let error =
+            locate_xcframework(&root, "Sparkle").expect_err("an artifact bundle fails closed");
+        assert_eq!(error.diagnostic().code().to_string(), "HBR-0529");
+        let message = error.diagnostic().message().to_owned();
+        assert!(
+            message.contains(".artifactbundle") && message.contains("not consumed"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn locate_xcframework_refuses_both_layouts_and_several_xcframeworks() {
+        let both = scratch("layout-both");
+        std::fs::create_dir_all(both.join("A.xcframework")).expect("xcframework");
+        std::fs::create_dir_all(both.join("B.artifactbundle")).expect("bundle");
+        let error = locate_xcframework(&both, "Pkg").expect_err("both layouts fail closed");
+        assert!(
+            error
+                .diagnostic()
+                .message()
+                .contains("both an .xcframework")
+        );
+        let _ = std::fs::remove_dir_all(&both);
+
+        let several = scratch("layout-several");
+        std::fs::create_dir_all(several.join("A.xcframework")).expect("first");
+        std::fs::create_dir_all(several.join("B.xcframework")).expect("second");
+        let error = locate_xcframework(&several, "Pkg").expect_err("several fail closed");
+        let message = error.diagnostic().message().to_owned();
+        assert!(
+            message.contains("several .xcframework") && message.contains("A.xcframework"),
+            "{message}"
+        );
+        let _ = std::fs::remove_dir_all(&several);
+    }
 }
