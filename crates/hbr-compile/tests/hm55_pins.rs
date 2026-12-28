@@ -219,3 +219,101 @@ fn testing_search_paths_setting_reaches_a_plain_targets_argv() {
         "a plain target without the setting gets no testing search path: {plain_argv:?}"
     );
 }
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// SwiftPM pre-includes the generated `resource_bundle_accessor.h` on every
+// non-C translation unit of the target (`-include <path>`), never on a C
+// file (the header exports the Foundation `NSBundle` type), and the
+// header's content rides the keyed inputs of the units that include it.
+#[test]
+fn resource_accessor_header_is_preincluded_for_objc_sources_only() {
+    let root = common::scratch("hm55-resource-accessor");
+    let header = "build/Kit/DerivedSources/resource_bundle_accessor.h";
+    exec::put(&root, "Sources/Kit/Kit.m", "void kit(void) {}\n");
+    exec::put(&root, "Sources/Kit/kit.c", "int kit(void) { return 0; }\n");
+    exec::put(&root, header, "/* accessor header v1 */\n");
+    let target = |header_content: &str| {
+        std::fs::write(root.join(header), header_content).expect("header writes");
+        hbr_model::Target {
+            name: "Kit".to_owned(),
+            product: hbr_model::Product::StaticLib,
+            platforms: vec![hbr_model::Platform::MacOs],
+            headers: Vec::new(),
+            phases: Vec::new(),
+            build_rules: Vec::new(),
+            provenance: None,
+            min_os: "13.0".to_owned(),
+            sources: vec![
+                "Sources/Kit/Kit.m".to_owned(),
+                "Sources/Kit/kit.c".to_owned(),
+            ],
+            resources: Vec::new(),
+            deps: Vec::new(),
+            settings: settings_of(&[("SWIFTPM_RESOURCE_ACCESSOR_HEADER", header)]),
+        }
+    };
+    let driver = Arc::new(hbr_fixtures::FakeDriver::new(vec![
+        hbr_fixtures::ScriptStep::new(&["clang"], ToolResponse::plain(0, Vec::new(), Vec::new()))
+            .creates(
+                "build/Kit/Sources/Kit/Kit.o",
+                hbr_fixtures::macho_object(b"Kit .m object".as_slice()).expect("fixture fits"),
+            )
+            .creates(
+                "build/Kit/Sources/Kit/kit.o",
+                hbr_fixtures::macho_object(b"Kit .c object".as_slice()).expect("fixture fits"),
+            ),
+    ]));
+    let config = common::config(&root, Arc::clone(&driver) as Arc<dyn ToolDriver>);
+    let plan = hbr_compile::target_compile_plan(&config, &target("/* accessor header v1 */\n"))
+        .expect("the target plans");
+    let ctx = exec::exec_ctx(&root);
+    for action in &plan.actions {
+        action.run(&ctx).expect("the clang action runs");
+    }
+    let invocations = driver.invocations();
+    let objc = invocations
+        .iter()
+        .find(|request| request.argv.iter().any(|part| part == "Sources/Kit/Kit.m"))
+        .expect("the Objective-C source compiles");
+    let include = objc
+        .argv
+        .iter()
+        .position(|part| part == "-include")
+        .expect("the generated accessor header is pre-included");
+    assert_eq!(
+        objc.argv.get(include + 1).map(String::as_str),
+        Some(header),
+        "the pre-include names the generated header: {:?}",
+        objc.argv
+    );
+    let c = invocations
+        .iter()
+        .find(|request| request.argv.iter().any(|part| part == "Sources/Kit/kit.c"))
+        .expect("the C source compiles");
+    assert!(
+        !c.argv.iter().any(|part| part == "-include"),
+        "a C translation unit never pre-includes the Objective-C accessor: {:?}",
+        c.argv
+    );
+
+    // The header content rides the Objective-C unit's key (and only it).
+    let key_of = |header_content: &str, source: &str| {
+        let plan =
+            hbr_compile::target_compile_plan(&config, &target(header_content)).expect("plans");
+        plan.actions
+            .iter()
+            .find(|action| action.id().as_str().ends_with(source))
+            .map(|action| action.key())
+            .expect("the source has an action")
+    };
+    assert_ne!(
+        key_of("/* accessor header v1 */\n", "Sources/Kit/Kit.m"),
+        key_of("/* accessor header v2 */\n", "Sources/Kit/Kit.m"),
+        "the generated header's content invalidates the Objective-C unit"
+    );
+    assert_eq!(
+        key_of("/* accessor header v1 */\n", "Sources/Kit/kit.c"),
+        key_of("/* accessor header v2 */\n", "Sources/Kit/kit.c"),
+        "the C unit never consumed the header, so its key is unchanged"
+    );
+}

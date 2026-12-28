@@ -43,6 +43,16 @@ pub fn source_language(source: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether one clang language consumes the generated `SwiftPM` resource
+/// bundle accessor header (`-include`, `SwiftPM`'s rule): the header
+/// exports the Foundation `NSBundle` type, so a C translation unit never
+/// pre-includes it while Objective-C, Objective-C++ and C++ do (the
+/// header's `__OBJC__` guard keeps the C++ case inert).
+#[must_use]
+pub(crate) fn preincludes_resource_accessor(language: &str) -> bool {
+    !matches!(language, "c" | "c-header")
+}
+
 /// One clang compile plan: the inputs the argv synthesis needs beyond the
 /// worktree root and the probed SDK root. Pure data — see
 /// [`clang_compile_argv`].
@@ -227,6 +237,17 @@ pub fn clang_compile_argv(
     {
         argv.push("-I".to_owned());
         argv.push(dir.to_owned());
+    }
+    // SwiftPM pre-includes the generated resource bundle accessor header
+    // on every non-C translation unit of a target with resources.
+    if preincludes_resource_accessor(plan.language)
+        && let Some(header) = plan
+            .settings
+            .get("SWIFTPM_RESOURCE_ACCESSOR_HEADER")
+            .filter(|header| !header.is_empty())
+    {
+        argv.push("-include".to_owned());
+        argv.push(header.clone());
     }
     // The settings-catalog block (HM-45): the FLAGS_TABLE clang rows, in
     // table order — standards, modules, optimization, debug symbols and

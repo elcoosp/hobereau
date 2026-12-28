@@ -2711,3 +2711,121 @@ fn swiftpm_dependency_source_link_escaping_the_package_root_fails_closed() {
         "the refusal names the escaping link: {combined}"
     );
 }
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+// projects build and pass R0 on macOS CI (T3)."
+//
+// sentry-cocoa's `SentryTestUtilsObjC` is an Objective-C target with
+// resources: it imports SwiftPM's generated `resource_bundle_accessor.h`
+// and calls `SWIFTPM_MODULE_BUNDLE`. The loader writes the hermetic
+// `.h`/`.m` pair under `build/<target>/DerivedSources/`, compiles the
+// generated `.m` as a target source, and pre-includes the header on the
+// target's Objective-C compiles.
+#[test]
+fn swiftpm_objc_target_with_resources_gets_the_generated_resource_accessor() {
+    let root = FixtureGuard::new("swiftpm-resource-accessor");
+    let developer_dir = fake_developer_dir("swiftpm-resource-accessor-dev");
+    let pkg = root.path("pkg");
+    std::fs::create_dir_all(pkg.join("Sources/SentryTestUtilsObjC/Fixtures"))
+        .expect("objc sources");
+    std::fs::write(
+        pkg.join("Package.swift"),
+        "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"SentryPkg\",\n    targets: [\n        .target(\n            \
+         name: \"SentryTestUtilsObjC\",\n            resources: [.copy(\"Fixtures\")],\n            \
+         cSettings: [.define(\"SWIFT_PACKAGE\")]\n        )\n    ]\n)\n",
+    )
+    .expect("manifest");
+    std::fs::write(
+        pkg.join("Sources/SentryTestUtilsObjC/SentryTestResourceBundle.m"),
+        "#if SWIFT_PACKAGE && !defined(SWIFTPM_MODULE_BUNDLE)\n\
+         #    import \"resource_bundle_accessor.h\"\n\
+         #endif\n\
+         void *SentryTestResourceBundle(void) { return (__bridge void *)SWIFTPM_MODULE_BUNDLE; }\n",
+    )
+    .expect("objc source");
+    std::fs::write(
+        pkg.join("Sources/SentryTestUtilsObjC/Fixtures/a.txt"),
+        "fixture\n",
+    )
+    .expect("resource");
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(&["clang"], ToolResponse::plain(0, Vec::new(), Vec::new()))
+            .creates(
+                "build/SentryTestUtilsObjC/Sources/SentryTestUtilsObjC/SentryTestResourceBundle.o",
+                macho_object(b"SentryTestUtilsObjC compile product".as_slice())
+                    .expect("fixture fits"),
+            )
+            .creates(
+                "build/SentryTestUtilsObjC/build/SentryTestUtilsObjC/DerivedSources/resource_bundle_accessor.o",
+                macho_object(b"resource accessor compile product".as_slice())
+                    .expect("fixture fits"),
+            ),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec![
+        "hobereau",
+        "--json",
+        "--repo",
+        repo.as_str(),
+        "build",
+        "--target",
+        "SentryTestUtilsObjC",
+    ];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(
+        exit, 0,
+        "the Objective-C target with resources builds: {err} {out}"
+    );
+
+    let header_path =
+        pkg.join("build/SentryTestUtilsObjC/DerivedSources/resource_bundle_accessor.h");
+    let impl_path = pkg.join("build/SentryTestUtilsObjC/DerivedSources/resource_bundle_accessor.m");
+    let header =
+        std::fs::read_to_string(&header_path).expect("the generated accessor header lands on disk");
+    assert!(
+        header
+            .contains("#define SWIFTPM_MODULE_BUNDLE SentryTestUtilsObjC_SWIFTPM_MODULE_BUNDLE()"),
+        "the header defines the macro the corpus source imports: {header}"
+    );
+    let implementation = std::fs::read_to_string(&impl_path)
+        .expect("the generated accessor implementation lands on disk");
+    assert!(
+        implementation.contains("SentryPkg_SentryTestUtilsObjC.bundle"),
+        "the implementation resolves the SwiftPM bundle name: {implementation}"
+    );
+    assert!(
+        !implementation.contains("/Users/") && !implementation.contains("/tmp/"),
+        "the generated accessor is path-independent: {implementation}"
+    );
+
+    let invocations = fake.invocations();
+    let source = invocations
+        .iter()
+        .find(|request| {
+            request
+                .argv
+                .iter()
+                .any(|part| part == "Sources/SentryTestUtilsObjC/SentryTestResourceBundle.m")
+        })
+        .expect("the corpus-shaped Objective-C source compiles");
+    let include = source
+        .argv
+        .iter()
+        .position(|part| part == "-include")
+        .expect("the Objective-C compile pre-includes the generated header");
+    assert_eq!(
+        source.argv.get(include + 1).map(String::as_str),
+        Some("build/SentryTestUtilsObjC/DerivedSources/resource_bundle_accessor.h"),
+        "the pre-include names the generated header: {:?}",
+        source.argv
+    );
+    assert!(
+        invocations.iter().any(|request| {
+            request.argv.iter().any(|part| {
+                part == "build/SentryTestUtilsObjC/DerivedSources/resource_bundle_accessor.m"
+            })
+        }),
+        "the generated implementation compiles as a target source: {invocations:?}"
+    );
+}
