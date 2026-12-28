@@ -3786,3 +3786,12 @@ resolved by hand three times as PRs landed on each other.
 
 Worktrees and branches cleaned as each PR merged; only the corpus-run
 agent's worktree is expected to outlive this block.
+
+- **#183** `593a9c01` — the corpus runner now runs `hobereau resolve` over
+  cloned SwiftPM entries before the hermetic verify (fresh clones carry no
+  `Package.resolved`) and carries a failed solve's stderr tail in the
+  evidence. The real A4 run on this machine: 14 entries, `hello-macos`,
+  `swift-nio` (1109 s, 15 targets) and `sdwebimage` reproduce R0 → 2 of 13
+  external (the run's own pre-fix count was 1), A4 stays RED.
+- **#184** / **#185** — the Progress-log lines the agents left in their PR
+  bodies folded into `milestones/HM-55.md` and `milestones/HM-102.md`.
