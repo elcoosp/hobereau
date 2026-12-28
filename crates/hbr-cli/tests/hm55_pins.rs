@@ -1953,6 +1953,134 @@ GCC_PREPROCESSOR_DEFINITIONS = (\n\t\t\t\t\t\"DEBUG=1\",\n\t\t\t\t\t\"EXTRA=2\",
     assert_eq!(settings["settings"]["PRODUCT_NAME"], "HelloApp");
 }
 
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
+/// The iina `xcodeproj-app` entry carries a base xcconfig whose
+/// `SWIFT_ACTIVE_COMPILATION_CONDITIONS` is the deprecated unbracketed
+/// macro form `$AVAILABLE_$(SDK_VERSION_MAJOR)`: the probed SDK's
+/// version supplies `SDK_VERSION_MAJOR` (13.0 → 130000 on the fake
+/// developer dir), the availability chain expands, and the swiftc argv
+/// carries one `-D` per condition.
+#[test]
+fn a4_iina_availability_xcconfig_expands_through_the_probed_sdk_version() {
+    let root = FixtureGuard::new("iina-xcconfig");
+    let app = root.path("app");
+    let project = app.join("HelloApp.xcodeproj");
+    std::fs::create_dir_all(&project).expect("xcodeproj dir");
+    let mut document = xcodeproj_document("HelloApp", "macosx");
+    document = document.replace(
+        "\t\tAA00000000000000000000B1 = {",
+        "\t\tAA00000000000000000000BF = { isa = PBXFileReference; lastKnownFileType = \
+text.xcconfig; path = \"Configs/Availability.xcconfig\"; sourceTree = SOURCE_ROOT; };\n\t\t\
+AA00000000000000000000B1 = {",
+    );
+    document = document.replace(
+        "\t\tAA00000000000000000000E3 = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n",
+        "\t\tAA00000000000000000000E3 = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\t\
+baseConfigurationReference = AA00000000000000000000BF;\n\t\t\tbuildSettings = {\n",
+    );
+    std::fs::write(project.join("project.pbxproj"), &document).expect("pbxproj written");
+    let configs = app.join("Configs");
+    std::fs::create_dir_all(&configs).expect("configs dir");
+    std::fs::write(
+        configs.join("Availability.xcconfig"),
+        "AVAILABLE_120000 = OS_X_10_12_AVAILABLE MACOS_12_AVAILABLE\n\
+         AVAILABLE_130000 = $(AVAILABLE_120000) MACOS_13_AVAILABLE\n\
+         SWIFT_ACTIVE_COMPILATION_CONDITIONS = $AVAILABLE_$(SDK_VERSION_MAJOR)\n",
+    )
+    .expect("xcconfig written");
+    let sources = app.join("Sources/HelloApp");
+    std::fs::create_dir_all(&sources).expect("sources dir");
+    std::fs::write(sources.join("main.swift"), "print(\"hello\")\n").expect("source written");
+
+    let developer_dir = fake_developer_dir("iina-xcconfig-dev");
+    let fake = driver(&ld_path(&developer_dir));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = app.to_str().expect("utf8").to_owned();
+    let (exit, out, err) = run_fake(
+        &["hobereau", "--json", "--repo", &repo, "verify"],
+        &fake,
+        &env,
+    );
+    assert_eq!(exit, 0, "verify over the xcconfig: {err} {out}");
+    let swiftc = fake
+        .invocations()
+        .into_iter()
+        .find(|request| {
+            request
+                .argv
+                .first()
+                .is_some_and(|tool| tool.ends_with("swiftc"))
+        })
+        .expect("the swift module compiles");
+    for condition in [
+        "-DOS_X_10_12_AVAILABLE",
+        "-DMACOS_12_AVAILABLE",
+        "-DMACOS_13_AVAILABLE",
+    ] {
+        assert!(
+            swiftc.argv.iter().any(|arg| arg == condition),
+            "the swiftc argv carries {condition}: {:?}",
+            swiftc.argv
+        );
+    }
+}
+
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
+/// An unknown reference in the availability chain still fails closed
+/// (`HBR-0610`) naming the setting: the probed SDK version resolves the
+/// nested name, and the assembled macro must exist on the stack.
+#[test]
+fn a4_iina_availability_unknown_chain_fails_closed() {
+    let root = FixtureGuard::new("iina-xcconfig-unknown");
+    let app = root.path("app");
+    let project = app.join("HelloApp.xcodeproj");
+    std::fs::create_dir_all(&project).expect("xcodeproj dir");
+    let mut document = xcodeproj_document("HelloApp", "macosx");
+    document = document.replace(
+        "\t\tAA00000000000000000000B1 = {",
+        "\t\tAA00000000000000000000BF = { isa = PBXFileReference; lastKnownFileType = \
+text.xcconfig; path = \"Configs/Availability.xcconfig\"; sourceTree = SOURCE_ROOT; };\n\t\t\
+AA00000000000000000000B1 = {",
+    );
+    document = document.replace(
+        "\t\tAA00000000000000000000E3 = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n",
+        "\t\tAA00000000000000000000E3 = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\t\
+baseConfigurationReference = AA00000000000000000000BF;\n\t\t\tbuildSettings = {\n",
+    );
+    std::fs::write(project.join("project.pbxproj"), &document).expect("pbxproj written");
+    let configs = app.join("Configs");
+    std::fs::create_dir_all(&configs).expect("configs dir");
+    std::fs::write(
+        configs.join("Availability.xcconfig"),
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS = $AVAILABLE_$(SDK_VERSION_MAJOR)\n",
+    )
+    .expect("xcconfig written");
+    let sources = app.join("Sources/HelloApp");
+    std::fs::create_dir_all(&sources).expect("sources dir");
+    std::fs::write(sources.join("main.swift"), "print(\"hello\")\n").expect("source written");
+
+    let developer_dir = fake_developer_dir("iina-xcconfig-unknown-dev");
+    let fake = driver(&ld_path(&developer_dir));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = app.to_str().expect("utf8").to_owned();
+    let (exit, out, err) = run_fake(
+        &["hobereau", "--json", "--repo", &repo, "build"],
+        &fake,
+        &env,
+    );
+    assert_ne!(exit, 0, "an unknown assembled macro refuses: {out}");
+    let combined = format!("{out}{err}");
+    assert!(
+        combined.contains("build setting failed to expand")
+            && combined.contains("SWIFT_ACTIVE_COMPILATION_CONDITIONS"),
+        "the failure is the typed expansion diagnostic naming the setting: {combined}"
+    );
+}
+
 /// A manifest-less `SwiftPM` package carries no bundle identifier (there is
 /// no `hobereau.toml` to supply one and `Package.swift` has none): the
 /// loader synthesizes the deterministic SwiftPM-shaped
@@ -2460,6 +2588,129 @@ fn swiftpm_test_support_target_gets_the_xctest_search_paths() {
     );
 }
 
+/// A pinned dependency package `MathKit` whose `MathKit` target shares
+/// the `MathKitSupport` sources through an in-package directory link
+/// (`Sources/MathKit/Symbolic Links/MathKitSupport -> ../../MathKitSupport`,
+/// the xctest-dynamic-overlay layout): `SwiftPM` follows in-package
+/// directory links when it collects a target's sources.
+fn symlinked_dependency_sources_at(root: &FixtureGuard) -> PathBuf {
+    let manifest = "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+                    name: \"MathKit\",\n    products: [\n        .library(name: \"MathKit\", \
+                    targets: [\"MathKit\"])\n    ],\n    targets: [\n        \
+                    .target(name: \"MathKit\"),\n        .target(name: \"MathKitSupport\")\n    ]\n)\n";
+    let pkg = external_dep_at(
+        root,
+        manifest,
+        &[
+            (
+                "Sources/MathKit/MathKit.swift",
+                "package func currentTest() -> _Test? { nil }\n",
+            ),
+            (
+                "Sources/MathKitSupport/_Test.swift",
+                "package struct _Test {}\n",
+            ),
+        ],
+    );
+    let checkout = pkg.join(".hobereau/deps/mathkit");
+    let links = checkout.join("Sources/MathKit/Symbolic Links");
+    std::fs::create_dir_all(&links).expect("link dir");
+    std::os::unix::fs::symlink("../../MathKitSupport", links.join("MathKitSupport"))
+        .expect("source link");
+    pkg
+}
+
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+// projects build and pass R0 on macOS CI (T3)."
+//
+// A pinned dependency target compiles the source files its in-package
+// directory links point at: xctest-dynamic-overlay's `IssueReporting`
+// target shares `IssueReportingPackageSupport/_Test.swift` through a
+// `Symbolic Links` directory link, and without the linked source the
+// module fails `cannot find type '_Test' in scope`.
+#[test]
+fn swiftpm_dependency_sources_follow_in_package_directory_links() {
+    let root = FixtureGuard::new("extdeps-linked-sources");
+    let developer_dir = fake_developer_dir("extdeps-linked-sources-dev");
+    let pkg = symlinked_dependency_sources_at(&root);
+    let ld = ld_path(&developer_dir);
+    let math = fake_module_step("MathKit", ".hobereau/deps/mathkit/Sources/MathKit/MathKit")
+        .creates(
+            "build/MathKit/.hobereau/deps/mathkit/Sources/MathKit/Symbolic Links/MathKitSupport/_Test.o",
+            macho_object(b"MathKit linked compile product").expect("fixture fits"),
+        );
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["git", "rev-parse", "HEAD"],
+            ToolResponse::plain(0, format!("{EXT_REV}\n"), Vec::new()),
+        ),
+        math,
+        fake_module_step("Root", "Sources/Root/main"),
+        fake_link_step(&ld, "build/bin/Root"),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the linked dependency target builds: {err} {out}");
+    let invocations = fake.invocations();
+    let math = invocations
+        .iter()
+        .find(|request| {
+            request.argv.len() > 2
+                && request.argv[0] == "swiftc"
+                && request.argv[1] == "-module-name"
+                && request.argv[2] == "MathKit"
+        })
+        .expect("the dependency target compiles");
+    assert!(
+        math.argv.iter().any(|part| {
+            part == ".hobereau/deps/mathkit/Sources/MathKit/Symbolic Links/MathKitSupport/_Test.swift"
+        }),
+        "the source under the directory link joins the target's sources: {:?}",
+        math.argv
+    );
+}
+
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+// projects build and pass R0 on macOS CI (T3)."
+//
+// A directory link escaping the package root is refused fail-closed (the
+// walk's `FollowWithin` policy): a target link resolving outside the
+// checkout named its refusal instead of silently dropping the sources.
+#[test]
+fn swiftpm_dependency_source_link_escaping_the_package_root_fails_closed() {
+    let root = FixtureGuard::new("extdeps-link-escape");
+    let developer_dir = fake_developer_dir("extdeps-link-escape-dev");
+    let pkg = external_dep_at(
+        &root,
+        EXT_DEP_MANIFEST,
+        &[("Sources/MathKit/MathKit.swift", "// kit\n")],
+    );
+    let outside = root.path("outside");
+    std::fs::create_dir_all(&outside).expect("outside dir");
+    std::fs::write(outside.join("Evil.swift"), "// outside the package\n").expect("evil source");
+    let checkout = pkg.join(".hobereau/deps/mathkit");
+    std::os::unix::fs::symlink(&outside, checkout.join("Sources/MathKit/Linked"))
+        .expect("escape link");
+    let fake = Arc::new(FakeDriver::new(vec![ScriptStep::new(
+        &["git", "rev-parse", "HEAD"],
+        ToolResponse::plain(0, format!("{EXT_REV}\n"), Vec::new()),
+    )]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(
+        exit, 1,
+        "an out-of-package source link fails closed: {out} {err}"
+    );
+    let combined = format!("{out}{err}");
+    assert!(
+        combined.contains("symlink") && combined.contains("resolves outside the root"),
+        "the refusal names the escaping link: {combined}"
+    );
+}
 // HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
 // projects build and pass R0 on macOS CI (T3)."
 //

@@ -6,8 +6,9 @@
 //! verbs the HM-97 scope line names for the cache path; the
 //! `ActionCache` and `ByteStream` verbs join with their slices.
 
-use crate::digest::DigestFunction;
+use crate::digest::{DigestFunction, RemoteDigest};
 use crate::error::RemoteResult;
+use crate::reapi::build::bazel::remote::execution::v2 as reapi;
 
 /// One remote CAS backend.
 pub trait BlobBackend: Send + Sync {
@@ -44,4 +45,38 @@ pub trait BlobBackend: Send + Sync {
     ///
     /// As [`BlobBackend::fetch`].
     fn put(&self, hash_hex: &str, bytes: &[u8]) -> RemoteResult<()>;
+
+    /// The `ActionCache` read verb (HM-129 slice j): the stored action
+    /// result under the action digest, or `None` for the documented
+    /// miss. The default is the honest cache-less lane (a lane that
+    /// carries no action cache never finds an entry); the gRPC REAPI
+    /// lane overrides it with its real `ActionCache` client.
+    ///
+    /// # Errors
+    ///
+    /// As [`BlobBackend::fetch`].
+    fn get_action_result(
+        &self,
+        action_digest: &RemoteDigest,
+    ) -> RemoteResult<Option<reapi::ActionResult>> {
+        let _ = action_digest;
+        Ok(None)
+    }
+
+    /// The `ActionCache` write verb (HM-129 slice j): stores the action
+    /// result under the action digest. The default cache-less lane
+    /// stores nothing (the action still ran and its result is returned;
+    /// the cache is optional per REAPI).
+    ///
+    /// # Errors
+    ///
+    /// As [`BlobBackend::fetch`].
+    fn update_action_result(
+        &self,
+        action_digest: &RemoteDigest,
+        result: &reapi::ActionResult,
+    ) -> RemoteResult<()> {
+        let _ = (action_digest, result);
+        Ok(())
+    }
 }

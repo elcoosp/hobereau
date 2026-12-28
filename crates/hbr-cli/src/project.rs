@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use hbr_diag::Diagnostic;
 use hbr_exec::{ToolDriver, ToolRequest, ToolResponse};
-use hbr_fs::write_atomic;
+use hbr_fs::{SymlinkPolicy, WalkOptions, walk_sorted_with, write_atomic};
 use hbr_model::{Manifest, Platform, Target};
 use hbr_swiftpm::{
     MirrorsConfig, PackageManifest, PackageResolved, ResolveOptions, load_package, lower_package,
@@ -918,6 +918,13 @@ pub(crate) fn ensure_synthesized_module_map(
 /// Walks the target directory and returns the repo-relative compilable
 /// sources, pruning the target's declared `exclude:` entries (the
 /// declaration-relative paths normalized against the target directory).
+///
+/// Directory links resolving inside `root` are followed: `SwiftPM`
+/// collects a target's sources across in-package links too (the
+/// xctest-dynamic-overlay `Symbolic Links` layout shares
+/// `IssueReportingPackageSupport/_Test.swift` with its consumers), while a
+/// link escaping the package root fails closed on the walk's symlink
+/// policy instead of silently dropping the sources behind it.
 pub(crate) fn materialize_target_sources(
     root: &Path,
     target_dir: &str,
@@ -938,8 +945,14 @@ pub(crate) fn materialize_target_sources(
         .iter()
         .map(|entry| join_rel(target_dir, entry))
         .collect();
+    let options = WalkOptions {
+        symlinks: SymlinkPolicy::FollowWithin(root.to_path_buf()),
+        ..WalkOptions::default()
+    };
     let mut sources = Vec::new();
-    for token in hbr_fs::walk_sorted(&dir).map_err(|error| orchestration(&error.diagnostic()))? {
+    for token in
+        walk_sorted_with(&dir, &options).map_err(|error| orchestration(&error.diagnostic()))?
+    {
         let path = dir.join(token.as_path());
         if !path.is_file() {
             continue;
@@ -1157,6 +1170,51 @@ mod tests {
         let only_sub =
             materialize_target_sources(&root, "Lib", &["Sub".to_owned()], &[]).expect("walk");
         assert_eq!(only_sub, vec!["Lib/Sub/c.m".to_owned()]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn materialize_target_sources_follows_in_package_directory_links() {
+        let root = std::env::temp_dir().join(format!(
+            "hbr-cli-hm55-linked-sources-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let linked = root.join("Sources/Shared");
+        std::fs::create_dir_all(&linked).expect("shared dir");
+        std::fs::write(linked.join("_Test.swift"), "package struct _Test {}\n").expect("source");
+        let links = root.join("Sources/Lib/Symbolic Links");
+        std::fs::create_dir_all(&links).expect("link dir");
+        std::os::unix::fs::symlink("../../Shared", links.join("Shared")).expect("link");
+        let sources = materialize_target_sources(&root, "Sources/Lib", &[], &[]).expect("walk");
+        assert_eq!(
+            sources,
+            vec!["Sources/Lib/Symbolic Links/Shared/_Test.swift".to_owned()],
+            "the in-package link's sources join the target"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn materialize_target_sources_refuses_an_out_of_package_directory_link() {
+        let root = std::env::temp_dir().join(format!(
+            "hbr-cli-hm55-escape-sources-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&outside).expect("outside dir");
+        std::fs::write(outside.join("Evil.swift"), "// outside\n").expect("source");
+        let lib = root.join("pkg/Sources/Lib");
+        std::fs::create_dir_all(&lib).expect("lib dir");
+        std::os::unix::fs::symlink(&outside, lib.join("Linked")).expect("link");
+        let error = materialize_target_sources(&root.join("pkg"), "Sources/Lib", &[], &[])
+            .expect_err("the escaping link refuses");
+        let detail = error.diagnostic().message().to_owned();
+        assert!(
+            detail.contains("symlink") && detail.contains("resolves outside the root"),
+            "the refusal names the escaping link: {detail}"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
