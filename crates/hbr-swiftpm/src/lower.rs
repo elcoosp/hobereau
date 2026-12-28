@@ -489,6 +489,15 @@ fn lower_settings(
     // condition is not modelled in the target layer yet: the phase-1
     // lowering applies it to every configuration (drift note, HM-55).
     settings.insert("ENABLE_TESTABILITY".to_owned(), "YES".to_owned());
+    // SwiftPM gives every target of the package the platform's testing
+    // search paths: Swift Build sets `ENABLE_TESTING_SEARCH_PATHS = YES`
+    // project-wide and the native toolchain's extra flags add the same
+    // `-F <platform>/Developer/Library/Frameworks` / `-I
+    // <platform>/Developer/usr/lib` pair to every compiler pass. A plain
+    // test-support target (sentry-cocoa's `SentryTestUtilsObjC`
+    // `#import <XCTest/XCTest.h>`) needs them just like a test target;
+    // the compile stage applies the paths.
+    settings.insert("ENABLE_TESTING_SEARCH_PATHS".to_owned(), "YES".to_owned());
     // Array order mirrors SwiftPM's `Target` factory signature:
     // cSettings, cxxSettings, swiftSettings, linkerSettings.
     for (array, entries) in [
