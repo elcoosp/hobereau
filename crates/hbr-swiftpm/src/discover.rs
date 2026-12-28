@@ -543,6 +543,12 @@ fn walk(
         }
         let is_dir = path.is_dir();
         if is_dir {
+            // A `.docc` documentation bundle is opaque and ignored
+            // (`FileRuleDescription.docc`, a SwiftPM-only rule): its
+            // snippets are documentation, not target sources or resources.
+            if path_extension(&path) == Some("docc") {
+                continue;
+            }
             // Break symlink cycles the way SwiftPM does: by real path.
             if !visited.insert(fs::canonicalize(&path).unwrap_or_else(|_| path.clone())) {
                 continue;
