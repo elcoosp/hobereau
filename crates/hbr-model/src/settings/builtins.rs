@@ -26,6 +26,10 @@ pub struct SettingsContext {
     /// The SDK condition value (`KEY[sdk=…]`); `None` when the caller
     /// does not evaluate against a concrete SDK.
     pub sdk: Option<String>,
+    /// The probed SDK's version string (`"26.4"`, `"10.15.4"`), the input
+    /// the `SDK_VERSION*` builtins encode; `None` when no SDK was probed
+    /// (references then fail closed as unknown variables).
+    pub sdk_version: Option<String>,
     /// The architecture condition value (`KEY[arch=…]`).
     pub arch: Option<String>,
 }
@@ -46,6 +50,7 @@ impl SettingsContext {
             configuration: configuration.into(),
             platform,
             sdk: None,
+            sdk_version: None,
             arch: None,
         }
     }
@@ -54,6 +59,14 @@ impl SettingsContext {
     #[must_use]
     pub fn with_sdk(mut self, sdk: impl Into<String>) -> Self {
         self.sdk = Some(sdk.into());
+        self
+    }
+
+    /// Sets the probed SDK's version string (the `SDK_VERSION*` builtins'
+    /// input; `"26.4"` or `"10.15.4"`).
+    #[must_use]
+    pub fn with_sdk_version(mut self, version: impl Into<String>) -> Self {
+        self.sdk_version = Some(version.into());
         self
     }
 
@@ -83,7 +96,7 @@ impl SettingsContext {
     #[must_use]
     pub(crate) fn builtin_values(&self) -> BTreeMap<String, String> {
         let build_dir = format!(".hobereau/build/{}", self.configuration);
-        [
+        let mut values: BTreeMap<String, String> = [
             ("SRCROOT".to_owned(), ".".to_owned()),
             ("SYMROOT".to_owned(), ".hobereau/build".to_owned()),
             ("BUILD_DIR".to_owned(), build_dir),
@@ -130,8 +143,65 @@ impl SettingsContext {
             ),
         ]
         .into_iter()
-        .collect()
+        .collect();
+        if let Some(version) = self.sdk_version.as_deref().and_then(parse_sdk_version) {
+            values.extend(sdk_version_builtins(self.platform, version));
+        }
+        values
     }
+}
+
+/// One parsed SDK version (`major`, `minor`, optional update).
+type SdkVersion = (u32, u32, u32);
+
+/// Parses the probed SDK's version string: one to three dot-separated
+/// numeric components (missing components are zero); anything else is
+/// `None` — a malformed version contributes no builtins and references
+/// fail closed.
+fn parse_sdk_version(version: &str) -> Option<SdkVersion> {
+    let parts: Vec<&str> = version.split('.').collect();
+    if parts.is_empty() || parts.len() > 3 {
+        return None;
+    }
+    let mut numbers = [0u32; 3];
+    for (slot, part) in numbers.iter_mut().zip(&parts) {
+        *slot = part.parse().ok()?;
+    }
+    Some((numbers[0], numbers[1], numbers[2]))
+}
+
+/// The `SDK_VERSION*` builtins for one parsed version, following the
+/// Swift Build encoding (`Sources/SWBCore/Settings/Settings.swift`): the
+/// legacy macOS spelling (`major <= 10` on macOS) treats the second
+/// component as the "major" half; the modern spelling rounds the major
+/// component and packs the technical version into `_MINOR`.
+fn sdk_version_builtins(
+    platform: Platform,
+    (major, minor, update): SdkVersion,
+) -> BTreeMap<String, String> {
+    let mut values = BTreeMap::new();
+    values.insert("SDK_VERSION".to_owned(), format!("{major}.{minor}"));
+    values.insert(
+        "SDK_VERSION_ACTUAL".to_owned(),
+        format!("{major}{minor:02}{update:02}"),
+    );
+    if platform == Platform::MacOs && major <= 10 {
+        values.insert(
+            "SDK_VERSION_MAJOR".to_owned(),
+            format!("{major}{minor:02}00"),
+        );
+        values.insert(
+            "SDK_VERSION_MINOR".to_owned(),
+            format!("{minor}{update:02}"),
+        );
+    } else {
+        values.insert("SDK_VERSION_MAJOR".to_owned(), format!("{major}0000"));
+        values.insert(
+            "SDK_VERSION_MINOR".to_owned(),
+            format!("{major}{minor:02}00"),
+        );
+    }
+    values
 }
 
 #[cfg(test)]
@@ -151,6 +221,32 @@ mod tests {
                 ("platform", Some("macos"))
             ],
             "the HM-71 `KEY[platform=…]` condition rides the canonical order"
+        );
+    }
+
+    #[test]
+    fn sdk_version_builtins_come_from_the_probed_version() {
+        let context =
+            SettingsContext::new("P", "T", "Debug", Platform::MacOs).with_sdk_version("26.4");
+        let values = context.builtin_values();
+        assert_eq!(
+            values.get("SDK_VERSION_MAJOR").map(String::as_str),
+            Some("260000")
+        );
+        assert_eq!(
+            values.get("SDK_VERSION_MINOR").map(String::as_str),
+            Some("260400")
+        );
+        let absent = SettingsContext::new("P", "T", "Debug", Platform::MacOs);
+        assert!(
+            !absent.builtin_values().contains_key("SDK_VERSION_MAJOR"),
+            "no probed SDK version means no invented builtin"
+        );
+        let malformed =
+            SettingsContext::new("P", "T", "Debug", Platform::MacOs).with_sdk_version("26.x");
+        assert!(
+            !malformed.builtin_values().contains_key("SDK_VERSION_MAJOR"),
+            "a malformed version contributes no builtins"
         );
     }
 

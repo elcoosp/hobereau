@@ -121,6 +121,37 @@ impl Expander<'_> {
                     chars.next();
                     out.push('$');
                 }
+                // The deprecated unbracketed form `$MACRO`
+                // (`MacroExpressionParsing.swift`): the name is the
+                // identifier run, and an immediately adjacent `$(…)`
+                // subexpression is parsed as part of the macro name
+                // (evaluated innermost-first).
+                Some(&ch) if is_unbracketed_name_start(ch) => {
+                    let mut name = String::new();
+                    name.push(chars.next().expect("peeked character"));
+                    while let Some(&next) = chars.peek() {
+                        if is_unbracketed_name_char(next) {
+                            name.push(chars.next().expect("peeked character"));
+                        } else {
+                            break;
+                        }
+                    }
+                    loop {
+                        let mut look = chars.clone();
+                        if look.next() == Some('$') && look.next() == Some('(') {
+                            chars.next();
+                            chars.next();
+                            let inner = Self::scan_reference(&mut chars, ')')?;
+                            let expanded =
+                                self.expand_reference(&inner, chain, current, depth + 1)?;
+                            name.push_str(&expanded);
+                        } else {
+                            break;
+                        }
+                    }
+                    let expanded = self.resolve_variable(&name, chain, depth + 1)?;
+                    out.push_str(&expanded);
+                }
                 _ => out.push('$'),
             }
         }
@@ -207,14 +238,7 @@ impl Expander<'_> {
                 None => String::new(),
             }
         } else {
-            if chain.iter().any(|name| name == &expanded_name) {
-                let mut path = chain.clone();
-                path.push(expanded_name.clone());
-                return Err(ModelError::SettingsCycle {
-                    path: path.join(" -> "),
-                });
-            }
-            match self.lookup_raw(&expanded_name, None)? {
+            match self.lookup_expanded(&expanded_name, chain, nested)? {
                 None => {
                     // `default=` exists to substitute for an undefined
                     // variable (Swift Build applies it to the empty
@@ -231,17 +255,66 @@ impl Expander<'_> {
                         });
                     }
                 }
-                Some((raw, idx)) => {
-                    chain.push(expanded_name.clone());
-                    let expanded =
-                        self.expand_template(&raw, chain, Some((&expanded_name, idx)), nested);
-                    chain.pop();
-                    expanded?
-                }
+                Some(value) => value,
             }
         };
         apply_modifiers(self, value, &modifiers, chain, current, nested)
     }
+
+    /// Resolves one fully expanded macro name through the stack: the
+    /// cycle guard, the raw lookup and the recursive value expansion.
+    /// `None` when no layer defines the name.
+    fn lookup_expanded(
+        &self,
+        name: &str,
+        chain: &mut Vec<String>,
+        depth: usize,
+    ) -> ModelResult<Option<String>> {
+        if chain.iter().any(|seen| seen == name) {
+            let mut path = chain.clone();
+            path.push(name.to_owned());
+            return Err(ModelError::SettingsCycle {
+                path: path.join(" -> "),
+            });
+        }
+        match self.lookup_raw(name, None)? {
+            None => Ok(None),
+            Some((raw, idx)) => {
+                chain.push(name.to_owned());
+                let expanded = self.expand_template(&raw, chain, Some((name, idx)), depth);
+                chain.pop();
+                Ok(Some(expanded?))
+            }
+        }
+    }
+
+    /// Resolves one unbracketed `$NAME` reference, failing closed when
+    /// the assembled name is undefined.
+    fn resolve_variable(
+        &self,
+        name: &str,
+        chain: &mut Vec<String>,
+        depth: usize,
+    ) -> ModelResult<String> {
+        match self.lookup_expanded(name, chain, depth)? {
+            Some(value) => Ok(value),
+            None => Err(ModelError::SettingsExpansion {
+                detail: format!("unknown variable ${name}"),
+            }),
+        }
+    }
+}
+
+/// First character of a deprecated unbracketed `$MACRO` name:
+/// `[A-Za-z_]` (Swift Build `isValidMacroName1stChar`).
+const fn is_unbracketed_name_start(ch: char) -> bool {
+    ch.is_ascii_alphabetic() || ch == '_'
+}
+
+/// Subsequent character of a deprecated unbracketed `$MACRO` name:
+/// `[A-Za-z0-9._]` (Swift Build `isValidMacroNameNthChar`).
+const fn is_unbracketed_name_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || ch == '.' || ch == '_'
 }
 
 /// Splits the inside of a reference at top-level `:` separators (a `:`

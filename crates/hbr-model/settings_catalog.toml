@@ -109,3 +109,27 @@ type = "string"
 default = "5.0"
 builtin = false
 attribution = "Apple build-settings reference: new Xcode targets default to Swift language version 5.0"
+
+[[entry]]
+name = "SDK_VERSION"
+type = "string"
+builtin = true
+attribution = "swift-build Settings.swift SDK version builtin: <major>.<minor> of the probed SDK's Version (HM-55)"
+
+[[entry]]
+name = "SDK_VERSION_ACTUAL"
+type = "string"
+builtin = true
+attribution = "swift-build Settings.swift SDK version builtin: <major><minor:02><update:02> of the probed SDK's Version (HM-55)"
+
+[[entry]]
+name = "SDK_VERSION_MAJOR"
+type = "string"
+builtin = true
+attribution = "swift-build Settings.swift SDK version builtin: legacy macOS <major><minor:02>00, otherwise <major>0000 (HM-55)"
+
+[[entry]]
+name = "SDK_VERSION_MINOR"
+type = "string"
+builtin = true
+attribution = "swift-build Settings.swift SDK version builtin: legacy macOS <minor><update:02>, otherwise <major><minor:02>00 (HM-55)"
