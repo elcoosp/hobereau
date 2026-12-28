@@ -3108,3 +3108,64 @@ fn a_binary_target_checksum_mismatch_fails_closed_before_extraction() {
         fake.invocations()
     );
 }
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// swift-syntax ships `Documentation.docc/Resources/Formatter.step10.swift`
+// inside its `SwiftSyntax` target; SwiftPM ignores the `.docc` bundle, so
+// the dependency compiles its sources only (the snippet imports
+// SwiftParser, which the target does not link).
+#[test]
+fn swiftpm_dependency_excludes_docc_bundle_snippets_from_sources() {
+    let root = FixtureGuard::new("extdeps-docc");
+    let developer_dir = fake_developer_dir("extdeps-docc-dev");
+    let pkg = external_dep_at(
+        &root,
+        EXT_DEP_MANIFEST,
+        &[
+            ("Sources/MathKit/MathKit.swift", "// kit\n"),
+            (
+                "Sources/MathKit/Documentation.docc/Resources/Formatter.step10.swift",
+                "import SwiftParser\n",
+            ),
+        ],
+    );
+    let ld = ld_path(&developer_dir);
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["git", "rev-parse", "HEAD"],
+            ToolResponse::plain(0, format!("{EXT_REV}\n"), Vec::new()),
+        ),
+        fake_module_step("MathKit", ".hobereau/deps/mathkit/Sources/MathKit/MathKit"),
+        fake_module_step("Root", "Sources/Root/main"),
+        fake_link_step(&ld, "build/bin/Root"),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the dependency builds: {err} {out}");
+    let invocations = fake.invocations();
+    let math = invocations
+        .iter()
+        .find(|request| {
+            request.argv.len() > 2
+                && request.argv[0] == "swiftc"
+                && request.argv[1] == "-module-name"
+                && request.argv[2] == "MathKit"
+        })
+        .expect("the dependency target compiles");
+    assert!(
+        math.argv
+            .iter()
+            .all(|part| !part.contains("Documentation.docc")),
+        "the .docc snippet is not a compile input: {:?}",
+        math.argv
+    );
+    assert!(
+        math.argv
+            .iter()
+            .any(|part| part == ".hobereau/deps/mathkit/Sources/MathKit/MathKit.swift"),
+        "the target's real source compiles: {:?}",
+        math.argv
+    );
+}
