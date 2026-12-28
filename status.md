@@ -3795,3 +3795,21 @@ agent's worktree is expected to outlive this block.
   external (the run's own pre-fix count was 1), A4 stays RED.
 - **#184** / **#185** — the Progress-log lines the agents left in their PR
   bodies folded into `milestones/HM-55.md` and `milestones/HM-102.md`.
+
+## Session one hundred forty-two (2026-12-28) — the seventh wave
+
+> Session summary (the maintainer: "continue avec swarm d'agents"): five
+> subagents, five PRs merged after the restart.
+
+- **#186** `1552df29` — HM-129 slice j: the worker serves `ActionCache` and
+  `Execute` honours it (`cached_result`, `skip_cache_lookup`).
+- **#187** `2c267b5e` — in-package SwiftPM source directory links are
+  followed (`SymlinkPolicy::FollowWithin`); the real `_Test` blocker was a
+  dropped symlinked source, not a Testing search path.
+- **#188** `0bc92593` — `$MACRO` expansion with the probed SDK version
+  builtins; iina's `SWIFT_ACTIVE_COMPILATION_CONDITIONS` expands.
+- **#189** `4a89e555` — SwiftPM's Objective-C `resource_bundle_accessor`
+  generated and pre-included; Sentry reaches 340 of 369 actions.
+- **#190** `9dd56139` — remote `binaryTarget` through the checksum lane
+  (xcframework validation, `HBR-0529`); sparkle verifies.
+- **#191** — HM-55 Progress-log fold.
