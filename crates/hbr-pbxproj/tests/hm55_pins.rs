@@ -339,25 +339,85 @@ fn a4_group_source_tree_parent_segments_normalize_within_the_repository() {
 /// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
 /// projects build and pass R0 on macOS CI (T3)."
 ///
-/// iina's frameworks phase references an absolute system path
-/// (`/System/Library/PrivateFrameworks/PIP.framework`) under
-/// `sourceTree = "<group>"`. That input is genuinely non-hermetic (an
-/// absolute path under a relative sourceTree), so it fails closed with
-/// `HBR-0421` naming the path instead of leaking a host absolute path
-/// into the plan.
+/// iina's frameworks phase references two OS system frameworks with an
+/// absolute path under `sourceTree = "<group>"`:
+/// `/System/Library/PrivateFrameworks/PIP.framework` and
+/// `/System/Library/Frameworks/CoreDisplay.framework`. The macOS SDK
+/// mirrors both roots under `SDKROOT`, so they resolve into the hermetic
+/// `@sdk` namespace instead of leaking host absolute paths into the plan.
 #[test]
-fn a4_absolute_path_under_a_group_source_tree_fails_closed() {
-    let extra_objects = "\t\tFD0000000000000000000001 = {\n\t\t\tisa = PBXFileReference;\n\t\t\tlastKnownFileType = wrapper.framework;\n\t\t\tname = PIP.framework;\n\t\t\tpath = /System/Library/PrivateFrameworks/PIP.framework;\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n\t\tDA0000000000000000000001 = {\n\t\t\tisa = PBXFrameworksBuildPhase;\n\t\t\tfiles = (BF0000000000000000000001,);\n\t\t};\n\t\tBF0000000000000000000001 = {\n\t\t\tisa = PBXBuildFile;\n\t\t\tfileRef = FD0000000000000000000001;\n\t\t};\n";
+fn a4_system_framework_root_paths_resolve_into_the_sdk_namespace() {
+    let extra_objects = "\t\tFD0000000000000000000001 = {\n\t\t\tisa = PBXFileReference;\n\t\t\tlastKnownFileType = wrapper.framework;\n\t\t\tname = PIP.framework;\n\t\t\tpath = /System/Library/PrivateFrameworks/PIP.framework;\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n\t\tFD0000000000000000000002 = {\n\t\t\tisa = PBXFileReference;\n\t\t\tlastKnownFileType = wrapper.framework;\n\t\t\tname = CoreDisplay.framework;\n\t\t\tpath = /System/Library/Frameworks/CoreDisplay.framework;\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n\t\tDA0000000000000000000001 = {\n\t\t\tisa = PBXFrameworksBuildPhase;\n\t\t\tfiles = (BF0000000000000000000001, BF0000000000000000000002,);\n\t\t};\n\t\tBF0000000000000000000001 = {\n\t\t\tisa = PBXBuildFile;\n\t\t\tfileRef = FD0000000000000000000001;\n\t\t};\n\t\tBF0000000000000000000002 = {\n\t\t\tisa = PBXBuildFile;\n\t\t\tfileRef = FD0000000000000000000002;\n\t\t};\n";
+    let target_extra = "\t\t\tbuildPhases = (DA0000000000000000000001,);\n";
+    let doc = document_with_target_extra("", extra_objects, target_extra);
+    let project = import_project(&doc, &PathBuf::from(".")).expect("system frameworks lower");
+    let target = project.target("App").expect("target App");
+    let frameworks = target
+        .phases
+        .iter()
+        .find(|phase| phase.kind == hbr_model::PhaseKind::Frameworks)
+        .expect("frameworks phase");
+    assert_eq!(
+        frameworks.inputs,
+        vec![
+            "@sdk/System/Library/PrivateFrameworks/PIP.framework".to_owned(),
+            "@sdk/System/Library/Frameworks/CoreDisplay.framework".to_owned(),
+        ]
+    );
+}
+
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
+/// The system-framework rule is narrow: an absolute path outside the two
+/// OS framework roots under `sourceTree = "<group>"` is still genuinely
+/// non-hermetic and fails closed with `HBR-0421` naming the path.
+#[test]
+fn a4_non_system_absolute_path_under_a_group_source_tree_fails_closed() {
+    let extra_objects = "\t\tFD0000000000000000000001 = {\n\t\t\tisa = PBXFileReference;\n\t\t\tlastKnownFileType = wrapper.framework;\n\t\t\tname = Private.framework;\n\t\t\tpath = /opt/local/Private.framework;\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n\t\tDA0000000000000000000001 = {\n\t\t\tisa = PBXFrameworksBuildPhase;\n\t\t\tfiles = (BF0000000000000000000001,);\n\t\t};\n\t\tBF0000000000000000000001 = {\n\t\t\tisa = PBXBuildFile;\n\t\t\tfileRef = FD0000000000000000000001;\n\t\t};\n";
     let target_extra = "\t\t\tbuildPhases = (DA0000000000000000000001,);\n";
     let doc = document_with_target_extra("", extra_objects, target_extra);
     let error = import_project(&doc, &PathBuf::from("."))
-        .expect_err("an absolute path under <group> refuses");
+        .expect_err("a host absolute path under <group> refuses");
     assert_eq!(error.diagnostic().code().to_string(), "HBR-0421");
     let message = error.diagnostic().message().to_owned();
     assert!(
-        message.contains("/System/Library/PrivateFrameworks/PIP.framework"),
+        message.contains("/opt/local/Private.framework"),
         "the refusal names the non-hermetic path: {message}"
     );
+}
+
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
+/// wikipedia-ios's checked-in project carries hand-authored object ids that
+/// are not 24 hex characters (`AB0NB0B260E0E9F600ABCD12`,
+/// `AA03LEGACYANN0003TEST0003`). That is an upstream data defect against
+/// the documented object-id format: the reference stays fail-closed
+/// (`HBR-0407`) and the refusal names the offending id clearly.
+#[test]
+fn a4_non_24_hex_object_id_fails_closed_naming_the_id() {
+    for id in [
+        "AB0NB0B260E0E9F600ABCD12",
+        "AA03LEGACYANN0003TEST0003",
+        "XX1",
+    ] {
+        let extra_objects = format!(
+            "\t\t{id} = {{\n\t\t\tisa = PBXBuildFile;\n\t\t\tfileRef = FD0000000000000000000001;\n\t\t}};\n\t\t\
+             FD0000000000000000000001 = {{\n\t\t\tisa = PBXFileReference;\n\t\t\tpath = main.swift;\n\t\t\tsourceTree = \"<group>\";\n\t\t}};\n\t\t\
+             DA0000000000000000000001 = {{\n\t\t\tisa = PBXSourcesBuildPhase;\n\t\t\tfiles = ({id},);\n\t\t}};\n"
+        );
+        let target_extra = "\t\t\tbuildPhases = (DA0000000000000000000001,);\n";
+        let doc = document_with_target_extra("", &extra_objects, target_extra);
+        let error = import_project(&doc, &PathBuf::from("."))
+            .expect_err("a malformed object id fails closed");
+        assert_eq!(error.diagnostic().code().to_string(), "HBR-0407");
+        let message = error.diagnostic().message().to_owned();
+        assert!(
+            message.contains(id) && message.contains("24-hex"),
+            "the refusal names {id} and the 24-hex rule: {message}"
+        );
+    }
 }
 
 /// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real

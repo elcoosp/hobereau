@@ -12,15 +12,58 @@
 //! hermetic token (A.6: tokens never contain absolute paths). Unknown
 //! kinds and non-hermetic paths (`..`, absolute text under a relative
 //! kind) fail closed with `HBR-0421`.
+//!
+//! Exception — the system framework roots: an absolute path under
+//! `/System/Library/Frameworks/` or `/System/Library/PrivateFrameworks/`
+//! names an OS framework the macOS SDK mirrors (iina's `PIP.framework` and
+//! `CoreDisplay.framework`), so it resolves into the hermetic `@sdk`
+//! namespace rather than leaking a host absolute path into the plan.
 
 use std::fmt;
 
 use crate::error::{PbxprojError, PbxprojResult};
 
+/// The OS framework roots the macOS SDK mirrors under `SDKROOT`. An
+/// absolute path under one of them is an SDK-rooted system framework, not
+/// a host file.
+const SYSTEM_FRAMEWORK_ROOTS: &[&str] = &[
+    "/System/Library/Frameworks/",
+    "/System/Library/PrivateFrameworks/",
+];
+
+/// The known sourceTree kinds (the closed set the resolver accepts).
+const KNOWN_KINDS: &[&str] = &[
+    "",
+    "<group>",
+    "SOURCE_ROOT",
+    "BUILT_PRODUCTS_DIR",
+    "SDKROOT",
+    "DEVELOPER_DIR",
+    "<absolute>",
+];
+
 fn source_tree_error(detail: impl Into<String>) -> PbxprojError {
     PbxprojError::SourceTreeUnresolvable {
         detail: detail.into(),
     }
+}
+
+/// The SDK-relative rendering (`System/Library/...`) of an absolute path
+/// under a [`SYSTEM_FRAMEWORK_ROOTS`] prefix, when the remainder is a
+/// plain non-empty path (no `.`, `..` or empty segments).
+fn system_framework_rel(path: &str) -> Option<&str> {
+    let rest = SYSTEM_FRAMEWORK_ROOTS
+        .iter()
+        .find_map(|root| path.strip_prefix(root))?;
+    if rest.is_empty()
+        || rest
+            .split('/')
+            .any(|component| matches!(component, "" | "." | ".."))
+    {
+        return None;
+    }
+    // Drop the leading `/`: `@sdk/System/Library/...` is SDK-rooted.
+    path.get(1..)
 }
 
 /// A resolved source-tree path: one of the hermetic token namespaces or a
@@ -52,12 +95,18 @@ impl ResolvedPath {
     ///
     /// [`PbxprojError::SourceTreeUnresolvable`] (`HBR-0421`) for an unknown
     /// kind, absolute or `..`-carrying path text under a relative kind, an
-    /// empty path, or an absolute kind with a non-absolute path.
+    /// empty path, or an absolute kind with a non-absolute path. An
+    /// absolute system-framework path (under `/System/Library/Frameworks/`
+    /// or `/System/Library/PrivateFrameworks/`) resolves to its `@sdk`
+    /// rendering under every known kind.
     pub fn resolve(kind: &str, path: &str, group_dir: Option<&str>) -> PbxprojResult<Self> {
         if path.is_empty() {
             return Err(source_tree_error(format!(
                 "sourceTree {kind:?} has an empty path"
             )));
+        }
+        if let Some(rel) = system_framework_rel(path).filter(|_| KNOWN_KINDS.contains(&kind)) {
+            return Ok(ResolvedPath::Sdk(rel.to_owned()));
         }
         match kind {
             "" | "<group>" | "SOURCE_ROOT" => {
@@ -210,6 +259,55 @@ mod tests {
         assert_eq!(
             ResolvedPath::resolve("<absolute>", "/opt/X.framework", None),
             Ok(ResolvedPath::Absolute("/opt/X.framework".to_owned()))
+        );
+    }
+
+    #[test]
+    fn system_framework_roots_resolve_into_the_sdk_namespace() {
+        assert_eq!(
+            ResolvedPath::resolve(
+                "<group>",
+                "/System/Library/PrivateFrameworks/PIP.framework",
+                Some("iina")
+            ),
+            Ok(ResolvedPath::Sdk(
+                "System/Library/PrivateFrameworks/PIP.framework".to_owned()
+            ))
+        );
+        assert_eq!(
+            ResolvedPath::resolve(
+                "<group>",
+                "/System/Library/Frameworks/CoreDisplay.framework",
+                Some("")
+            ),
+            Ok(ResolvedPath::Sdk(
+                "System/Library/Frameworks/CoreDisplay.framework".to_owned()
+            ))
+        );
+        assert_eq!(
+            ResolvedPath::resolve(
+                "<absolute>",
+                "/System/Library/Frameworks/Cocoa.framework",
+                None
+            )
+            .map(|path| path.to_string()),
+            Ok("@sdk/System/Library/Frameworks/Cocoa.framework".to_owned())
+        );
+        // Traversal inside a system root and non-system absolute paths
+        // still fail closed.
+        assert_eq!(
+            ResolvedPath::resolve(
+                "<group>",
+                "/System/Library/Frameworks/../PrivateFrameworks/PIP.framework",
+                Some("")
+            )
+            .map_err(|error| error.diagnostic().code().to_string()),
+            Err("HBR-0421".to_owned())
+        );
+        assert_eq!(
+            ResolvedPath::resolve("<group>", "/opt/local/X.framework", Some(""))
+                .map_err(|error| error.diagnostic().code().to_string()),
+            Err("HBR-0421".to_owned())
         );
     }
 
