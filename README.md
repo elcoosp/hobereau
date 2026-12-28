@@ -109,6 +109,38 @@ cargo run -p hbr-cli -- build --verify-cas --repo examples/hello-macos
 
 Runnable examples for each milestone live in the crate sources. See `cargo run -p xtask --example plan_v2`, `cargo run -p hbr-cas --example cas_roundtrip`, and the other examples listed in the repository README.
 
+## Benchmarks
+
+Head-to-head against `swift build` and `xcodebuild` on the same corpus, the
+runners interleaved inside each repeat so machine drift cancels out. Median of
+5 runs, Apple M4 / macOS 26.6.2 / Xcode 26.4 (17E192) / Swift 6.3, 24-module
+SwiftPM corpus (2026-12-24):
+
+| scenario | hobereau | swift build | xcodebuild |
+|---|---|---|---|
+| clean | 12.36 s | 10.55 s | 15.47 s |
+| no-op | 0.03 s | 0.78 s | 2.71 s |
+| body-edit | 0.57 s | 0.86 s | 2.78 s |
+| interface-edit | 0.73 s | 1.06 s | 3.40 s |
+| link-only | 0.03 s | 0.71 s | 1.64 s |
+
+We lose the clean build: `swift build` is ~15 % faster from cold, because
+hobereau pays for its own planning and content-addressing pass. Every warm
+scenario is faster, and `link-only` is dominated by doing nothing at all.
+
+Reproduce it (the corpus is generated, not checked in):
+
+```
+python3 bench/compare/gen_corpus.py /tmp/corpus24
+for s in clean no-op body-edit interface-edit link-only; do
+  python3 bench/compare/run_matrix.py /tmp/corpus24 "$s" 5
+done
+```
+
+Every published number — these and the microbenchmarks — is in
+[`docs/CLAIMS.md`](docs/CLAIMS.md) with its script and its `bench/ledger.jsonl`
+row; `cargo xtask docs-check` fails if a claim has no script and no ledger row.
+
 ## Status
 
 > [!NOTE]
