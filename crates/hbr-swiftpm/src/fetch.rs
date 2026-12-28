@@ -14,7 +14,7 @@
 //! without an interface change, because the digest is already the BLAKE3
 //! blob digest format.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use hbr_exec::{EnvPolicy, ToolDriver, ToolRequest};
@@ -143,7 +143,10 @@ pub enum ResolvedDependency {
 /// The outcome of resolving a package manifest against its pins.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Resolution {
-    /// One entry per declared dependency, in declaration order.
+    /// One entry per resolved dependency: the declared dependencies in
+    /// declaration order, then (from
+    /// [`resolve_transitive_checkouts`]) the transitively pinned
+    /// packages in pin-file order.
     pub dependencies: Vec<ResolvedDependency>,
 }
 
@@ -363,6 +366,96 @@ pub fn resolve_checkouts(
         dependencies.push(ResolvedDependency::Pinned {
             identity,
             url: url.to_owned(),
+            revision: revision.to_owned(),
+            checkout,
+            fetched,
+        });
+    }
+    Ok(Resolution { dependencies })
+}
+
+/// Resolves the pins of `resolved` that no declared dependency of
+/// `manifest` covers — the transitively pinned packages (`SwiftPM`
+/// records every package of the resolved graph in `Package.resolved`,
+/// and the manifest names only the root's direct dependencies). Each
+/// transitive pin passes the same gate as a declared remote dependency:
+/// a usable revision before any subprocess, the verified checkout at the
+/// pinned revision under `repos_root/<identity>`, and the ledger's
+/// digest skip when that checkout is already verified.
+///
+/// # Errors
+///
+/// [`SwiftpmError::DependencyUnpinned`] (`HBR-0508`) when a transitive
+/// pin carries no revision (or no location),
+/// [`SwiftpmError::RegistryPinUnsupported`] (`HBR-0509`) for a
+/// registry-backed pin, [`SwiftpmError::FetchFailed`] (`HBR-0510`) when
+/// a git step fails, and [`SwiftpmError::CheckoutRevisionMismatch`]
+/// (`HBR-0511`) when the verified checkout is not at its pin.
+pub fn resolve_transitive_checkouts(
+    driver: &impl ToolDriver,
+    package_root: &Path,
+    raw_env: &BTreeMap<String, String>,
+    manifest: &PackageManifest,
+    resolved: &PackageResolved,
+    repos_root: &Path,
+    ledger: &mut CheckoutLedger,
+) -> SwiftpmResult<Resolution> {
+    let mut declared_identities = BTreeSet::new();
+    let mut declared_urls = BTreeSet::new();
+    for declaration in &manifest.dependencies {
+        if let Some(url) = &declaration.url {
+            let identity = declaration
+                .name
+                .clone()
+                .unwrap_or_else(|| identity_for_url(url));
+            declared_identities.insert(identity);
+            declared_urls.insert(url.clone());
+        } else if let Some(path) = &declaration.path {
+            let identity = declaration
+                .name
+                .clone()
+                .unwrap_or_else(|| identity_for_url(path));
+            declared_identities.insert(identity);
+        }
+    }
+    let mut dependencies = Vec::new();
+    for candidate in &resolved.pins {
+        if declared_identities.contains(&candidate.identity)
+            || declared_urls.contains(&candidate.location)
+        {
+            continue;
+        }
+        if candidate.location.is_empty() {
+            let identity = &candidate.identity;
+            return Err(SwiftpmError::DependencyUnpinned {
+                detail: format!(
+                    "the pin for {identity} carries no location; a transitive pin needs a \
+                     repository location"
+                ),
+            });
+        }
+        let pin = resolve_pin(&candidate.identity, &candidate.location, resolved)?;
+        let revision = pin.revision.as_deref().unwrap_or_default();
+        let checkout = repos_root.join(&pin.identity);
+        let mut fetched = false;
+        if !ledger.contains(&pin.location, revision) {
+            let seam = GitSeam {
+                driver,
+                package_root,
+                raw_env,
+            };
+            fetched = fetch_and_verify(
+                &seam,
+                &pin.identity,
+                &pin.location,
+                revision,
+                &checkout,
+                ledger,
+            )?;
+        }
+        dependencies.push(ResolvedDependency::Pinned {
+            identity: pin.identity.clone(),
+            url: pin.location.clone(),
             revision: revision.to_owned(),
             checkout,
             fetched,
