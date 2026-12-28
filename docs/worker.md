@@ -31,26 +31,40 @@ worker never enrolls with a guessed fingerprint.
 
 ## Serving and executing
 
-Without `--exec` the worker prints its `worker-serve-v1` startup
-document — the sorted advertisement, the CAS address, the pool root —
-as one JSON line on stdout, mirrors it into the `--readiness` file
-when given, and parks: an enrolled idle worker the pool can terminate.
-With `--exec <hash>:<size>` it executes exactly one action: the
-fingerprint gate runs first (`HBR-1916` on a mismatch, before any
-directory exists), the action's inputs are materialized into a fresh
-`hbr-sandbox-*` directory under the pool root, the command spawns
-through the real driver seam with exactly the declared environment,
-the declared outputs upload to the CAS, and the
-`worker-execution-v1` result document reports the exit code and the
-output digests. The sandbox is removed on every exit path — the pool
-root is empty afterwards, success or refusal.
+Without `--exec` the worker binds its REAPI endpoint (`--listen
+<ip:port>`, default an ephemeral loopback port), prints its
+`worker-serve-v1` startup document — the sorted advertisement, the CAS
+address, the pool root and the bound `listen` address — as one JSON
+line on stdout, mirrors it into the `--readiness` file when given, and
+serves until terminated. The endpoint speaks the REAPI verbs a client
+needs: `Capabilities/GetCapabilities` advertises the digest function
+the CAS lane negotiated; `Execution/Execute` runs the action through
+the sandbox edge and streams the queued update plus the completed
+`google.longrunning.Operation` whose `ExecuteResponse` carries the
+`ActionResult`; `Execution/WaitExecution` re-attaches to a completed
+operation by name. A fingerprint mismatch completes with the REAPI
+`FAILED_PRECONDITION` status — the HM-99 `RemoteExecutor` client types
+it as `WorkerUnavailable` (`HBR-1915`), the worker-side `HBR-1916`
+refusal — and nothing executes. A nonzero command exit is a result
+(`ActionResult.exit_code`), never a refusal.
+With `--exec <hash>:<size>` the worker executes exactly one action
+without binding a listener: the fingerprint gate runs first
+(`HBR-1916` on a mismatch, before any directory exists), the action's
+inputs are materialized into a fresh `hbr-sandbox-*` directory under
+the pool root, the command spawns through the real driver seam with
+exactly the declared environment, the declared outputs upload to the
+CAS, and the `worker-execution-v1` result document reports the exit
+code and the output digests. The sandbox is removed on every exit
+path — the pool root is empty afterwards, success or refusal.
 
 ## The pool manager
 
 The pool is the actuator behind the autoscaler (`hbr-remote::pool`):
 each `reconcile` tick observes the workers it started through their own
 advertisements, computes the autoscaler's decisions over the queue
-depth, and acts. Growing a fingerprint starts the REAL `hobereau-worker`
+depth, and acts. Every `WorkerHandle` also reports the `listen`
+address the worker's readiness document declared, so the farm's client
+can execute actions against the served endpoint (`RemoteExecutor`). Growing a fingerprint starts the REAL `hobereau-worker`
 serve process from its `worker-enrollment-record-v1` record — the
 `PoolSpec` carries one record per fingerprint the pool may host (the
 nightly probe posts them, `examples/worker_enroll.rs` prints them); a
