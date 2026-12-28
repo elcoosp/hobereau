@@ -901,6 +901,13 @@ HBR-xxxx` renders one entry.
 - message: plugin {plugin} failed with exit {exit}: {detail}
 - remediation: run the plugin outside the build to see its full output; a plugin that refuses the declared sandbox surface is reported as the trust model's violation diagnostic instead
 
+### HBR-0529
+
+- crate: `hbr-swiftpm`
+- name: `binary_artifact_layout_unsupported`
+- message: binary artifact layout is unsupported: {detail}
+- remediation: archive the binary target as a zip with one .xcframework directory at its root; an artifact bundle is not consumed by the phase-1 binary lane
+
 ### HBR-0601
 
 - crate: `hbr-compile`

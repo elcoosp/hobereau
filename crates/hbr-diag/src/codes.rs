@@ -688,6 +688,12 @@ pub const SWIFTPM_PLUGIN_RUN_FAILED: u16 = 528;
 pub const SWIFTPM_PLUGIN_RUN_FAILED_MESSAGE: &str =
     "plugin {plugin} failed with exit {exit}: {detail}";
 
+/// `HBR-0529` message template.
+pub const SWIFTPM_BINARY_ARTIFACT_LAYOUT_UNSUPPORTED: u16 = 529;
+/// The message template of `HBR-0529` from the registry.
+pub const SWIFTPM_BINARY_ARTIFACT_LAYOUT_UNSUPPORTED_MESSAGE: &str =
+    "binary artifact layout is unsupported: {detail}";
+
 /// `HBR-0601` message template.
 pub const COMPILE_INPUT_UNREADABLE: u16 = 601;
 /// The message template of `HBR-0601` from the registry.

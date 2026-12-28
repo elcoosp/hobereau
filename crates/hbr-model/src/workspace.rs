@@ -96,8 +96,13 @@ impl Workspace {
                 }
                 // HM-36: aggregate targets batch dependency edges and carry
                 // no sources of their own; the invariant applies to targets
-                // that build a product.
-                if target.product != Product::Aggregate && target.sources.is_empty() {
+                // that build a product. HM-55: an `XCFramework` product is
+                // a prebuilt binary target (consumed, not rebuilt), which
+                // carries no source tree by construction.
+                if target.product != Product::Aggregate
+                    && target.product != Product::XCFramework
+                    && target.sources.is_empty()
+                {
                     return Err(ModelError::SourcesMissing {
                         target: target.name.clone(),
                     });
@@ -474,5 +479,18 @@ mod tests {
         let error = workspace.validate().expect_err("a self edge is a cycle");
         assert_eq!(error.diagnostic().code(), Code::new(409));
         assert!(error.to_string().contains("A -> A"), "{error}");
+    }
+
+    #[test]
+    fn a_binary_xcframework_target_validates_without_sources() {
+        let workspace = Workspace::new().with_project(Project::new("P").with_target(Target::new(
+            "Sparkle",
+            Product::XCFramework,
+            Vec::new(),
+        )));
+        assert!(
+            workspace.validate().is_ok(),
+            "a prebuilt binary target carries no sources by construction"
+        );
     }
 }
