@@ -2583,3 +2583,283 @@ fn swiftpm_dependency_source_link_escaping_the_package_root_fails_closed() {
         "the refusal names the escaping link: {combined}"
     );
 }
+
+// --- the remote binary-target lane (the `sparkle` corpus entry) ---------
+
+/// The remote binary target's fixture archive bytes; the declared checksum
+/// is their SHA-256 (`SwiftPM`'s SHA-256 over the archive file).
+const BINARY_TARGET_ARCHIVE: &[u8] = b"PK\x03\x04 fixture archive bytes";
+/// The SHA-256 hex of [`BINARY_TARGET_ARCHIVE`].
+const BINARY_TARGET_CHECKSUM: &str =
+    "c6a9ebb5b460f10e022baba5f4e5972ce6ed80a1d1ffb1c59027bd78988d9b9f";
+/// The declared URL of the remote binary target (the only URL the seam
+/// ever names).
+const BINARY_TARGET_URL: &str = "https://example.com/Sparkle-for-Swift-Package-Manager.zip";
+
+/// A real-shaped `XCFramework` `Info.plist` (the `sparkle` artifact's own
+/// macOS slice shape).
+const BINARY_TARGET_PLIST: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>AvailableLibraries</key>
+	<array>
+		<dict>
+			<key>BinaryPath</key>
+			<string>Sparkle.framework/Versions/B/Sparkle</string>
+			<key>LibraryIdentifier</key>
+			<string>macos-arm64_x86_64</string>
+			<key>LibraryPath</key>
+			<string>Sparkle.framework</string>
+			<key>SupportedArchitectures</key>
+			<array>
+				<string>arm64</string>
+				<string>x86_64</string>
+			</array>
+			<key>SupportedPlatform</key>
+			<string>macos</string>
+		</dict>
+	</array>
+	<key>CFBundlePackageType</key>
+	<string>XFWK</string>
+	<key>XCFrameworkFormatVersion</key>
+	<string>1.0</string>
+</dict>
+</plist>
+"#;
+
+/// A `Sparkle`-shaped binary-target package: one `.binaryTarget` with a
+/// url+checksum and no `Sources/` tree at all, exactly the corpus
+/// manifest's shape. `extra_target` appends further target declarations
+/// (leading comma included) for the consumption refusals.
+fn binary_target_pkg_at(root: &FixtureGuard, extra_target: &str) -> PathBuf {
+    let pkg = root.path("BinaryPkg");
+    std::fs::create_dir_all(&pkg).expect("pkg dir");
+    std::fs::write(
+        pkg.join("Package.swift"),
+        format!(
+            "// swift-tools-version:5.5\nimport PackageDescription\nlet package = Package(\n    \
+             name: \"Sparkle\",\n    products: [\n        .library(name: \"Sparkle\", targets: \
+             [\"Sparkle\"])\n    ],\n    targets: [\n        .binaryTarget(\n            \
+             name: \"Sparkle\",\n            url: \"{BINARY_TARGET_URL}\",\n            \
+             checksum: \"{BINARY_TARGET_CHECKSUM}\"\n        ){extra_target}\n    ]\n)\n"
+        ),
+    )
+    .expect("manifest");
+    pkg
+}
+
+/// The scripted binary-target seam: `curl` answers the fixture archive
+/// and `unzip` writes the requested artifact layout under the staging
+/// directory (`{identity}.partial/`), relative to the request cwd.
+fn binary_target_driver(
+    identity: &str,
+    layout: &[(&str, &str)],
+    archive: &[u8],
+) -> Arc<FakeDriver> {
+    let mut unzip = ScriptStep::new(&["unzip"], ToolResponse::plain(0, Vec::new(), Vec::new()));
+    for (relative, body) in layout {
+        unzip = unzip.creates(
+            format!("{identity}.partial/{relative}"),
+            body.as_bytes().to_vec(),
+        );
+    }
+    Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["curl"],
+            ToolResponse::plain(0, archive.to_vec(), Vec::new()),
+        ),
+        unzip,
+    ]))
+}
+
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+//
+// The `sparkle` corpus entry's shape: a package whose only target is a
+// remote binary target (url+checksum) with no `Sources/Sparkle` tree. The
+// artifact resolves through the HM-50 checksum lane (curl through the
+// ToolDriver seam, SHA-256 verified, unzipped, its .xcframework parsed and
+// slice-selected) and the package plans without a source walk; `list`
+// stays offline (no tool call).
+#[test]
+fn a4_a_remote_binary_target_resolves_through_the_checksum_lane_without_a_source_tree() {
+    let root = FixtureGuard::new("binary-target");
+    let developer_dir = fake_developer_dir("binary-target-dev");
+    let pkg = binary_target_pkg_at(&root, "");
+    let identity = hbr_swiftpm::binary_artifact_digest(BINARY_TARGET_URL, BINARY_TARGET_CHECKSUM);
+    let fake = binary_target_driver(
+        &identity,
+        &[("Sparkle.xcframework/Info.plist", BINARY_TARGET_PLIST)],
+        BINARY_TARGET_ARCHIVE,
+    );
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+
+    let (exit, out, err) = run_fake(
+        &["hobereau", "--json", "--repo", repo.as_str(), "list"],
+        &fake,
+        &env,
+    );
+    assert_eq!(exit, 0, "list loads the binary target offline: {err} {out}");
+    assert!(
+        out.contains("\"name\":\"Sparkle\"") && out.contains("\"product\":\"XCFramework\""),
+        "the binary target is listed: {out}"
+    );
+    assert!(
+        fake.invocations().is_empty(),
+        "list makes no tool call (offline): {:?}",
+        fake.invocations()
+    );
+
+    let (exit, out, err) = run_fake(
+        &["hobereau", "--json", "--repo", repo.as_str(), "build"],
+        &fake,
+        &env,
+    );
+    assert_eq!(exit, 0, "the binary-target package builds: {err} {out}");
+    let invocations = fake.invocations();
+    let curl = invocations
+        .iter()
+        .find(|request| request.argv.first().map(String::as_str) == Some("curl"))
+        .expect("the artifact downloads through the curl seam");
+    assert_eq!(curl.tag, "swiftpm-binary");
+    assert!(
+        curl.argv.iter().any(|part| part == BINARY_TARGET_URL),
+        "the declared URL is the only URL named: {:?}",
+        curl.argv
+    );
+    assert!(
+        invocations
+            .iter()
+            .any(|request| request.argv.first().map(String::as_str) == Some("unzip")),
+        "the verified archive extracts through the unzip seam"
+    );
+    assert!(
+        pkg.join(".hobereau/artifacts")
+            .join(&identity)
+            .join("Sparkle.xcframework/Info.plist")
+            .is_file(),
+        "the verified xcframework is extracted under its content identity"
+    );
+}
+
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+//
+// A remote archive that carries no `.xcframework` at its root fails closed
+// naming the layout gap (SwiftPM's rule: one artifact — an xcframework or
+// an artifact bundle — at the archive root).
+#[test]
+fn a4_a_binary_target_archive_without_an_xcframework_fails_closed() {
+    let root = FixtureGuard::new("binary-target-layout");
+    let developer_dir = fake_developer_dir("binary-target-layout-dev");
+    let pkg = binary_target_pkg_at(&root, "");
+    let identity = hbr_swiftpm::binary_artifact_digest(BINARY_TARGET_URL, BINARY_TARGET_CHECKSUM);
+    let fake = binary_target_driver(
+        &identity,
+        &[("bin/generate_keys", "#!/bin/sh\n")],
+        BINARY_TARGET_ARCHIVE,
+    );
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let (exit, _, err) = run_fake(&["hobereau", "--repo", repo.as_str(), "build"], &fake, &env);
+    assert_eq!(exit, 1, "an archive with no artifact fails closed: {err}");
+    assert!(
+        err.contains(".xcframework") && err.contains("Sparkle"),
+        "the failure names the archive layout gap: {err}"
+    );
+}
+
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+//
+// An artifact bundle is the other SwiftPM remote binary layout (SE-0305);
+// the phase-1 binary lane does not consume bundles yet, so it fails closed
+// naming the missing capability instead of guessing.
+#[test]
+fn a_binary_target_artifact_bundle_fails_closed_naming_the_missing_capability() {
+    let root = FixtureGuard::new("binary-target-bundle");
+    let developer_dir = fake_developer_dir("binary-target-bundle-dev");
+    let pkg = binary_target_pkg_at(&root, "");
+    let identity = hbr_swiftpm::binary_artifact_digest(BINARY_TARGET_URL, BINARY_TARGET_CHECKSUM);
+    let fake = binary_target_driver(
+        &identity,
+        &[("Sparkle.artifactbundle/Info.plist", BINARY_TARGET_PLIST)],
+        BINARY_TARGET_ARCHIVE,
+    );
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let (exit, _, err) = run_fake(&["hobereau", "--repo", repo.as_str(), "build"], &fake, &env);
+    assert_eq!(exit, 1, "an artifact bundle fails closed: {err}");
+    assert!(
+        err.contains("artifactbundle") && err.contains("not consumed"),
+        "the failure names the missing artifact-bundle capability: {err}"
+    );
+}
+
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+//
+// A source target that depends on a binary target would have to import and
+// link the prebuilt xcframework slice; that consumption lane is not wired
+// yet, so the load fails closed naming the capability rather than letting
+// the compiler fail on a missing module.
+#[test]
+fn a_source_target_depending_on_a_binary_target_fails_closed_naming_the_missing_lane() {
+    let root = FixtureGuard::new("binary-target-consumer");
+    let developer_dir = fake_developer_dir("binary-target-consumer-dev");
+    let pkg = binary_target_pkg_at(
+        &root,
+        ",\n        .executableTarget(name: \"App\", dependencies: [\"Sparkle\"])",
+    );
+    std::fs::create_dir_all(pkg.join("Sources/App")).expect("app sources");
+    std::fs::write(pkg.join("Sources/App/main.swift"), "import Sparkle\n").expect("app main");
+    let identity = hbr_swiftpm::binary_artifact_digest(BINARY_TARGET_URL, BINARY_TARGET_CHECKSUM);
+    let fake = binary_target_driver(
+        &identity,
+        &[("Sparkle.xcframework/Info.plist", BINARY_TARGET_PLIST)],
+        BINARY_TARGET_ARCHIVE,
+    );
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let (exit, _, err) = run_fake(&["hobereau", "--repo", repo.as_str(), "build"], &fake, &env);
+    assert_eq!(exit, 1, "a consumer of a binary target fails closed: {err}");
+    assert!(
+        err.contains("App")
+            && err.contains("Sparkle")
+            && err.contains("binary target")
+            && err.contains("not wired"),
+        "the failure names the target, the binary target and the missing lane: {err}"
+    );
+}
+
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+//
+// The checksum is verified before anything is extracted (HM-50 A1): a
+// download whose bytes do not hash to the declared checksum is refused
+// with no unzip invocation.
+#[test]
+fn a_binary_target_checksum_mismatch_fails_closed_before_extraction() {
+    let root = FixtureGuard::new("binary-target-checksum");
+    let developer_dir = fake_developer_dir("binary-target-checksum-dev");
+    let pkg = binary_target_pkg_at(&root, "");
+    let identity = hbr_swiftpm::binary_artifact_digest(BINARY_TARGET_URL, BINARY_TARGET_CHECKSUM);
+    let fake = binary_target_driver(
+        &identity,
+        &[("Sparkle.xcframework/Info.plist", BINARY_TARGET_PLIST)],
+        b"tampered bytes",
+    );
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let (exit, _, err) = run_fake(&["hobereau", "--repo", repo.as_str(), "build"], &fake, &env);
+    assert_eq!(exit, 1, "a checksum mismatch fails closed: {err}");
+    assert!(
+        err.contains("checksum") && err.contains(BINARY_TARGET_CHECKSUM),
+        "the failure names the declared checksum: {err}"
+    );
+    assert!(
+        !fake
+            .invocations()
+            .iter()
+            .any(|request| request.argv.first().map(String::as_str) == Some("unzip")),
+        "nothing extracts before the checksum matches: {:?}",
+        fake.invocations()
+    );
+}

@@ -10,13 +10,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
+use hbr_cas::CasStore;
 use hbr_diag::Diagnostic;
 use hbr_exec::{ToolDriver, ToolRequest, ToolResponse};
 use hbr_fs::{SymlinkPolicy, WalkOptions, walk_sorted_with, write_atomic};
 use hbr_model::{Manifest, Platform, Target};
 use hbr_swiftpm::{
-    MirrorsConfig, PackageManifest, PackageResolved, ResolveOptions, load_package, lower_package,
-    parse_manifest, resolve_package_graph,
+    ArtifactLedger, BinaryArtifact, MirrorsConfig, PackageManifest, PackageResolved,
+    ResolveOptions, SliceDestination, TargetKind, XcFramework, load_package, locate_xcframework,
+    lower_package, parse_manifest, resolve_binary_artifacts, resolve_package_graph,
 };
 
 use crate::error::{CliError, CliResult};
@@ -173,6 +175,17 @@ fn load_swiftpm_project(
     let mut all_targets = lower_package(&package, resolved.as_ref())
         .map_err(|error| orchestration(&error.diagnostic()))?;
 
+    // The remote binary-target lane (the HM-55 `sparkle` corpus entry): a
+    // `.binaryTarget` carries no source tree — its artifact resolves
+    // through the HM-50 checksum lane (download + SHA-256 verification +
+    // unzip over the ToolDriver seam, then the `.xcframework` layout,
+    // plist and macOS slice are validated). `list`/`show-settings` stay
+    // offline (`include_external` false) and only lower the target.
+    let binary_names = binary_target_names(&package);
+    if include_external && !binary_names.is_empty() {
+        resolve_binary_targets(root, raw_env, driver, &package)?;
+    }
+
     // The declarative target paths (SwiftPM defaults: `Sources/<name>`,
     // `Tests/<name>` for a test target, `Plugins/<name>` for a plugin
     // target).
@@ -229,6 +242,13 @@ fn load_swiftpm_project(
         paths.extend(external.paths);
     }
 
+    // A source target that depends on a binary target would import and
+    // link the prebuilt xcframework slice; that consumption lane is not
+    // wired into the phase-1 compile/link stages yet, so fail closed
+    // naming the capability instead of letting the compiler fail on a
+    // missing module.
+    refuse_binary_target_consumers(&all_targets, &binary_names)?;
+
     // The HM-122 A1 closure selection: from the lowered targets' declared
     // edges, before any materialization. Without a request the load stays
     // whole (`load_stats` stays `None` — the unscoped load never claims a
@@ -263,6 +283,14 @@ fn load_swiftpm_project(
         // the on-disk source tree here.
         if external_names.contains(&target.name) {
             targets.push(target);
+            continue;
+        }
+        // A `.binaryTarget` carries no source tree: its artifact resolved
+        // above through the checksum lane and its lowered product is the
+        // prebuilt xcframework, so the source walk (which would demand a
+        // non-existent `Sources/<name>`) is skipped.
+        if binary_names.contains(&target.name) {
+            targets.push(without_source_walk(target, &package));
             continue;
         }
         let Some(target_dir) = paths.get(&target.name) else {
@@ -840,6 +868,121 @@ pub(crate) fn ensure_synthesized_module_map(
             target.name
         ),
     })
+}
+
+/// The names of the package's `.binaryTarget` declarations (HM-55
+/// `sparkle` corpus entry): these carry no source tree and resolve their
+/// artifact through the HM-50 checksum lane instead.
+fn binary_target_names(package: &PackageManifest) -> BTreeSet<String> {
+    package
+        .targets
+        .iter()
+        .filter(|decl| matches!(decl.kind, TargetKind::Binary { .. }))
+        .map(|decl| decl.name.clone())
+        .collect()
+}
+
+/// Refuses a source target that depends on a binary target (HM-55): the
+/// consumption lane (the prebuilt slice's module and link inputs) is not
+/// wired into the phase-1 compile/link stages yet.
+///
+/// # Errors
+///
+/// [`CliError::Orchestration`] (`HBR-0902`) naming the target and the
+/// binary target it would consume.
+fn refuse_binary_target_consumers(
+    targets: &[Target],
+    binary_names: &BTreeSet<String>,
+) -> CliResult<()> {
+    for target in targets {
+        if binary_names.contains(&target.name) {
+            continue;
+        }
+        if let Some(dependency) = target
+            .deps
+            .iter()
+            .find(|dependency| binary_names.contains(&dependency.name))
+        {
+            return Err(CliError::Orchestration {
+                detail: format!(
+                    "target {:?} depends on binary target {:?}: consuming a prebuilt binary \
+                     target is not wired into the phase-1 compile/link lane yet",
+                    target.name, dependency.name
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// A binary target skips the source walk: the artifact resolved through
+/// the checksum lane and only the package identity settings apply.
+fn without_source_walk(mut target: Target, package: &PackageManifest) -> Target {
+    target
+        .settings
+        .insert("SWIFT_PACKAGE_NAME".to_owned(), package.name.clone());
+    target
+        .settings
+        .insert("PRODUCT_MODULE_NAME".to_owned(), target.name.clone());
+    target
+}
+
+/// Resolves the root package's `.binaryTarget` artifacts through the
+/// HM-50 checksum lane (the `sparkle` corpus entry): every remote target
+/// downloads over the [`ToolDriver`] seam, verifies its declared SHA-256
+/// checksum before extraction, extracts under
+/// `<root>/.hobereau/artifacts/<identity>`, and the `.xcframework` layout,
+/// `Info.plist` and macos/arm64 slice are validated (a missing layout,
+/// plist or slice fails closed).
+///
+/// # Errors
+///
+/// [`CliError::Orchestration`] (`HBR-0902`) for a download, checksum,
+/// layout, plist or slice failure; [`CliError::CacheFailed`] when the
+/// repo-local CAS cannot open.
+fn resolve_binary_targets(
+    root: &Path,
+    raw_env: &BTreeMap<String, String>,
+    driver: &Arc<dyn ToolDriver>,
+    package: &PackageManifest,
+) -> CliResult<()> {
+    let state = root.join(".hobereau");
+    let cas = CasStore::open(&state.join("cas")).map_err(|error| CliError::CacheFailed {
+        detail: error.to_string(),
+    })?;
+    let artifacts_root = state.join("artifacts");
+    let mut ledger = ArtifactLedger::new();
+    let bridge = DriverBridge(Arc::clone(driver));
+    let resolution = resolve_binary_artifacts(
+        &bridge,
+        root,
+        raw_env,
+        package,
+        &cas,
+        &artifacts_root,
+        &mut ledger,
+    )
+    .map_err(|error| orchestration(&error.diagnostic()))?;
+    for artifact in resolution.artifacts {
+        let framework_dir = match artifact {
+            BinaryArtifact::Path { path, .. } => path,
+            BinaryArtifact::Verified {
+                identity,
+                artifact_dir,
+                ..
+            } => locate_xcframework(&artifact_dir, &identity)
+                .map_err(|error| orchestration(&error.diagnostic()))?,
+        };
+        let framework = XcFramework::open(&framework_dir)
+            .map_err(|error| orchestration(&error.diagnostic()))?;
+        // The phase-1 default tuple is macOS arm64: a framework carrying
+        // no such slice (or an unreadable plist) fails closed here rather
+        // than surfacing later as a consumer's missing module.
+        framework
+            .select_slice(&SliceDestination::new("macos", "arm64", None))
+            .map_err(|error| orchestration(&error.diagnostic()))?;
+    }
+    Ok(())
 }
 
 /// Walks the target directory and returns the repo-relative compilable
