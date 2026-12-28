@@ -22,7 +22,9 @@ use hbr_exec::{EnvPolicy, ToolDriver, ToolRequest, ToolResponse};
 use hbr_fs::{Digest, PathToken, StatCache, write_atomic};
 use hbr_graph::{Action, ActionId, ActionKind, ActionOutput, ExecCtx};
 
-use crate::clang::{ARCH, ClangCompilePlan, clang_compile_argv, source_language};
+use crate::clang::{
+    ARCH, ClangCompilePlan, clang_compile_argv, preincludes_resource_accessor, source_language,
+};
 use crate::diagnostics::parse_tool_diagnostics;
 use crate::error::{CompileError, CompileResult};
 use crate::filemap::module_map_file;
@@ -927,6 +929,19 @@ pub fn clang_action(config: &CompileConfig, unit: &ClangUnit) -> CompileResult<C
     }
     let source_digest = digest_input(root, &source_token)?;
     inputs.insert(source_token, source_digest);
+    // The generated SwiftPM resource accessor header rides the key of the
+    // units that pre-include it (a C unit never consumes it).
+    if preincludes_resource_accessor(language)
+        && let Some(header) = unit
+            .settings
+            .get("SWIFTPM_RESOURCE_ACCESSOR_HEADER")
+            .filter(|header| !header.is_empty())
+    {
+        let token = PathToken::new(header).map_err(|_| CompileError::DepPathOutside {
+            path: header.clone(),
+        })?;
+        inputs.insert(token.clone(), digest_input(root, &token)?);
+    }
 
     let module_files: Vec<(String, String)> = unit
         .modules

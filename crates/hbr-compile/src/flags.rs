@@ -451,6 +451,7 @@ pub const PLUMBING_SETTINGS: &[&str] = &[
     "SWIFT_OBJC_BRIDGING_HEADER",
     "SWIFT_OBJC_INTEROP_MODE",
     "ENABLE_TESTING_SEARCH_PATHS",
+    "SWIFTPM_RESOURCE_ACCESSOR_HEADER",
 ];
 
 /// The not-supported notice (A2): a setting that affects compilation but
