@@ -712,6 +712,21 @@ impl BlobBackend for GrpcCasBackend {
         self.runtime
             .block_on(self.write_compressed(hash_hex, bytes))
     }
+
+    fn get_action_result(
+        &self,
+        action_digest: &RemoteDigest,
+    ) -> RemoteResult<Option<reapi::ActionResult>> {
+        Self::get_action_result(self, action_digest)
+    }
+
+    fn update_action_result(
+        &self,
+        action_digest: &RemoteDigest,
+        result: &reapi::ActionResult,
+    ) -> RemoteResult<()> {
+        Self::update_action_result(self, action_digest, result)
+    }
 }
 
 impl GrpcCasBackend {

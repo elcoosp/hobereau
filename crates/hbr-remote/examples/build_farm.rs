@@ -26,7 +26,10 @@
 //! nothing escapes the sandbox and nothing reaches the CAS. Slice h
 //! prints the input-tree symlink fidelity (a safe relative target
 //! resolves, a hostile target refuses) and a declared directory output
-//! collected as a REAPI `Tree`.
+//! collected as a REAPI `Tree`. Slice i serves the worker's REAPI
+//! endpoint over the real wire; slice j shows its `ActionCache`: the
+//! second execution is a cache hit (`cached_result: true`) that creates
+//! no sandbox.
 //!
 //! Run it from the repository root:
 //!
@@ -311,11 +314,13 @@ fn main() {
     run_served_worker_demo(&agent);
 }
 
-/// Slice i: the worker's served REAPI endpoint. The `WorkerServer` binds
-/// a real gRPC listener over the worker's sandbox edge, the HM-99
+/// Slice i + j: the worker's served REAPI endpoint. The `WorkerServer`
+/// binds a real gRPC listener over the worker's sandbox edge, the HM-99
 /// `RemoteExecutor` negotiates the digest function through the real
 /// `Capabilities` verb and executes one action over the real wire; the
-/// result carries the output digest and the sandbox root stays empty.
+/// second execution answers from the worker's `ActionCache` (the wire
+/// `cached_result` flag, no sandbox created) and the sandbox root stays
+/// empty.
 fn run_served_worker_demo(agent: &WorkerAgent) {
     use hbr_remote::exec::RemoteExecutor;
     use hbr_remote::reapi::build::bazel::remote::execution::v2 as reapi;
@@ -382,12 +387,24 @@ fn run_served_worker_demo(agent: &WorkerAgent) {
                 .and_then(|file| file.digest.as_ref())
                 .map_or_else(|| "(none)".to_owned(), |digest| digest.hash.clone());
             println!(
-                "served action: exit {}, output out.txt digest {}...",
+                "served action: exit {}, cached {}, output out.txt digest {}...",
                 outcome.result.exit_code,
+                outcome.cached,
                 &output[..12.min(output.len())]
             );
+            assert!(!outcome.cached, "the first execution is a real run");
         }
         Err(error) => panic!("the served worker executes the action: {error}"),
+    }
+    match executor.execute(&digest) {
+        Ok(outcome) => {
+            println!(
+                "second served action: exit {}, cached {} (the ActionCache answered)",
+                outcome.result.exit_code, outcome.cached
+            );
+            assert!(outcome.cached, "the second execution hits the ActionCache");
+        }
+        Err(error) => panic!("the served worker answers from its action cache: {error}"),
     }
     let leaked = fs::read_dir(root.path()).map_or(usize::MAX, std::iter::Iterator::count);
     println!("sandbox root holds {leaked} entries after the served action (0 = no leak)");
