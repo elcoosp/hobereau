@@ -70,7 +70,7 @@ pub use dump::{
 pub use error::{SwiftpmError, SwiftpmResult};
 pub use fetch::{
     CheckoutLedger, CheckoutRecord, Resolution, ResolvedDependency, checkout_digest,
-    resolve_checkouts,
+    resolve_checkouts, resolve_transitive_checkouts,
 };
 pub use load::{LoadedManifest, ManifestSource, load_manifest};
 pub use lower::{

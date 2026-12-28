@@ -713,3 +713,141 @@ fn swiftpm_lowers_the_testing_search_paths_for_every_target() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// The transitively pinned packages (`Package.resolved` pins the whole
+// resolved graph while the root manifest declares only its direct
+// dependencies) resolve through the same fetch lane: each pin verifies
+// its checkout under `repos_root/<identity>`, the ledger digest skips an
+// already verified checkout, and a revision-less transitive pin fails
+// closed before any git call.
+#[test]
+fn transitive_pins_resolve_through_the_fetch_lane_and_fail_closed_without_a_revision() {
+    use hbr_exec::ToolResponse;
+    use hbr_fixtures::{FakeDriver, ScriptStep};
+    use hbr_swiftpm::{
+        CheckoutLedger, PackageResolved, ResolvedDependency, resolve_checkouts,
+        resolve_transitive_checkouts,
+    };
+    use std::collections::BTreeMap;
+
+    const REV: &str = "532d8b529501fb73a2455b179e8aaa96b35ab308";
+    const DIRECT_URL: &str = "https://github.com/example/MathKit.git";
+    const TRANSITIVE_URL: &str = "https://github.com/example/InlineKit.git";
+    let manifest = parse_manifest(
+        "// swift-tools-version:5.9\nlet package = Package(\n    name: \"RootPkg\",\n    \
+         dependencies: [\n        .package(url: \"https://github.com/example/MathKit.git\", \
+         from: \"1.0.0\")\n    ],\n    targets: [\n        .target(name: \"Root\", \
+         dependencies: [.product(name: \"MathKit\", package: \"mathkit\")])\n    ]\n)\n",
+    )
+    .expect("the root manifest parses");
+    let two_pins = PackageResolved::from_json(&format!(
+        r#"{{"pins":[{{"identity":"mathkit","kind":"remoteSourceControl","location":"{DIRECT_URL}","state":{{"revision":"{REV}","version":"1.0.0"}}}},{{"identity":"inlinekit","kind":"remoteSourceControl","location":"{TRANSITIVE_URL}","state":{{"revision":"{REV}","version":"1.0.0"}}}}],"version":2}}"#
+    ))
+    .expect("both pins parse");
+    let root = scratch("transitive-fetch");
+    let repos = root.join(".hobereau/deps");
+    for identity in ["mathkit", "inlinekit"] {
+        std::fs::create_dir_all(repos.join(identity).join(".git")).expect("checkout marker");
+    }
+    let driver = FakeDriver::new(vec![ScriptStep::new(
+        &["git", "rev-parse", "HEAD"],
+        ToolResponse::plain(0, format!("{REV}\n"), Vec::new()),
+    )]);
+    let mut ledger = CheckoutLedger::new();
+    let direct = resolve_checkouts(
+        &driver,
+        &root,
+        &BTreeMap::new(),
+        &manifest,
+        &two_pins,
+        &repos,
+        &mut ledger,
+    )
+    .expect("the declared dependency resolves");
+    assert_eq!(direct.dependencies.len(), 1, "one declared dependency");
+    let transitive = resolve_transitive_checkouts(
+        &driver,
+        &root,
+        &BTreeMap::new(),
+        &manifest,
+        &two_pins,
+        &repos,
+        &mut ledger,
+    )
+    .expect("the transitive pin resolves");
+    assert_eq!(
+        transitive.dependencies.len(),
+        1,
+        "only the pin the manifest does not declare is transitive: {:?}",
+        transitive.dependencies
+    );
+    let ResolvedDependency::Pinned {
+        identity,
+        url,
+        revision,
+        checkout,
+        fetched,
+    } = &transitive.dependencies[0]
+    else {
+        panic!("the transitive pin lowers to Pinned");
+    };
+    assert_eq!(identity, "inlinekit");
+    assert_eq!(url, TRANSITIVE_URL);
+    assert_eq!(revision, REV);
+    assert_eq!(checkout, &repos.join("inlinekit"));
+    assert!(!fetched, "the checkout already at the pin needs no clone");
+    assert!(
+        ledger.contains(TRANSITIVE_URL, REV),
+        "the ledger records the transitive checkout"
+    );
+    let before = driver.invocations().len();
+    let again = resolve_transitive_checkouts(
+        &driver,
+        &root,
+        &BTreeMap::new(),
+        &manifest,
+        &two_pins,
+        &repos,
+        &mut ledger,
+    )
+    .expect("a second resolve succeeds");
+    assert_eq!(
+        driver.invocations().len(),
+        before,
+        "the ledger digest skips the already-verified transitive checkout"
+    );
+    assert!(
+        again.dependencies.iter().all(|dependency| matches!(
+            dependency,
+            ResolvedDependency::Pinned { fetched: false, .. }
+        )),
+        "no refetch on the warm ledger"
+    );
+
+    let version_only = PackageResolved::from_json(&format!(
+        r#"{{"pins":[{{"identity":"mathkit","kind":"remoteSourceControl","location":"{DIRECT_URL}","state":{{"revision":"{REV}","version":"1.0.0"}}}},{{"identity":"inlinekit","kind":"remoteSourceControl","location":"{TRANSITIVE_URL}","state":{{"version":"1.0.0"}}}}],"version":2}}"#
+    ))
+    .expect("the revision-less pin parses");
+    let strict = FakeDriver::new(Vec::new());
+    let error = resolve_transitive_checkouts(
+        &strict,
+        &root,
+        &BTreeMap::new(),
+        &manifest,
+        &version_only,
+        &repos,
+        &mut CheckoutLedger::new(),
+    )
+    .expect_err("a transitive pin without a revision fails closed");
+    assert_eq!(
+        error.diagnostic().code().to_string(),
+        "HBR-0508",
+        "the revision-less transitive pin is HBR-0508: {error}"
+    );
+    assert!(
+        strict.invocations().is_empty(),
+        "no git call runs before the revision gate: {:?}",
+        strict.invocations()
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

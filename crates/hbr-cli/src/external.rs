@@ -1,13 +1,19 @@
 //! External `SwiftPM` package dependencies (HM-55 corpus lane): the fetch
 //! lane consumed by the CLI. Every pinned remote dependency of the root
-//! package resolves and verifies its checkout under
-//! `<root>/.hobereau/deps/<identity>` through [`resolve_checkouts`], its
-//! package loads through the manifest/dump path and lowers into
-//! repo-relative targets, and the product edges resolve to the provider
-//! targets — so the dependency modules compile before their dependents and
-//! the module search paths reach the dependents' compile argv (the corpus
-//! failure `no such module 'DequeModule'`: the root's targets imported a
-//! module only the unbuilt dependency package carried).
+//! package, and every transitively pinned package the root manifest does
+//! not declare (`Package.resolved` lists the whole resolved graph),
+//! resolves and verifies its checkout under
+//! `<root>/.hobereau/deps/<identity>` through [`resolve_checkouts`] and
+//! [`resolve_transitive_checkouts`], its package loads through the
+//! manifest/dump path and lowers into repo-relative targets, and the
+//! product edges resolve to the provider targets — so the dependency
+//! modules compile before their dependents and the module search paths
+//! reach the dependents' compile argv (the corpus failure `no such module
+//! 'DequeModule'`: the root's targets imported a module only the unbuilt
+//! dependency package carried; the transitive failure
+//! `target "MacroTesting" depends on product "InlineSnapshotTesting"`:
+//! the provider lived in a transitively pinned package the root manifest
+//! never named).
 //!
 //! Fail-closed rules: a remote dependency without a usable pin refuses
 //! before any subprocess (HM-22 A2, through the fetch lane); a dependency
@@ -23,7 +29,7 @@ use hbr_exec::ToolDriver;
 use hbr_model::{Dependency, DependencyKind, Target};
 use hbr_swiftpm::{
     CheckoutLedger, PackageManifest, PackageResolved, ResolvedDependency, TargetDecl, TargetKind,
-    lower_package, resolve_checkouts,
+    lower_package, resolve_checkouts, resolve_transitive_checkouts,
 };
 
 use crate::error::{CliError, CliResult};
@@ -64,11 +70,12 @@ struct DependencyPackage {
     products: BTreeMap<String, Vec<String>>,
 }
 
-/// Resolves every pinned remote dependency of `package` through the fetch
-/// lane, loads each dependency package's manifest through the
-/// declarative/dump path, lowers its targets and selects the closure the
-/// root targets' product dependencies reach — so unrelated dependency
-/// targets (tests, benchmarks, unused libraries) stay unbuilt.
+/// Resolves every pinned remote dependency of `package` and every
+/// transitively pinned package of `resolved` through the fetch lane,
+/// loads each dependency package's manifest through the declarative/dump
+/// path, lowers its targets and selects the closure the root targets'
+/// product dependencies reach — so unrelated dependency targets (tests,
+/// benchmarks, unused libraries) stay unbuilt.
 ///
 /// # Errors
 ///
@@ -104,6 +111,24 @@ pub(crate) fn load_external_dependencies(
         &mut ledger,
     )
     .map_err(|error| orchestration(&error.diagnostic()))?;
+    // The transitively pinned packages load through the same gate: the
+    // root manifest names only its direct dependencies, while
+    // `Package.resolved` pins the whole resolved graph.
+    let transitive = resolve_transitive_checkouts(
+        &DriverBridge(Arc::clone(driver)),
+        root,
+        raw_env,
+        package,
+        pins,
+        &repos_root,
+        &mut ledger,
+    )
+    .map_err(|error| orchestration(&error.diagnostic()))?;
+    let dependencies: Vec<ResolvedDependency> = resolution
+        .dependencies
+        .into_iter()
+        .chain(transitive.dependencies)
+        .collect();
 
     let root_names: BTreeSet<&str> = root_targets
         .iter()
@@ -111,7 +136,7 @@ pub(crate) fn load_external_dependencies(
         .collect();
     let mut packages: BTreeMap<String, DependencyPackage> = BTreeMap::new();
     let mut seen_targets: BTreeMap<String, String> = BTreeMap::new();
-    for dependency in &resolution.dependencies {
+    for dependency in &dependencies {
         let (identity, package) = load_dependency_package(
             root,
             raw_env,
