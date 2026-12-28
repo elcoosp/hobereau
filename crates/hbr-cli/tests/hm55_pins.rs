@@ -1319,6 +1319,197 @@ fn external_swiftpm_dependency_target_name_collision_fails_closed() {
     );
 }
 
+// --- the transitive pinned dependency packages --------------------------
+
+/// The manifest of the pinned dependency whose own target depends on a
+/// product of a second, transitively pinned package (`inlinekit`): the
+/// root manifest declares only `MathKit`, never `InlineKit`.
+const TRANSITIVE_MATHKIT_MANIFEST: &str = "// swift-tools-version:5.9\n\
+import PackageDescription\nlet package = Package(\n    name: \"MathKit\",\n    products: [\n        \
+.library(name: \"MathKit\", targets: [\"MathKit\"])\n    ],\n    dependencies: [\n        \
+.package(url: \"https://github.com/example/InlineKit.git\", from: \"1.0.0\")\n    ],\n    \
+targets: [\n        .target(name: \"MathKit\", dependencies: [\n            \
+.product(name: \"InlineKit\", package: \"inlinekit\")\n        ])\n    ]\n)\n";
+
+/// The manifest of the transitively pinned `InlineKit` package.
+const TRANSITIVE_INLINE_MANIFEST: &str = "// swift-tools-version:5.9\n\
+import PackageDescription\nlet package = Package(\n    name: \"InlineKit\",\n    products: [\n        \
+.library(name: \"InlineKit\", targets: [\"InlineKit\"])\n    ],\n    targets: [\n        \
+.target(name: \"InlineKit\")\n    ]\n)\n";
+
+/// The transitive fixture: `Pkg` declares only `MathKit`; `Package.resolved`
+/// pins `mathkit` and the transitive `inlinekit`, and both pinned checkouts
+/// sit under `.hobereau/deps` at the pin.
+fn external_transitive_dep_at(root: &FixtureGuard, inline_state: &str) -> PathBuf {
+    let pkg = external_dep_at(
+        root,
+        TRANSITIVE_MATHKIT_MANIFEST,
+        &[("Sources/MathKit/MathKit.swift", "// kit\n")],
+    );
+    std::fs::write(
+        pkg.join("Package.resolved"),
+        format!(
+            "{{\n  \"pins\" : [\n    {{\n      \"identity\" : \"mathkit\",\n      \"kind\" : \
+             \"remoteSourceControl\",\n      \"location\" : \
+             \"https://github.com/example/MathKit.git\",\n      \"state\" : {{ \"revision\" : \
+             \"{EXT_REV}\", \"version\" : \"1.0.0\" }}\n    }},\n    {{\n      \"identity\" : \
+             \"inlinekit\",\n      \"kind\" : \"remoteSourceControl\",\n      \"location\" : \
+             \"https://github.com/example/InlineKit.git\",\n      \"state\" : {{ {inline_state} \
+             }}\n    }}\n  ],\n  \"version\" : 2\n}}\n"
+        ),
+    )
+    .expect("resolved");
+    let inline = pkg.join(".hobereau/deps/inlinekit");
+    std::fs::create_dir_all(inline.join(".git")).expect("inline checkout git");
+    std::fs::create_dir_all(inline.join("Sources/InlineKit")).expect("inline sources");
+    std::fs::write(inline.join("Package.swift"), TRANSITIVE_INLINE_MANIFEST)
+        .expect("inline manifest");
+    std::fs::write(
+        inline.join("Sources/InlineKit/InlineKit.swift"),
+        "// inline\n",
+    )
+    .expect("inline source");
+    pkg
+}
+
+// HM-55 Scope (in), quoted verbatim: "build with -workspace/-project/
+// -package/-scheme/-target/-configuration/-destination/-sdk/-arch; list;
+// show-settings [--json]; --print-commands; --result-json."
+//
+// The pinned packages the root manifest does not declare (the transitive
+// pins of `Package.resolved`) load into the plan too: the dependency
+// `MathKit` depends on the `InlineKit` product of the transitively pinned
+// package, so its target compiles before `MathKit`, its module search
+// path reaches the dependent and the link carries its object.
+#[test]
+fn transitive_pinned_dependency_targets_load_and_satisfy_the_product_edge() {
+    let root = FixtureGuard::new("extdeps-transitive");
+    let developer_dir = fake_developer_dir("extdeps-transitive-dev");
+    let pkg = external_transitive_dep_at(
+        &root,
+        &format!("\"revision\" : \"{EXT_REV}\", \"version\" : \"1.0.0\""),
+    );
+    let ld = ld_path(&developer_dir);
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["git", "rev-parse", "HEAD"],
+            ToolResponse::plain(0, format!("{EXT_REV}\n"), Vec::new()),
+        ),
+        fake_module_step(
+            "InlineKit",
+            ".hobereau/deps/inlinekit/Sources/InlineKit/InlineKit",
+        ),
+        fake_module_step(
+            "MathKit",
+            ".hobereau/deps/mathkit/Sources/MathKit/MathKit",
+        ),
+        fake_module_step("Root", "Sources/Root/main"),
+        fake_link_step(&ld, "build/bin/Root"),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the transitive dependency builds: {err} {out}");
+    assert!(
+        pkg.join("build/bin/Root").is_file(),
+        "the executable links the transitive closure"
+    );
+
+    let invocations = fake.invocations();
+    let git_cwds: Vec<String> = invocations
+        .iter()
+        .filter(|request| request.argv.first().map(String::as_str) == Some("git"))
+        .map(|request| request.cwd.display().to_string())
+        .collect();
+    assert!(
+        git_cwds.iter().any(|cwd| cwd.ends_with(".hobereau/deps/mathkit")),
+        "the declared checkout verifies: {git_cwds:?}"
+    );
+    assert!(
+        git_cwds
+            .iter()
+            .any(|cwd| cwd.ends_with(".hobereau/deps/inlinekit")),
+        "the transitive checkout verifies at its pin: {git_cwds:?}"
+    );
+
+    let module_invocation = |module: &str| {
+        invocations
+            .iter()
+            .position(|request| {
+                request.argv.len() > 2
+                    && request.argv[0] == "swiftc"
+                    && request.argv[1] == "-module-name"
+                    && request.argv[2] == module
+            })
+            .unwrap_or_else(|| panic!("{module} compiled"))
+    };
+    let inline_pos = module_invocation("InlineKit");
+    let math_pos = module_invocation("MathKit");
+    let root_pos = module_invocation("Root");
+    assert!(
+        inline_pos < math_pos && math_pos < root_pos,
+        "the transitive module compiles before its consumer: {inline_pos} < {math_pos} < \
+         {root_pos}"
+    );
+    let math_argv = &invocations[math_pos].argv;
+    assert!(
+        math_argv.iter().any(|part| part == "-Ibuild/InlineKit"),
+        "the dependent searches the transitive module directory: {math_argv:?}"
+    );
+    let link = invocations
+        .iter()
+        .find(|request| {
+            request
+                .argv
+                .first()
+                .is_some_and(|part| part.as_str() == ld.display().to_string().as_str())
+        })
+        .expect("the executable links");
+    assert!(
+        link.argv
+            .iter()
+            .any(|part| part.contains("build/InlineKit/")),
+        "the link carries the transitive object: {:?}",
+        link.argv
+    );
+}
+
+// HM-55 Scope (in), quoted verbatim: "build with -workspace/-project/
+// -package/-scheme/-target/-configuration/-destination/-sdk/-arch; list;
+// show-settings [--json]; --print-commands; --result-json."
+//
+// A transitive pin without a revision fails closed before the fetch lane
+// touches its checkout: the same pin gate as the root-declared
+// dependencies.
+#[test]
+fn transitive_pin_without_revision_fails_closed_before_its_git_call() {
+    let root = FixtureGuard::new("extdeps-transitive-unpinned");
+    let developer_dir = fake_developer_dir("extdeps-transitive-unpinned-dev");
+    let pkg = external_transitive_dep_at(&root, "\"version\" : \"1.0.0\"");
+    let fake = Arc::new(FakeDriver::new(vec![ScriptStep::new(
+        &["git", "rev-parse", "HEAD"],
+        ToolResponse::plain(0, format!("{EXT_REV}\n"), Vec::new()),
+    )]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--repo", repo.as_str(), "build"];
+    let (exit, _, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 1, "a revision-less transitive pin fails: {err}");
+    assert!(
+        err.contains("inlinekit") && err.contains("no revision"),
+        "the failure names the transitive pin and its missing revision: {err}"
+    );
+    assert!(
+        !fake
+            .invocations()
+            .iter()
+            .any(|request| request.cwd.ends_with(".hobereau/deps/inlinekit")),
+        "no git call touches the unpinned transitive checkout: {:?}",
+        fake.invocations()
+    );
+}
+
 // --- the xcodeproj frontier (the corpus `xcodeproj-app` entries) --------
 
 /// A minimal but real `.pbxproj` document: one native application target
