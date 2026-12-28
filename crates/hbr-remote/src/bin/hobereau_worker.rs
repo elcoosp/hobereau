@@ -14,9 +14,13 @@
 //! live probe when `--enrollment` is absent — a probe-less host refuses
 //! typed, `HBR-1917`), front the CAS lane over the real transport
 //! (refusing `HBR-1901`-shaped [`hbr_remote::RemoteError::BackendUnreachable`]
-//! when it cannot), print the `worker-serve-v1` startup document as one
-//! JSON line (mirrored into the `--readiness` file when given) and park
-//! — an enrolled idle worker the pool can terminate.
+//! when it cannot), bind the REAPI endpoint (`--listen`, default an
+//! ephemeral loopback port) serving `Capabilities`, `Execution/Execute`
+//! and `Execution/WaitExecution` over the real `WorkerSandbox` edge,
+//! print the `worker-serve-v1` startup document as one JSON line
+//! (mirrored into the `--readiness` file when given, carrying the bound
+//! `listen` address) and park — an enrolled worker the pool can
+//! terminate and the HM-99 client can execute against.
 //!
 //! Execute mode (`--exec <hash>:<size>`): the same enroll-and-front
 //! steps, then one action runs through the real
@@ -48,8 +52,8 @@ use hbr_remote::worker_serve::{
 
 /// The usage line printed on argv misuse (exit 2).
 const USAGE: &str = "usage: hobereau-worker --enrollment <record.json> --cas <ip:port> \
-                     --pool-root <dir> [--instance <name>] [--exec <hash>:<size>] \
-                     [--readiness <path>]";
+                     --pool-root <dir> [--instance <name>] [--listen <ip:port>] \
+                     [--exec <hash>:<size>] [--readiness <path>]";
 
 /// The parsed argv: the enrollment source, the lane, the pool and the
 /// optional one-shot execution.
@@ -58,6 +62,7 @@ struct Args {
     cas: SocketAddr,
     pool_root: PathBuf,
     instance: String,
+    listen: SocketAddr,
     exec: Option<String>,
     readiness: Option<PathBuf>,
 }
@@ -69,6 +74,7 @@ fn parse_args() -> Args {
     let mut cas: Option<SocketAddr> = None;
     let mut pool_root: Option<PathBuf> = None;
     let mut instance = String::new();
+    let mut listen: SocketAddr = SocketAddr::from(([127, 0, 0, 1], 0));
     let mut exec: Option<String> = None;
     let mut readiness: Option<PathBuf> = None;
     let argv: Vec<String> = std::env::args().skip(1).collect();
@@ -92,6 +98,13 @@ fn parse_args() -> Args {
             }
             "--pool-root" => pool_root = Some(PathBuf::from(value(flag))),
             "--instance" => instance = value(flag),
+            "--listen" => {
+                let raw = value(flag);
+                listen = raw.parse().unwrap_or_else(|_| {
+                    eprintln!("hobereau-worker: --listen is not an ip:port: {raw}\n{USAGE}");
+                    std::process::exit(2);
+                });
+            }
             "--exec" => exec = Some(value(flag)),
             "--readiness" => readiness = Some(PathBuf::from(value(flag))),
             other => {
@@ -114,6 +127,7 @@ fn parse_args() -> Args {
         cas,
         pool_root,
         instance,
+        listen,
         exec,
         readiness,
     }
@@ -189,13 +203,25 @@ fn main() {
         return;
     }
 
-    // Serve: the startup document rides stdout (flushed before the
-    // park) and mirrors into the readiness file.
+    // Serve: bind the REAPI endpoint first (the startup document
+    // reports the ACTUAL bound address — `--listen 127.0.0.1:0` lets the
+    // OS pick the port), then the startup document rides stdout
+    // (flushed before the park) and mirrors into the readiness file.
+    let sandbox = Arc::new(WorkerSandbox::new(
+        agent.clone(),
+        backend,
+        args.pool_root.clone(),
+    ));
+    let server = match hbr_remote::worker_server::WorkerServer::spawn(args.listen, sandbox) {
+        Ok(server) => server,
+        Err(error) => refuse(&error),
+    };
     let document = startup_document(
         &agent,
         &enrollment_source(&args),
         &args.cas,
         &args.pool_root,
+        Some(server.addr()),
     );
     let line = serde_json::to_string(&document).expect("the document serializes");
     println!("{line}");

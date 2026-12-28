@@ -123,15 +123,18 @@ pub fn enroll_from_record(path: &Path) -> RemoteResult<WorkerAgent> {
 /// The serve mode's startup document: the schema stamp, the enrollment
 /// source (the record path the agent restarted from), the sorted
 /// advertisement (the agent's own [`WorkerAgent::advertises`]), the CAS
-/// lane address the worker fronts and the pool root its sandboxes ride.
+/// lane address the worker fronts, the pool root its sandboxes ride and
+/// — when the serve mode bound its REAPI endpoint (HM-129 slice i) —
+/// the `listen` address the `Execution` service answers on.
 #[must_use]
 pub fn startup_document(
     agent: &WorkerAgent,
     enrollment: &Path,
     cas: &std::net::SocketAddr,
     pool_root: &Path,
+    listen: Option<std::net::SocketAddr>,
 ) -> Value {
-    serde_json::json!({
+    let mut document = serde_json::json!({
         "schema": STARTUP_SCHEMA,
         "enrollment": enrollment.display().to_string(),
         "properties": agent
@@ -141,7 +144,13 @@ pub fn startup_document(
             .collect::<Vec<_>>(),
         "cas": cas.to_string(),
         "pool_root": pool_root.display().to_string(),
-    })
+    });
+    if let Some(listen) = listen
+        && let Some(object) = document.as_object_mut()
+    {
+        let _ = object.insert(String::from("listen"), Value::String(listen.to_string()));
+    }
+    document
 }
 
 /// Writes the startup document to `path` atomically: the sibling

@@ -31,7 +31,7 @@ use tonic::Status;
 use tonic::body::Body;
 use tonic::codegen::http::{Request, Response};
 use tonic::codegen::tokio_stream::{Stream, wrappers::TcpListenerStream};
-use tonic::server::{NamedService, UnaryService};
+use tonic::server::NamedService;
 use tonic::transport::Server;
 
 use crate::digest::DigestFunction;
@@ -41,6 +41,9 @@ use crate::reapi::google::bytestream;
 use crate::reapi::google::longrunning;
 use crate::reapi::google::longrunning::Operation;
 use crate::reapi::google::rpc::Status as RpcStatus;
+use crate::rpc_server::{
+    GrpcFuture, OperationStream, Poll, streaming_route, unary_route, unimplemented_route,
+};
 
 /// The zstd compressor value the reference server serves
 /// (`Compressor.Value.ZSTD`, the vendored proto's enum number).
@@ -776,9 +779,7 @@ impl tonic::codegen::Service<Request<Body>> for ExecutionSvc {
                             guard.journal(format!("Execution/Execute {key}"));
                             gate(&guard)?;
                             let ops = execution_operations(&mut guard, &lookup)?;
-                            Ok(tonic::Response::new(ExecStream {
-                                ops: std::collections::VecDeque::from(ops),
-                            }))
+                            Ok(tonic::Response::new(OperationStream::new(ops)))
                         }
                     },
                 )
@@ -805,9 +806,7 @@ impl tonic::codegen::Service<Request<Body>> for ExecutionSvc {
                             guard.journal(format!("Execution/WaitExecution {name}"));
                             gate(&guard)?;
                             let ops = execution_operations(&mut guard, &lookup)?;
-                            Ok(tonic::Response::new(ExecStream {
-                                ops: std::collections::VecDeque::from(ops),
-                            }))
+                            Ok(tonic::Response::new(OperationStream::new(ops)))
                         }
                     },
                 )
@@ -1025,27 +1024,6 @@ fn select_worker(state: &MockState, action_hash: &str) -> Result<Option<String>,
     }
 }
 
-/// The Execute/WaitExecution response stream: the precomputed operations
-/// in arrival order, then end-of-stream.
-struct ExecStream {
-    ops: std::collections::VecDeque<Operation>,
-}
-
-impl Stream for ExecStream {
-    type Item = Result<Operation, Status>;
-
-    fn poll_next(
-        self: std::pin::Pin<&mut Self>,
-        _cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<Self::Item>> {
-        let this = self.get_mut();
-        match this.ops.pop_front() {
-            Some(operation) => std::task::Poll::Ready(Some(Ok(operation))),
-            None => std::task::Poll::Ready(None),
-        }
-    }
-}
-
 /// The `ByteStream` service glue (one server-streaming route: Read).
 #[derive(Clone)]
 struct ByteStreamSvc {
@@ -1142,134 +1120,6 @@ impl Stream for ReadResponseStream {
         let data = this.data.take().unwrap_or_default();
         std::task::Poll::Ready(Some(Ok(bytestream::ReadResponse { data })))
     }
-}
-
-/// The future type every service glue returns (the generated shape: an
-/// infallible future of the HTTP response).
-type GrpcFuture = tonic::codegen::Pin<
-    Box<
-        dyn tonic::codegen::Future<Output = Result<Response<Body>, std::convert::Infallible>>
-            + Send,
-    >,
->;
-
-/// The poll alias the three `poll_ready` impls share.
-type Poll = std::task::Poll<Result<(), std::convert::Infallible>>;
-
-/// The one-shot unary adapter: wraps a handler closure into the
-/// [`UnaryService`] the [`tonic::server::Grpc`] framing drives.
-struct OnceUnary<Req, Res, F> {
-    handler: Option<F>,
-    _marker: std::marker::PhantomData<fn(Req) -> Res>,
-}
-
-impl<Req, Res, F> OnceUnary<Req, Res, F> {
-    fn new(handler: F) -> Self {
-        Self {
-            handler: Some(handler),
-            _marker: std::marker::PhantomData,
-        }
-    }
-}
-
-impl<Req, Res, F, Fut> UnaryService<Req> for OnceUnary<Req, Res, F>
-where
-    F: FnOnce(tonic::Request<Req>) -> Fut + Send + 'static,
-    Fut: std::future::Future<Output = Result<tonic::Response<Res>, Status>> + Send + 'static,
-{
-    type Response = Res;
-    type Future = tonic::codegen::Pin<
-        Box<dyn std::future::Future<Output = Result<tonic::Response<Res>, Status>> + Send>,
-    >;
-
-    fn call(&mut self, request: tonic::Request<Req>) -> Self::Future {
-        let handler = self.handler.take().expect("the unary handler runs once");
-        Box::pin(handler(request))
-    }
-}
-
-/// Routes one unary exchange: decode the framed request, run the
-/// handler, frame the response — the generated glue's exact shape.
-fn unary_route<Req, Res, F, Fut>(req: Request<Body>, handler: F) -> GrpcFuture
-where
-    Req: prost::Message + Default + 'static,
-    Res: prost::Message + Default + 'static,
-    F: FnOnce(tonic::Request<Req>) -> Fut + Send + 'static,
-    Fut: std::future::Future<Output = Result<tonic::Response<Res>, Status>> + Send + 'static,
-{
-    Box::pin(async move {
-        let codec = tonic_prost::ProstCodec::default();
-        let mut grpc = tonic::server::Grpc::new(codec);
-        let response = grpc.unary(OnceUnary::new(handler), req).await;
-        Ok(response)
-    })
-}
-
-/// The server-streaming route (`ByteStream`.Read): same framing, the
-/// handler's response body IS the item stream.
-fn streaming_route<Req, R, S, F, Fut>(req: Request<Body>, handler: F) -> GrpcFuture
-where
-    Req: prost::Message + Default + 'static,
-    R: prost::Message + Default + 'static,
-    S: Stream<Item = Result<R, Status>> + Send + 'static,
-    F: FnOnce(tonic::Request<Req>) -> Fut + Send + 'static,
-    Fut: std::future::Future<Output = Result<tonic::Response<S>, Status>> + Send + 'static,
-{
-    struct OnceStream<Req, S, F> {
-        handler: Option<F>,
-        _marker: std::marker::PhantomData<fn(Req) -> S>,
-    }
-    impl<Req, R, S, F, Fut> tonic::server::ServerStreamingService<Req> for OnceStream<Req, S, F>
-    where
-        Req: prost::Message + Default + 'static,
-        R: prost::Message + Default + 'static,
-        S: Stream<Item = Result<R, Status>> + Send + 'static,
-        F: FnOnce(tonic::Request<Req>) -> Fut + Send + 'static,
-        Fut: std::future::Future<Output = Result<tonic::Response<S>, Status>> + Send + 'static,
-    {
-        type Response = R;
-        type ResponseStream = S;
-        type Future = tonic::codegen::Pin<
-            Box<dyn std::future::Future<Output = Result<tonic::Response<S>, Status>> + Send>,
-        >;
-
-        fn call(&mut self, request: tonic::Request<Req>) -> Self::Future {
-            let handler = self.handler.take().expect("the stream handler runs once");
-            Box::pin(handler(request))
-        }
-    }
-    Box::pin(async move {
-        let codec = tonic_prost::ProstCodec::default();
-        let mut grpc = tonic::server::Grpc::new(codec);
-        let response = grpc
-            .server_streaming(
-                OnceStream {
-                    handler: Some(handler),
-                    _marker: std::marker::PhantomData,
-                },
-                req,
-            )
-            .await;
-        Ok(response)
-    })
-}
-
-/// The unknown-path fallback (the generated glue's shape: a `gRPC`
-/// UNIMPLEMENTED answer).
-fn unimplemented_route() -> GrpcFuture {
-    Box::pin(async move {
-        let mut response = Response::new(Body::default());
-        let headers = response.headers_mut();
-        headers.insert(
-            tonic::Status::GRPC_STATUS,
-            (tonic::Code::Unimplemented as i32).into(),
-        );
-        headers.insert(
-            tonic::codegen::http::header::CONTENT_TYPE,
-            tonic::metadata::GRPC_CONTENT_TYPE,
-        );
-        Ok(response)
-    })
 }
 
 /// Parses the compressed-blobs resource grammar the client spells:

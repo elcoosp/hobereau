@@ -91,6 +91,14 @@ impl WorkerSandbox {
         &self.root
     }
 
+    /// The digest function the CAS backend negotiated (the vocabulary
+    /// the sandbox's fetches and uploads key on — the advertisement the
+    /// served worker endpoint mirrors, HM-129 slice i).
+    #[must_use]
+    pub fn digest_function(&self) -> crate::digest::DigestFunction {
+        self.backend.digest_function()
+    }
+
     /// Executes one action: fetches the `Action` and its `Command` from
     /// the CAS lane, refuses mismatches and escapes BEFORE any directory
     /// exists, materializes the input tree into a fresh sandbox, spawns
