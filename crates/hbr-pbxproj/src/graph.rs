@@ -3,6 +3,13 @@
 //! with the isa recorded, the 24-hex reference rule enforced on lookups
 //! and the child→parent map the group-ancestry resolution walks.
 //!
+//! The 24-hex rule stays strict even though Xcode's reader tolerates
+//! hand-authored ids: wikipedia-ios's checked-in project carries ten
+//! non-hex ids (`AB0NB0B260E0E9F600ABCD12`, `AA03LEGACYANN0003TEST0003`, …)
+//! — an upstream data defect against the documented 24-hex format. The
+//! reference fails closed with `HBR-0407` naming the offending id instead
+//! of lowering an unkeyed reference.
+//!
 //! ADR-0017 decision 3: unknown `isa` kinds are *recorded* (sorted, deduped
 //! in [`ObjectGraph::unknown_isas`]), not fatal — real documents carry isa
 //! kinds the phase-1 lowering does not consume. Objects the lowering
@@ -270,7 +277,11 @@ impl<'a> ObjectGraph<'a> {
     ) -> PbxprojResult<&'s PbxObject<'a>> {
         if !is_24_hex(id) {
             return Err(PbxprojError::InvalidObject {
-                detail: format!("{context} references {id:?}, which is not a 24-hex object id"),
+                detail: format!(
+                    "{context} references object id {id:?}, which is not a 24-hex object id \
+                     (Xcode writes 24 hexadecimal characters; a hand-edited or upstream id \
+                     fails closed)"
+                ),
             });
         }
         let object = self

@@ -146,3 +146,76 @@ fn the_swift_package_name_setting_emits_the_package_name_flag() {
         "the flag is absent when no package name rides the settings"
     );
 }
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// SwiftPM's project-wide `ENABLE_TESTING_SEARCH_PATHS=YES` reaches a
+// plain target's clang argv: the SDK Developer framework and module dirs
+// join `-F`/`-I` on a non-test target (sentry-cocoa's
+// `SentryTestUtilsObjC` imports `<XCTest/XCTest.h>`).
+#[test]
+fn testing_search_paths_setting_reaches_a_plain_targets_argv() {
+    let root = common::scratch("hm55-testing-paths");
+    exec::put(
+        &root,
+        "Sources/Kit/Kit.m",
+        "@import Foundation;\nvoid kit(void) {}\n",
+    );
+    let target = |settings: BTreeMap<String, String>| hbr_model::Target {
+        name: "Kit".to_owned(),
+        product: hbr_model::Product::StaticLib,
+        platforms: vec![hbr_model::Platform::MacOs],
+        headers: Vec::new(),
+        phases: Vec::new(),
+        build_rules: Vec::new(),
+        provenance: None,
+        min_os: "13.0".to_owned(),
+        sources: vec!["Sources/Kit/Kit.m".to_owned()],
+        resources: Vec::new(),
+        deps: Vec::new(),
+        settings,
+    };
+    let sdk_root = PathBuf::from("/Xcode/Platforms/MacOSX.platform/Developer/SDKs/MacOSX13.0.sdk");
+    let fake = || {
+        Arc::new(hbr_fixtures::FakeDriver::new(vec![
+            hbr_fixtures::ScriptStep::new(
+                &["clang"],
+                ToolResponse::plain(0, Vec::new(), Vec::new()),
+            )
+            .creates(
+                "build/Kit/Sources/Kit/Kit.o",
+                hbr_fixtures::macho_object(b"Kit compile product".as_slice())
+                    .expect("fixture fits"),
+            ),
+        ]))
+    };
+    let run_argv = |settings: BTreeMap<String, String>| {
+        let driver = fake();
+        let mut config = common::config(&root, Arc::clone(&driver) as Arc<dyn ToolDriver>);
+        config.sdk_root = Some(sdk_root.clone());
+        let plan =
+            hbr_compile::target_compile_plan(&config, &target(settings)).expect("the target plans");
+        let ctx = exec::exec_ctx(&root);
+        plan.actions[0]
+            .run(&ctx)
+            .expect("the clang action runs against the fake");
+        driver.invocations()[0].argv.clone()
+    };
+    let with_paths = run_argv(settings_of(&[("ENABLE_TESTING_SEARCH_PATHS", "YES")]));
+    assert!(
+        with_paths.contains(
+            &"-F/Xcode/Platforms/MacOSX.platform/Developer/Library/Frameworks".to_owned()
+        ),
+        "the Developer framework dir reaches the clang argv: {with_paths:?}"
+    );
+    assert!(
+        with_paths.contains(&"-I/Xcode/Platforms/MacOSX.platform/Developer/usr/lib".to_owned()),
+        "the Developer module dir reaches the clang argv: {with_paths:?}"
+    );
+    let plain_argv = run_argv(BTreeMap::new());
+    assert!(
+        !plain_argv
+            .iter()
+            .any(|part| part.starts_with("-F/Xcode/Platforms/MacOSX.platform/Developer")),
+        "a plain target without the setting gets no testing search path: {plain_argv:?}"
+    );
+}

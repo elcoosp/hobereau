@@ -760,11 +760,16 @@ fn ship(
     let assembled = hbr_bundle::assemble(&bundle_plan, &stage, &hbr_fs::FileCopy::new())
         .map_err(|error| foreign(error.diagnostic()))?;
 
-    // Signed: the flat re-seal, in process (no codesign).
-    let seal = reseal_flat(&assembled.app_dir).map_err(|error| foreign(error.diagnostic()))?;
+    // The pre-signature digest (A1) is the binary BEFORE the seal: the
+    // seal resizes `__LINKEDIT` and an lld-produced image's unaligned
+    // `vmsize` does not round-trip through `strip_signature`, so digests
+    // taken after the seal would not be the image the seal covers.
     let pre_signature_digest =
         hbr_dist::identity::pre_signature_digest_of_file(&assembled.app_dir.join(request.name))
             .map_err(|error| foreign(error.diagnostic()))?;
+
+    // Signed: the flat re-seal, in process (no codesign).
+    let seal = reseal_flat(&assembled.app_dir).map_err(|error| foreign(error.diagnostic()))?;
 
     // Archived: the deterministic IPA, then digested.
     let ipa_path = request.work_dir.join(format!("{}.ipa", request.name));

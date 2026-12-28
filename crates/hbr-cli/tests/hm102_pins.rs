@@ -45,6 +45,58 @@ use hbr_sign::verify_image;
 /// The fixture app's source directory, relative to this crate.
 const FIXTURE: &str = "tests/fixtures/linux-ship/HelloShip";
 
+/// An `ld64.lld`-shaped `MH_EXECUTE`: a `__TEXT` header page and a
+/// `__LINKEDIT` segment whose `vmsize` equals its `filesize` (`lld`
+/// emits the unaligned size, Apple's `ld` the 16 KiB page-aligned one).
+/// The shape the HM-102 T4 Linux run produces; sealing must not change
+/// the pre-signature digest the pipeline reports for it.
+fn lld_shaped_executable(payload: &[u8]) -> Vec<u8> {
+    const PAGE: usize = 4096;
+    const SEGMENT_SIZE: u32 = 72;
+    let fixed_name = |out: &mut Vec<u8>, name: &str| {
+        let mut bytes = [0_u8; 16];
+        bytes[..name.len()].copy_from_slice(name.as_bytes());
+        out.extend_from_slice(&bytes);
+    };
+    let mut out = Vec::with_capacity(PAGE + payload.len());
+    out.extend_from_slice(&0xFEED_FACF_u32.to_le_bytes()); // MH_MAGIC_64
+    out.extend_from_slice(&0x0100_000C_u32.to_le_bytes()); // arm64
+    out.extend_from_slice(&0_u32.to_le_bytes()); // cpusubtype
+    out.extend_from_slice(&2_u32.to_le_bytes()); // MH_EXECUTE
+    out.extend_from_slice(&2_u32.to_le_bytes()); // ncmds
+    out.extend_from_slice(&(SEGMENT_SIZE * 2).to_le_bytes()); // sizeofcmds
+    out.extend_from_slice(&0_u32.to_le_bytes()); // flags
+    out.extend_from_slice(&0_u32.to_le_bytes()); // reserved
+    // LC_SEGMENT_64 __TEXT: the header page.
+    out.extend_from_slice(&0x19_u32.to_le_bytes());
+    out.extend_from_slice(&SEGMENT_SIZE.to_le_bytes());
+    fixed_name(&mut out, "__TEXT");
+    out.extend_from_slice(&0_u64.to_le_bytes()); // vmaddr
+    out.extend_from_slice(&(PAGE as u64).to_le_bytes()); // vmsize
+    out.extend_from_slice(&0_u64.to_le_bytes()); // fileoff
+    out.extend_from_slice(&(PAGE as u64).to_le_bytes()); // filesize
+    out.extend_from_slice(&5_u32.to_le_bytes()); // maxprot R|X
+    out.extend_from_slice(&5_u32.to_le_bytes()); // initprot R|X
+    out.extend_from_slice(&0_u32.to_le_bytes()); // nsects
+    out.extend_from_slice(&0_u32.to_le_bytes()); // flags
+    // LC_SEGMENT_64 __LINKEDIT: lld's unaligned vmsize == filesize.
+    let payload_len = payload.len();
+    out.extend_from_slice(&0x19_u32.to_le_bytes());
+    out.extend_from_slice(&SEGMENT_SIZE.to_le_bytes());
+    fixed_name(&mut out, "__LINKEDIT");
+    out.extend_from_slice(&(PAGE as u64).to_le_bytes()); // vmaddr
+    out.extend_from_slice(&u64::try_from(payload_len).expect("vmsize").to_le_bytes());
+    out.extend_from_slice(&(PAGE as u64).to_le_bytes()); // fileoff
+    out.extend_from_slice(&u64::try_from(payload_len).expect("filesize").to_le_bytes());
+    out.extend_from_slice(&1_u32.to_le_bytes()); // maxprot R
+    out.extend_from_slice(&1_u32.to_le_bytes()); // initprot R
+    out.extend_from_slice(&0_u32.to_le_bytes()); // nsects
+    out.extend_from_slice(&0_u32.to_le_bytes()); // flags
+    out.resize(PAGE, 0);
+    out.extend_from_slice(payload);
+    out
+}
+
 /// A fresh scratch worktree (the "repo" the pins run over).
 fn scratch(label: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("hbr-hm102-{label}-{}", std::process::id()));
@@ -700,6 +752,7 @@ fn a2_sources_to_a_validated_signed_ipa_with_zero_macos_processes() {
     // Mach-O (the fixture builder's) created at the staged executable
     // path, relative to the invocation's cwd.
     let artifact = macho_object(b"hello from the linux ship lane").expect("the fixture builds");
+    let pre_seal_digest = hbr_fs::Digest::of_bytes(&artifact).to_hex();
     let driver = FakeDriver::new(vec![
         ScriptStep::new(&["swiftc"], ToolResponse::plain(0, Vec::new(), Vec::new()))
             .creates("HelloShip", artifact),
@@ -770,16 +823,11 @@ fn a2_sources_to_a_validated_signed_ipa_with_zero_macos_processes() {
     assert_eq!(json["macos_processes"], 0, "{json}");
     assert_eq!(json["tools"], serde_json::json!(["swiftc"]));
     // A1's Linux half: the report carries the pre-signature digest —
-    // the same value the gate recomputes over the IPA's executable.
+    // the digest of the compiled binary BEFORE the seal (the sealed
+    // image's stripped bytes are not identical on an lld-shaped image).
     assert_eq!(
         json["seal"]["pre_signature_digest"],
-        serde_json::json!(
-            hbr_dist::identity::pre_signature_digest(&entry_bytes(
-                &entries,
-                "Payload/HelloShip.app/HelloShip"
-            ))
-            .expect("the executable digests")
-        ),
+        serde_json::json!(pre_seal_digest),
         "{json}"
     );
     // The layout the writer reported is the tree the reader reads back:
@@ -921,6 +969,49 @@ fn a2_without_a_backend_the_run_stops_at_the_validated_ipa() {
     assert_eq!(ship.macos_processes, 0);
 }
 
+/// A1's pre-signature digest is the digest of the binary BEFORE the
+/// seal, not a lossy strip of the sealed one. `ld64.lld` writes
+/// `__LINKEDIT.vmsize == filesize` (unaligned); the seal resizes
+/// `__LINKEDIT` to the 16 KiB page, so `strip_signature` of the sealed
+/// image restores `vmsize` page-aligned — a different image. The digest
+/// the pipeline reports must be the pre-seal binary's.
+#[test]
+fn a1_the_pre_signature_digest_is_the_binary_before_sealing() {
+    use hbr_cli::ship::run_linux_ship;
+
+    let root = install_fixture("a1-pre-seal");
+    let (_cache, sdk_root) = imported_sdk();
+    let work = tempfile::tempdir().expect("the work dir creates");
+    let artifact = lld_shaped_executable(b"an lld-shaped executable");
+    let artifact_digest = hbr_fs::Digest::of_bytes(&artifact).to_hex();
+    let driver = FakeDriver::new(vec![
+        ScriptStep::new(&["swiftc"], ToolResponse::plain(0, Vec::new(), Vec::new()))
+            .creates("HelloShip", artifact),
+    ]);
+
+    let ship = run_linux_ship(&ship_request(&root, work.path(), &sdk_root, None), &driver)
+        .expect("the pipeline runs");
+    assert_eq!(
+        ship.pre_signature_digest, artifact_digest,
+        "the pre-signature digest is taken before the seal"
+    );
+    assert_eq!(
+        ship.to_json()["seal"]["pre_signature_digest"],
+        serde_json::json!(artifact_digest)
+    );
+    // The lossy strip of the sealed image really does differ: the bug
+    // this test guards is observable on the lld shape.
+    let sealed = entry_bytes(
+        &read_ipa(&ship.ipa_path).expect("the ipa reads back"),
+        "Payload/HelloShip.app/HelloShip",
+    );
+    assert_ne!(
+        hbr_dist::identity::pre_signature_digest(&sealed).expect("the sealed image digests"),
+        artifact_digest,
+        "stripping the sealed lld image is not byte-identical to the pre-seal image"
+    );
+}
+
 /// The (same pin, T4 clause) "…runs with zero macOS processes… (T4)":
 ///
 /// > "The Linux pipeline from sources to a validated, signed IPA runs with zero macOS processes when the app has no unsupported resources (T4)."
@@ -933,7 +1024,7 @@ fn a2_without_a_backend_the_run_stops_at_the_validated_ipa() {
 #[test]
 #[ignore = "T4: needs HBR_SDK_ROOT (an imported iPhoneOS SDK) and a swift.org toolchain on PATH"]
 fn a2_t4_the_real_toolchain_ships_the_fixture_app() {
-    let ship = ship_with_the_real_toolchain("a2-t4");
+    let (_work, ship) = ship_with_the_real_toolchain("a2-t4");
     assert_eq!(ship.tools, vec!["swiftc".to_owned()], "{:?}", ship.tools);
     assert_eq!(ship.macos_processes, 0);
     assert!(ship.compile.output_bytes > 0);
@@ -959,7 +1050,9 @@ fn a2_t4_the_real_toolchain_ships_the_fixture_app() {
 // helper too keeps the G7 1.90 check (which runs without the feature)
 // from seeing it as dead code (the session-126 handoff micro-debt).
 #[cfg(feature = "ship-t4")]
-fn ship_with_the_real_toolchain(label: &str) -> hbr_cli::ship::LinuxShipReport {
+fn ship_with_the_real_toolchain(
+    label: &str,
+) -> (tempfile::TempDir, hbr_cli::ship::LinuxShipReport) {
     use hbr_cli::ship::{LinuxShipRequest, run_linux_ship};
     use hbr_exec::{RealDriver, ToolDriver};
 
@@ -993,7 +1086,8 @@ fn ship_with_the_real_toolchain(label: &str) -> hbr_cli::ship::LinuxShipReport {
         as_of: "2026-12-16",
         upload: None,
     };
-    run_linux_ship(&request, &driver).expect("the real lane ships")
+    let ship = run_linux_ship(&request, &driver).expect("the real lane ships");
+    (work, ship)
 }
 
 /// HM-102 A1 (quoted verbatim from `milestones/HM-102.md`):
@@ -1009,7 +1103,7 @@ fn ship_with_the_real_toolchain(label: &str) -> hbr_cli::ship::LinuxShipReport {
 #[test]
 #[ignore = "T4: the macOS reference job of linux-ship-t4.yml only (HBR_REFERENCE_DIGEST names the output file)"]
 fn a1_t4_the_macos_reference_digest() {
-    let ship = ship_with_the_real_toolchain("a1-macos");
+    let (_work, ship) = ship_with_the_real_toolchain("a1-macos");
     let output = PathBuf::from(
         std::env::var_os("HBR_REFERENCE_DIGEST")
             .expect("HBR_REFERENCE_DIGEST names the output file"),
@@ -1033,7 +1127,7 @@ fn a1_t4_the_linux_digest_equals_the_macos_reference() {
     .expect("the reference reads")
     .trim()
     .to_owned();
-    let ship = ship_with_the_real_toolchain("a1-linux");
+    let (_work, ship) = ship_with_the_real_toolchain("a1-linux");
     let comparison = hbr_dist::identity::require_identity(&ship.pre_signature_digest, &reference)
         .expect("A1: the Linux digest equals the macOS reference");
     assert!(comparison.identical);
