@@ -3527,3 +3527,52 @@ let package = Package(\n    name: \"RootPkg\",\n    products: [\n        \
         "the trusted dependency macro builds"
     );
 }
+
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+//
+// iina's `iina-cli` xcodeproj target carries a hyphen: swiftc rejects
+// `-module-name iina-cli` with `error: module name "iina-cli" is not a
+// valid identifier`. SwiftPM/Xcode mangle a non-identifier product name to
+// its C-identifier form (`iina_cli`) for the Swift module name
+// (`-module-name`, the module output paths and dependency imports) while
+// the product/target name stays `iina-cli`.
+#[test]
+fn a4_hyphenated_xcodeproj_target_mangles_the_swift_module_name() {
+    let root = FixtureGuard::new("iina-hyphen");
+    let app = root.path("app");
+    place_xcodeproj(&app, "iina-cli", "macosx");
+    let developer_dir = fake_developer_dir("iina-hyphen-dev");
+    let ld = ld_path(&developer_dir);
+    let fake = Arc::new(FakeDriver::new(vec![
+        fake_module_step("iina_cli", "Sources/iina-cli/main"),
+        fake_link_step(&ld, "build/bin/iina-cli"),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = app.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "verify"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the hyphenated target verifies: {err} {out}");
+    let verdict: serde_json::Value = serde_json::from_str(out.trim()).expect("one JSON object");
+    assert_eq!(verdict["reproducible"], true, "{verdict}");
+    let swiftc = fake
+        .invocations()
+        .into_iter()
+        .find(|request| request.argv.first().map(String::as_str) == Some("swiftc"))
+        .expect("the target compiles");
+    assert!(
+        swiftc
+            .argv
+            .windows(2)
+            .any(|pair| pair == ["-module-name", "iina_cli"]),
+        "the hyphenated target compiles under its C-identifier module name: {:?}",
+        swiftc.argv
+    );
+    assert!(
+        swiftc
+            .argv
+            .windows(2)
+            .any(|pair| pair == ["-output-file-map", "build/iina_cli/output-file-map.json"]),
+        "the module output paths ride the mangled module name: {:?}",
+        swiftc.argv
+    );
+}

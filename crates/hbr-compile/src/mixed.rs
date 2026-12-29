@@ -198,21 +198,7 @@ impl MixedTargetPlan {
 /// through unchanged, so the mapping is idempotent.
 #[must_use]
 pub fn sanitize_module_name(name: &str) -> String {
-    let mut out = String::with_capacity(name.len());
-    for c in name.chars() {
-        if c.is_ascii_alphanumeric() || c == '_' {
-            out.push(c);
-        } else {
-            out.push('_');
-        }
-    }
-    if out.as_bytes().first().is_some_and(u8::is_ascii_digit) {
-        out.insert(0, '_');
-    }
-    if out.is_empty() {
-        out.push('_');
-    }
-    out
+    hbr_model::swift_module_name(name)
 }
 
 /// Computes one repo-relative path from another's directory (the VFS
@@ -669,7 +655,7 @@ pub fn mixed_target_plan(
 ) -> CompileResult<MixedTargetPlan> {
     let settings = expanded_settings(config, target)?;
     let (swift_sources, objc_sources) = source_partition(target);
-    let module = sanitize_module_name(&target.name);
+    let module = crate::target::resolved_module_name(target, &settings);
     let bridging = validated_bridging_header(&settings, &swift_sources, target)?;
     let (swift_settings, header_name) =
         interface_header_settings(&settings, &swift_sources, &objc_sources, &module);
@@ -733,7 +719,7 @@ pub fn mixed_target_plan(
                     .deps
                     .iter()
                     .filter(|dependency| dependency.kind == hbr_model::DependencyKind::Target)
-                    .map(|dependency| dependency.name.clone())
+                    .map(|dependency| hbr_model::swift_module_name(&dependency.name))
                     .collect(),
             },
         )?;

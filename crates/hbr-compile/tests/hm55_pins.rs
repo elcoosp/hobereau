@@ -536,3 +536,91 @@ fn swift_compile_emits_the_debug_condition_for_the_debug_configuration() {
         "an explicit DEBUG condition is not duplicated: {explicit:?}"
     );
 }
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// A hyphenated module name is mangled to a valid Swift identifier for
+// `-module-name`, the output paths and the dependency `-I` search path
+// (iina's `iina-cli` target; SwiftPM's c99extidentifier mangling).
+#[test]
+fn hyphenated_module_names_mangle_through_the_compile_plan() {
+    let root = common::scratch("hm55-hyphen-module");
+    exec::put(&root, "Sources/iina-cli/main.swift", "print(1)\n");
+    exec::put(&root, "Sources/App/main.swift", "import iina_cli\n");
+    let target = |name: &str, source: &str, deps: Vec<hbr_model::Dependency>| hbr_model::Target {
+        name: name.to_owned(),
+        product: hbr_model::Product::Application,
+        platforms: vec![hbr_model::Platform::MacOs],
+        headers: Vec::new(),
+        phases: Vec::new(),
+        build_rules: Vec::new(),
+        provenance: None,
+        min_os: "13.0".to_owned(),
+        sources: vec![source.to_owned()],
+        resources: Vec::new(),
+        deps,
+        settings: BTreeMap::new(),
+    };
+    let driver = Arc::new(hbr_fixtures::FakeDriver::new(vec![
+        hbr_fixtures::ScriptStep::new(
+            &["swiftc", "-module-name"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates(
+            "build/iina_cli/Sources/iina-cli/main.o",
+            hbr_fixtures::macho_object(b"iina_cli object".as_slice()).expect("fixture fits"),
+        )
+        .creates(
+            "build/iina_cli/iina_cli.swiftmodule",
+            b"iina_cli interface".to_vec(),
+        )
+        .creates(
+            "build/App/Sources/App/main.o",
+            hbr_fixtures::macho_object(b"App object".as_slice()).expect("fixture fits"),
+        )
+        .creates("build/App/App.swiftmodule", b"App interface".to_vec()),
+    ]));
+    let config = common::config(&root, Arc::clone(&driver) as Arc<dyn ToolDriver>);
+    let cli = target("iina-cli", "Sources/iina-cli/main.swift", Vec::new());
+    let plan = hbr_compile::target_compile_plan(&config, &cli).expect("the hyphen target plans");
+    assert_eq!(
+        plan.actions[0].id().as_str(),
+        "swiftc:iina_cli",
+        "the module action id rides the mangled module name"
+    );
+    assert_eq!(
+        plan.objects[0].path, "build/iina_cli/Sources/iina-cli/main.o",
+        "the object output path rides the mangled module name"
+    );
+    let ctx = exec::exec_ctx(&root);
+    let before = driver.invocations().len();
+    for action in &plan.actions {
+        action.run(&ctx).expect("the hyphen target compiles");
+    }
+    let argv = driver.invocations()[before].argv.clone();
+    assert!(
+        argv.windows(2)
+            .any(|pair| pair == ["-module-name", "iina_cli"]),
+        "the hyphenated module compiles under its C-identifier name: {argv:?}"
+    );
+    assert!(
+        argv.windows(2)
+            .any(|pair| pair == ["-output-file-map", "build/iina_cli/output-file-map.json"]),
+        "the output-file-map rides the mangled module name: {argv:?}"
+    );
+
+    let app = target(
+        "App",
+        "Sources/App/main.swift",
+        vec![hbr_model::Dependency::target("iina-cli")],
+    );
+    let plan = hbr_compile::target_compile_plan(&config, &app).expect("the importer plans");
+    let before = driver.invocations().len();
+    for action in &plan.actions {
+        action.run(&ctx).expect("the importer compiles");
+    }
+    let argv = driver.invocations()[before].argv.clone();
+    assert!(
+        argv.iter().any(|part| part == "-Ibuild/iina_cli"),
+        "the dependency import searches the mangled module directory: {argv:?}"
+    );
+}
