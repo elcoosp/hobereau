@@ -20,6 +20,20 @@ use serde_json::Value;
 
 use crate::error::LinkError;
 
+/// The byte cap for the machine-output JSON readers (16 MiB).
+const MAX_JSON_BYTES: usize = 16 * 1024 * 1024;
+
+/// Refuses inputs past [`MAX_JSON_BYTES`], naming the parse limit.
+fn check_json_size(bytes: &[u8]) -> Result<(), String> {
+    if bytes.len() > MAX_JSON_BYTES {
+        return Err(format!(
+            "the input is {} bytes over the {MAX_JSON_BYTES}-byte parse limit",
+            bytes.len() - MAX_JSON_BYTES
+        ));
+    }
+    Ok(())
+}
+
 /// One `--time-json` phase row: the phase token, its detail kind and the
 /// wall time in whole microseconds (the recorded interchange: `detail`
 /// is an object whose `kind` names the phase's own detail — the counts
@@ -92,6 +106,7 @@ pub fn time_json_line(stdout: &[u8]) -> Option<Vec<u8>> {
 /// `phases`/`notes`, or a row missing `phase`/`detail.kind`/
 /// `elapsed_us` in the recorded types.
 pub fn parse_time_json(bytes: &[u8]) -> Result<TimeReport, LinkError> {
+    check_json_size(bytes).map_err(|detail| LinkError::TimeJsonInvalid { detail })?;
     let value: Value =
         serde_json::from_slice(bytes).map_err(|error| LinkError::TimeJsonInvalid {
             detail: format!("not valid JSON: {error}"),
@@ -173,6 +188,7 @@ fn parse_phase_row(row: &Value) -> Option<LinkPhase> {
 /// Chrome-trace timeline: non-object payload, a missing or non-array
 /// `traceEvents`, or a complete event (`ph: "X"`) missing name/ts/dur.
 pub fn parse_trace_json(bytes: &[u8]) -> Result<Vec<TraceSpan>, LinkError> {
+    check_json_size(bytes).map_err(|detail| LinkError::TraceInvalid { detail })?;
     let value: Value = serde_json::from_slice(bytes).map_err(|error| LinkError::TraceInvalid {
         detail: format!("not valid JSON: {error}"),
     })?;

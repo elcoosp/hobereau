@@ -37,6 +37,10 @@ use crate::error::{PluginError, PluginResult};
 /// not a JSON array of schema-conformant violation objects, or when a
 /// severity word is outside the documented `{Warning, Error}` set.
 pub fn parse_swiftlint_report(stdout: &[u8]) -> PluginResult<Vec<Diagnostic>> {
+    crate::check_json_size(stdout.len()).map_err(|detail| PluginError::LintReportInvalid {
+        tool: "swiftlint".to_owned(),
+        detail,
+    })?;
     let value: serde_json::Value =
         serde_json::from_slice(stdout).map_err(|error| PluginError::LintReportInvalid {
             tool: "swiftlint".to_owned(),

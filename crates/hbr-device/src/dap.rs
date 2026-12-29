@@ -339,6 +339,8 @@ impl<C: DapTransport, S: DebuggerSpawn> DapAdapter<C, S> {
 
 /// Parses a DAP body: it must be a JSON object carrying a `type`.
 fn parse_message(body: &[u8]) -> DeviceResult<DapMessage> {
+    crate::check_json_size(body.len())
+        .map_err(|detail| DeviceError::DapFrameUnreadable { detail })?;
     let body: Value =
         serde_json::from_slice(body).map_err(|error| DeviceError::DapFrameUnreadable {
             detail: format!("the message body does not parse as JSON: {error}"),
@@ -542,6 +544,8 @@ impl ReplayDapTransport {
 
 impl DapTransport for ReplayDapTransport {
     fn send(&mut self, body: &[u8]) -> DeviceResult<()> {
+        crate::check_json_size(body.len())
+            .map_err(|detail| DeviceError::DapFrameUnreadable { detail })?;
         let message: Value =
             serde_json::from_slice(body).map_err(|error| DeviceError::DapFrameUnreadable {
                 detail: format!("the adapter sent an unparseable body: {error}"),

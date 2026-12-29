@@ -352,6 +352,12 @@ impl PluginHost {
                     .to_owned(),
             });
         }
+        crate::check_json_size(response.stdout.len()).map_err(|detail| {
+            PluginError::OutputInvalid {
+                plugin: plugin.to_owned(),
+                detail,
+            }
+        })?;
         let value: Value = serde_json::from_slice(&response.stdout).map_err(|error| {
             PluginError::OutputInvalid {
                 plugin: plugin.to_owned(),

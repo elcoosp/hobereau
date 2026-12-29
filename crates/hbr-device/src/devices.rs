@@ -85,6 +85,8 @@ pub struct DeviceRecord {
 /// record without its udid/name/state, or an undocumented state
 /// string).
 pub fn parse_device_list(body: &str) -> DeviceResult<Vec<DeviceRecord>> {
+    crate::check_json_size(body.len())
+        .map_err(|detail| DeviceError::DeviceListUnreadable { detail })?;
     let envelope: Value =
         serde_json::from_str(body).map_err(|detail| DeviceError::DeviceListUnreadable {
             detail: detail.to_string(),

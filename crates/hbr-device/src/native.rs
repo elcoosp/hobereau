@@ -196,6 +196,8 @@ impl ReplayLink {
     /// [`DeviceError::UsbmuxdLinkFailed`] when the log does not read as
     /// the documented shape.
     pub fn from_frame_log(log: &str) -> DeviceResult<Self> {
+        crate::check_json_size(log.len())
+            .map_err(|detail| DeviceError::UsbmuxdLinkFailed { detail })?;
         let value: serde_json::Value =
             serde_json::from_str(log).map_err(|error| DeviceError::UsbmuxdLinkFailed {
                 detail: format!("the frame log does not parse as JSON: {error}"),
