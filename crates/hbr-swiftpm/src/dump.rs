@@ -365,8 +365,10 @@ pub struct DescriptionSetting {
 
 /// The condition of one dumped setting (`platformNames`, `config`).
 /// Phase 1 targets macOS only: a `platformNames` list without `macos` is
-/// filtered out; a `config` condition has no model representation yet and
-/// is skipped (reported as drift in the milestone Progress log).
+/// filtered out; a `config` condition is evaluated against the phase-1
+/// build configuration (`LOWERED_CONFIGURATION`) — the lowering compiles
+/// `Debug` (its `ENABLE_TESTABILITY` default), so debug-conditional settings
+/// apply and release-only ones are skipped.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct DescriptionCondition {
@@ -702,11 +704,16 @@ fn invalid_output(detail: impl Into<String>) -> SwiftpmError {
     }
 }
 
-/// Converts one dumped target into the internal declaration.
+/// The build configuration the phase-1 lowering compiles: `SwiftPM`'s debug
+/// defaults (`ENABLE_TESTABILITY = YES`) apply to it, so a dumped
+/// `config` condition matches `debug` and skips every other configuration.
+const LOWERED_CONFIGURATION: &str = "debug";
+
 /// Decodes one dumped setting entry into the [`SettingEntry::Member`]
 /// shape the lowering maps: the entry's condition is evaluated for the
-/// phase-1 macOS target (a non-macOS platform list and a config
-/// condition skip the entry; `None` = not applicable here).
+/// phase-1 macOS target and build configuration (a non-macOS platform
+/// list and a non-debug config condition skip the entry; `None` = not
+/// applicable here).
 fn dumped_setting_entry(setting: &DescriptionSetting) -> SwiftpmResult<Option<SettingEntry>> {
     if let Some(condition) = &setting.condition {
         if condition
@@ -720,7 +727,9 @@ fn dumped_setting_entry(setting: &DescriptionSetting) -> SwiftpmResult<Option<Se
         {
             return Ok(None);
         }
-        if condition.config.is_some() {
+        if let Some(config) = &condition.config
+            && !config.eq_ignore_ascii_case(LOWERED_CONFIGURATION)
+        {
             return Ok(None);
         }
     }
@@ -1045,6 +1054,8 @@ mod tests {
                      "condition": {"platformNames": ["windows"]}},
                     {"tool": "swift", "kind": {"define": {"_0": "DEBUG_ONLY"}},
                      "condition": {"config": "debug", "platformNames": []}},
+                    {"tool": "swift", "kind": {"define": {"_0": "RELEASE_ONLY"}},
+                     "condition": {"config": "release", "platformNames": []}},
                     {"tool": "c", "kind": {"unsafeFlags": ["-DX", "-DY"]}}
                 ]
             }]
@@ -1055,7 +1066,11 @@ mod tests {
             .expect("the Swift 6 dump shape lowers");
         assert_eq!(manifest.tools_version.as_deref(), Some("6.2.0"));
         let target = &manifest.targets[0];
-        assert_eq!(target.swift_settings.len(), 2, "macOS + unconditional only");
+        assert_eq!(
+            target.swift_settings.len(),
+            3,
+            "macOS + unconditional + the active debug configuration only"
+        );
         assert!(matches!(
             &target.swift_settings[0],
             SettingEntry::Member { member, args }
@@ -1065,6 +1080,11 @@ mod tests {
             &target.swift_settings[1],
             SettingEntry::Member { member, args }
                 if member == "define" && args == &vec!["MAC_ONLY".to_owned()]
+        ));
+        assert!(matches!(
+            &target.swift_settings[2],
+            SettingEntry::Member { member, args }
+                if member == "define" && args == &vec!["DEBUG_ONLY".to_owned()]
         ));
         assert!(matches!(
             &target.c_settings[0],
