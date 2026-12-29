@@ -220,6 +220,22 @@ pub fn target_compile_plan(
     config: &CompileConfig,
     target: &Target,
 ) -> CompileResult<TargetCompilePlan> {
+    target_compile_plan_with_plugins(config, target, &[])
+}
+
+/// [`target_compile_plan`] with the built macro plugins the Swift module
+/// loads (`-load-plugin-executable`, HM-44 A1 / HM-55): the CLI passes
+/// the `.macro` targets' built executables so consumers of a `SwiftPM`
+/// macro package find the implementation.
+///
+/// # Errors
+///
+/// As [`target_compile_plan`].
+pub fn target_compile_plan_with_plugins(
+    config: &CompileConfig,
+    target: &Target,
+    macro_plugins: &[crate::macros::MacroPluginInput],
+) -> CompileResult<TargetCompilePlan> {
     let mut settings = expanded_settings(config, target)?;
     // `ENABLE_TESTING_SEARCH_PATHS` is SwiftPM's project-wide switch (a
     // plain test-support target imports XCTest through it); the model's
@@ -344,9 +360,9 @@ pub fn target_compile_plan(
                 module_inputs: Vec::new(),
                 bridging_header: None,
                 overlay: None,
-                // HM-44: the macro-plugin edge rides the callers that hold
-                // the macro table (the same wiring rule as module inputs).
-                macro_plugins: Vec::new(),
+                // HM-44: the macro-plugin edge rides the caller's macro
+                // table (HM-55 passes the built `.macro` executables).
+                macro_plugins: macro_plugins.to_vec(),
                 // HM-25 A1: the target's direct swift-module deps lead the
                 // `-I` search path (the transitive closure rides the
                 // config the caller composes from the loaded graph).

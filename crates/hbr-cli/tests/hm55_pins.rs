@@ -3237,3 +3237,118 @@ fn swiftpm_dependency_excludes_docc_bundle_snippets_from_sources() {
         math.argv
     );
 }
+
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+//
+// A SwiftPM `.macro` target is a compiler-plugin executable (SwiftPM's
+// own build plan): it builds first as a host tool, its compiled
+// dependencies' modules and objects reach the host link, and every
+// consumer target carries `-load-plugin-executable <path>#<module>` so
+// the macro implementation is found (`composable-architecture`'s
+// `ReducerMacro` failed with "plugin for module
+// 'ComposableArchitectureMacros' not found").
+#[test]
+fn swiftpm_macro_target_builds_as_a_host_plugin_and_consumers_load_it() {
+    let root = FixtureGuard::new("swiftpm-macro-plugin");
+    let developer_dir = fake_developer_dir("swiftpm-macro-plugin-dev");
+    let pkg = root.path("Pkg");
+    std::fs::create_dir_all(pkg.join("Sources/MacroSupport")).expect("support sources");
+    std::fs::create_dir_all(pkg.join("Sources/MyMacros")).expect("macro sources");
+    std::fs::create_dir_all(pkg.join("Sources/App")).expect("app sources");
+    std::fs::write(
+        pkg.join("Package.swift"),
+        "// swift-tools-version:5.9\nimport PackageDescription\nimport CompilerPluginSupport\n\
+         let package = Package(\n    name: \"RootPkg\",\n    targets: [\n        \
+         .target(name: \"MacroSupport\"),\n        .macro(\n            name: \"MyMacros\",\n            \
+         dependencies: [\"MacroSupport\"]\n        ),\n        .executableTarget(\n            \
+         name: \"App\",\n            dependencies: [\"MyMacros\"]\n        )\n    ]\n)\n",
+    )
+    .expect("package manifest");
+    std::fs::write(
+        pkg.join("hobereau.toml"),
+        "[project]\nname = \"RootPkg\"\nplatforms = [\"macos\"]\nmin_os = \"13.0\"\nbundle_identifier = \"dev.elcoosp.macroplugin\"\n\n[link]\nbackend = \"auto\"\n\n[macros]\ntrusted = [\"RootPkg\"]\n",
+    )
+    .expect("project manifest");
+    std::fs::write(
+        pkg.join("Sources/MacroSupport/MacroSupport.swift"),
+        "public let support = 1\n",
+    )
+    .expect("support source");
+    std::fs::write(
+        pkg.join("Sources/MyMacros/MyMacros.swift"),
+        "import MacroSupport\n",
+    )
+    .expect("macro source");
+    std::fs::write(pkg.join("Sources/App/main.swift"), "print(1)\n").expect("app source");
+    let ld = ld_path(&developer_dir);
+    let plugin_binary = macho_object(b"MyMacros plugin executable").expect("fixture fits");
+    let fake = Arc::new(FakeDriver::new(vec![
+        fake_module_step("MacroSupport", "Sources/MacroSupport/MacroSupport"),
+        ScriptStep::new(
+            &["swiftc", "-emit-executable"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates("build/macros/MyMacros/MyMacros", plugin_binary),
+        fake_module_step("App", "Sources/App/main"),
+        fake_link_step(&ld, "build/bin/App"),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the macro package builds: {err} {out}");
+    assert!(
+        pkg.join("build/bin/App").is_file(),
+        "the consumer executable links"
+    );
+
+    let invocations = fake.invocations();
+    let macro_pos = invocations
+        .iter()
+        .position(|request| {
+            request.argv.first().map(String::as_str) == Some("swiftc")
+                && request.argv.iter().any(|part| part == "-emit-executable")
+                && request
+                    .argv
+                    .windows(2)
+                    .any(|pair| pair == ["-module-name", "MyMacros"])
+        })
+        .unwrap_or_else(|| {
+            panic!("the macro target compiles as a host executable: {invocations:?}")
+        });
+    let macro_argv = &invocations[macro_pos].argv;
+    assert!(
+        macro_argv.iter().any(|part| part == "-Ibuild/MacroSupport"),
+        "the macro sees its dependency module dir: {macro_argv:?}"
+    );
+    assert!(
+        macro_argv
+            .iter()
+            .any(|part| part.ends_with("build/MacroSupport/Sources/MacroSupport/MacroSupport.o")),
+        "the macro host link consumes its dependency object: {macro_argv:?}"
+    );
+    let app_pos = invocations
+        .iter()
+        .position(|request| {
+            request.argv.first().map(String::as_str) == Some("swiftc")
+                && request
+                    .argv
+                    .windows(2)
+                    .any(|pair| pair == ["-module-name", "App"])
+        })
+        .unwrap_or_else(|| panic!("the consumer compiles: {invocations:?}"));
+    assert!(
+        macro_pos < app_pos,
+        "the macro executable builds before its consumer: {macro_pos} < {app_pos}"
+    );
+    let app_argv = &invocations[app_pos].argv;
+    let plugin_pos = app_argv
+        .iter()
+        .position(|part| part == "-load-plugin-executable")
+        .unwrap_or_else(|| panic!("the consumer loads the macro plugin: {app_argv:?}"));
+    assert_eq!(
+        app_argv[plugin_pos + 1],
+        "build/macros/MyMacros/MyMacros#MyMacros",
+        "the plugin edge names the executable and module: {app_argv:?}"
+    );
+}
