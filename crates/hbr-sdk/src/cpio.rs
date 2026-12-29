@@ -188,13 +188,13 @@ impl<R: Read> CpioReader<R> {
                 ),
             });
         }
-        let text =
-            std::str::from_utf8(&header[6..110]).map_err(|error| SdkError::CpioMalformed {
-                detail: format!("the header fields are not ASCII hex: {error}"),
-            })?;
+        let hex = &header[6..110];
         let mut fields = [0u32; 13];
         for (index, field) in fields.iter_mut().enumerate() {
-            let digits = &text[index * 8..(index + 1) * 8];
+            let digits = &hex[index * 8..(index + 1) * 8];
+            let digits = std::str::from_utf8(digits).map_err(|error| SdkError::CpioMalformed {
+                detail: format!("the header field {index} is not ASCII hex: {error}"),
+            })?;
             *field = u32::from_str_radix(digits, 16).map_err(|error| SdkError::CpioMalformed {
                 detail: format!("the header field {index} is not hex: {error}"),
             })?;

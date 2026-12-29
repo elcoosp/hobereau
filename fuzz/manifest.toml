@@ -120,13 +120,51 @@ entries = ["hbr_link::read_archive", "hbr_link::read_fat", "hbr_link::decode_dep
 limits_test = "crates/hbr-link/tests/hm118_limits.rs"
 corpora = "corpora/link_formats"
 
+[[target]]
+name = "settings_values"
+crates = ["hbr-compile"]
+entries = ["hbr_compile::swift_compile_argv", "hbr_compile::clang_compile_argv", "hbr_compile::classify_setting"]
+limits_test = "crates/hbr-compile/tests/hm118_limits.rs"
+corpora = "corpora/settings_values"
+
+[[target]]
+name = "swiftpm_dump"
+crates = ["hbr-swiftpm"]
+entries = ["hbr_swiftpm::PackageDescription::from_json", "into_manifest"]
+limits_test = "crates/hbr-swiftpm/tests/hm118_limits.rs"
+corpora = "corpora/swiftpm_dump"
+
+[[target]]
+name = "plist_readers"
+crates = ["hbr-toolchain", "hbr-resources", "hbr-swiftpm", "hbr-bundle"]
+entries = ["hbr_toolchain::plist::parse_xml_plist", "hbr_resources::parse_xml_plist", "hbr_swiftpm::XcFramework::from_plist", "hbr_bundle::parse_info_plist_xml"]
+limits_test = "crates/hbr-toolchain/tests/hm118_limits.rs"
+corpora = "corpora/plist_readers"
+
+[[target]]
+name = "xcresult"
+crates = ["hbr-test"]
+entries = ["hbr_test::parse_xcresult_summary"]
+limits_test = "crates/hbr-test/tests/hm118_limits.rs"
+corpora = "corpora/xcresult"
+
+[[target]]
+name = "cpio_pbzx"
+crates = ["hbr-sdk"]
+entries = ["hbr_sdk::pbzx::decode", "hbr_sdk::CpioReader"]
+limits_test = "crates/hbr-sdk/tests/hm118_limits.rs"
+corpora = "corpora/cpio_pbzx"
+
+[[target]]
+name = "bundle_settings"
+crates = ["hbr-model"]
+entries = ["hbr_model::SettingsStack::expand", "hbr_model::SettingsStack::resolve"]
+limits_test = "crates/hbr-model/tests/hm118_limits.rs"
+corpora = "corpora/bundle_settings"
+
 [[allowlist]]
 crate = "hbr-cli"
 reason = "orchestration crate: parses only through the importer crates' public APIs (hbr-import, hbr-pbxproj, hbr-swiftpm), which carry their own targets"
-
-[[allowlist]]
-crate = "hbr-compile"
-reason = "parses the Swift/clang toolchain's own output streams (remarks, diagnostics, scan-dependencies); the machine-produced side is pinned by the HM-40 argv-oracle conformance fixtures, not fuzzed"
 
 [[allowlist]]
 crate = "hbr-device"
@@ -149,32 +187,16 @@ crate = "hbr-fs"
 reason = "the stat cache is the tool's own state file (.hobereau) read back; writer and reader are the same crate with a versioned schema"
 
 [[allowlist]]
-crate = "hbr-model"
-reason = "user-authored local settings (hobereau config) are trusted operator input, not build inputs from untrusted sources; parsing rides the toml/serde crates' own recursion guards"
-
-[[allowlist]]
 crate = "hbr-xcodegen"
 reason = "generation is an output path; its only parse entry (project.yml via hbr-import's yamlish) is covered by the yamlish target"
-
-[[allowlist]]
-crate = "hbr-test"
-reason = "test-support crate whose readers consume fixtures produced by the same crate"
 
 [[allowlist]]
 crate = "hbr-tui"
 reason = "terminal UI state machine; no byte-format parser"
 
 [[allowlist]]
-crate = "hbr-toolchain"
-reason = "toolchain probing output is parsed by the same probe that produced it on hardware-gated lanes"
-
-[[allowlist]]
 crate = "hbr-trust"
 reason = "trust policy is the local operator's signed config, not untrusted build input"
-
-[[allowlist]]
-crate = "hbr-sdk"
-reason = "re-export facade crate; no parser of its own"
 
 [[allowlist]]
 crate = "hbr-bench"

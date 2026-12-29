@@ -22,4 +22,18 @@ fuzz_target!(|data: &[u8]| {
         return;
     }
     let _ = hbr_cas::PackStore::open(cache.path());
+
+    // Exercise the append + read path over a fresh store: a payload at or
+    // above the compression threshold rides the bounded zstd decode on
+    // `get` (HM-123 bounded reader).
+    let Ok(store_dir) = tempfile::tempdir() else {
+        return;
+    };
+    let Ok(mut store) = hbr_cas::PackStore::open(store_dir.path()) else {
+        return;
+    };
+    let digest = hbr_cas::Digest::of_bytes(data);
+    if store.append(&[(&digest, data)]).is_ok() {
+        let _ = store.get(&digest);
+    }
 });
