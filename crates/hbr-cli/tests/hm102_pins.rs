@@ -1132,3 +1132,26 @@ fn a1_t4_the_linux_digest_equals_the_macos_reference() {
         .expect("A1: the Linux digest equals the macOS reference");
     assert!(comparison.identical);
 }
+
+/// A1's host-path invariance leg (quoted verbatim from
+/// `milestones/HM-102.md`):
+///
+/// > "For the fixture app the pre-signature binary digest from a Linux host equals the macOS host's (T4 comparison job)."
+///
+/// The digest is a function of the compiled image alone, never of the
+/// host paths that produced it: two runs of the same fixture app from
+/// different scratch roots (different source path, work dir and output
+/// path) digest identically. The measured A1 mismatch is the compiler
+/// and linker lineage (`docs/linux-ship.md`, Residual), not a leaked
+/// path.
+#[cfg(feature = "ship-t4")]
+#[test]
+#[ignore = "T4: needs HBR_SDK_ROOT (an imported iPhoneOS SDK) and a swift.org toolchain on PATH"]
+fn a1_t4_the_digest_is_invariant_to_host_paths() {
+    let (_work_a, first) = ship_with_the_real_toolchain("a1-path-a");
+    let (_work_b, second) = ship_with_the_real_toolchain("a1-path-with-a-longer-label");
+    assert_eq!(
+        first.pre_signature_digest, second.pre_signature_digest,
+        "the pre-signature digest is host-path invariant"
+    );
+}
