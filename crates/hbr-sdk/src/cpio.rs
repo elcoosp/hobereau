@@ -15,6 +15,9 @@ use crate::error::SdkError;
 const NEWC_MAGICS: [&[u8]; 2] = [b"070701", b"070702"];
 /// The trailer name that ends a newc archive.
 const TRAILER: &str = "TRAILER!!!";
+/// The entry-name ceiling: a 110-byte header cannot make the reader
+/// allocate more than this from its name-size field (HM-118 A2).
+const MAX_ENTRY_NAME_BYTES: usize = 64 * 1024;
 /// The `S_IFMT` mode mask and the file kinds the extractor understands.
 const MODE_FORMAT_MASK: u32 = 0o170_000;
 const MODE_REGULAR: u32 = 0o100_000;
@@ -123,6 +126,43 @@ impl<R: Read> CpioReader<R> {
         Ok(())
     }
 
+    /// Reads exactly `len` bytes without sizing a buffer from the
+    /// header: the bytes are accumulated as they arrive, so a truncated
+    /// stream fails before an oversized allocation can occur.
+    fn read_body(&mut self, len: usize, what: &str) -> Result<Vec<u8>, SdkError> {
+        let mut data = Vec::new();
+        let mut remaining = len;
+        let mut chunk = [0u8; 8192];
+        while remaining > 0 {
+            let want = remaining.min(chunk.len());
+            match self.inner.read(&mut chunk[..want]) {
+                Ok(0) => {
+                    return Err(SdkError::CpioMalformed {
+                        detail: format!(
+                            "the {what} claims {len} bytes but the archive ends at byte {}                              (parse limit)",
+                            self.position
+                        ),
+                    });
+                }
+                Ok(read) => {
+                    data.extend_from_slice(&chunk[..read]);
+                    self.position += read as u64;
+                    remaining -= read;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error) => {
+                    return Err(SdkError::CpioMalformed {
+                        detail: format!(
+                            "the archive is unreadable at byte {}: {error}",
+                            self.position
+                        ),
+                    });
+                }
+            }
+        }
+        Ok(data)
+    }
+
     /// The next entry, or `None` after the trailer (or at a clean
     /// end-of-stream).
     ///
@@ -167,8 +207,15 @@ impl<R: Read> CpioReader<R> {
                 detail: "the header names a zero-length name".to_owned(),
             });
         }
-        let mut name = vec![0u8; name_size as usize];
-        self.read(&mut name)?;
+        let name_len = name_size as usize;
+        if name_len > MAX_ENTRY_NAME_BYTES {
+            return Err(SdkError::CpioMalformed {
+                detail: format!(
+                    "the entry name of {name_len} bytes exceeds the {MAX_ENTRY_NAME_BYTES}-byte                      parse limit"
+                ),
+            });
+        }
+        let name = self.read_body(name_len, "entry name")?;
         let name = name
             .strip_suffix(&[0u8])
             .ok_or_else(|| SdkError::CpioMalformed {
@@ -182,8 +229,7 @@ impl<R: Read> CpioReader<R> {
             return Ok(None);
         }
         self.align()?;
-        let mut data = vec![0u8; file_size as usize];
-        self.read(&mut data)?;
+        let data = self.read_body(file_size as usize, "entry body")?;
         self.align()?;
         Ok(Some(CpioEntry {
             path: name.to_owned(),
@@ -276,6 +322,48 @@ mod tests {
         assert_eq!(
             reader.next_entry().expect("the trailer is a clean end"),
             None
+        );
+    }
+
+    fn header_with(name_size: u32, file_size: u32) -> Vec<u8> {
+        let mut out = header(*b"070701", name_size);
+        let field6 = 6 + 6 * 8;
+        out[field6..field6 + 8].copy_from_slice(format!("{file_size:08x}").as_bytes());
+        out
+    }
+
+    #[test]
+    fn an_oversized_entry_name_refuses_before_allocation() {
+        // A 128 KiB name is past the entry-name limit: the header is
+        // only 110 bytes, so the claim must refuse before any buffer is
+        // sized from it.
+        let data = header_with(128 * 1024, 0);
+        let mut reader = CpioReader::new(std::io::Cursor::new(data));
+        let error = reader
+            .next_entry()
+            .expect_err("the oversized name refuses typed");
+        let rendered = error.to_string();
+        assert!(
+            rendered.contains("parse limit"),
+            "the refusal names the parse limit: {rendered}"
+        );
+    }
+
+    #[test]
+    fn an_entry_body_longer_than_the_stream_refuses_typed() {
+        // A 100 MB body claim over a stream that ends right after the
+        // name: the reader must not size a buffer from the header.
+        let name = b"x\0";
+        let mut data = header_with(u32::try_from(name.len()).expect("fits"), 100_000_000);
+        data.extend_from_slice(name);
+        let mut reader = CpioReader::new(std::io::Cursor::new(data));
+        let error = reader
+            .next_entry()
+            .expect_err("the body claim runs past the stream");
+        let rendered = error.to_string();
+        assert!(
+            rendered.contains("parse limit"),
+            "the refusal names the parse limit: {rendered}"
         );
     }
 }

@@ -45,3 +45,14 @@ fn modest_nesting_parses_normally() {
     let data = nested_dicts(100);
     parse_info_plist_xml(&data).expect("100 levels sit inside the cap");
 }
+
+#[test]
+fn an_oversized_info_plist_refuses_before_scanning() {
+    let huge = vec![b' '; 16 * 1024 * 1024 + 1];
+    let error = parse_info_plist_xml(&huge).expect_err("the plist crosses the size limit");
+    let rendered = error.to_string();
+    assert!(
+        rendered.contains("parse limit"),
+        "the refusal names the parse limit: {rendered}"
+    );
+}

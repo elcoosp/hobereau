@@ -225,6 +225,15 @@ fn xml_unescape(text: &str) -> String {
 ///
 /// [`BundleError::PlistFileInvalid`] on any shape outside the subset.
 pub fn parse_info_plist_xml(bytes: &[u8]) -> BundleResult<BTreeMap<String, PlistEntry>> {
+    if bytes.len() > MAX_XML_PLIST_BYTES {
+        return Err(BundleError::PlistFileInvalid {
+            path: PLIST_INPUT_NAME.to_owned(),
+            detail: format!(
+                "the plist is {} bytes over the {MAX_XML_PLIST_BYTES}-byte parse limit",
+                bytes.len() - MAX_XML_PLIST_BYTES
+            ),
+        });
+    }
     let text = std::str::from_utf8(bytes).map_err(|error| BundleError::PlistFileInvalid {
         path: PLIST_INPUT_NAME.to_owned(),
         detail: format!("the plist is not UTF-8: {error}"),
@@ -243,6 +252,10 @@ struct PlistParser<'a> {
     pos: usize,
     depth: u32,
 }
+
+/// The input size ceiling for the Info.plist XML reader: an input past
+/// it refuses typed before the parser reads it (HM-118 A2).
+const MAX_XML_PLIST_BYTES: usize = 16 * 1024 * 1024;
 
 /// The maximum nesting depth the reader descends (HM-118 A2): a deeper
 /// document refuses with the typed [`BundleError::PlistFileInvalid`]

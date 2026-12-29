@@ -248,6 +248,12 @@ impl CodeDirectory {
         let flags = read(12);
         let hash_offset = read(16) as usize;
         let ident_offset = read(20) as usize;
+        if ident_offset >= bytes.len() {
+            return Err(bad(format!(
+                "code directory identifier offset {ident_offset} runs past the {} bytes",
+                bytes.len()
+            )));
+        }
         let special_count = read(24) as usize;
         let code_slots_count = read(28) as usize;
         let code_limit = read(32);

@@ -13,6 +13,14 @@ use std::collections::BTreeMap;
 use crate::error::{ToolchainError, ToolchainResult};
 use crate::sdk::SdkValue;
 
+/// The input size ceiling for `SDKSettings.plist`: an input past it
+/// refuses typed before the scanner reads it (HM-118 A2).
+const MAX_PLIST_BYTES: usize = 16 * 1024 * 1024;
+
+/// The nesting ceiling for the XML plist scanner: a deeper document
+/// refuses typed instead of risking the stack (HM-118 A2).
+const MAX_PLIST_DEPTH: u32 = 128;
+
 /// One scalar or collection node of the parsed plist tree.
 enum PlistNode {
     String(String),
@@ -32,10 +40,19 @@ enum PlistNode {
 /// in the supported subset (bad XML, unsupported node kinds, binary
 /// plists).
 pub fn parse_xml_plist(bytes: &[u8]) -> ToolchainResult<BTreeMap<String, SdkValue>> {
+    if bytes.len() > MAX_PLIST_BYTES {
+        return Err(invalid(
+            "<root>",
+            &format!(
+                "the plist is {} bytes over the {MAX_PLIST_BYTES}-byte parse limit",
+                bytes.len() - MAX_PLIST_BYTES
+            ),
+        ));
+    }
     let text = std::str::from_utf8(bytes).map_err(|_| invalid("<root>", "not UTF-8"))?;
     let mut parser = Parser::new(text);
     parser.skip_prologue()?;
-    let root = parser.parse_value()?;
+    let root = parser.parse_value(0)?;
     match root {
         PlistNode::Dict(dict) => {
             let mut out = BTreeMap::new();
@@ -139,12 +156,17 @@ impl<'a> Parser<'a> {
     }
 
     /// Parses one value node at the cursor.
-    fn parse_value(&mut self) -> ToolchainResult<PlistNode> {
+    fn parse_value(&mut self, depth: u32) -> ToolchainResult<PlistNode> {
+        if depth > MAX_PLIST_DEPTH {
+            return Err(self.invalid(&format!(
+                "the plist nests deeper than the {MAX_PLIST_DEPTH}-level depth limit"
+            )));
+        }
         self.skip_ws();
         if self.starts_with("<dict>") || self.starts_with("<dict ") {
-            self.parse_dict()
+            self.parse_dict(depth)
         } else if self.starts_with("<array>") || self.starts_with("<array ") {
-            self.parse_array()
+            self.parse_array(depth)
         } else if self.starts_with("<string>") || self.starts_with("<string ") {
             self.parse_text("string").map(PlistNode::String)
         } else if self.starts_with("<integer>") {
@@ -179,7 +201,7 @@ impl<'a> Parser<'a> {
         unescape(raw).map_err(|detail| self.invalid(&detail))
     }
 
-    fn parse_dict(&mut self) -> ToolchainResult<PlistNode> {
+    fn parse_dict(&mut self, depth: u32) -> ToolchainResult<PlistNode> {
         let open_end = self.text[self.cursor..]
             .find('>')
             .ok_or_else(|| self.invalid("unterminated <dict>"))?;
@@ -192,14 +214,14 @@ impl<'a> Parser<'a> {
                 return Ok(PlistNode::Dict(dict));
             }
             let key = self.parse_text("key")?;
-            let value = self.parse_value()?;
+            let value = self.parse_value(depth + 1)?;
             if dict.insert(key.clone(), value).is_some() {
                 return Err(self.invalid(&format!("duplicate plist key: {key:?}")));
             }
         }
     }
 
-    fn parse_array(&mut self) -> ToolchainResult<PlistNode> {
+    fn parse_array(&mut self, depth: u32) -> ToolchainResult<PlistNode> {
         let open_end = self.text[self.cursor..]
             .find('>')
             .ok_or_else(|| self.invalid("unterminated <array>"))?;
@@ -211,7 +233,7 @@ impl<'a> Parser<'a> {
                 self.cursor += "</array>".len();
                 return Ok(PlistNode::Array(items));
             }
-            items.push(self.parse_value()?);
+            items.push(self.parse_value(depth + 1)?);
         }
     }
 }
@@ -280,6 +302,41 @@ impl PlistNode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deep_nesting_refuses_past_the_depth_limit() {
+        let mut text = String::from("<plist><dict><key>deep</key>");
+        for _ in 0..256 {
+            text.push_str("<array>");
+        }
+        text.push_str("<string>leaf</string>");
+        for _ in 0..256 {
+            text.push_str("</array>");
+        }
+        text.push_str("</dict></plist>");
+        let error =
+            parse_xml_plist(text.as_bytes()).expect_err("the nesting crosses the depth limit");
+        let ToolchainError::SdkSettings { detail, .. } = error else {
+            panic!("expected the typed SDK settings refusal, found {error:?}");
+        };
+        assert!(
+            detail.contains("depth"),
+            "the refusal names the depth limit: {detail}"
+        );
+    }
+
+    #[test]
+    fn an_oversized_plist_refuses_before_scanning() {
+        let huge = vec![b' '; 16 * 1024 * 1024 + 1];
+        let error = parse_xml_plist(&huge).expect_err("the plist crosses the size limit");
+        let ToolchainError::SdkSettings { detail, .. } = error else {
+            panic!("expected the typed SDK settings refusal, found {error:?}");
+        };
+        assert!(
+            detail.contains("parse limit"),
+            "the refusal names the parse limit: {detail}"
+        );
+    }
 
     #[test]
     fn parses_the_sdk_settings_shape() {
