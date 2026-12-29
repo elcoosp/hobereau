@@ -63,6 +63,7 @@ use crate::error::{SwiftpmError, SwiftpmResult};
 use crate::manifest::{PackageManifest, SettingEntry, TargetDecl, TargetDependency, TargetKind};
 use crate::resolved::{PackageResolved, identity_for_url};
 use crate::tools_version::{ToolsVersion, member_gate};
+use crate::traits::{TraitRequest, activate_traits};
 
 /// The phase-1 default deployment target (§7 `min_os`).
 const DEFAULT_MIN_OS: &str = "13.0";
@@ -196,6 +197,11 @@ pub fn lower_package(
         })
         .collect();
 
+    // The active package traits (SE-0450): the declared default trait
+    // expands transitively; SwiftPM passes every enabled trait to the
+    // package's targets as a compilation condition.
+    let active_traits = activate_traits(&manifest.traits, &TraitRequest::Defaults)?;
+
     let mut targets = Vec::with_capacity(manifest.targets.len());
     for decl in &manifest.targets {
         let mut deps = Vec::with_capacity(decl.dependencies.len());
@@ -233,6 +239,7 @@ pub fn lower_package(
                 decl,
                 tools,
                 manifest.swift_language_versions.first().map(String::as_str),
+                &active_traits,
             )?,
             phases: Vec::new(),
             build_rules: Vec::new(),
@@ -553,6 +560,7 @@ fn lower_settings(
     decl: &TargetDecl,
     tools: ToolsVersion,
     package_swift_version: Option<&str>,
+    active_traits: &[String],
 ) -> SwiftpmResult<BTreeMap<String, String>> {
     let mut settings = BTreeMap::new();
     // SwiftPM's default assignment: `SWIFT_VERSION = toolsSwiftVersion`;
@@ -617,6 +625,18 @@ fn lower_settings(
             };
             map_setting(&mut settings, array, member, args, tools)?;
         }
+    }
+    // SwiftPM adds every enabled package trait as a define of the
+    // package's targets (`PackageBuilder.buildSettings`: one
+    // `SWIFT_ACTIVE_COMPILATION_CONDITIONS` entry per enabled trait), so
+    // `#if <TraitName>` guards compile. Case is preserved: trait names
+    // are case-sensitive.
+    for trait_name in active_traits {
+        append_setting(
+            &mut settings,
+            "SWIFT_ACTIVE_COMPILATION_CONDITIONS",
+            trait_name,
+        );
     }
     dedupe_conditions(&mut settings);
     Ok(settings)

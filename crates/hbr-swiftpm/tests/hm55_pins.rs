@@ -1128,3 +1128,84 @@ fn swiftpm_lowers_the_debug_compilation_condition() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+// active compilation conditions: every enabled trait of a package is added
+// to `SWIFT_ACTIVE_COMPILATION_CONDITIONS` for that package's targets.
+// swift-dependencies' `#if CombineSchedulers` guards the `mainQueue`
+// dependency key, so a package whose default trait enables
+// `CombineSchedulers` must lower the trait into the target settings or its
+// consumers fail with `@Dependency(\.mainQueue)` keypath resolution errors.
+#[test]
+fn package_traits_lower_into_active_compilation_conditions() {
+    let manifest = parse_manifest(
+        "// swift-tools-version:6.1\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"P\",\n    traits: [\n        \"Clocks\",\n        \"CombineSchedulers\",\n        \
+         .default(enabledTraits: [\"CombineSchedulers\"]),\n    ],\n    \
+         targets: [.target(name: \"Lib\")]\n)\n",
+    )
+    .expect("the manifest parses");
+    let lowered = hbr_swiftpm::lower_package(&manifest, None).expect("the package lowers");
+    let conditions = lowered[0]
+        .settings
+        .get("SWIFT_ACTIVE_COMPILATION_CONDITIONS")
+        .map(String::as_str)
+        .unwrap_or_default();
+    assert!(
+        conditions
+            .split_whitespace()
+            .any(|t| t == "CombineSchedulers"),
+        "the default-enabled trait reaches the compilation conditions: {conditions:?}"
+    );
+    assert!(
+        !conditions.split_whitespace().any(|t| t == "Clocks"),
+        "an undeclared-by-default trait stays off: {conditions:?}"
+    );
+}
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// The Swift 6.3 `dump-package` output declares the package traits in the
+// top-level `traits` array (with the `.default` member named `"default"`);
+// the dump fallback lower them into the same active compilation conditions.
+#[test]
+fn dump_lowers_package_traits_into_active_compilation_conditions() {
+    let json = r#"{
+        "name": "swift-dependencies",
+        "toolsVersion": {"_version": "6.3.0", "experimentalFeatures": []},
+        "dependencies": [],
+        "products": [],
+        "platforms": [],
+        "traits": [
+            {"enabledTraits": [], "name": "Clocks"},
+            {"description": "The default traits of this package.", "enabledTraits": ["CombineSchedulers"], "name": "default"},
+            {"enabledTraits": [], "name": "CombineSchedulers"}
+        ],
+        "targets": [{
+            "name": "Dependencies",
+            "type": "regular",
+            "dependencies": [],
+            "exclude": [],
+            "resources": [],
+            "settings": []
+        }]
+    }"#;
+    let manifest = hbr_swiftpm::PackageDescription::from_json(json)
+        .expect("the dumped traits array decodes")
+        .into_manifest()
+        .expect("the dumped traits lower");
+    let lowered = hbr_swiftpm::lower_package(&manifest, None).expect("the package lowers");
+    let conditions = lowered[0]
+        .settings
+        .get("SWIFT_ACTIVE_COMPILATION_CONDITIONS")
+        .map(String::as_str)
+        .unwrap_or_default();
+    assert!(
+        conditions
+            .split_whitespace()
+            .any(|t| t == "CombineSchedulers"),
+        "the dumped default trait reaches the compilation conditions: {conditions:?}"
+    );
+    assert!(
+        !conditions.split_whitespace().any(|t| t == "Clocks"),
+        "an undeclared-by-default trait stays off: {conditions:?}"
+    );
+}

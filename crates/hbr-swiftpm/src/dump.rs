@@ -19,7 +19,7 @@ use crate::error::{SwiftpmError, SwiftpmResult};
 use crate::manifest::{
     BinaryLocation, DependencyCondition, DependencyDecl, DependencyRequirementKind,
     PackageManifest, PlatformDecl, PluginCapability, PluginUsage, ProductDecl, ProductKind,
-    ResourceDecl, ResourceRule, SettingEntry, TargetDecl, TargetDependency, TargetKind,
+    ResourceDecl, ResourceRule, SettingEntry, TargetDecl, TargetDependency, TargetKind, TraitDecl,
 };
 
 /// The BLAKE3 hex digest of the manifest text — half of the
@@ -194,6 +194,24 @@ pub struct PackageDescription {
     /// does for manifests declaring no language mode).
     #[serde(rename = "swiftLanguageVersions")]
     pub swift_language_versions: Option<Vec<serde_json::Value>>,
+    /// The declared package traits (SE-0450, `SwiftPM` 6.1+): the declared
+    /// names plus the `"default"` member carrying the default-enabled set.
+    pub traits: Vec<DescriptionTrait>,
+}
+
+/// One declared package trait of the dumped manifest: the name, the
+/// description and the traits it composes (`enabledTraits`). The
+/// `.default` member is emitted with the reserved name `"default"`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct DescriptionTrait {
+    /// The trait name (the reserved `"default"` for the `.default` member).
+    pub name: String,
+    /// The declared description.
+    pub description: Option<String>,
+    /// The traits this trait enables (`enabledTraits`).
+    #[serde(rename = "enabledTraits")]
+    pub enabled_traits: Vec<String>,
 }
 
 /// A dumped platform declaration.
@@ -610,6 +628,19 @@ impl PackageDescription {
                 trait_selection: Vec::new(),
             });
         }
+        let traits: Vec<TraitDecl> = self
+            .traits
+            .into_iter()
+            .map(|trait_decl| {
+                let is_default = trait_decl.name.eq_ignore_ascii_case("default");
+                TraitDecl {
+                    name: trait_decl.name,
+                    description: trait_decl.description,
+                    enabled_traits: trait_decl.enabled_traits,
+                    is_default,
+                }
+            })
+            .collect();
         let mut targets = Vec::with_capacity(self.targets.len());
         for target in self.targets {
             targets.push(target_from_dump(target)?);
@@ -622,8 +653,7 @@ impl PackageDescription {
             products,
             dependencies,
             targets,
-            // Same drift note: the dump fallback reports no traits yet.
-            traits: Vec::new(),
+            traits,
             swift_language_versions: self
                 .swift_language_versions
                 .unwrap_or_default()
