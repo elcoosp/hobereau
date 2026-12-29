@@ -1,0 +1,48 @@
+{
+  "result" : "Failed",
+  "totalTestCount" : 11,
+  "passedTests" : 10,
+  "failedTests" : 1,
+  "skippedTests" : 0,
+  "expectedFailures" : 0,
+  "startTime" : 1753493742.393,
+  "finishTime" : 1753493800.749,
+  "environmentDescription" : "MyApp · Built with macOS 15.5",
+  "title" : "Test - MyApp",
+  "topInsights" : [
+
+  ],
+  "statistics" : [
+
+  ],
+  "devicesAndConfigurations" : [
+    {
+      "device" : {
+        "deviceId" : "1F2B791F-2EA6-4E37-8CB7-0A1F2B791F2E",
+        "deviceName" : "iPhone 16 Pro",
+        "architecture" : "arm64",
+        "modelName" : "iPhone 16 Pro",
+        "platform" : "iOS Simulator",
+        "osVersion" : "18.5",
+        "osBuildNumber" : "22F76"
+      },
+      "testPlanConfiguration" : {
+        "configurationId" : "019FB37A-F2D1-4E8C-B6D9-4C2B791F2EA6",
+        "configurationName" : "My Tests"
+      },
+      "passedTests" : 10,
+      "failedTests" : 1,
+      "skippedTests" : 0,
+      "expectedFailures" : 0
+    }
+  ],
+  "testFailures" : [
+    {
+      "failureText" : "Expectation failed: \"a\" == \"b\"",
+      "targetName" : "MyAppTests",
+      "testName" : "fooTest()",
+      "testIdentifier" : 5,
+      "testIdentifierString" : "FooTests/fooTest()"
+    }
+  ]
+}

@@ -26,7 +26,7 @@
 //! block, codes are never reused or renumbered, and the allocation
 //! question rides the PR drift section.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -553,23 +553,7 @@ pub fn replay_seed(name: &str, data: &[u8]) -> XtaskResult<()> {
                 let _ = parser.parse(text);
             }
         }
-        "cas_pack" => {
-            let cache = tempfile::tempdir().map_err(|error| XtaskError::Fuzz {
-                check: "replay".to_owned(),
-                detail: format!("the replay tempdir failed: {error}"),
-            })?;
-            let pack_root = cache.path().join("pack").join("v1");
-            std::fs::create_dir_all(&pack_root).map_err(|error| XtaskError::Fuzz {
-                check: "replay".to_owned(),
-                detail: format!("the replay pack layout failed: {error}"),
-            })?;
-            let segment = pack_root.join("pack-000001.pack");
-            std::fs::write(&segment, data).map_err(|error| XtaskError::Fuzz {
-                check: "replay".to_owned(),
-                detail: format!("the replay segment write failed: {error}"),
-            })?;
-            let _ = hbr_cas::PackStore::open(cache.path());
-        }
+        "cas_pack" => replay_cas_pack(data)?,
         "daemon_frames" => {
             let mut reader = std::io::Cursor::new(data);
             let mut scratch = Vec::new();
@@ -622,6 +606,37 @@ pub fn replay_seed(name: &str, data: &[u8]) -> XtaskResult<()> {
                 let _ = hbr_import::yamlish::parse(text);
             }
         }
+        "settings_values" => {
+            if let Some(text) = text {
+                replay_settings_values(text);
+            }
+        }
+        "swiftpm_dump" => {
+            if let Some(text) = text
+                && let Ok(description) = hbr_swiftpm::PackageDescription::from_json(text)
+            {
+                let _ = description.into_manifest();
+            }
+        }
+        "plist_readers" => {
+            let _ = hbr_toolchain::plist::parse_xml_plist(data);
+            if let Some(text) = text {
+                let _ = hbr_resources::parse_xml_plist(text, Path::new("fuzz.plist"));
+            }
+            let _ = hbr_swiftpm::XcFramework::from_plist(data);
+            let _ = hbr_bundle::parse_info_plist_xml(data);
+        }
+        "xcresult" => {
+            if let Some(text) = text {
+                let _ = hbr_test::parse_xcresult_summary(text);
+            }
+        }
+        "cpio_pbzx" => replay_cpio_pbzx(data),
+        "bundle_settings" => {
+            if let Some(text) = text {
+                replay_bundle_settings(text);
+            }
+        }
         other => {
             return Err(XtaskError::Fuzz {
                 check: "replay".to_owned(),
@@ -630,4 +645,139 @@ pub fn replay_seed(name: &str, data: &[u8]) -> XtaskResult<()> {
         }
     }
     Ok(())
+}
+
+/// Replays the bogus pack segment and the append/read round-trip of the
+/// `cas_pack` target.
+fn replay_cas_pack(data: &[u8]) -> XtaskResult<()> {
+    let cache = tempfile::tempdir().map_err(|error| XtaskError::Fuzz {
+        check: "replay".to_owned(),
+        detail: format!("the replay tempdir failed: {error}"),
+    })?;
+    let pack_root = cache.path().join("pack").join("v1");
+    std::fs::create_dir_all(&pack_root).map_err(|error| XtaskError::Fuzz {
+        check: "replay".to_owned(),
+        detail: format!("the replay pack layout failed: {error}"),
+    })?;
+    let segment = pack_root.join("pack-000001.pack");
+    std::fs::write(&segment, data).map_err(|error| XtaskError::Fuzz {
+        check: "replay".to_owned(),
+        detail: format!("the replay segment write failed: {error}"),
+    })?;
+    let _ = hbr_cas::PackStore::open(cache.path());
+    let store_dir = tempfile::tempdir().map_err(|error| XtaskError::Fuzz {
+        check: "replay".to_owned(),
+        detail: format!("the replay tempdir failed: {error}"),
+    })?;
+    if let Ok(mut store) = hbr_cas::PackStore::open(store_dir.path()) {
+        let digest = hbr_cas::Digest::of_bytes(data);
+        if store.append(&[(&digest, data)]).is_ok() {
+            let _ = store.get(&digest);
+        }
+    }
+    Ok(())
+}
+
+/// Replays the compile settings-value path of the `settings_values`
+/// target (the WMO mode and warning-enum value tables).
+fn replay_settings_values(text: &str) {
+    let mut settings = BTreeMap::new();
+    for setting in [
+        "SWIFT_COMPILATION_MODE",
+        "SWIFT_OPTIMIZATION_LEVEL",
+        "SWIFT_VERSION",
+        "SWIFT_STRICT_CONCURRENCY",
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS",
+        "GCC_OPTIMIZATION_LEVEL",
+        "GCC_GENERATE_DEBUGGING_SYMBOLS",
+        "DEBUG_INFORMATION_FORMAT",
+        "ENABLE_TESTABILITY",
+        "GCC_TREAT_WARNINGS_AS_ERRORS",
+        "GCC_WARN_ABOUT_RETURN_TYPE",
+        "CLANG_WARN_UNREACHABLE_CODE",
+        "CLANG_WARN_ENUM_CONVERSION",
+        "GCC_WARN_UNUSED_VARIABLE",
+        "LLVM_LTO",
+        "ENABLE_ADDRESS_SANITIZER",
+        "GCC_PREPROCESSOR_DEFINITIONS",
+        "OTHER_SWIFT_FLAGS",
+    ] {
+        settings.insert(setting.to_owned(), text.to_owned());
+    }
+    let sources = ["Sources/Fuzz/Fuzz.swift".to_owned()];
+    let _ = hbr_compile::swift_compile_argv(
+        Path::new("."),
+        None,
+        hbr_compile::SwiftCompilePlan {
+            module_name: "Fuzz",
+            module_dir: "build/Fuzz",
+            sources: &sources,
+            triple: "arm64-apple-macos13.0",
+            min_os: "13.0",
+            settings: &settings,
+            toolchain_fingerprint: "fuzz",
+            parse_as_library: true,
+            num_threads: None,
+            jobs: None,
+            explicit_modules: false,
+            bridging_header: None,
+            macro_plugins: &[],
+            toolchain_plugins: &[],
+        },
+    );
+    let _ = hbr_compile::clang_compile_argv(
+        Path::new("."),
+        None,
+        hbr_compile::ClangCompilePlan {
+            language: "c",
+            source: "Sources/Fuzz/Fuzz.c",
+            output: "build/Fuzz/Fuzz.o",
+            dep_file: "build/Fuzz/Fuzz.d",
+            triple: "arm64-apple-macos13.0",
+            arch: "arm64",
+            min_os: "13.0",
+            settings: &settings,
+            pch: None,
+            module_files: &[],
+            framework_dirs: &[],
+            overlay: None,
+            swift_header: None,
+            link_backend: hbr_compile::LinkBackend::Ld64,
+        },
+    );
+    let _ = hbr_compile::classify_setting(text);
+    let _ = hbr_compile::settings_notices(&settings);
+}
+
+/// Replays the canonical build-settings expansion of the
+/// `bundle_settings` target.
+fn replay_bundle_settings(text: &str) {
+    let mut stack = hbr_model::SettingsStack::new();
+    stack.push_layer(
+        "project",
+        BTreeMap::from([
+            ("INFOPLIST_FILE".to_owned(), text.to_owned()),
+            ("PRODUCT_BUNDLE_IDENTIFIER".to_owned(), text.to_owned()),
+            ("PRODUCT_NAME".to_owned(), text.to_owned()),
+            ("TARGETED_DEVICE_FAMILY".to_owned(), text.to_owned()),
+            ("KEY".to_owned(), text.to_owned()),
+        ]),
+    );
+    let _ = stack.expand(text);
+    let _ = stack.resolve("INFOPLIST_FILE");
+    let _ = stack.resolve("PRODUCT_BUNDLE_IDENTIFIER");
+    let _ = stack.resolve("KEY");
+}
+
+/// Replays the XIP payload readers of the `cpio_pbzx` target.
+fn replay_cpio_pbzx(data: &[u8]) {
+    let mut sink = std::io::sink();
+    let _ = hbr_sdk::pbzx::decode(&mut std::io::Cursor::new(data), &mut sink);
+    let mut reader = hbr_sdk::CpioReader::new(std::io::Cursor::new(data));
+    for _ in 0..1024 {
+        match reader.next_entry() {
+            Ok(Some(_)) => {}
+            _ => break,
+        }
+    }
 }

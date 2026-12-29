@@ -77,6 +77,8 @@ hbr-remote = { path = "../crates/hbr-remote" }
 hbr-graph = { path = "../crates/hbr-graph" }
 hbr-import = { path = "../crates/hbr-import" }
 hbr-link = { path = "../crates/hbr-link" }
+hbr-sdk = { path = "../crates/hbr-sdk" }
+hbr-test = { path = "../crates/hbr-test" }
 # HM-118: the cas_pack replay stages the seed as a pack segment under a
 # fresh temporary cache dir (`tempfile`, already used by hbr-cli and
 # hbr-graph).

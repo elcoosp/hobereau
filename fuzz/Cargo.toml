@@ -29,6 +29,11 @@ hbr-remote = { path = "../crates/hbr-remote" }
 hbr-graph = { path = "../crates/hbr-graph" }
 hbr-import = { path = "../crates/hbr-import" }
 hbr-link = { path = "../crates/hbr-link" }
+hbr-compile = { path = "../crates/hbr-compile" }
+hbr-model = { path = "../crates/hbr-model" }
+hbr-toolchain = { path = "../crates/hbr-toolchain" }
+hbr-sdk = { path = "../crates/hbr-sdk" }
+hbr-test = { path = "../crates/hbr-test" }
 
 [[bin]]
 name = "pbxproj"
@@ -131,6 +136,48 @@ bench = false
 [[bin]]
 name = "yamlish"
 path = "fuzz_targets/yamlish.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "settings_values"
+path = "fuzz_targets/settings_values.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "swiftpm_dump"
+path = "fuzz_targets/swiftpm_dump.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "plist_readers"
+path = "fuzz_targets/plist_readers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xcresult"
+path = "fuzz_targets/xcresult.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cpio_pbzx"
+path = "fuzz_targets/cpio_pbzx.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bundle_settings"
+path = "fuzz_targets/bundle_settings.rs"
 test = false
 doc = false
 bench = false
