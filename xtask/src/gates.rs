@@ -87,7 +87,7 @@ pub fn gates(msrv: &str) -> Vec<Gate> {
             id: "G3",
             program: "cargo",
             args: strs(&["test", "--workspace", "--benches"]),
-            env: Vec::new(),
+            env: vec![("HBR_BENCH_PROFILE".to_owned(), "gate".to_owned())],
         },
         Gate {
             id: "G4",

@@ -47,6 +47,8 @@ jobs:
         run: cargo test --workspace --all-features
       - name: G3 benches
         run: cargo test --workspace --benches
+        env:
+          HBR_BENCH_PROFILE: gate
       - name: G5 reproducibility r0
         run: cargo test --workspace --all-features r0
       - name: Milestone docs and performance-claims check (HM-03 A4, HM-65 A1)
