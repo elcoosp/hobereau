@@ -15,7 +15,7 @@ use std::sync::Arc;
 use hbr_bundle::{BundleKeyInput, BundlePlan, assemble_cached};
 use hbr_cas::sim::ChaosFaultHook;
 use hbr_cas::{ActionCache, ActionKey, CasStore, Digest, Get, KeyPreimage, OutputManifest};
-use hbr_compile::{CompileConfig, ModuleProduct, target_compile_plan};
+use hbr_compile::{CompileConfig, ModuleProduct};
 use hbr_diag::{Code, Diagnostic};
 use hbr_events::{BuildId, CacheTier, Event, EventSink, Journal};
 use hbr_exec::ToolDriver;
@@ -1072,6 +1072,63 @@ fn project_view(loaded: &LoadedProject) -> hbr_model::Project {
     }
 }
 
+/// The target names in dependency-first order (HM-55 A3): a target
+/// lists after every target its merged edges name; ties resolve by name.
+fn target_order(targets: &[Target], edges: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+    let names: BTreeSet<String> = targets.iter().map(|target| target.name.clone()).collect();
+    let mut remaining_deps: BTreeMap<String, usize> = names
+        .iter()
+        .map(|name| {
+            let count = edges.get(name).map_or(0, |deps| {
+                deps.iter().filter(|dep| names.contains(*dep)).count()
+            });
+            (name.clone(), count)
+        })
+        .collect();
+    let mut dependents: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (dependent, deps) in edges {
+        if !names.contains(dependent) {
+            continue;
+        }
+        for dep in deps {
+            if names.contains(dep) {
+                dependents
+                    .entry(dep.clone())
+                    .or_default()
+                    .push(dependent.clone());
+            }
+        }
+    }
+    let mut ready: BTreeSet<String> = remaining_deps
+        .iter()
+        .filter(|(_, count)| **count == 0)
+        .map(|(name, _)| name.clone())
+        .collect();
+    let mut ordered = Vec::with_capacity(names.len());
+    while let Some(name) = ready.pop_first() {
+        ordered.push(name.clone());
+        remaining_deps.remove(&name);
+        if let Some(children) = dependents.get(&name) {
+            for dependent in children {
+                if let Some(count) = remaining_deps.get_mut(dependent) {
+                    *count -= 1;
+                    if *count == 0 {
+                        ready.insert(dependent.clone());
+                    }
+                }
+            }
+        }
+    }
+    if ordered.len() < names.len() {
+        for name in names {
+            if !ordered.contains(&name) {
+                ordered.push(name);
+            }
+        }
+    }
+    ordered
+}
+
 /// The per-target compile plans in dependency-first order (HM-55 A3): a
 /// target's plan lists after every target its resolved edges name; ties
 /// resolve by target name (deterministic, no insertion-order artifacts).
@@ -1612,7 +1669,24 @@ pub(crate) fn compile_graph(
         .iter()
         .map(|(name, deps)| (name.clone(), deps.iter().cloned().collect()))
         .collect();
-    for target in &context.loaded.targets {
+    // HM-55: SwiftPM `.macro` targets are compiler-plugin executables —
+    // they build as host tools first, then their consumers carry
+    // `-load-plugin-executable` (HM-44 A1). The planning pass walks the
+    // target graph dependency-first so each macro sees its compiled
+    // dependency closure and each consumer sees the macro's action key.
+    let trust = hbr_compile::MacroTrust::from_manifest(&context.loaded.manifest);
+    let target_by_name: BTreeMap<&str, &Target> = context
+        .loaded
+        .targets
+        .iter()
+        .map(|target| (target.name.as_str(), target))
+        .collect();
+    let mut plans: BTreeMap<String, hbr_compile::TargetCompilePlan> = BTreeMap::new();
+    let mut macro_plugins: BTreeMap<String, Vec<hbr_compile::MacroPluginInput>> = BTreeMap::new();
+    for name in target_order(&context.loaded.targets, &ordering_edges) {
+        let Some(target) = target_by_name.get(name.as_str()).copied() else {
+            continue;
+        };
         let mut context_settings = context.settings.clone();
         context_settings.target_name.clone_from(&target.name);
         let stack =
@@ -1639,8 +1713,70 @@ pub(crate) fn compile_graph(
             })
             .cloned()
             .collect();
-        let plan = target_compile_plan(&config, target)
+        if target.product == hbr_model::Product::Macro {
+            let package = target
+                .settings
+                .get("SWIFT_PACKAGE_NAME")
+                .cloned()
+                .unwrap_or_else(|| context.loaded.manifest.project.name.clone());
+            let mut dependencies = Vec::new();
+            for dep in &closure.selected {
+                if dep == &target.name {
+                    continue;
+                }
+                let Some(dep_plan) = plans.get(dep) else {
+                    continue;
+                };
+                let search_dir = if target_by_name
+                    .get(dep.as_str())
+                    .is_some_and(|dep_target| swift_target(dep_target))
+                {
+                    format!("build/{dep}")
+                } else {
+                    String::new()
+                };
+                dependencies.push(hbr_compile::MacroDependency {
+                    module: dep.clone(),
+                    search_dir,
+                    objects: dep_plan
+                        .objects
+                        .iter()
+                        .map(|object| object.path.clone())
+                        .collect(),
+                    keys: dep_plan.actions.iter().map(|action| action.key()).collect(),
+                    action_ids: dep_plan.actions.iter().map(|action| action.id()).collect(),
+                });
+            }
+            let action =
+                hbr_compile::macro_target_action(&config, target, &package, dependencies, &trust)
+                    .map_err(|error| CliError::Failure(error.diagnostic()))?;
+            macro_plugins.insert(
+                target.name.clone(),
+                vec![hbr_compile::MacroPluginInput {
+                    module: target.name.clone(),
+                    executable: format!("build/macros/{}/{}", target.name, target.name),
+                    key: action.key(),
+                }],
+            );
+            let plan = hbr_compile::TargetCompilePlan {
+                actions: vec![Arc::new(action) as Arc<dyn Action>],
+                objects: Vec::new(),
+                notices: Vec::new(),
+            };
+            plans.insert(target.name.clone(), plan.clone());
+            planned.push((target.name.clone(), plan));
+            continue;
+        }
+        let plugins: Vec<hbr_compile::MacroPluginInput> = closure
+            .selected
+            .iter()
+            .filter_map(|dep| macro_plugins.get(dep))
+            .flatten()
+            .cloned()
+            .collect();
+        let plan = hbr_compile::target_compile_plan_with_plugins(&config, target, &plugins)
             .map_err(|error| CliError::Failure(error.diagnostic()))?;
+        plans.insert(target.name.clone(), plan.clone());
         planned.push((target.name.clone(), plan));
     }
     // Pass two: add the actions to the graph in dependency-first order
