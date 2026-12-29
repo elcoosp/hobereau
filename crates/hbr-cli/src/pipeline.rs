@@ -1716,7 +1716,8 @@ pub(crate) fn compile_graph(
         if target.product == hbr_model::Product::Macro {
             let package = target
                 .settings
-                .get("SWIFT_PACKAGE_NAME")
+                .get("SWIFT_PACKAGE_IDENTITY")
+                .or_else(|| target.settings.get("SWIFT_PACKAGE_NAME"))
                 .cloned()
                 .unwrap_or_else(|| context.loaded.manifest.project.name.clone());
             let mut dependencies = Vec::new();
