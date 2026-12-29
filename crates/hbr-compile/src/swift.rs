@@ -249,7 +249,8 @@ pub fn parses_as_library(product: Product, sources: &[String]) -> bool {
 /// concurrency, optimization, driver mode, debug information, testability,
 /// active conditions, coverage, sanitizers, index store — the
 /// [`crate::FLAGS_TABLE`] swift rows, values failing closed), target, SDK,
-/// C++ interop (HM-43), framework and include search paths, verbatim flag
+/// C++ interop (HM-43), C-family defines forwarded to the Clang importer
+/// (`-Xcc -D…`), framework and include search paths, verbatim flag
 /// group, the bridging header (HM-43), compile parallelism, module-cache
 /// redirect, prefix maps, dependency emission, the output-file-map, the
 /// objc interface header, the explicit-module flags, the macro plugin
@@ -312,6 +313,14 @@ pub fn swift_compile_argv(
     // C++ interop (HM-43 A4): the mode flag and the `-Xcc -std=` standard
     // propagation, per Swift's rules — fail closed on an unknown mode.
     argv.extend(cxx_interop_flags(settings)?);
+    // SwiftPM forwards the target's C-family preprocessor definitions to
+    // the Clang importer (`-Xcc -D<define>`): an imported header may gate
+    // declarations on such a define (sentry-cocoa's `#if SWIFT_PACKAGE`
+    // wrapper declarations).
+    for definition in words(settings.get("GCC_PREPROCESSOR_DEFINITIONS")) {
+        argv.push("-Xcc".to_owned());
+        argv.push(format!("-D{definition}"));
+    }
     for path in words(settings.get("FRAMEWORK_SEARCH_PATHS")) {
         argv.push(format!("-F{path}"));
     }

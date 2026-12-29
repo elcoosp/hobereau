@@ -148,6 +148,34 @@ fn the_swift_package_name_setting_emits_the_package_name_flag() {
 }
 
 // HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// SwiftPM forwards a Swift target's C-family preprocessor definitions to
+// the Clang importer (`-Xcc -D<define>`): sentry-cocoa's `SentryTestUtils`
+// header guards its `test_fileManager` declaration behind
+// `#if SWIFT_PACKAGE`, so the swiftc argv must carry the C define.
+#[test]
+fn swift_compile_forwards_c_defines_to_the_clang_importer() {
+    let with_define = swift_argv(&settings_of(&[(
+        "GCC_PREPROCESSOR_DEFINITIONS",
+        "SWIFT_PACKAGE=1",
+    )]));
+    let position = with_define
+        .iter()
+        .position(|argument| argument == "-Xcc")
+        .expect("-Xcc is emitted for a C-family define");
+    assert_eq!(
+        with_define.get(position + 1).map(String::as_str),
+        Some("-DSWIFT_PACKAGE=1"),
+        "the C-family define reaches the Clang importer: {with_define:?}"
+    );
+
+    let without_define = swift_argv(&settings_of(&[]));
+    assert!(
+        !without_define.iter().any(|argument| argument == "-Xcc"),
+        "no -Xcc flag when the target carries no C-family define"
+    );
+}
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
 // SwiftPM's project-wide `ENABLE_TESTING_SEARCH_PATHS=YES` reaches a
 // plain target's clang argv: the SDK Developer framework and module dirs
 // join `-F`/`-I` on a non-test target (sentry-cocoa's
