@@ -116,6 +116,7 @@ fn macro_unit(package: &str, module_name: &str) -> MacroUnit {
         module_name: module_name.to_owned(),
         sources: vec![format!("Sources/{module_name}/{module_name}.swift")],
         settings: BTreeMap::new(),
+        dependencies: Vec::new(),
     }
 }
 
@@ -158,11 +159,16 @@ fn a1_macro_target_plans_as_a_host_platform_action() {
         "macro sources parse as a library: {argv:?}"
     );
     assert!(
-        argv.contains(&"-disable-implicit-concurrency-module-import".to_owned()),
+        argv.windows(2).any(|pair| {
+            pair[0] == "-Xfrontend" && pair[1] == "-disable-implicit-concurrency-module-import"
+        }),
         "the macro host build prohibits implicit concurrency imports: {argv:?}"
     );
     assert!(
-        argv.contains(&"-disable-implicit-string-processing-modules".to_owned()),
+        argv.windows(2).any(|pair| {
+            pair[0] == "-Xfrontend"
+                && pair[1] == "-disable-implicit-string-processing-module-import"
+        }),
         "the macro host build prohibits implicit string-processing modules: {argv:?}"
     );
     assert!(

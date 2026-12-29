@@ -154,6 +154,7 @@ fn main() {
             module_name: macro_target.name.clone(),
             sources: macro_target.sources.clone(),
             settings: BTreeMap::new(),
+            dependencies: Vec::new(),
         },
         &trust,
     )
@@ -253,6 +254,7 @@ fn cross_root_twin(root: &Path, trust: &MacroTrust) -> hbr_compile::MacroAction 
             module_name: "MyMacros".to_owned(),
             sources: vec!["Sources/MyMacros/MyMacros.swift".to_owned()],
             settings: BTreeMap::new(),
+            dependencies: Vec::new(),
         },
         trust,
     )

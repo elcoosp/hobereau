@@ -164,8 +164,8 @@ pub use incremental::{
     SwiftIncremental, check_swiftdeps_stamp, swiftdeps_paths, swiftdeps_paths_in,
 };
 pub use macros::{
-    MacroAction, MacroPluginInput, MacroTrust, MacroUnit, ToolchainPlugin,
-    discover_toolchain_plugins, macro_executable_action, plugin_search_paths,
+    MacroAction, MacroDependency, MacroPluginInput, MacroTrust, MacroUnit, ToolchainPlugin,
+    discover_toolchain_plugins, macro_executable_action, macro_target_action, plugin_search_paths,
 };
 pub use mixed::{
     HeaderArtifact, MixedPhase, MixedPhaseKind, MixedTargetPlan, framework_vfs_overlay,
@@ -179,6 +179,6 @@ pub use swift::{
 };
 pub use target::{
     ObjectArtifact, PlatformCompilePlan, TargetCompilePlan, multi_platform_compile_plans,
-    target_compile_actions, target_compile_plan,
+    target_compile_actions, target_compile_plan, target_compile_plan_with_plugins,
 };
 pub use workspace::WorkspaceScanAction;
