@@ -704,6 +704,25 @@ fn warning_level(setting: &str, value: &str) -> CompileResult<WarningLevel> {
     }
 }
 
+/// Whether the Clang.xcspec warning row for `flag` declares the
+/// `YES_ERROR` enum arm. Boolean warning settings accept only YES/NO.
+fn warning_supports_error(flag: &str) -> bool {
+    matches!(
+        flag,
+        "return-type"
+            | "shorten-64-to-32"
+            | "bool-conversion"
+            | "enum-conversion"
+            | "int-conversion"
+    )
+}
+
+/// Whether the Clang.xcspec warning row for `flag` declares the
+/// `YES_AGGRESSIVE` enum arm (only `CLANG_WARN_UNREACHABLE_CODE` does).
+fn warning_supports_aggressive(flag: &str) -> bool {
+    flag == "unreachable-code"
+}
+
 /// `YES`/`NO` flag validation: the two-state settings accept these two
 /// spellings, compared case-insensitively like xcodebuild's setting
 /// evaluation.
@@ -794,8 +813,18 @@ pub(crate) fn clang_row_argv(
         FlagRule::Warning(flag) => match warning_level(entry.setting, value)? {
             WarningLevel::No => Ok(vec![format!("-Wno-{flag}")]),
             WarningLevel::Yes => Ok(vec![format!("-W{flag}")]),
-            WarningLevel::Error => Ok(vec![format!("-Werror={flag}")]),
-            WarningLevel::Aggressive => Ok(vec![format!("-W{flag}-aggressive")]),
+            WarningLevel::Error if warning_supports_error(flag) => {
+                Ok(vec![format!("-Werror={flag}")])
+            }
+            WarningLevel::Aggressive if warning_supports_aggressive(flag) => {
+                Ok(vec![format!("-W{flag}-aggressive")])
+            }
+            WarningLevel::Error | WarningLevel::Aggressive => {
+                Err(CompileError::SettingValueInvalid {
+                    setting: entry.setting.to_owned(),
+                    value: value.to_owned(),
+                })
+            }
         },
         FlagRule::WarningsAsErrors => {
             if yes_no(entry.setting, value)? {

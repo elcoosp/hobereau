@@ -447,3 +447,62 @@ fn warning_enum_values_map_to_xcodebuild_flags() {
     .expect_err("an unknown enum value still fails closed");
     assert_eq!(unknown.diagnostic().code().to_string(), "HBR-0620");
 }
+
+// The warning-level mapping is per Clang.xcspec: only
+// CLANG_WARN_UNREACHABLE_CODE declares YES_AGGRESSIVE, and Boolean warning
+// settings declare only YES/NO. Values outside the row's declared set must
+// fail closed instead of emitting a clang option that does not exist
+// (`-Wreturn-type-aggressive` is an unknown warning option and exits 0).
+#[test]
+fn warning_enum_values_outside_the_row_declaration_fail_closed() {
+    let aggressive_on_return = clang_compile_argv(
+        Path::new("/repo"),
+        None,
+        ClangCompilePlan {
+            language: "c",
+            source: "src/a.c",
+            output: "build/App/a.o",
+            dep_file: "build/App/a.d",
+            triple: "arm64-apple-macos13.0",
+            arch: "arm64",
+            min_os: "13.0",
+            settings: &settings_of(&[("GCC_WARN_ABOUT_RETURN_TYPE", "YES_AGGRESSIVE")]),
+            pch: None,
+            module_files: &[],
+            framework_dirs: &[],
+            overlay: None,
+            swift_header: None,
+            link_backend: LinkBackend::Ld64,
+        },
+    )
+    .expect_err("YES_AGGRESSIVE is not declared for GCC_WARN_ABOUT_RETURN_TYPE");
+    assert_eq!(
+        aggressive_on_return.diagnostic().code().to_string(),
+        "HBR-0620"
+    );
+    let error_on_unreachable = clang_compile_argv(
+        Path::new("/repo"),
+        None,
+        ClangCompilePlan {
+            language: "c",
+            source: "src/a.c",
+            output: "build/App/a.o",
+            dep_file: "build/App/a.d",
+            triple: "arm64-apple-macos13.0",
+            arch: "arm64",
+            min_os: "13.0",
+            settings: &settings_of(&[("CLANG_WARN_UNREACHABLE_CODE", "YES_ERROR")]),
+            pch: None,
+            module_files: &[],
+            framework_dirs: &[],
+            overlay: None,
+            swift_header: None,
+            link_backend: LinkBackend::Ld64,
+        },
+    )
+    .expect_err("YES_ERROR is not declared for CLANG_WARN_UNREACHABLE_CODE");
+    assert_eq!(
+        error_on_unreachable.diagnostic().code().to_string(),
+        "HBR-0620"
+    );
+}
