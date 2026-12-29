@@ -34,6 +34,23 @@ use serde::Deserialize;
 
 use crate::error::{CompileError, CompileResult};
 
+/// The byte cap for the scanner JSON (16 MiB).
+const MAX_SCAN_JSON_BYTES: usize = 16 * 1024 * 1024;
+
+/// Refuses a scan document past [`MAX_SCAN_JSON_BYTES`], naming the
+/// parse limit.
+fn check_scan_json_size(json: &str) -> CompileResult<()> {
+    if json.len() > MAX_SCAN_JSON_BYTES {
+        return Err(CompileError::ScanOutputInvalid {
+            detail: format!(
+                "the scan document is {} bytes over the {MAX_SCAN_JSON_BYTES}-byte parse limit",
+                json.len() - MAX_SCAN_JSON_BYTES
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// The plan's five module kinds (HM-42 Scope in: "swift,
 /// swiftPrebuiltExternal, clang, swiftPlaceholder, swiftSource").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -332,6 +349,7 @@ fn dfs<'a>(
 /// single-key map yields its only entry on `next()` (checked by
 /// `object.len() == 1`).
 pub fn parse_scan_dependencies(json: &str) -> CompileResult<ModuleScanGraph> {
+    check_scan_json_size(json)?;
     let document: ScanDocument =
         serde_json::from_str(json).map_err(|e| CompileError::ScanOutputInvalid {
             detail: format!("scanner JSON is unparseable: {e}"),
