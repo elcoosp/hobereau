@@ -447,3 +447,33 @@ fn warning_enum_values_map_to_xcodebuild_flags() {
     .expect_err("an unknown enum value still fails closed");
     assert_eq!(unknown.diagnostic().code().to_string(), "HBR-0620");
 }
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// SwiftPM 6.3 passes `-D DEBUG` for the debug build configuration; the
+// compile stage emits the condition from the resolved `CONFIGURATION`
+// when the settings do not already carry it, and never duplicates an
+// explicit `DEBUG` condition (`#if DEBUG` in sentry-cocoa's
+// `SentryDispatchSourceWrapper`).
+#[test]
+fn swift_compile_emits_the_debug_condition_for_the_debug_configuration() {
+    let debug = swift_argv(&settings_of(&[("CONFIGURATION", "Debug")]));
+    assert_eq!(
+        debug.iter().filter(|part| *part == "-DDEBUG").count(),
+        1,
+        "the Debug configuration defines DEBUG: {debug:?}"
+    );
+    let release = swift_argv(&settings_of(&[("CONFIGURATION", "Release")]));
+    assert!(
+        !release.iter().any(|part| part == "-DDEBUG"),
+        "the Release configuration carries no DEBUG condition: {release:?}"
+    );
+    let explicit = swift_argv(&settings_of(&[
+        ("CONFIGURATION", "Debug"),
+        ("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "DEBUG OTHER"),
+    ]));
+    assert_eq!(
+        explicit.iter().filter(|part| *part == "-DDEBUG").count(),
+        1,
+        "an explicit DEBUG condition is not duplicated: {explicit:?}"
+    );
+}

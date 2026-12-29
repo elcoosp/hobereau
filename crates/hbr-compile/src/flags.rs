@@ -1009,6 +1009,14 @@ pub(crate) fn swift_catalog_flags(
     if let Some(flag) = driver {
         argv.push(flag.to_owned());
     }
+    // SwiftPM's debug build defines the `DEBUG` active compilation
+    // condition (`swiftc ... -D DEBUG`); the resolved `CONFIGURATION`
+    // supplies the same default at the compile stage unless the target's
+    // conditions already name `DEBUG`.
+    let debug_condition = settings
+        .get("CONFIGURATION")
+        .is_some_and(|configuration| configuration.eq_ignore_ascii_case("Debug"))
+        && !conditions_contain(settings.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS"), "DEBUG");
     for entry in FLAGS_TABLE
         .iter()
         .filter(|e| e.family == CompilerFamily::Swift)
@@ -1017,8 +1025,20 @@ pub(crate) fn swift_catalog_flags(
             continue;
         };
         argv.extend(swift_row_argv(entry, value, module_name)?);
+        if entry.rule == FlagRule::ActiveConditions && debug_condition {
+            argv.push("-DDEBUG".to_owned());
+        }
+    }
+    if debug_condition && !settings.contains_key("SWIFT_ACTIVE_COMPILATION_CONDITIONS") {
+        argv.push("-DDEBUG".to_owned());
     }
     Ok(argv)
+}
+
+/// `true` when the space-joined active-conditions value names `condition`
+/// as an exact token (`DEBUG` matches, `DEBUG=1` does not).
+fn conditions_contain(value: Option<&String>, condition: &str) -> bool {
+    value.is_some_and(|value| value.split_whitespace().any(|token| token == condition))
 }
 
 /// The clang catalog block: the table-driven argv for the clang family's
