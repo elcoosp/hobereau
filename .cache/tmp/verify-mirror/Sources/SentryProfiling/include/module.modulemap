@@ -1,4 +1,0 @@
-module SentryProfiling {
-    umbrella "."
-    export *
-}

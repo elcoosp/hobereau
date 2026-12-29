@@ -1,3 +1,0 @@
-PRODUCT_BUNDLE_IDENTIFIER = io.sentry.sample.DistributionSample
-SUPPORTED_PLATFORMS = iphoneos iphonesimulator
-IPHONEOS_DEPLOYMENT_TARGET = 15.0
