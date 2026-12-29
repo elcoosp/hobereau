@@ -4,9 +4,16 @@
 //! 100k small blobs; record").
 //!
 //! Each iteration uses a fresh scratch cache (removed afterwards); the
-//! 100k payloads and their digests are precomputed once. The pack path
-//! appends in batches of 1,000 (the segment append is batched by design;
+//! payloads and their digests are precomputed once. The pack path appends
+//! in batches of 1,000 (the segment append is batched by design;
 //! per-record appends would measure a pathological caller).
+//!
+//! The full 100k workload backs the published numbers (`cargo bench` and
+//! the `bench/ledger.jsonl` rows). The G3 gate sets
+//! `HBR_BENCH_PROFILE=gate`, which scales the workload to a bounded smoke
+//! run — a debug build doing 100k fsynced loose puts cannot finish inside
+//! the gate. Debug builds default to the bounded profile; an explicit
+//! `HBR_BENCH_PROFILE=full` forces the 100k workload.
 
 use std::hint::black_box;
 use std::path::PathBuf;
@@ -31,7 +38,34 @@ fn scratch(label: &str) -> PathBuf {
 
 /// The bench's blob count and payload size (100k small blobs).
 const BLOB_COUNT: usize = 100_000;
+/// The bounded gate-profile blob count.
+const GATE_BLOB_COUNT: usize = 100;
 const BLOB_SIZE: usize = 64;
+
+/// Whether the bounded gate profile applies: `HBR_BENCH_PROFILE=gate`
+/// when set, otherwise debug builds (the gate's test profile) default to
+/// the bounded run while release/bench builds keep the full workload.
+fn gate_profile() -> bool {
+    match std::env::var("HBR_BENCH_PROFILE") {
+        Ok(value) => value == "gate",
+        Err(_) => cfg!(debug_assertions),
+    }
+}
+
+/// The workload size for this profile.
+fn blob_count() -> usize {
+    if gate_profile() {
+        GATE_BLOB_COUNT
+    } else {
+        BLOB_COUNT
+    }
+}
+
+/// The label suffix distinguishing the full 100k scenario ids from the
+/// bounded gate smoke run (the ledger rows cite the exact 100k ids).
+fn suffix(count: usize) -> &'static str {
+    if count == BLOB_COUNT { "100k" } else { "gate" }
+}
 
 /// One bench payload: deterministic bytes (never the wall clock, C.3).
 fn payload(i: usize) -> Vec<u8> {
@@ -44,8 +78,8 @@ fn payload(i: usize) -> Vec<u8> {
 }
 
 /// The precomputed payloads.
-fn payloads() -> Vec<Vec<u8>> {
-    (0..BLOB_COUNT).map(payload).collect()
+fn payloads(count: usize) -> Vec<Vec<u8>> {
+    (0..count).map(payload).collect()
 }
 
 /// The precomputed digests of [`payloads`].
@@ -56,10 +90,12 @@ fn digests(payloads: &[Vec<u8>]) -> Vec<Digest> {
 /// The 100k small blobs against the v1 loose store: `put_content` per
 /// blob (temp write + atomic rename per blob).
 fn bench_loose_put(c: &mut Criterion) {
-    let payloads = payloads();
-    let mut group = c.benchmark_group("cas_pack_vs_loose_100k");
+    let count = blob_count();
+    let label = suffix(count);
+    let payloads = payloads(count);
+    let mut group = c.benchmark_group(format!("cas_pack_vs_loose_{label}"));
     group.sample_size(10);
-    group.bench_function("loose_put_100k_small", |b| {
+    group.bench_function(format!("loose_put_{label}_small"), |b| {
         b.iter_custom(|iters| {
             let mut total = Duration::ZERO;
             for _ in 0..iters {
@@ -81,11 +117,13 @@ fn bench_loose_put(c: &mut Criterion) {
 /// The 100k small blobs against the pack store: `append` in batches of
 /// 1,000 through the segment writer.
 fn bench_pack_append(c: &mut Criterion) {
-    let payloads = payloads();
+    let count = blob_count();
+    let label = suffix(count);
+    let payloads = payloads(count);
     let digests = digests(&payloads);
-    let mut group = c.benchmark_group("cas_pack_vs_loose_100k");
+    let mut group = c.benchmark_group(format!("cas_pack_vs_loose_{label}"));
     group.sample_size(10);
-    group.bench_function("pack_append_100k_small", |b| {
+    group.bench_function(format!("pack_append_{label}_small"), |b| {
         b.iter_custom(|iters| {
             let mut total = Duration::ZERO;
             for _ in 0..iters {
@@ -112,9 +150,11 @@ fn bench_pack_append(c: &mut Criterion) {
 /// Reading the 100k small blobs back: the pack's random-access `get`
 /// against the loose store's per-blob file read.
 fn bench_get(c: &mut Criterion) {
-    let payloads = payloads();
+    let count = blob_count();
+    let label = suffix(count);
+    let payloads = payloads(count);
     let digests = digests(&payloads);
-    let mut group = c.benchmark_group("cas_pack_vs_loose_100k");
+    let mut group = c.benchmark_group(format!("cas_pack_vs_loose_{label}"));
     group.sample_size(10);
     // Setup (untimed): both stores hold the same 100k blobs.
     let pack_cache = scratch("pack-get");
@@ -132,7 +172,7 @@ fn bench_get(c: &mut Criterion) {
     for p in &payloads {
         loose.put_content(p).expect("put");
     }
-    group.bench_function("pack_get_100k_small", |b| {
+    group.bench_function(format!("pack_get_{label}_small"), |b| {
         b.iter_custom(|iters| {
             let mut total = Duration::ZERO;
             for _ in 0..iters {
@@ -145,7 +185,7 @@ fn bench_get(c: &mut Criterion) {
             total
         });
     });
-    group.bench_function("loose_get_100k_small", |b| {
+    group.bench_function(format!("loose_get_{label}_small"), |b| {
         b.iter_custom(|iters| {
             let mut total = Duration::ZERO;
             for _ in 0..iters {

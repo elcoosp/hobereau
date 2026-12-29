@@ -98,3 +98,23 @@ fn g8_api_gate_is_the_last_gate() {
     assert_eq!(final_gate.id, "G8");
     assert_eq!(final_gate.command_line(), "cargo xtask api-gate");
 }
+
+/// G3 runs the benches as a compile plus quick smoke run (ROADMAP section
+/// A.12: "G3 benches (compile and quick run)"): the debug-profile 100k-blob
+/// bench cannot run its full workload inside the gate, so the gate sets the
+/// bounded bench profile explicitly. The pack bench stays at the full 100k
+/// workload for published criterion runs (`cargo bench`) while this profile
+/// scales the gate smoke run down.
+#[test]
+fn g3_benches_run_under_the_bounded_gate_profile() {
+    let msrv = workspace_msrv(&repo_root()).expect("rust-version");
+    let list = gates(&msrv);
+    let g3 = list.iter().find(|g| g.id == "G3").expect("G3 exists");
+    assert!(
+        g3.env
+            .iter()
+            .any(|(key, value)| key == "HBR_BENCH_PROFILE" && value == "gate"),
+        "G3 must run the benches with HBR_BENCH_PROFILE=gate: {:?}",
+        g3.env
+    );
+}
