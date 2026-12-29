@@ -33,3 +33,29 @@ fn dependency_info_garbage_refuses_typed() {
         .expect_err("the record does not lead with the version row");
     assert!(error.to_string().contains("opcode") || error.to_string().contains("version"));
 }
+
+#[test]
+fn oversized_time_json_refuses_typed() {
+    // A2 "All parsers enforce ParseLimits and return a typed diagnostic when exceeded (tests)."
+    let mut bytes = vec![b' '; 16 * 1024 * 1024 + 1];
+    bytes.extend_from_slice(br#"{"phases":[],"notes":[]}"#);
+    let error = hbr_link::parse_time_json(&bytes).expect_err("the input crosses the parse cap");
+    assert_eq!(error.diagnostic().code().to_string(), "HBR-0710");
+    assert!(
+        error.to_string().contains("parse limit"),
+        "the refusal names the limit: {error}"
+    );
+}
+
+#[test]
+fn oversized_trace_json_refuses_typed() {
+    // A2 "All parsers enforce ParseLimits and return a typed diagnostic when exceeded (tests)."
+    let mut bytes = vec![b' '; 16 * 1024 * 1024 + 1];
+    bytes.extend_from_slice(br#"{"traceEvents":[]}"#);
+    let error = hbr_link::parse_trace_json(&bytes).expect_err("the input crosses the parse cap");
+    assert_eq!(error.diagnostic().code().to_string(), "HBR-0713");
+    assert!(
+        error.to_string().contains("parse limit"),
+        "the refusal names the limit: {error}"
+    );
+}
