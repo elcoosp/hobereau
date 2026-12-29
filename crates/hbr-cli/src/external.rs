@@ -375,6 +375,9 @@ fn load_dependency_package(
             ),
             &mut target,
         )?;
+        target
+            .settings
+            .insert("SWIFT_PACKAGE_IDENTITY".to_owned(), identity.clone());
         targets.insert(target.name.clone(), (target, format!("{rel}/{target_dir}")));
     }
     let products = dep_package

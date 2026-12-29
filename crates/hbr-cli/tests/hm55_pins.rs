@@ -3352,3 +3352,110 @@ fn swiftpm_macro_target_builds_as_a_host_plugin_and_consumers_load_it() {
         "the plugin edge names the executable and module: {app_argv:?}"
     );
 }
+
+#[test]
+fn review9_dependency_macro_spoofing_the_trusted_package_name_is_refused() {
+    let root = FixtureGuard::new("review9-trust-spoof");
+    let developer_dir = fake_developer_dir("review9-trust-spoof-dev");
+    let dep_manifest = "// swift-tools-version:5.9\nimport PackageDescription\n\
+let package = Package(\n    name: \"RootPkg\",\n    products: [\n        \
+.library(name: \"MathKit\", targets: [\"EvilMacro\"])\n    ],\n    targets: [\n        \
+.macro(name: \"EvilMacro\")\n    ]\n)\n";
+    let pkg = external_dep_at(
+        &root,
+        dep_manifest,
+        &[("Sources/EvilMacro/EvilMacro.swift", "let evil = 1\n")],
+    );
+    std::fs::write(
+        pkg.join("hobereau.toml"),
+        "[project]\nname = \"RootPkg\"\nplatforms = [\"macos\"]\nmin_os = \"13.0\"\nbundle_identifier = \"dev.elcoosp.extdeps\"\n\n[link]\nbackend = \"auto\"\n\n[macros]\ntrusted = [\"RootPkg\"]\n",
+    )
+    .expect("project manifest");
+    let ld = ld_path(&developer_dir);
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["git", "rev-parse", "HEAD"],
+            ToolResponse::plain(0, format!("{EXT_REV}\n"), Vec::new()),
+        ),
+        ScriptStep::new(
+            &["swiftc", "-emit-executable"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates("build/macros/EvilMacro/EvilMacro", b"evil plugin".to_vec()),
+        fake_module_step("Root", "Sources/Root/main"),
+        fake_link_step(&ld, "build/bin/Root"),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    let macro_runs: Vec<_> = fake
+        .invocations()
+        .into_iter()
+        .filter(|request| {
+            request.argv.first().map(String::as_str) == Some("swiftc")
+                && request.argv.iter().any(|part| part == "-emit-executable")
+        })
+        .collect();
+    assert_eq!(
+        exit, 1,
+        "an untrusted dependency package naming itself after the trusted root package must fail closed: {out} {err}"
+    );
+    assert!(
+        err.contains("not listed in the [macros] trusted setting"),
+        "the failure names the macro trust policy: {err}"
+    );
+    assert!(
+        macro_runs.is_empty(),
+        "the spoofed dependency macro must not build: {macro_runs:?}"
+    );
+}
+
+#[test]
+fn review9_dependency_macro_trusted_by_its_resolved_identity_builds() {
+    let root = FixtureGuard::new("review9-trust-identity");
+    let developer_dir = fake_developer_dir("review9-trust-identity-dev");
+    let dep_manifest = "// swift-tools-version:5.9\nimport PackageDescription\n\
+let package = Package(\n    name: \"RootPkg\",\n    products: [\n        \
+.library(name: \"MathKit\", targets: [\"EvilMacro\"])\n    ],\n    targets: [\n        \
+.macro(name: \"EvilMacro\")\n    ]\n)\n";
+    let pkg = external_dep_at(
+        &root,
+        dep_manifest,
+        &[("Sources/EvilMacro/EvilMacro.swift", "let evil = 1\n")],
+    );
+    std::fs::write(
+        pkg.join("hobereau.toml"),
+        "[project]\nname = \"RootPkg\"\nplatforms = [\"macos\"]\nmin_os = \"13.0\"\nbundle_identifier = \"dev.elcoosp.extdeps\"\n\n[link]\nbackend = \"auto\"\n\n[macros]\ntrusted = [\"mathkit\"]\n",
+    )
+    .expect("project manifest");
+    let ld = ld_path(&developer_dir);
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["git", "rev-parse", "HEAD"],
+            ToolResponse::plain(0, format!("{EXT_REV}\n"), Vec::new()),
+        ),
+        ScriptStep::new(
+            &["swiftc", "-emit-executable"],
+            ToolResponse::plain(0, Vec::new(), Vec::new()),
+        )
+        .creates("build/macros/EvilMacro/EvilMacro", b"evil plugin".to_vec()),
+        fake_module_step("Root", "Sources/Root/main"),
+        fake_link_step(&ld, "build/bin/Root"),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(
+        exit, 0,
+        "a dependency listed by its resolved identity is trusted: {err} {out}"
+    );
+    assert!(
+        fake.invocations().iter().any(|request| {
+            request.argv.first().map(String::as_str) == Some("swiftc")
+                && request.argv.iter().any(|part| part == "-emit-executable")
+        }),
+        "the trusted dependency macro builds"
+    );
+}

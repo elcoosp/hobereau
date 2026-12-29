@@ -296,6 +296,7 @@ pub fn macro_executable_action(
         })?;
     let mut builder = hbr_cas::KeyBuilder::new(Domain::Plugin)
         .toolchain_fingerprint(config.toolchain_fingerprint.clone())
+        .sdk_fingerprint(config.sdk_fingerprint.clone().unwrap_or_default())
         .args(tokens);
     for (token, digest) in &inputs {
         builder = builder.input(token.clone(), *digest);
