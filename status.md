@@ -3838,3 +3838,17 @@ agent's worktree is expected to outlive this block.
 The hosted `macos-corpus` workflow fails on the runner's Xcode 26.6 SDK where
 the checked-in oracle captures are Xcode 26.4 — an environment mismatch, not a
 code failure.
+
+## Session one hundred forty-four (2026-12-30) — waves 10 to 13
+
+- **v0.1.0 tag cut** on 47f56552. release.yml: both Linux targets and the
+  reproducibility job succeeded; the hosted macOS runners never provision the
+  two darwin jobs (same infrastructure limit as `macos-corpus`).
+- **HM-55 → done** on the local A4 corpus result: 4 of 13 external projects
+  reproduce R0 (swift-nio, sentry-cocoa, sdwebimage, sparkle).
+- **Property tests** added for the DAG wave order and cycle detection (all
+  65,536 four-node digraphs plus random graphs), ActionKey input purity, and
+  settings-expansion totality/chunk determinism — no defect exposed.
+- **Fuzz soak round 2** (21 targets): a cpio non-ASCII header-field
+  char-boundary panic fixed in `hbr-sdk`.
+- **Security audit round 2**: the last four unbounded JSON readers capped.
