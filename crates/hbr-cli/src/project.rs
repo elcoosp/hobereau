@@ -158,7 +158,15 @@ fn load_project_impl(
         return load_swiftpm_project(root, raw_env, driver, request, manifest, include_external);
     }
     let bundle = detect_xcodeproj(root)?;
-    load_xcodeproj_project(root, &bundle, request, manifest)
+    load_xcodeproj_project(
+        root,
+        raw_env,
+        driver,
+        &bundle,
+        request,
+        manifest,
+        include_external,
+    )
 }
 
 /// The `SwiftPM` frontier: the existing manifest/package/resolved load.
@@ -714,9 +722,12 @@ fn detect_xcodeproj(root: &Path) -> CliResult<String> {
 /// `@repo/` prefix is the model's namespace, not a filesystem path).
 fn load_xcodeproj_project(
     root: &Path,
+    raw_env: &BTreeMap<String, String>,
+    driver: &Arc<dyn ToolDriver>,
     bundle: &str,
     request: Option<&str>,
     manifest: Manifest,
+    include_external: bool,
 ) -> CliResult<LoadedProject> {
     let pbxproj_path = root.join(bundle).join("project.pbxproj");
     let text = std::fs::read_to_string(&pbxproj_path).map_err(|error| {
@@ -724,7 +735,7 @@ fn load_xcodeproj_project(
             detail: format!("{bundle} has no readable project.pbxproj: {error}"),
         }
     })?;
-    let project = hbr_pbxproj::import_project(&text, root)
+    let (project, report) = hbr_pbxproj::import_project_report(&text, Some(root))
         .map_err(|error| CliError::Failure(error.diagnostic()))?;
 
     let mut manifest = manifest;
@@ -743,27 +754,9 @@ fn load_xcodeproj_project(
         manifest.project.platforms = platforms;
     }
 
-    // The HM-122 A1 closure selection over the pbxproj targets' declared
-    // edges (the `PBXTargetDependency` / package edges the importer
-    // lowered), before any path normalisation.
-    let selection = match request {
-        Some(name) => {
-            let edges = hbr_model::declared_edges(&project.targets);
-            Some(
-                hbr_model::select_closure(name, &edges)
-                    .map_err(|error| orchestration(&error.diagnostic()))?,
-            )
-        }
-        None => None,
-    };
-    let targets: Vec<Target> = project
+    let mut targets: Vec<Target> = project
         .targets
         .into_iter()
-        .filter(|target| {
-            selection
-                .as_ref()
-                .is_none_or(|selection| selection.selected.contains(&target.name))
-        })
         .map(|mut target| {
             target.sources = target
                 .sources
@@ -783,6 +776,75 @@ fn load_xcodeproj_project(
             target
         })
         .collect();
+
+    // The `.xcodeproj` SwiftPM package dependency lane (the HM-55 corpus
+    // `iina` entry: `no such module 'Mustache'`): the project's
+    // `XCRemoteSwiftPackageReference`/`XCLocalSwiftPackageReference`
+    // declarations resolve through the same fetch lane the SwiftPM root
+    // uses, pinned by the workspace's
+    // `project.xcworkspace/xcshareddata/swiftpm/Package.resolved`. The
+    // product edges the importer lowered as `Package` rewrite to the
+    // provider targets, so the dependency modules compile before their
+    // importers and their include directories reach the dependents
+    // (`list`/`show-settings` stay offline).
+    let mut paths: BTreeMap<String, String> = BTreeMap::new();
+    let mut external_binary_targets: BTreeSet<String> = BTreeSet::new();
+    if include_external && !report.packages.is_empty() {
+        let package = xcodeproj_package_manifest(&project.name, &report.packages);
+        let resolved = load_xcodeproj_resolved(root, bundle)?;
+        let external = crate::external::load_external_dependencies(
+            root,
+            raw_env,
+            driver,
+            &package,
+            resolved.as_ref(),
+            &targets,
+        )?;
+        let binary_names = external.binary_targets.clone();
+        let products = external.products;
+        let mut dependency_targets = external.targets;
+        crate::external::rewrite_product_deps(&mut targets, &products)?;
+        crate::external::rewrite_product_deps(&mut dependency_targets, &products)?;
+        paths.extend(external.paths);
+        targets.extend(dependency_targets);
+        targets.sort_by(|a, b| a.name.cmp(&b.name));
+        let include_dirs: BTreeMap<String, String> = paths
+            .iter()
+            .filter_map(|(name, dir)| {
+                let target = targets.iter().find(|target| &target.name == name)?;
+                let public = target.headers.first().map_or("include", String::as_str);
+                let candidate = join_rel(dir, public);
+                root.join(&candidate)
+                    .is_dir()
+                    .then(|| (name.clone(), candidate))
+            })
+            .collect();
+        add_include_dirs(&mut targets, &include_dirs)?;
+        wire_swift_objc_interfaces(root, &mut targets)?;
+        external_binary_targets = binary_names;
+    }
+
+    // The HM-122 A1 closure selection over the merged targets' declared
+    // edges (the `PBXTargetDependency` / rewritten package edges).
+    let selection = match request {
+        Some(name) => {
+            let edges = hbr_model::declared_edges(&targets);
+            Some(
+                hbr_model::select_closure(name, &edges)
+                    .map_err(|error| orchestration(&error.diagnostic()))?,
+            )
+        }
+        None => None,
+    };
+    let targets: Vec<Target> = targets
+        .into_iter()
+        .filter(|target| {
+            selection
+                .as_ref()
+                .is_none_or(|selection| selection.selected.contains(&target.name))
+        })
+        .collect();
+    refuse_binary_target_consumers(&targets, &external_binary_targets)?;
     Ok(LoadedProject {
         load_stats: selection.map(|selection| hbr_model::LoadReport {
             available: selection.available,
@@ -792,6 +854,53 @@ fn load_xcodeproj_project(
         targets,
         project_settings: project.settings,
     })
+}
+
+/// The synthetic package manifest for an `.xcodeproj`'s `SwiftPM` package
+/// references: the fetch lane reads the dependency declarations, the
+/// resolved pins stay in the workspace's `Package.resolved`.
+fn xcodeproj_package_manifest(
+    project_name: &str,
+    packages: &[hbr_pbxproj::PackageRef],
+) -> PackageManifest {
+    let dependencies = packages
+        .iter()
+        .map(|package| match package {
+            hbr_pbxproj::PackageRef::Remote { url, requirement } => hbr_swiftpm::DependencyDecl {
+                name: None,
+                url: Some(url.clone()),
+                path: None,
+                requirement: Some(requirement.render()),
+                requirement_kind: None,
+                condition: None,
+                trait_selection: Vec::new(),
+            },
+            hbr_pbxproj::PackageRef::Local { path } => hbr_swiftpm::DependencyDecl {
+                name: None,
+                url: None,
+                path: Some(path.clone()),
+                requirement: None,
+                requirement_kind: None,
+                condition: None,
+                trait_selection: Vec::new(),
+            },
+        })
+        .collect();
+    PackageManifest {
+        name: project_name.to_owned(),
+        dependencies,
+        ..PackageManifest::default()
+    }
+}
+
+/// Loads the `.xcodeproj` workspace's `SwiftPM` pin file
+/// (`project.xcworkspace/xcshareddata/swiftpm/Package.resolved`).
+fn load_xcodeproj_resolved(root: &Path, bundle: &str) -> CliResult<Option<PackageResolved>> {
+    load_resolved_file(
+        &root
+            .join(bundle)
+            .join("project.xcworkspace/xcshareddata/swiftpm/Package.resolved"),
+    )
 }
 
 /// One `CFBundleIdentifier` component: characters outside the identifier
@@ -892,11 +1001,15 @@ pub(crate) fn load_package_manifest(
 
 /// Loads `Package.resolved` when present (HM-08 A2 pins).
 fn load_resolved(root: &Path) -> CliResult<Option<PackageResolved>> {
-    let path = root.join("Package.resolved");
+    load_resolved_file(&root.join("Package.resolved"))
+}
+
+/// Reads one `Package.resolved` file when present.
+fn load_resolved_file(path: &Path) -> CliResult<Option<PackageResolved>> {
     if !path.is_file() {
         return Ok(None);
     }
-    let text = std::fs::read_to_string(&path).map_err(|error| CliError::Orchestration {
+    let text = std::fs::read_to_string(path).map_err(|error| CliError::Orchestration {
         detail: format!("Package.resolved is unreadable: {error}"),
     })?;
     PackageResolved::from_json(&text)

@@ -3576,3 +3576,131 @@ fn a4_hyphenated_xcodeproj_target_mangles_the_swift_module_name() {
         swiftc.argv
     );
 }
+
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+//
+// iina's `iina-plugin/main.swift` imports the `Mustache` product of the
+// remote `GRMustache.swift` SwiftPM package declared in the `.xcodeproj`
+// (`XCRemoteSwiftPackageReference` + `XCSwiftPackageProductDependency`).
+// The xcodeproj frontier lowered the edge as a bare `Package` dependency
+// and never fetched or compiled the package: swiftc failed with `no such
+// module 'Mustache'`. The xcodeproj lane must resolve the project's
+// SwiftPM packages through the same fetch/lower path the SwiftPM root
+// uses, compiling the product's targets (including the C/ObjC target
+// whose module map the Swift target imports) before their importers.
+#[test]
+fn a4_xcodeproj_swiftpm_package_products_build_before_their_importers() {
+    let root = FixtureGuard::new("xcodeproj-swiftpm-dep");
+    let developer_dir = fake_developer_dir("xcodeproj-swiftpm-dep-dev");
+    let app = root.path("app");
+    let project = app.join("App.xcodeproj");
+    std::fs::create_dir_all(project.join("project.xcworkspace/xcshareddata/swiftpm"))
+        .expect("xcworkspace dir");
+    let document = xcodeproj_document("App", "macosx")
+        .replace(
+            "\t\t\tdependencies = ();",
+            "\t\t\tdependencies = ();\n\t\t\tpackageProductDependencies = (AA00000000000000000000B9);",
+        )
+        .replace(
+            "\tobjects = {\n",
+            "\tobjects = {\n\t\tAA00000000000000000000B8 = { isa = XCRemoteSwiftPackageReference; repositoryURL = \"https://github.com/example/Kit.git\"; requirement = { kind = upToNextMajorVersion; minimumVersion = 1.0.0; }; };\n\t\tAA00000000000000000000B9 = { isa = XCSwiftPackageProductDependency; package = AA00000000000000000000B8; productName = Kit; };\n",
+        );
+    std::fs::write(project.join("project.pbxproj"), document).expect("pbxproj written");
+    let sources = app.join("Sources/App");
+    std::fs::create_dir_all(&sources).expect("sources dir");
+    std::fs::write(sources.join("main.swift"), "import Kit\n").expect("source written");
+    std::fs::write(
+        project.join("project.xcworkspace/xcshareddata/swiftpm/Package.resolved"),
+        format!(
+            "{{\n  \"pins\" : [\n    {{\n      \"identity\" : \"kit\",\n      \"kind\" : \
+             \"remoteSourceControl\",\n      \"location\" : \"https://github.com/example/Kit.git\",\n      \
+             \"state\" : {{ \"revision\" : \"{EXT_REV}\", \"version\" : \"1.0.0\" }}\n    }}\n  ],\n  \
+             \"version\" : 2\n}}\n"
+        ),
+    )
+    .expect("resolved written");
+    let checkout = app.join(".hobereau/deps/kit");
+    std::fs::create_dir_all(checkout.join(".git")).expect("checkout git");
+    std::fs::create_dir_all(checkout.join("Sources")).expect("kit sources");
+    std::fs::create_dir_all(checkout.join("ObjC")).expect("kit objc");
+    std::fs::write(
+        checkout.join("Package.swift"),
+        "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"Kit\",\n    products: [\n        .library(name: \"Kit\", targets: [\"Kit\"])\n    \
+         ],\n    targets: [\n        .target(name: \"Kit\", dependencies: [\"KitC\"], path: \
+         \"Sources\"),\n        .target(name: \"KitC\", path: \"ObjC\", publicHeadersPath: \".\")\n    \
+         ]\n)\n",
+    )
+    .expect("kit manifest");
+    std::fs::write(checkout.join("Sources/Kit.swift"), "import KitC\n").expect("kit source");
+    std::fs::write(checkout.join("ObjC/KitC.h"), "int kit_c(void);\n").expect("kit header");
+    std::fs::write(
+        checkout.join("ObjC/KitC.m"),
+        "int kit_c(void) { return 0; }\n",
+    )
+    .expect("kit objc source");
+    let ld = ld_path(&developer_dir);
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["git", "rev-parse", "HEAD"],
+            ToolResponse::plain(0, format!("{EXT_REV}\n"), Vec::new()),
+        ),
+        ScriptStep::new(&["clang"], ToolResponse::plain(0, Vec::new(), Vec::new())).creates(
+            "build/KitC/.hobereau/deps/kit/ObjC/KitC.o",
+            macho_object(b"KitC compile product".as_slice()).expect("fixture fits"),
+        ),
+        fake_module_step("Kit", ".hobereau/deps/kit/Sources/Kit"),
+        fake_module_step("App", "Sources/App/main"),
+        fake_link_step(&ld, "build/bin/App"),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = app.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the package product builds: {err} {out}");
+
+    let invocations = fake.invocations();
+    assert!(
+        invocations
+            .iter()
+            .any(|request| request.argv == vec!["git", "rev-parse", "HEAD"]),
+        "the pinned package checkout verifies: {:?}",
+        invocations
+            .iter()
+            .map(|request| &request.argv)
+            .collect::<Vec<_>>()
+    );
+    let module_pos = |module: &str| {
+        invocations
+            .iter()
+            .position(|request| {
+                request.argv.len() > 2
+                    && request.argv[0] == "swiftc"
+                    && request.argv[1] == "-module-name"
+                    && request.argv[2] == module
+            })
+            .unwrap_or_else(|| panic!("{module} compiled"))
+    };
+    let kit_pos = module_pos("Kit");
+    let app_pos = module_pos("App");
+    assert!(
+        kit_pos < app_pos,
+        "the package module compiles before its importer: {kit_pos} < {app_pos}"
+    );
+    let kit_argv = &invocations[kit_pos].argv;
+    assert!(
+        kit_argv
+            .iter()
+            .any(|part| part == "-I.hobereau/deps/kit/ObjC"),
+        "the Swift package target searches its C dependency's module map: {kit_argv:?}"
+    );
+    let app_argv = &invocations[app_pos].argv;
+    assert!(
+        app_argv.iter().any(|part| part == "-Ibuild/Kit"),
+        "the importer searches the package module directory: {app_argv:?}"
+    );
+    assert!(
+        checkout.join("ObjC/module.modulemap").is_file(),
+        "the C dependency's module map is synthesized on disk"
+    );
+}
