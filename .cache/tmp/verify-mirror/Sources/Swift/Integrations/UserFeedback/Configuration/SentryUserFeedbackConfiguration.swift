@@ -1,0 +1,226 @@
+import Foundation
+#if os(iOS) && !SENTRY_NO_UI_FRAMEWORK
+import UIKit
+
+/// Callback used to configure a user feedback presentation.
+public typealias SentryUserFeedbackConfigurationCallback = (SentryUserFeedbackConfiguration) -> Void
+
+/**
+ * The settings to use for how the user feedback form is presented, what data is required and how
+ * it's submitted, and some auxiliary hooks to customize the workflow.
+ *
+ * Use this to customize the form shown by `SentrySDK.feedback.show()`,
+ * `SentrySDK.FeedbackForm`, or `sentryFeedback(isPresented:)`.
+ */
+@objcMembers
+public final class SentryUserFeedbackConfiguration: NSObject {
+    /**
+     * Whether or not to show animations, like for presenting and dismissing the form.
+     * - note: Default: `true`.
+     */
+    public var animations: Bool = true
+
+    /**
+     * Use a shake gesture to display the form.
+     * - note: Default: `false`
+     */
+    public var useShakeGesture: Bool = false
+
+    /**
+     * Any time a user takes a screenshot, bring up the form with the screenshot attached.
+     * - note: Default: `false`
+     */
+    public var showFormForScreenshots: Bool = false
+
+    /**
+     * Configuration settings specific to the managed UI form to gather user input.
+     * - note: Used when the form is shown with `SentrySDK.feedback.show()`, `SentrySDK.FeedbackForm`, or `sentryFeedback(isPresented:)`.
+     * - note: Default: `nil`
+     */
+    public var configureForm: ((SentryUserFeedbackFormConfiguration) -> Void)?
+
+    lazy var formConfig = SentryUserFeedbackFormConfiguration()
+
+    /**
+     * Tags to set on the feedback event. This is a dictionary where keys are strings
+     * and values can be different data types such as `NSNumber`, `NSString`, etc.
+     * - note: Default: `nil`
+     */
+    public var tags: [String: Any]?
+
+    /**
+     * Called when the managed feedback form is opened.
+     * - note: Default: `nil`
+     */
+    public var onFormOpen: (() -> Void)?
+
+    /**
+     * Called when the managed feedback form is closed.
+     * - note: Default: `nil`
+     */
+    public var onFormClose: (() -> Void)?
+
+    /**
+     * Called when feedback is successfully submitted via the managed feedback form, indicating that the
+     * user correctly filled out the form and confirmed submission. The data dictionary contains the feedback details.
+     * - note: Default: `nil`
+     */
+    public var onSubmitSuccess: (([String: Any]) -> Void)?
+
+    /**
+     * Called when there is an error submitting feedback via the managed feedback form, like missing
+     * required inputs. The error object contains details of the error.
+     * - note: Default: `nil`
+     */
+    public var onSubmitError: ((Error) -> Void)?
+
+    // MARK: Theme
+
+    /**
+     * Builder for default/light theme overrides.
+     * - note: Default: `nil`
+     */
+    public var configureTheme: ((SentryUserFeedbackThemeConfiguration) -> Void)?
+
+    lazy var theme = SentryUserFeedbackThemeConfiguration()
+
+    lazy var darkTheme = SentryUserFeedbackThemeConfiguration()
+
+    // MARK: Derived properties
+
+    /// The ratio of the configured font size to the system default font size, to know how large to scale things like the icon and lozenge shape.
+    lazy var scaleFactor = calculateScaleFactor()
+
+    func calculateScaleFactor() -> CGFloat {
+        let fontSize = theme.font.pointSize
+        guard fontSize > 0 else {
+            return 1
+        }
+
+        return fontSize / UIFont.systemFontSize
+    }
+
+    /// Too much padding as the font size grows larger makes the button look weird with lots of negative space. Keeping the padding constant looks weird if the text is too small. So, scale it down below system default font sizes, but keep it fixed with larger font sizes.
+    lazy var paddingScaleFactor = calculatePaddingScaleFactor()
+
+    func calculatePaddingScaleFactor() -> CGFloat {
+        scaleFactor > 1 ? 1 : scaleFactor
+    }
+
+    func recalculateScaleFactors() {
+        scaleFactor = calculateScaleFactor()
+        paddingScaleFactor = calculatePaddingScaleFactor()
+    }
+
+    // MARK: Layout
+
+    let padding: CGFloat = 16
+    let spacing: CGFloat = 8
+    let margin: CGFloat = 32
+}
+
+extension SentryUserFeedbackConfiguration {
+    func applyConfigurationBuilders() {
+        configureForm?(formConfig)
+        configureTheme?(theme)
+    }
+
+    func configurationForPresentation(
+        configure: SentryUserFeedbackConfigurationCallback?
+    ) -> SentryUserFeedbackConfiguration {
+        guard let configure = configure else {
+            return self
+        }
+
+        let copy = copyForPresentation()
+        configure(copy)
+        copy.resetGlobalOnlyOptionsForPresentation()
+        copy.applyConfigurationBuilders()
+        return copy
+    }
+
+    func copyForPresentation() -> SentryUserFeedbackConfiguration {
+        let copy = SentryUserFeedbackConfiguration()
+        copy.animations = animations
+        copy.formConfig = formConfig.copyForPresentation()
+        copy.tags = tags
+        copy.onFormOpen = onFormOpen
+        copy.onFormClose = onFormClose
+        copy.onSubmitSuccess = onSubmitSuccess
+        copy.onSubmitError = onSubmitError
+        copy.theme = theme.copyForPresentation()
+        copy.darkTheme = darkTheme.copyForPresentation()
+        return copy
+    }
+
+    func resetGlobalOnlyOptionsForPresentation() {
+        useShakeGesture = false
+        showFormForScreenshots = false
+    }
+}
+
+extension SentryUserFeedbackFormConfiguration {
+    func copyForPresentation() -> SentryUserFeedbackFormConfiguration {
+        let copy = SentryUserFeedbackFormConfiguration()
+        copy.useSentryUser = useSentryUser
+        copy.showBranding = showBranding
+        copy.formTitle = formTitle
+        copy.messageLabel = messageLabel
+        copy.messagePlaceholder = messagePlaceholder
+        copy.messageTextViewAccessibilityLabelOverride = messageTextViewAccessibilityLabelOverride
+        copy.isRequiredLabel = isRequiredLabel
+        copy.enableScreenshot = enableScreenshot
+        copy.addScreenshotButtonLabel = addScreenshotButtonLabel
+        copy.addScreenshotButtonAccessibilityLabelOverride = addScreenshotButtonAccessibilityLabelOverride
+        copy.screenshotAccessibilityLabel = screenshotAccessibilityLabel
+        copy.screenshotErrorText = screenshotErrorText
+        copy.removeScreenshotButtonLabel = removeScreenshotButtonLabel
+        copy.removeScreenshotButtonAccessibilityLabelOverride = removeScreenshotButtonAccessibilityLabelOverride
+        copy.isNameRequired = isNameRequired
+        copy.showName = showName
+        copy.nameLabel = nameLabel
+        copy.namePlaceholder = namePlaceholder
+        copy.nameTextFieldAccessibilityLabelOverride = nameTextFieldAccessibilityLabelOverride
+        copy.isEmailRequired = isEmailRequired
+        copy.showEmail = showEmail
+        copy.emailLabel = emailLabel
+        copy.emailPlaceholder = emailPlaceholder
+        copy.emailTextFieldAccessibilityLabelOverride = emailTextFieldAccessibilityLabelOverride
+        copy.submitButtonLabel = submitButtonLabel
+        copy.submitButtonAccessibilityLabelOverride = submitButtonAccessibilityLabelOverride
+        copy.cancelButtonLabel = cancelButtonLabel
+        copy.cancelButtonAccessibilityLabelOverride = cancelButtonAccessibilityLabelOverride
+        copy.unexpectedErrorText = unexpectedErrorText
+        copy.validationErrorMessage = validationErrorMessage
+        return copy
+    }
+}
+
+extension SentryUserFeedbackThemeConfiguration {
+    func copyForPresentation() -> SentryUserFeedbackThemeConfiguration {
+        let copy = SentryUserFeedbackThemeConfiguration()
+        copy.fontFamily = fontFamily
+        copy.foreground = foreground
+        copy.background = background
+        copy.submitForeground = submitForeground
+        copy.submitBackground = submitBackground
+        copy.buttonForegroundOverride = buttonForegroundOverride
+        copy.buttonBackground = buttonBackground
+        copy.errorColor = errorColor
+        if usesDefaultOutlineStyle {
+            copy.defaultOutlineStyle.color = defaultOutlineStyle.color
+            copy.defaultOutlineStyle.cornerRadius = defaultOutlineStyle.cornerRadius
+            copy.defaultOutlineStyle.outlineWidth = defaultOutlineStyle.outlineWidth
+        } else {
+            copy.outlineStyle = SentryFormElementOutlineStyle(
+                color: outlineStyle.color,
+                cornerRadius: outlineStyle.cornerRadius,
+                outlineWidth: outlineStyle.outlineWidth)
+        }
+        copy.inputBackground = inputBackground
+        copy.inputForeground = inputForeground
+        return copy
+    }
+}
+
+#endif // os(iOS) && !SENTRY_NO_UI_FRAMEWORK

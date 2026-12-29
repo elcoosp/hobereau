@@ -1,0 +1,47 @@
+minVersion: 3.9.0
+changelog:
+  policy: auto
+preReleaseCommand: bash ./scripts/bump.sh
+# Craft looks up artifacts on the workflow runs of the release commit. The
+# 'Upload XCFrameworks' workflow re-uploads the XCFrameworks built in the
+# 'Release' workflow on every push to a release branch so the artifact is
+# associated with the release commit. See release-upload-xcframework.yml.
+artifactProvider:
+  name: github
+  config:
+    artifacts:
+      Upload XCFrameworks: xcframeworks
+targets:
+  - name: github
+    excludeNames: /\.tgz$/
+  - name: commit-on-git-repository
+    archive: /^sentry-apple-binaries\.tgz$/
+    repositoryUrl: https://github.com/getsentry/sentry-apple-binaries
+    branch: main
+    createTag: true
+  - name: commit-on-git-repository
+    archive: /^sentry-apple-swift-log\.tgz$/
+    repositoryUrl: https://github.com/getsentry/sentry-apple-swift-log
+    branch: main
+    createTag: true
+  - name: commit-on-git-repository
+    archive: /^sentry-apple-swiftybeaver\.tgz$/
+    repositoryUrl: https://github.com/getsentry/sentry-apple-swiftybeaver
+    branch: main
+    createTag: true
+  - name: commit-on-git-repository
+    archive: /^sentry-apple-pulse\.tgz$/
+    repositoryUrl: https://github.com/getsentry/sentry-apple-pulse
+    branch: main
+    createTag: true
+  - name: commit-on-git-repository
+    archive: /^sentry-apple-cocoalumberjack\.tgz$/
+    repositoryUrl: https://github.com/getsentry/sentry-apple-cocoalumberjack
+    branch: main
+    createTag: true
+  # The canonical name 'cocoapods:sentry-cocoa' is a historical artifact from when
+  # the SDK was distributed via CocoaPods. Changing it requires manual surgery in
+  # the sentry-release-registry repo, so we keep it as-is.
+  - name: registry
+    sdks:
+      cocoapods:sentry-cocoa:

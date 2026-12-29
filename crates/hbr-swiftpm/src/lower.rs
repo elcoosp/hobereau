@@ -42,9 +42,10 @@
 //!   `SWIFT_VERSION`. Members outside the phase-1 mapping fail closed
 //!   (`HBR-0515`), never dropped; members newer than the declared
 //!   tools-version fail closed (`HBR-0514`), never silently applied.
-//!   Conditional (`.when(...)`) settings never reach the lowering: the
-//!   flat declarative subset routes those manifests to the dump fallback
-//!   (HM-21 A3) and the dumped JSON carries no settings yet (drift, PR).
+//!   Conditional (`.when(...)`) settings never reach the declarative
+//!   lowering: the flat subset routes those manifests to the dump
+//!   fallback (HM-21 A3), which evaluates the condition for the phase-1
+//!   macOS target and `debug` configuration.
 //! - `lower_package` (no file system) carries declared paths; the
 //!   end-to-end [`lower_package_at`] materializes sources, headers and
 //!   resources from disk (discovery module), synthesizes the

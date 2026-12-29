@@ -1,0 +1,73 @@
+#!/bin/bash
+#
+# Assembles a SentryObjC-Static.xcframework from per-SDK static libraries.
+#
+# Takes a path template containing "SDK_NAME" as a placeholder and the public
+# headers directory, then creates the xcframework with -library + -headers.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=./ci-utils.sh disable=SC1091
+source "$SCRIPT_DIR/ci-utils.sh"
+
+SDKS=""
+LIB_PATH_TEMPLATE=""
+FRAMEWORK_PATH_TEMPLATE=""
+HEADERS_DIR=""
+OUTPUT_NAME="SentryObjC-Static"
+
+usage() {
+    log_info "Usage: $0"
+    log_info "  --sdks <list>                     Comma-separated SDKs (required)"
+    log_info "  --lib-path-template <path>        Static library path template with SDK_NAME placeholder"
+    log_info "  --framework-path-template <path>  Framework path template with SDK_NAME placeholder"
+    log_info "  --headers <path>                  Public headers directory (required with --lib-path-template)"
+    log_info "  --output-name <name>              Output xcframework name (default: SentryObjC-Static)"
+    log_info ""
+    log_info "Provide either --lib-path-template (static) or --framework-path-template (dynamic)."
+    exit 1
+}
+
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --sdks)                    SDKS="$2";                    shift 2 ;;
+        --lib-path-template)       LIB_PATH_TEMPLATE="$2";       shift 2 ;;
+        --framework-path-template) FRAMEWORK_PATH_TEMPLATE="$2"; shift 2 ;;
+        --headers)                 HEADERS_DIR="$2";              shift 2 ;;
+        --output-name)             OUTPUT_NAME="$2";              shift 2 ;;
+        -h|--help)                 usage ;;
+        *)                         log_error "Unknown argument: $1"; usage ;;
+    esac
+done
+
+if [ -z "$SDKS" ]; then
+    log_error "Error: --sdks is required"
+    usage
+fi
+if [ -z "$LIB_PATH_TEMPLATE" ] && [ -z "$FRAMEWORK_PATH_TEMPLATE" ]; then
+    log_error "Error: --lib-path-template or --framework-path-template is required"
+    usage
+fi
+if [ -n "$LIB_PATH_TEMPLATE" ] && [ -n "$FRAMEWORK_PATH_TEMPLATE" ]; then
+    log_error "Error: provide only one of --lib-path-template or --framework-path-template"
+    usage
+fi
+if [ -n "$LIB_PATH_TEMPLATE" ] && [ -z "$HEADERS_DIR" ]; then
+    log_error "Error: --headers is required with --lib-path-template"
+    usage
+fi
+if [ -n "$HEADERS_DIR" ] && [ ! -d "$HEADERS_DIR" ]; then
+    log_error "Headers directory not found: $HEADERS_DIR"
+    exit 1
+fi
+
+xcframework_path="$OUTPUT_NAME.xcframework"
+assemble_args=(--sdks "$SDKS" --output "$xcframework_path")
+if [ -n "$LIB_PATH_TEMPLATE" ]; then
+    assemble_args+=(--library-template "$LIB_PATH_TEMPLATE" --headers "$HEADERS_DIR")
+else
+    assemble_args+=(--framework-template "$FRAMEWORK_PATH_TEMPLATE")
+fi
+
+"$SCRIPT_DIR/assemble-xcframework.sh" "${assemble_args[@]}"

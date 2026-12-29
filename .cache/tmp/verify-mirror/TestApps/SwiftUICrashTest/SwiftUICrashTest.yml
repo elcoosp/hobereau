@@ -1,0 +1,51 @@
+# yaml-language-server: $schema=../../schema/xcodegen.schema.json
+
+name: SwiftUICrashTest
+configs:
+  Debug: debug
+  Release: release
+packages:
+  Sentry:
+    path: ../..
+options:
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+  bundleIdPrefix: io.sentry
+targets:
+  SwiftUICrashTest:
+    type: application
+    platform: auto
+    dependencies:
+      - package: Sentry
+        product: Sentry
+    sources:
+      # Configurations
+      - path: App/Configurations
+        type: group
+        group: App
+        buildPhase: none
+        excludes:
+          - "**/.gitkeep"
+      - path: SwiftUICrashTest.yml
+        group: App/Configurations
+      # Resources
+      - path: App/Resources
+        type: group
+        group: App
+        excludes:
+          - "**/.gitkeep"
+      # Sources
+      - path: App/Sources
+        type: group
+        group: App
+        excludes:
+          - "**/.gitkeep"
+    configFiles:
+      Debug: App/Configurations/SwiftUICrashTest.xcconfig
+      Release: App/Configurations/SwiftUICrashTest.xcconfig
+
+schemes:
+  SwiftUICrashTest:
+    build:
+      targets:
+        SwiftUICrashTest: all

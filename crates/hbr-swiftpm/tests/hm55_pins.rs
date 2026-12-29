@@ -968,6 +968,62 @@ fn swiftpm_lowers_the_clang_accessor_only_for_objc_targets_with_resources() {
 }
 
 // HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// sentry-cocoa's `SentrySwizzle.h` guards `unswizzleInstanceMethod:inClass:key:`
+// behind `#if defined(DEBUG)` and the manifest declares `.define("DEBUG",
+// to: "1", .when(configuration: .debug))`. The dump fallback must lower the
+// active (Debug) configuration's conditional settings and drop release-only
+// ones, or the clang invocation misses `-DDEBUG=1` and the test target fails
+// with "no known class method for selector 'unswizzleInstanceMethod:inClass:key:'".
+#[test]
+fn dump_lowers_debug_conditional_settings_and_skips_release_only() {
+    let json = r#"{
+        "name": "P",
+        "toolsVersion": {"_version": "6.0.0", "experimentalFeatures": []},
+        "dependencies": [],
+        "products": [],
+        "platforms": [],
+        "targets": [{
+            "name": "SentryTestsObjC",
+            "type": "regular",
+            "settings": [
+                {"tool": "c", "kind": {"define": {"_0": "SWIFT_PACKAGE=1"}}},
+                {"tool": "c", "kind": {"define": {"_0": "DEBUG=1"}},
+                 "condition": {"config": "debug", "platformNames": []}},
+                {"tool": "c", "kind": {"define": {"_0": "NDEBUG=1"}},
+                 "condition": {"config": "release", "platformNames": []}}
+            ]
+        }]
+    }"#;
+    let manifest = hbr_swiftpm::PackageDescription::from_json(json)
+        .expect("the Swift 6 dump shape decodes")
+        .into_manifest()
+        .expect("the Swift 6 dump shape lowers");
+    let target = &manifest.targets[0];
+    let defines: Vec<&[String]> = target
+        .c_settings
+        .iter()
+        .filter_map(|entry| match entry {
+            hbr_swiftpm::SettingEntry::Member { member, args } if member == "define" => {
+                Some(args.as_slice())
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(
+        defines
+            .iter()
+            .any(|args| args.len() == 1 && args[0] == "DEBUG=1"),
+        "the debug-conditional define reaches the lowered settings: {defines:?}"
+    );
+    assert!(
+        !defines
+            .iter()
+            .any(|args| args.len() == 1 && args[0] == "NDEBUG=1"),
+        "the release-only conditional define is skipped: {defines:?}"
+    );
+}
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
 // SwiftPM 6.3 treats a `.docc` bundle as an opaque documentation
 // directory (`FileRuleDescription.docc` is `.ignored`): the tutorial and
 // resource snippets under `Documentation.docc/Resources` (swift-syntax's
