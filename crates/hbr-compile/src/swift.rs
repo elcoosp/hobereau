@@ -165,6 +165,14 @@ pub(crate) fn driver_mode(
     }
 }
 
+/// Whether the swift driver mode is whole-module optimization: `swiftc`
+/// ignores the output-file-map's per-source object entries in WMO and
+/// writes one module object instead, so the caller declares the single
+/// explicit `-o` output the argv passes.
+pub(crate) fn whole_module(settings: &BTreeMap<String, String>) -> CompileResult<bool> {
+    Ok(driver_mode(settings)? == Some("-wmo"))
+}
+
 /// The prefix-aware interface header path (HM-71 A2): the same layout
 /// under `module_dir` (`build/<platform>/<module>`), matching the
 /// per-platform plan's module dir.
@@ -369,6 +377,14 @@ pub fn swift_compile_argv(
     argv.push("-emit-dependencies".to_owned());
     argv.push("-output-file-map".to_owned());
     argv.push(format!("{}/output-file-map.json", plan.module_dir));
+    // WMO emits ONE object for the whole module and swift-driver ignores
+    // the output-file-map's per-source object entries (it defaults to
+    // `<module>.o` in the cwd): pass the explicit module object path so
+    // the object lands in the deterministic `build/<module>/` layout.
+    if whole_module(settings)? {
+        argv.push("-o".to_owned());
+        argv.push(format!("{}/{}.o", plan.module_dir, plan.module_name));
+    }
     if let Some(header) = objc_interface_header_path_in(plan.module_dir, settings) {
         argv.push("-emit-objc-header".to_owned());
         argv.push("-emit-objc-header-path".to_owned());

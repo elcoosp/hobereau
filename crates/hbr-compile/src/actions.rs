@@ -1317,11 +1317,14 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
         })?;
     let id =
         ActionId::new(format!("swiftc:{}", unit.module_name)).expect("module ids are non-empty");
-    let objects: Vec<String> = unit
-        .sources
-        .iter()
-        .map(|source| swift_object_path(&module_dir, source))
-        .collect();
+    let objects: Vec<String> = if crate::swift::whole_module(&unit.settings)? {
+        vec![format!("{module_dir}/{}.o", unit.module_name)]
+    } else {
+        unit.sources
+            .iter()
+            .map(|source| swift_object_path(&module_dir, source))
+            .collect()
+    };
     // HM-43 A1: the generated ObjC interface header is a declared action
     // output — the same function of the settings the argv's
     // `-emit-objc-header-path` rides.

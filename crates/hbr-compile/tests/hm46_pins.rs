@@ -271,12 +271,8 @@ fn full_rebuild_script(action: &SwiftcAction) -> FakeDriver {
         &action.argv().iter().map(String::as_str).collect::<Vec<_>>(),
         ToolResponse::plain(0, Vec::new(), Vec::new()),
     );
-    for source in SOURCES {
-        let obj_stem = source.trim_end_matches(".swift");
-        step = step.creates(
-            action.root().join(format!("build/App/{obj_stem}.o")),
-            object_bytes(source, 1),
-        );
+    for object in action.objects() {
+        step = step.creates(action.root().join(object), object_bytes(object, 1));
     }
     step = step.creates(
         action.root().join("build/App/App.swiftmodule"),
