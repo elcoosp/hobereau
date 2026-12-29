@@ -262,3 +262,66 @@ fn unbracketed_reference_boundaries_match_the_swift_build_parser() {
     assert_eq!(stack.expand("$5").expect("non-name $ is literal"), "$5");
     assert_eq!(stack.expand("$$PLAIN").expect("$$ escapes"), "$PLAIN");
 }
+
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+//
+// The iina corpus entry's `Configs/iina.xcconfig` carries
+// `FRAMEWORK_SEARCH_PATHS = $(inherited) $(SYSTEM_LIBRARY_DIR)/PrivateFrameworks`
+// and its `project.pbxproj` settings reference `$(PROJECT_DIR)/deps/lib`.
+// xcodebuild provides the OS directory builtins (`SYSTEM_LIBRARY_DIR =
+// /System/Library`, probed on Xcode 26.4); the builtin layer must seed
+// the general system-directory table so the expansion resolves instead
+// of failing `HBR-0402` on an unknown variable.
+#[test]
+fn iina_framework_search_paths_expand_through_the_system_library_dir_builtin() {
+    let context = SettingsContext::new("iina", "iina", "Debug", Platform::MacOs)
+        .with_sdk("macosx")
+        .with_sdk_version("26.4");
+    let stack = stack_with(
+        layer(&[(
+            "FRAMEWORK_SEARCH_PATHS",
+            "$(inherited) $(SYSTEM_LIBRARY_DIR)/PrivateFrameworks",
+        )]),
+        &context,
+    );
+    let value = stack
+        .resolve_for("FRAMEWORK_SEARCH_PATHS", &context)
+        .expect("the system-library builtin expands")
+        .expect("FRAMEWORK_SEARCH_PATHS is defined");
+    assert_eq!(
+        value.split_whitespace().collect::<Vec<_>>(),
+        vec!["/System/Library/PrivateFrameworks"],
+        "iina's xcconfig expands to the xcodebuild value"
+    );
+    assert_eq!(
+        stack.resolve_for("PROJECT_DIR", &context).expect("expands"),
+        Some(".".to_owned()),
+        "PROJECT_DIR defaults to $(SRCROOT), which is the hermetic repo root"
+    );
+    for (name, expected) in [
+        ("SYSTEM_LIBRARY_DIR", "/System/Library"),
+        ("SYSTEM_APPS_DIR", "/Applications"),
+        ("SYSTEM_ADMIN_APPS_DIR", "/Applications/Utilities"),
+        ("SYSTEM_CORE_SERVICES_DIR", "/System/Library/CoreServices"),
+        ("SYSTEM_DEMOS_DIR", "/Applications/Extras"),
+        ("SYSTEM_DOCUMENTATION_DIR", "/Library/Documentation"),
+        (
+            "SYSTEM_DEXT_INSTALL_PATH",
+            "/System/Library/DriverExtensions",
+        ),
+        ("SYSTEM_KEXT_INSTALL_PATH", "/System/Library/Extensions"),
+        ("LOCAL_APPS_DIR", "/Applications"),
+        ("LOCAL_ADMIN_APPS_DIR", "/Applications/Utilities"),
+        ("LOCAL_DEVELOPER_DIR", "/Library/Developer"),
+        ("LOCAL_LIBRARY_DIR", "/Library"),
+    ] {
+        assert_eq!(
+            stack
+                .resolve_for(name, &context)
+                .expect("expands")
+                .as_deref(),
+            Some(expected),
+            "{name} is a probed xcodebuild system-directory builtin"
+        );
+    }
+}

@@ -2030,6 +2030,74 @@ baseConfigurationReference = AA00000000000000000000BF;\n\t\t\tbuildSettings = {\
 /// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
 /// projects build and pass R0 on macOS CI (T3)."
 ///
+/// The iina `xcodeproj-app` entry's base xcconfig sets
+/// `FRAMEWORK_SEARCH_PATHS = $(inherited) $(SYSTEM_LIBRARY_DIR)/PrivateFrameworks`
+/// (`Configs/iina.xcconfig`): the xcodebuild system-directory builtin
+/// expands instead of failing `HBR-0610`, and the swiftc argv carries the
+/// search path.
+#[test]
+fn a4_iina_framework_search_paths_expand_through_the_system_library_builtin() {
+    let root = FixtureGuard::new("iina-syslibdir");
+    let app = root.path("app");
+    let project = app.join("HelloApp.xcodeproj");
+    std::fs::create_dir_all(&project).expect("xcodeproj dir");
+    let mut document = xcodeproj_document("HelloApp", "macosx");
+    document = document.replace(
+        "\t\tAA00000000000000000000B1 = {",
+        "\t\tAA00000000000000000000BF = { isa = PBXFileReference; lastKnownFileType = \
+text.xcconfig; path = \"Configs/iina.xcconfig\"; sourceTree = SOURCE_ROOT; };\n\t\t\
+AA00000000000000000000B1 = {",
+    );
+    document = document.replace(
+        "\t\tAA00000000000000000000E3 = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n",
+        "\t\tAA00000000000000000000E3 = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\t\
+baseConfigurationReference = AA00000000000000000000BF;\n\t\t\tbuildSettings = {\n",
+    );
+    std::fs::write(project.join("project.pbxproj"), &document).expect("pbxproj written");
+    let configs = app.join("Configs");
+    std::fs::create_dir_all(&configs).expect("configs dir");
+    std::fs::write(
+        configs.join("iina.xcconfig"),
+        "FRAMEWORK_SEARCH_PATHS = $(inherited) $(SYSTEM_LIBRARY_DIR)/PrivateFrameworks\n",
+    )
+    .expect("xcconfig written");
+    let sources = app.join("Sources/HelloApp");
+    std::fs::create_dir_all(&sources).expect("sources dir");
+    std::fs::write(sources.join("main.swift"), "print(\"hello\")\n").expect("source written");
+
+    let developer_dir = fake_developer_dir("iina-syslibdir-dev");
+    let fake = driver(&ld_path(&developer_dir));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = app.to_str().expect("utf8").to_owned();
+    let (exit, out, err) = run_fake(
+        &["hobereau", "--json", "--repo", &repo, "verify"],
+        &fake,
+        &env,
+    );
+    assert_eq!(exit, 0, "verify over the xcconfig: {err} {out}");
+    let swiftc = fake
+        .invocations()
+        .into_iter()
+        .find(|request| {
+            request
+                .argv
+                .first()
+                .is_some_and(|tool| tool.ends_with("swiftc"))
+        })
+        .expect("the swift module compiles");
+    assert!(
+        swiftc
+            .argv
+            .iter()
+            .any(|arg| arg == "-F/System/Library/PrivateFrameworks"),
+        "the swiftc argv carries iina's expanded framework search path: {:?}",
+        swiftc.argv
+    );
+}
+
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
 /// An unknown reference in the availability chain still fails closed
 /// (`HBR-0610`) naming the setting: the probed SDK version resolves the
 /// nested name, and the assembled macro must exist on the stack.

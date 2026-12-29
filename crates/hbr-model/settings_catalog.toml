@@ -133,3 +133,82 @@ name = "SDK_VERSION_MINOR"
 type = "string"
 builtin = true
 attribution = "swift-build Settings.swift SDK version builtin: legacy macOS <minor><update:02>, otherwise <major><minor:02>00 (HM-55)"
+
+[[entry]]
+name = "PROJECT_DIR"
+type = "path"
+default = "$(SRCROOT)"
+builtin = true
+attribution = "swift-build CoreBuildSystem.xcspec: PROJECT_DIR DefaultValue = $(SRCROOT) (HM-55)"
+
+[[entry]]
+name = "SYSTEM_LIBRARY_DIR"
+type = "path"
+builtin = true
+attribution = "xcodebuild probed system-directory builtin: /System/Library (HM-55 iina)"
+
+[[entry]]
+name = "SYSTEM_APPS_DIR"
+type = "path"
+builtin = true
+attribution = "xcodebuild probed system-directory builtin: /Applications (HM-55)"
+
+[[entry]]
+name = "SYSTEM_ADMIN_APPS_DIR"
+type = "path"
+builtin = true
+attribution = "xcodebuild probed system-directory builtin: /Applications/Utilities (HM-55)"
+
+[[entry]]
+name = "SYSTEM_CORE_SERVICES_DIR"
+type = "path"
+builtin = true
+attribution = "xcodebuild probed system-directory builtin: /System/Library/CoreServices (HM-55)"
+
+[[entry]]
+name = "SYSTEM_DEMOS_DIR"
+type = "path"
+builtin = true
+attribution = "xcodebuild probed system-directory builtin: /Applications/Extras (HM-55)"
+
+[[entry]]
+name = "SYSTEM_DOCUMENTATION_DIR"
+type = "path"
+builtin = true
+attribution = "xcodebuild probed system-directory builtin: /Library/Documentation (HM-55)"
+
+[[entry]]
+name = "SYSTEM_DEXT_INSTALL_PATH"
+type = "path"
+builtin = true
+attribution = "xcodebuild probed system-directory builtin: /System/Library/DriverExtensions (HM-55)"
+
+[[entry]]
+name = "SYSTEM_KEXT_INSTALL_PATH"
+type = "path"
+builtin = true
+attribution = "xcodebuild probed system-directory builtin: /System/Library/Extensions (HM-55)"
+
+[[entry]]
+name = "LOCAL_APPS_DIR"
+type = "path"
+builtin = true
+attribution = "xcodebuild probed system-directory builtin: /Applications (HM-55)"
+
+[[entry]]
+name = "LOCAL_ADMIN_APPS_DIR"
+type = "path"
+builtin = true
+attribution = "xcodebuild probed system-directory builtin: /Applications/Utilities (HM-55)"
+
+[[entry]]
+name = "LOCAL_DEVELOPER_DIR"
+type = "path"
+builtin = true
+attribution = "xcodebuild probed system-directory builtin: /Library/Developer (HM-55)"
+
+[[entry]]
+name = "LOCAL_LIBRARY_DIR"
+type = "path"
+builtin = true
+attribution = "xcodebuild probed system-directory builtin: /Library (HM-55)"

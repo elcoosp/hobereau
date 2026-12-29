@@ -1,12 +1,40 @@
 //! The hermetic builtin settings (HM-19): the [`crate::SettingsContext`] they
-//! are computed from and the builtin layer values. Every builtin
+//! are computed from and the builtin layer values. Every build-product
 //! directory lives under the workspace-relative `.hobereau/build` tree —
 //! never a `DerivedData` path hashed from an absolute checkout (A.6,
-//! HM-19 A4).
+//! HM-19 A4). The one documented exception is the OS-directory table
+//! ([`SYSTEM_DIRECTORY_BUILTINS`]): xcodebuild's probed system paths
+//! (`SYSTEM_LIBRARY_DIR = /System/Library`, HM-55 iina) are OS constants,
+//! identical across checkouts and hosts, not host-specific paths.
 
 use std::collections::BTreeMap;
 
 use crate::platform::Platform;
+
+/// The OS-directory builtins xcodebuild provides (probed with
+/// `xcodebuild -showBuildSettings` on Xcode 26.4, HM-55): the fixed macOS
+/// system directories build settings reference through macros such as
+/// `$(SYSTEM_LIBRARY_DIR)/PrivateFrameworks` (iina's xcconfig). These are
+/// OS constants — the same on every checkout and host — so they live in
+/// the builtin layer without leaking a checkout path (A.6's exclusion is
+/// host/checkout paths, not OS-owned roots).
+const SYSTEM_DIRECTORY_BUILTINS: &[(&str, &str)] = &[
+    ("LOCAL_ADMIN_APPS_DIR", "/Applications/Utilities"),
+    ("LOCAL_APPS_DIR", "/Applications"),
+    ("LOCAL_DEVELOPER_DIR", "/Library/Developer"),
+    ("LOCAL_LIBRARY_DIR", "/Library"),
+    ("SYSTEM_ADMIN_APPS_DIR", "/Applications/Utilities"),
+    ("SYSTEM_APPS_DIR", "/Applications"),
+    ("SYSTEM_CORE_SERVICES_DIR", "/System/Library/CoreServices"),
+    ("SYSTEM_DEMOS_DIR", "/Applications/Extras"),
+    (
+        "SYSTEM_DEXT_INSTALL_PATH",
+        "/System/Library/DriverExtensions",
+    ),
+    ("SYSTEM_DOCUMENTATION_DIR", "/Library/Documentation"),
+    ("SYSTEM_KEXT_INSTALL_PATH", "/System/Library/Extensions"),
+    ("SYSTEM_LIBRARY_DIR", "/System/Library"),
+];
 
 /// The context one target's settings are evaluated under: the identity
 /// the builtin settings are computed from, plus the `sdk`/`arch` values
@@ -98,6 +126,9 @@ impl SettingsContext {
         let build_dir = format!(".hobereau/build/{}", self.configuration);
         let mut values: BTreeMap<String, String> = [
             ("SRCROOT".to_owned(), ".".to_owned()),
+            // CoreBuildSystem.xcspec: `PROJECT_DIR` defaults to `$(SRCROOT)`;
+            // iina's pbxproj settings reference `$(PROJECT_DIR)/deps/lib`.
+            ("PROJECT_DIR".to_owned(), "$(SRCROOT)".to_owned()),
             ("SYMROOT".to_owned(), ".hobereau/build".to_owned()),
             ("BUILD_DIR".to_owned(), build_dir),
             (
@@ -144,6 +175,9 @@ impl SettingsContext {
         ]
         .into_iter()
         .collect();
+        for (name, value) in SYSTEM_DIRECTORY_BUILTINS {
+            values.insert((*name).to_owned(), (*value).to_owned());
+        }
         if let Some(version) = self.sdk_version.as_deref().and_then(parse_sdk_version) {
             values.extend(sdk_version_builtins(self.platform, version));
         }
@@ -275,5 +309,27 @@ mod tests {
         }
         assert_eq!(values["CONFIGURATION"], "Release");
         assert_eq!(values["PLATFORM_NAME"], "macos");
+    }
+
+    #[test]
+    fn system_directory_builtins_are_the_probed_xcodebuild_table() {
+        let context = SettingsContext::new("P", "T", "Debug", Platform::MacOs);
+        let values = context.builtin_values();
+        for (name, value) in SYSTEM_DIRECTORY_BUILTINS {
+            assert_eq!(
+                values.get(*name).map(String::as_str),
+                Some(*value),
+                "{name} is seeded with its xcodebuild value"
+            );
+        }
+        assert_eq!(
+            values.get("SYSTEM_LIBRARY_DIR").map(String::as_str),
+            Some("/System/Library")
+        );
+        assert_eq!(
+            values.get("PROJECT_DIR").map(String::as_str),
+            Some("$(SRCROOT)"),
+            "PROJECT_DIR chains to the hermetic SRCROOT (CoreBuildSystem.xcspec)"
+        );
     }
 }
