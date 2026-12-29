@@ -118,6 +118,20 @@
 //! > the device UDID fails with the matching explanation before
 //! > contacting the device."
 
+/// The byte cap for JSON parse inputs (16 MiB).
+pub(crate) const MAX_JSON_BYTES: usize = 16 * 1024 * 1024;
+
+/// Refuses an input past [`MAX_JSON_BYTES`], naming the parse limit.
+pub(crate) fn check_json_size(actual: usize) -> Result<(), String> {
+    if actual > MAX_JSON_BYTES {
+        return Err(format!(
+            "the input is {} bytes over the {MAX_JSON_BYTES}-byte parse limit",
+            actual - MAX_JSON_BYTES
+        ));
+    }
+    Ok(())
+}
+
 pub mod dap;
 pub mod debug;
 pub mod devicectl;

@@ -387,6 +387,8 @@ fn read_output(out: &Path) -> DeviceResult<String> {
 /// `info` carries the `outcome`; a non-`success` outcome is the typed
 /// verb failure carrying the tool's own error text.
 fn parse_envelope(body: &str) -> DeviceResult<(ResponseInfo, Option<Value>)> {
+    crate::check_json_size(body.len())
+        .map_err(|detail| DeviceError::DeviceCtlOutputUnreadable { detail })?;
     let value: Value =
         serde_json::from_str(body).map_err(|error| DeviceError::DeviceCtlOutputUnreadable {
             detail: format!("the body does not parse as JSON: {error}"),

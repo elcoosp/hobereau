@@ -220,6 +220,7 @@ impl FakeAgent {
 /// Parses the announcement into the journal record (the version gate
 /// and the op check ride the same shapes the host enforces).
 fn parse_hello(announcement: &[u8]) -> Result<AgentHello, String> {
+    crate::check_json_size(announcement.len())?;
     let value: serde_json::Value = serde_json::from_slice(announcement)
         .map_err(|error| format!("the announcement is not JSON: {error}"))?;
     let version = value.get("v").and_then(serde_json::Value::as_u64);

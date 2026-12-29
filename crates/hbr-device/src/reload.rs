@@ -308,6 +308,8 @@ pub(crate) enum AgentMsg {
 /// `error` reply.
 pub(crate) fn recv_msg(link: &mut dyn ReloadLink) -> DeviceResult<AgentMsg> {
     let bytes = link.recv()?;
+    crate::check_json_size(bytes.len())
+        .map_err(|detail| DeviceError::HotReloadProtocolInvalid { detail })?;
     let value: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|error| DeviceError::HotReloadProtocolInvalid {
             detail: format!(

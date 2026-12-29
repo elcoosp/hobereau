@@ -86,6 +86,8 @@ pub struct LogEvent {
 /// [`DeviceError::StreamUnreadable`] when the line is unparseable JSON
 /// or misses the timestamp, pid, sender or message the event carries.
 pub fn parse_log_line(line: &str) -> DeviceResult<LogEvent> {
+    crate::check_json_size(line.len())
+        .map_err(|detail| DeviceError::StreamUnreadable { detail })?;
     let object: Value =
         serde_json::from_str(line).map_err(|detail| DeviceError::StreamUnreadable {
             detail: detail.to_string(),
