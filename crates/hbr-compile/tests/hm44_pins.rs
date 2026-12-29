@@ -665,3 +665,28 @@ fn toolchain_plugin_helpers_are_deterministic() {
     assert_eq!(plugin.name, "SwiftTesting");
     assert_eq!(plugin.clone().name, plugin.name);
 }
+
+/// The macro action key must track the SDK identity even though the
+/// `-sdk <root>` pair is dropped from the key preimage: the SDK
+/// fingerprint is the key's SDK identity (the same contract the swift
+/// compile key follows).
+#[test]
+fn macro_action_key_tracks_the_sdk_fingerprint() {
+    let root = common::scratch("macro-sdk-key");
+    lower_fixture(&root);
+    let trust = MacroTrust::from_manifest(
+        &hbr_model::Manifest::from_toml_str(MANIFEST_TOML_TRUSTED).expect("manifest parses"),
+    );
+    let unit = macro_unit("MacroSample", "MyMacros");
+    let mut first = common::config(&root, StdArc::new(FakeDriver::new(Vec::new())));
+    first.sdk_fingerprint = Some("sdk-a".to_owned());
+    let mut second = first.clone();
+    second.sdk_fingerprint = Some("sdk-b".to_owned());
+    let a = macro_executable_action(&first, &unit, &trust).expect("the first key plans");
+    let b = macro_executable_action(&second, &unit, &trust).expect("the second key plans");
+    assert_ne!(
+        a.key(),
+        b.key(),
+        "a different SDK fingerprint must produce a different macro action key"
+    );
+}
