@@ -1058,3 +1058,35 @@ fn a1_the_compile_argv_search_path_carries_the_dependency_closure() {
         "the target's own module dir stays off the search path: {argv:?}"
     );
 }
+
+// HM-25 scope, quoted verbatim: "Driver mode policy: batch mode for
+// debug, WMO for release"
+//
+// A WMO swiftc invocation ignores the output-file-map's per-source
+// object paths and emits ONE module object: hobereau passes the
+// explicit `-o` path and declares that single object.
+#[test]
+fn wmo_swift_compile_declares_one_explicit_module_object() {
+    let root = common::scratch("hm25-wmo-object");
+    fixture(&root);
+    let mut settings = BTreeMap::new();
+    settings.insert("SWIFT_OPTIMIZATION_LEVEL".to_owned(), "-O".to_owned());
+    let config = common::config(&root, Arc::new(FakeDriver::new(Vec::new())));
+    let unit = unit(
+        "App",
+        &["Sources/App/First.swift", "Sources/App/Second.swift"],
+        settings,
+    );
+    let action = swiftc_action(&config, &unit).expect("module unit plans");
+    assert_eq!(
+        action.objects(),
+        ["build/App/App.o"],
+        "WMO emits one module object, not per-source objects"
+    );
+    let argv = action.argv();
+    let position = argv
+        .iter()
+        .position(|arg| arg == "-o")
+        .expect("WMO passes the explicit -o path");
+    assert_eq!(argv[position + 1], "build/App/App.o");
+}

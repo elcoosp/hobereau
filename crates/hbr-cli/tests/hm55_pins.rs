@@ -1747,6 +1747,74 @@ fn a4_xcodeproj_non_macos_sdkroot_fails_closed_with_the_pbxproj_diagnostic() {
     );
 }
 
+/// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real
+/// projects build and pass R0 on macOS CI (T3)."
+///
+/// iina's `OpenInIINA` extension carries `INFOPLIST_FILE =
+/// $(TARGET_NAME)/Info.plist` and `PRODUCT_BUNDLE_IDENTIFIER =
+/// com.colliderli.iina.$(TARGET_NAME)` in its xcconfig: the bundle stage
+/// resolves the target's settings through the canonical stack before it
+/// reads the plist and synthesizes the bundle identity, rather than
+/// treating the raw templates as paths and literal strings.
+#[test]
+fn a4_xcodeproj_infoplist_file_and_bundle_identifier_resolve_through_the_settings_stack() {
+    let root = FixtureGuard::new("xcodeproj-infoplist");
+    let app = root.path("app");
+    place_xcodeproj(&app, "HelloApp", "macosx");
+    let project = app.join("HelloApp.xcodeproj/project.pbxproj");
+    let document = std::fs::read_to_string(&project)
+        .expect("pbxproj readable")
+        .replace(
+            "PRODUCT_BUNDLE_IDENTIFIER = \"dev.hobereau.HelloApp\";",
+            "PRODUCT_BUNDLE_IDENTIFIER = \"dev.hobereau.$(TARGET_NAME)\";",
+        )
+        .replace(
+            "GENERATE_INFOPLIST_FILE = YES;",
+            "GENERATE_INFOPLIST_FILE = YES;\n\t\t\t\tINFOPLIST_FILE = \"$(TARGET_NAME)/Info.plist\";",
+        );
+    std::fs::write(&project, document).expect("pbxproj rewritten");
+    let plist_dir = app.join("HelloApp");
+    std::fs::create_dir_all(&plist_dir).expect("plist dir");
+    std::fs::write(
+        plist_dir.join("Info.plist"),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>en</string>\n</dict>\n</plist>\n",
+    )
+    .expect("plist written");
+
+    let developer_dir = fake_developer_dir("xcodeproj-infoplist-dev");
+    let ld = ld_path(&developer_dir);
+    let fake = Arc::new(FakeDriver::new(vec![
+        fake_module_step("HelloApp", "Sources/HelloApp/main"),
+        fake_link_step(&ld, "build/bin/HelloApp"),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = app.to_str().expect("utf8").to_owned();
+    let (exit, out, err) = run_fake(
+        &["hobereau", "--json", "--repo", &repo, "build"],
+        &fake,
+        &env,
+    );
+    assert_eq!(exit, 0, "the xcodeproj builds: {err} {out}");
+    let value: serde_json::Value = serde_json::from_str(out.trim()).expect("one JSON object");
+    let bundle = value["targets"][0]["bundle"]
+        .as_str()
+        .expect("the bundle path is in the summary");
+    let plist = std::fs::read_to_string(app.join(bundle).join("Contents/Info.plist"))
+        .expect("the assembled Info.plist is readable");
+    assert!(
+        plist.contains("dev.hobereau.HelloApp"),
+        "the bundle identifier resolves $(TARGET_NAME): {plist}"
+    );
+    assert!(
+        !plist.contains("$("),
+        "no unresolved setting templates reach the plist: {plist}"
+    );
+    assert!(
+        plist.contains("CFBundleDevelopmentRegion"),
+        "the INFOPLIST_FILE entries merge into the synthesized plist: {plist}"
+    );
+}
+
 // HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
 // A dependency target may copy a resource directory (`.copy("Resources")`,
 // the sentry-cocoa KSCrash test targets): the materialization accepts a

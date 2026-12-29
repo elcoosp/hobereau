@@ -441,7 +441,8 @@ impl<'a> PlistParser<'a> {
 
     /// Parses `<array>...</array>` or `<array/>`: homogeneous items — all
     /// strings render [`PlistEntry::Array`], all integers
-    /// [`PlistEntry::IntegerArray`]; a mixed array is refused (typed,
+    /// [`PlistEntry::IntegerArray`], all dicts
+    /// [`PlistEntry::DictionaryArray`]; a mixed array is refused (typed,
     /// never a silent coercion).
     fn array(&mut self) -> BundleResult<PlistEntry> {
         self.enter()?;
@@ -460,6 +461,7 @@ impl<'a> PlistParser<'a> {
         self.expect(">", "the end of the <array> open tag")?;
         let mut strings: Vec<String> = Vec::new();
         let mut integers: Vec<i64> = Vec::new();
+        let mut dicts: Vec<BTreeMap<String, PlistEntry>> = Vec::new();
         loop {
             self.skip_whitespace();
             if self.text[self.pos..].starts_with("</array>") {
@@ -469,10 +471,10 @@ impl<'a> PlistParser<'a> {
             let element = self.next_element_name()?;
             match element.as_str() {
                 "string" => {
-                    if !integers.is_empty() {
+                    if !integers.is_empty() || !dicts.is_empty() {
                         return Err(Self::invalid(format!(
-                            "mixed <array> at byte {} — an array carries either string or \
-                             integer items, never both",
+                            "mixed <array> at byte {} — an array carries either string, \
+                             integer or dict items, never more than one kind",
                             self.pos
                         )));
                     }
@@ -480,10 +482,10 @@ impl<'a> PlistParser<'a> {
                     strings.push(xml_unescape(&body));
                 }
                 "integer" => {
-                    if !strings.is_empty() {
+                    if !strings.is_empty() || !dicts.is_empty() {
                         return Err(Self::invalid(format!(
-                            "mixed <array> at byte {} — an array carries either string or \
-                             integer items, never both",
+                            "mixed <array> at byte {} — an array carries either string, \
+                             integer or dict items, never more than one kind",
                             self.pos
                         )));
                     }
@@ -496,16 +498,31 @@ impl<'a> PlistParser<'a> {
                     })?;
                     integers.push(value);
                 }
+                "dict" => {
+                    if !strings.is_empty() || !integers.is_empty() {
+                        return Err(Self::invalid(format!(
+                            "mixed <array> at byte {} — an array carries either string, \
+                             integer or dict items, never more than one kind",
+                            self.pos
+                        )));
+                    }
+                    match self.dict()? {
+                        PlistEntry::Dictionary(entries) => dicts.push(entries),
+                        _ => unreachable!("dict() only returns Dictionary"),
+                    }
+                }
                 other => {
                     return Err(Self::invalid(format!(
-                        "unsupported <{other}> array item at byte {} — array items are string \
-                         or integer elements",
+                        "unsupported <{other}> array item at byte {} — array items are \
+                         string, integer or dict elements",
                         self.pos
                     )));
                 }
             }
         }
-        if integers.is_empty() {
+        if !dicts.is_empty() {
+            Ok(PlistEntry::DictionaryArray(dicts))
+        } else if integers.is_empty() {
             Ok(PlistEntry::Array(strings))
         } else {
             Ok(PlistEntry::IntegerArray(integers))
@@ -605,6 +622,13 @@ mod tests {
                         )])),
                     ),
                 ])),
+            ),
+            (
+                "DocumentTypes".to_owned(),
+                PlistEntry::DictionaryArray(vec![BTreeMap::from([(
+                    "CFBundleTypeName".to_owned(),
+                    PlistEntry::String("Folder".to_owned()),
+                )])]),
             ),
         ]);
         let xml = render_canonical(&entries).expect("renders");
