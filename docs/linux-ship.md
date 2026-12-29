@@ -94,20 +94,45 @@ Linux digest with a macOS reference: equal digests pass, a differing digest
 refuses with `HBR-1530` (both digests in the message); an unreadable image
 refuses with `HBR-1529`.
 
-**Residual (observed 2026-12-27, real hardware).** On Docker
-`swift:6.3.3-noble` (Ubuntu 24.04 arm64, Rust 1.99.1, Ubuntu LLD 18.1.3, the
-iPhoneOS 26.4 SDK and the Darwin Swift resource root) the fixture app ships end
-to end (A2 passes) and its pre-signature digest is
+**Residual (observed 2026-12-27, re-diagnosed 2026-12-29, real hardware).** On
+Docker `swift:6.3.3-noble` (Ubuntu 24.04 arm64, Rust 1.99.1, Swift 6.3.3
+`swift-6.3.3-RELEASE`, Ubuntu LLD 18.1.3 `ld64.lld`, the iPhoneOS 26.4 SDK and
+the Darwin Swift resource root) the fixture app ships end to end (A2 passes)
+and its pre-signature digest is
 `0d06a4a809cc6a552340f33171d1088bb88b9a8ae3bd2051b4f2dc6ce9b28cc8`; the macOS
-reference (Xcode 26.4, Apple Swift 6.3, `ld64`) is
+reference (Xcode 26.4, Apple Swift 6.3 `swiftlang-6.3.0.123.5`, `ld64`) is
 `c93486c60cb81e5991cd44805d70d76b275f2f04756eb7cbb90e84d894d09fc2`. They differ
-— `HBR-1530` refuses the comparison — because the two hosts use different
-compiler and linker lineages: `__TEXT,__text` (same size, different bytes),
-`__TEXT,__unwind_info` (4188 vs 392 bytes), the load-command set and order
-(`LC_UUID`, `LC_ENCRYPTION_INFO_64`, `LC_RPATH`), `__LINKEDIT`, and the
-`LC_VERSION_MIN_IPHONEOS` fields. A1 stays open (C.9): meeting it needs either a
-normalised digest definition or byte-identical toolchains, neither of which is
-in this milestone's plan.
+— `HBR-1530` refuses the comparison — and the diagnosis is **linker lineage,
+not a host-dependent input leaking into the digest**. Both images are 85,840
+bytes:
+
+- Compiler output is identical: the `swiftc -c` objects (module `HelloShip`)
+  are 5,120 bytes and byte-identical except the 16-byte `__LLVM,__swift_modhash`
+  section (the compiler build hash: `3fccf910…` vs `df3b6b7d…`); the object
+  `__TEXT,__text` (672 bytes), `__cstring`, `__const` and `__compact_unwind`
+  all hash equal.
+- No host path leaks: rebuilding the same source from different source paths,
+  cwds, work dirs and `-sdk` / `-resource-dir` spellings yields byte-identical
+  images on each host, and neither binary contains a host path (`/tmp`,
+  `/var/folders`, `/Users/…`, `/Applications`, the SDK or the resource root);
+  the only embedded path is `/usr/lib/swift` (`LC_RPATH`) on both.
+- The linker output differs: Apple `ld64` emits `LC_SOURCE_VERSION` and
+  `ld64.lld` omits it (20 vs 19 load commands, 2456 vs 2440 bytes, with
+  `LC_LOAD_DYLINKER` / `LC_UUID` / `LC_ENCRYPTION_INFO_64` / `LC_RPATH`
+  reordered); `__TEXT,__unwind_info` is 392 bytes (`ld64`) vs 4188 bytes
+  (`ld64.lld`); `__LINKEDIT.vmsize` is the 16 KiB-aligned 32768 on `ld64` vs
+  `20304 == filesize` on `ld64.lld`; `__DATA` section order and the `__got` /
+  `__la_symbol_ptr` sizes differ (80/504 vs 64/520); `LC_UUID`
+  (content-derived) differs; and `__TEXT,__text` (same 13,696 bytes) differs in
+  4,990 bytes of stub-call and branch fixups around the identical object code.
+  The symbol table is identical (237 symbols).
+- `LC_VERSION_MIN_IPHONEOS` is the same on both (version 7.0, sdk 26.4): the
+  SDK version is not the difference.
+
+The T4 pin `a1_t4_the_digest_is_invariant_to_host_paths` guards the path
+invariance. A1 stays open (C.9): meeting it needs either a normalised digest
+definition or byte-identical toolchains, neither of which is in this
+milestone's plan.
 
 `.github/workflows/linux-ship-t4.yml` runs the comparison: a macOS job ships the
 fixture app with Xcode's toolchain and uploads its digest as the reference
