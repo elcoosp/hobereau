@@ -1107,6 +1107,18 @@ pub(crate) fn materialize_target_sources(
         {
             continue;
         }
+        // A `.docc` documentation bundle is opaque and ignored by SwiftPM
+        // (`FileRuleDescription.docc`): its snippets are documentation, not
+        // target sources.
+        if Path::new(token.as_str()).components().any(|component| {
+            component
+                .as_os_str()
+                .to_str()
+                .and_then(|name| Path::new(name).extension())
+                .is_some_and(|extension| extension == "docc")
+        }) {
+            continue;
+        }
         if !declared.is_empty()
             && !declared
                 .iter()
@@ -1459,6 +1471,29 @@ mod tests {
             settings_of("Pure").get("SWIFT_OBJC_INTERFACE_HEADER_NAME"),
             None,
             "a Swift target no C-family target consumes emits no ObjC interface"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn materialize_target_sources_excludes_docc_bundle_contents() {
+        let root =
+            std::env::temp_dir().join(format!("hbr-cli-hm55-docc-sources-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for file in [
+            "Lib/Lib.swift",
+            "Lib/Documentation.docc/Resources/Formatter.step10.swift",
+            "Lib/Documentation.docc/Resources/step.tutorial",
+        ] {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+            std::fs::write(path, "// source\n").expect("write");
+        }
+        let sources = materialize_target_sources(&root, "Lib", &[], &[]).expect("walk");
+        assert_eq!(
+            sources,
+            vec!["Lib/Lib.swift".to_owned()],
+            "a .docc bundle contributes no compile sources: {sources:?}"
         );
         let _ = std::fs::remove_dir_all(&root);
     }
