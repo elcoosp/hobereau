@@ -572,6 +572,15 @@ fn lower_settings(
     // target (`@import SentryProfiling;` in sentry-cocoa's Objective-C
     // tests needs it); the flag is inert on targets without modules.
     settings.insert("CLANG_ENABLE_MODULES".to_owned(), "YES".to_owned());
+    // SwiftPM 6.3's debug build defines the `DEBUG` active compilation
+    // condition on every Swift target (`swiftc ... -D DEBUG`, verified
+    // against `swift build -v`), and SwiftPM's own debug configuration is
+    // the phase-1 lowering's configuration (`LOWERED_CONFIGURATION`): a
+    // target's `swiftSettings` defines append to the default condition.
+    settings.insert(
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS".to_owned(),
+        "DEBUG".to_owned(),
+    );
     // SwiftPM's debug build settings enable testability for every target
     // (`ENABLE_TESTABILITY = YES` → `-enable-testing`): a test target's
     // `@testable import` of a library module fails `#ModuleNotTestable`
@@ -609,7 +618,26 @@ fn lower_settings(
             map_setting(&mut settings, array, member, args, tools)?;
         }
     }
+    dedupe_conditions(&mut settings);
     Ok(settings)
+}
+
+/// Deduplicates the space-joined `SWIFT_ACTIVE_COMPILATION_CONDITIONS`
+/// tokens: the lowered default `DEBUG` and a manifest `swiftSettings`
+/// define select the same condition once.
+fn dedupe_conditions(settings: &mut BTreeMap<String, String>) {
+    let Some(value) = settings.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS") else {
+        return;
+    };
+    let mut seen = BTreeSet::new();
+    let tokens: Vec<&str> = value
+        .split_whitespace()
+        .filter(|token| seen.insert(*token))
+        .collect();
+    settings.insert(
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS".to_owned(),
+        tokens.join(" "),
+    );
 }
 
 /// Maps one settings member onto the model settings under its gate

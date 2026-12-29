@@ -1092,3 +1092,39 @@ fn swiftpm_excludes_docc_bundle_contents_from_sources_and_resources() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// SwiftPM 6.3's debug build defines the active compilation condition
+// `DEBUG` on every Swift target (`swiftc ... -D DEBUG`, verified against
+// `swift build -v` on the host toolchain); the phase-1 lowering compiles
+// the debug configuration, so the lowered settings carry `DEBUG` and a
+// manifest `swiftSettings` define joins it instead of replacing it
+// (sentry-cocoa's `SentryDispatchSourceWrapper.queue` is `#if DEBUG`).
+#[test]
+fn swiftpm_lowers_the_debug_compilation_condition() {
+    let root = scratch("debug-condition");
+    let pkg = root.join("pkg");
+    std::fs::create_dir_all(pkg.join("Sources/Lib")).expect("target dir");
+    std::fs::write(pkg.join("Sources/Lib/lib.swift"), "struct L {}\n").expect("source");
+    let manifest = parse_manifest(
+        "// swift-tools-version:5.9\nlet package = Package(\n    name: \"P\",\n    \
+         targets: [.target(name: \"Lib\", swiftSettings: [.define(\"CUSTOM_FLAG\")])]\n)\n",
+    )
+    .expect("the manifest parses");
+    let lowered = lower_package_at(&pkg, &manifest, None).expect("the package lowers");
+    let conditions = lowered.targets[0]
+        .settings
+        .get("SWIFT_ACTIVE_COMPILATION_CONDITIONS")
+        .map(String::as_str)
+        .unwrap_or_default();
+    let tokens: Vec<&str> = conditions.split_whitespace().collect();
+    assert!(
+        tokens.contains(&"DEBUG"),
+        "SwiftPM's debug build defines DEBUG: {conditions:?}"
+    );
+    assert!(
+        tokens.contains(&"CUSTOM_FLAG"),
+        "a manifest swiftSettings define joins the default condition: {conditions:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
