@@ -51,6 +51,9 @@ pub(crate) struct ExternalDependencies {
     pub paths: BTreeMap<String, String>,
     /// Product name -> provider target names across the pinned packages.
     pub products: BTreeMap<String, Vec<String>>,
+    /// The loaded packages' prebuilt binary targets (no source tree; the
+    /// consumption lane is bounded by the caller's refusal).
+    pub binary_targets: BTreeSet<String>,
 }
 
 impl ExternalDependencies {
@@ -59,6 +62,7 @@ impl ExternalDependencies {
             targets: Vec::new(),
             paths: BTreeMap::new(),
             products: BTreeMap::new(),
+            binary_targets: BTreeSet::new(),
         }
     }
 }
@@ -177,7 +181,10 @@ pub(crate) fn load_external_dependencies(
     let mut queue: VecDeque<(String, String)> = VecDeque::new();
     for target in root_targets {
         for dependency in &target.deps {
-            if dependency.kind != DependencyKind::Product {
+            if !matches!(
+                dependency.kind,
+                DependencyKind::Product | DependencyKind::Package
+            ) {
                 continue;
             }
             if let Some(providers) = products.get(&dependency.name) {
@@ -237,6 +244,7 @@ pub(crate) fn load_external_dependencies(
 
     let mut targets = Vec::with_capacity(selected.len());
     let mut paths = BTreeMap::new();
+    let mut binary_targets = BTreeSet::new();
     for (identity, name) in selected {
         let Some(package) = packages.get(&identity) else {
             continue;
@@ -244,6 +252,9 @@ pub(crate) fn load_external_dependencies(
         let Some((target, dir)) = package.targets.get(&name) else {
             continue;
         };
+        if target.product == hbr_model::Product::XCFramework {
+            binary_targets.insert(name.clone());
+        }
         paths.insert(name, dir.clone());
         targets.push(target.clone());
     }
@@ -252,6 +263,7 @@ pub(crate) fn load_external_dependencies(
         targets,
         paths,
         products,
+        binary_targets,
     })
 }
 
@@ -359,6 +371,21 @@ fn load_dependency_package(
                 ),
             });
         }
+        let binary = dep_package
+            .targets
+            .iter()
+            .find(|decl| decl.name == target.name)
+            .is_some_and(|decl| matches!(decl.kind, TargetKind::Binary { .. }));
+        if binary {
+            // A binary target carries no source tree: its artifact rides
+            // the HM-50 checksum lane, so the source walk is skipped and
+            // the target keeps its package identity only.
+            target
+                .settings
+                .insert("SWIFT_PACKAGE_IDENTITY".to_owned(), identity.clone());
+            targets.insert(target.name.clone(), (target, format!("{rel}/{target_dir}")));
+            continue;
+        }
         materialize_target(
             root,
             &checkout_root,
@@ -420,7 +447,10 @@ pub(crate) fn rewrite_product_deps(
     for target in targets {
         let mut rewritten = Vec::with_capacity(target.deps.len());
         for dependency in std::mem::take(&mut target.deps) {
-            if dependency.kind != DependencyKind::Product {
+            if !matches!(
+                dependency.kind,
+                DependencyKind::Product | DependencyKind::Package
+            ) {
                 rewritten.push(dependency);
                 continue;
             }
