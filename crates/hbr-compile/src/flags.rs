@@ -154,8 +154,10 @@ pub enum FlagRule {
     /// token.
     ActiveConditions,
     /// One warning family (clang): the row's setting maps to the warning
-    /// flag carried by the rule — `YES` → `-W<flag>`, `NO` →
-    /// `-Wno-<flag>`.
+    /// flag carried by the rule through Xcode's warning-level encoding
+    /// (case-insensitive) — `NO` → `-Wno-<flag>`, `YES`/`YES_WARNING` →
+    /// `-W<flag>`, `YES_ERROR` → `-Werror=<flag>`, `YES_AGGRESSIVE` →
+    /// `-W<flag>-aggressive`.
     Warning(&'static str),
     /// Warnings as errors (clang): `GCC_TREAT_WARNINGS_AS_ERRORS=YES` →
     /// `-Werror`.
@@ -669,15 +671,49 @@ pub fn sanitizer_runtime_path(
     Ok(path)
 }
 
-/// `YES`/`NO` flag validation: the two-state settings accept exactly
-/// these values.
+/// Xcode's warning-level value encoding for the warning-family
+/// `Enumeration` settings (`Clang.xcspec`: `Values` = `YES`, `NO`,
+/// `YES_ERROR`, and the aggressive form `YES_AGGRESSIVE` where the spec
+/// declares it; `YES_WARNING` is the documented warning alias). Xcode's
+/// setting evaluation compares these values case-insensitively.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WarningLevel {
+    /// `NO` — suppress the warning.
+    No,
+    /// `YES` / `YES_WARNING` — enable the warning.
+    Yes,
+    /// `YES_ERROR` — promote the warning to an error.
+    Error,
+    /// `YES_AGGRESSIVE` — the spec's aggressive warning form.
+    Aggressive,
+}
+
+/// The general xcodebuild warning-level value table: every spelling the
+/// warning-family enumeration settings accept, compared
+/// case-insensitively; unknown spellings fail closed.
+fn warning_level(setting: &str, value: &str) -> CompileResult<WarningLevel> {
+    match value.to_ascii_uppercase().as_str() {
+        "NO" => Ok(WarningLevel::No),
+        "YES" | "YES_WARNING" => Ok(WarningLevel::Yes),
+        "YES_ERROR" => Ok(WarningLevel::Error),
+        "YES_AGGRESSIVE" => Ok(WarningLevel::Aggressive),
+        _ => Err(CompileError::SettingValueInvalid {
+            setting: setting.to_owned(),
+            value: value.to_owned(),
+        }),
+    }
+}
+
+/// `YES`/`NO` flag validation: the two-state settings accept these two
+/// spellings, compared case-insensitively like xcodebuild's setting
+/// evaluation.
 fn yes_no(setting: &str, value: &str) -> CompileResult<bool> {
-    match value {
+    match value.to_ascii_uppercase().as_str() {
         "YES" => Ok(true),
         "NO" => Ok(false),
-        other => Err(CompileError::SettingValueInvalid {
+        _ => Err(CompileError::SettingValueInvalid {
             setting: setting.to_owned(),
-            value: other.to_owned(),
+            value: value.to_owned(),
         }),
     }
 }
@@ -755,13 +791,12 @@ pub(crate) fn clang_row_argv(
                 value: other.to_owned(),
             }),
         },
-        FlagRule::Warning(flag) => {
-            if yes_no(entry.setting, value)? {
-                Ok(vec![format!("-W{flag}")])
-            } else {
-                Ok(vec![format!("-Wno-{flag}")])
-            }
-        }
+        FlagRule::Warning(flag) => match warning_level(entry.setting, value)? {
+            WarningLevel::No => Ok(vec![format!("-Wno-{flag}")]),
+            WarningLevel::Yes => Ok(vec![format!("-W{flag}")]),
+            WarningLevel::Error => Ok(vec![format!("-Werror={flag}")]),
+            WarningLevel::Aggressive => Ok(vec![format!("-W{flag}-aggressive")]),
+        },
         FlagRule::WarningsAsErrors => {
             if yes_no(entry.setting, value)? {
                 Ok(vec!["-Werror".to_owned()])

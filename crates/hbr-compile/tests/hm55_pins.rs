@@ -19,7 +19,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use hbr_compile::{ClangUnit, SwiftCompilePlan, clang_action, swift_compile_argv};
+use hbr_compile::{
+    ClangCompilePlan, ClangUnit, LinkBackend, SwiftCompilePlan, clang_action, clang_compile_argv,
+    swift_compile_argv,
+};
 use hbr_diag::Diagnostic;
 use hbr_exec::{ToolDriver, ToolRequest, ToolResponse};
 use hbr_graph::Action as _;
@@ -344,4 +347,103 @@ fn resource_accessor_header_is_preincluded_for_objc_sources_only() {
         key_of("/* accessor header v2 */\n", "Sources/Kit/kit.c"),
         "the C unit never consumed the header, so its key is unchanged"
     );
+}
+
+fn clang_argv(settings: &BTreeMap<String, String>) -> Vec<String> {
+    clang_compile_argv(
+        Path::new("/repo"),
+        None,
+        ClangCompilePlan {
+            language: "c",
+            source: "src/a.c",
+            output: "build/App/a.o",
+            dep_file: "build/App/a.d",
+            triple: "arm64-apple-macos13.0",
+            arch: "arm64",
+            min_os: "13.0",
+            settings,
+            pch: None,
+            module_files: &[],
+            framework_dirs: &[],
+            overlay: None,
+            swift_header: None,
+            link_backend: LinkBackend::Ld64,
+        },
+    )
+    .expect("the argv synthesizes")
+}
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+//
+// `GCC_WARN_ABOUT_RETURN_TYPE` is an xcodebuild Enumeration setting:
+// Clang.xcspec declares Values = (YES, NO, YES_ERROR) and the command-line
+// args YES = (), YES_ERROR = "-Werror=return-type", NO = "-Wno-return-type".
+// Xcode's setting evaluation is case-insensitive, and the checked-in
+// xcodebuild oracle capture carries the same enum encoding
+// (`VALIDATE_DEVELOPMENT_ASSET_PATHS: YES_ERROR`). iina's Shared.xcconfig
+// sets GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR, where the old YES/NO-only
+// layer failed closed HBR-0620.
+#[test]
+fn warning_enum_values_map_to_xcodebuild_flags() {
+    let error_argv = clang_argv(&settings_of(&[("GCC_WARN_ABOUT_RETURN_TYPE", "YES_ERROR")]));
+    assert!(
+        error_argv.iter().any(|part| part == "-Werror=return-type"),
+        "YES_ERROR is the enum's error arm: {error_argv:?}"
+    );
+    assert!(
+        !error_argv.iter().any(|part| part == "-Wreturn-type"),
+        "the error arm is not the plain warning flag: {error_argv:?}"
+    );
+    let lower = clang_argv(&settings_of(&[("GCC_WARN_ABOUT_RETURN_TYPE", "yes_error")]));
+    assert!(
+        lower.iter().any(|part| part == "-Werror=return-type"),
+        "the enum values evaluate case-insensitively: {lower:?}"
+    );
+    let warning = clang_argv(&settings_of(&[(
+        "GCC_WARN_ABOUT_RETURN_TYPE",
+        "YES_WARNING",
+    )]));
+    assert!(
+        warning.iter().any(|part| part == "-Wreturn-type"),
+        "YES_WARNING is the warning arm: {warning:?}"
+    );
+    let aggressive = clang_argv(&settings_of(&[(
+        "CLANG_WARN_UNREACHABLE_CODE",
+        "YES_AGGRESSIVE",
+    )]));
+    assert!(
+        aggressive
+            .iter()
+            .any(|part| part == "-Wunreachable-code-aggressive"),
+        "YES_AGGRESSIVE selects the aggressive warning form: {aggressive:?}"
+    );
+    let bool_enum = clang_argv(&settings_of(&[("CLANG_WARN_BOOL_CONVERSION", "YES_ERROR")]));
+    assert!(
+        bool_enum
+            .iter()
+            .any(|part| part == "-Werror=bool-conversion"),
+        "every warning row accepts the enum error arm: {bool_enum:?}"
+    );
+    let unknown = clang_compile_argv(
+        Path::new("/repo"),
+        None,
+        ClangCompilePlan {
+            language: "c",
+            source: "src/a.c",
+            output: "build/App/a.o",
+            dep_file: "build/App/a.d",
+            triple: "arm64-apple-macos13.0",
+            arch: "arm64",
+            min_os: "13.0",
+            settings: &settings_of(&[("GCC_WARN_ABOUT_RETURN_TYPE", "banana")]),
+            pch: None,
+            module_files: &[],
+            framework_dirs: &[],
+            overlay: None,
+            swift_header: None,
+            link_backend: LinkBackend::Ld64,
+        },
+    )
+    .expect_err("an unknown enum value still fails closed");
+    assert_eq!(unknown.diagnostic().code().to_string(), "HBR-0620");
 }
