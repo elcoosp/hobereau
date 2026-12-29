@@ -1711,7 +1711,17 @@ pub(crate) fn compile_graph(
                         .iter()
                         .any(|loaded| loaded.name == **name && swift_target(loaded))
             })
-            .cloned()
+            .map(|name| {
+                context
+                    .loaded
+                    .targets
+                    .iter()
+                    .find(|loaded| loaded.name == **name)
+                    .map_or_else(
+                        || hbr_model::swift_module_name(name),
+                        hbr_compile::target_module_name,
+                    )
+            })
             .collect();
         if target.product == hbr_model::Product::Macro {
             let package = target

@@ -224,7 +224,10 @@ pub fn clang_compile_argv(
         .get("PRODUCT_MODULE_NAME")
         .filter(|module| !module.is_empty() && !module.contains('$'))
     {
-        argv.push(format!("-fmodule-name={module}"));
+        argv.push(format!(
+            "-fmodule-name={}",
+            hbr_model::swift_module_name(module)
+        ));
     }
     if let Some(overlay) = plan.overlay {
         argv.push("-ivfsoverlay".to_owned());

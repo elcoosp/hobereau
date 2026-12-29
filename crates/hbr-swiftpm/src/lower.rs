@@ -235,12 +235,18 @@ pub fn lower_package(
                 .collect(),
             headers: decl.public_headers_path.iter().cloned().collect(),
             deps,
-            settings: lower_settings(
-                decl,
-                tools,
-                manifest.swift_language_versions.first().map(String::as_str),
-                &active_traits,
-            )?,
+            settings: {
+                let mut settings = lower_settings(
+                    decl,
+                    tools,
+                    manifest.swift_language_versions.first().map(String::as_str),
+                    &active_traits,
+                )?;
+                settings
+                    .entry("PRODUCT_MODULE_NAME".to_owned())
+                    .or_insert_with(|| hbr_model::swift_module_name(&decl.name));
+                settings
+            },
             phases: Vec::new(),
             build_rules: Vec::new(),
             provenance: None,

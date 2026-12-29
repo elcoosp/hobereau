@@ -487,9 +487,10 @@ fn materialize_target(
     target
         .settings
         .insert("SWIFT_PACKAGE_NAME".to_owned(), package_name.to_owned());
-    target
-        .settings
-        .insert("PRODUCT_MODULE_NAME".to_owned(), target.name.clone());
+    target.settings.insert(
+        "PRODUCT_MODULE_NAME".to_owned(),
+        hbr_model::swift_module_name(&target.name),
+    );
     if let Some(search_paths) = target.settings.get("HEADER_SEARCH_PATHS").cloned() {
         let joined = search_paths
             .split_whitespace()

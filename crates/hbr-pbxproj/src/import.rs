@@ -296,10 +296,22 @@ fn lower_target(
         deps.push(Dependency::target(dep_name));
     }
 
-    let settings = match str_field(object, "buildConfigurationList") {
+    let mut settings = match str_field(object, "buildConfigurationList") {
         Some(list_id) => lower_settings(objects, id, list_id)?,
         None => BTreeMap::new(),
     };
+    // Xcode's `PRODUCT_MODULE_NAME` default is the c99-extended identifier
+    // of the product/target name (`PRODUCT_NAME = $(TARGET_NAME)` in the
+    // common template): a hyphenated target (`iina-cli`) compiles its Swift
+    // module as `iina_cli`.
+    if !settings.contains_key("PRODUCT_MODULE_NAME") {
+        let product = settings
+            .get("PRODUCT_NAME")
+            .filter(|name| !name.is_empty() && !name.contains('$'))
+            .cloned();
+        let module = hbr_model::swift_module_name(product.as_deref().unwrap_or(&name));
+        settings.insert("PRODUCT_MODULE_NAME".to_owned(), module);
+    }
     let sdk_root = settings.get("SDKROOT").map_or("macosx", String::as_str);
     let platform = platform_from_sdkroot(sdk_root)?;
     let min_os = settings

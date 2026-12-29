@@ -180,5 +180,6 @@ pub use swift::{
 pub use target::{
     ObjectArtifact, PlatformCompilePlan, TargetCompilePlan, multi_platform_compile_plans,
     target_compile_actions, target_compile_plan, target_compile_plan_with_plugins,
+    target_module_name,
 };
 pub use workspace::WorkspaceScanAction;

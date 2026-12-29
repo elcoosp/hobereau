@@ -1158,11 +1158,12 @@ fn incremental_module_pieces(
     unit: &SwiftUnit,
     argv: &mut Vec<String>,
 ) -> CompileResult<IncrementalPieces> {
+    let module_name = hbr_model::swift_module_name(&unit.module_name);
     match crate::incremental::incremental_decision(
         config.swift_incremental,
         &unit.settings,
         &config.root,
-        &unit.module_name,
+        &module_name,
         &unit.sources,
     )? {
         crate::incremental::SwiftIncrementalDecision::Off => Ok((Vec::new(), None)),
@@ -1170,7 +1171,7 @@ fn incremental_module_pieces(
             argv.push("-incremental".to_owned());
             Ok((
                 crate::incremental::swiftdeps_paths_in(
-                    &module_output_dir(config, &unit.module_name),
+                    &module_output_dir(config, &module_name),
                     &unit.sources,
                 ),
                 None,
@@ -1204,20 +1205,24 @@ fn incremental_module_pieces(
 pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<SwiftcAction> {
     let root = &config.root;
     let inputs = swift_module_inputs(root, unit)?;
+    // The Swift module name is the c99-extended identifier form (SwiftPM/
+    // Xcode derivation): a hyphenated target compiles as `iina_cli`, and
+    // every output path and dependency import ride that module name.
+    let module_name = hbr_model::swift_module_name(&unit.module_name);
     // HM-71 A2: every swift output rides the (possibly prefixed) module
     // dir, so a per-platform plan's outputs never collide with the
     // phase-1 layout or with another platform's.
-    let module_dir = module_output_dir(config, &unit.module_name);
+    let module_dir = module_output_dir(config, &module_name);
 
     let output_map_rel = format!("{module_dir}/output-file-map.json");
-    let interface_rel = format!("{module_dir}/{}.swiftmodule", unit.module_name);
+    let interface_rel = format!("{module_dir}/{module_name}.swiftmodule");
     let map_content =
         crate::filemap::output_file_map_in(&module_dir, &unit.sources, Some(&module_dir));
     let mut argv = swift_compile_argv(
         root,
         config.sdk_root.as_deref(),
         SwiftCompilePlan {
-            module_name: &unit.module_name,
+            module_name: &module_name,
             module_dir: &module_dir,
             sources: &unit.sources,
             triple: &config.triple_for(&unit.min_os),
@@ -1256,10 +1261,11 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
         push_explicit_module_map(&mut argv, map);
     }
     for module in &unit.imported_modules {
+        let module = hbr_model::swift_module_name(module);
         argv.push("-Xcc".to_owned());
         argv.push(format!(
             "-fmodule-file={module}={}/{module}.swiftmodule",
-            module_output_dir(config, module)
+            module_output_dir(config, &module)
         ));
     }
     // HM-25 A1: the module search path carries the dependency closure —
@@ -1273,14 +1279,15 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
         .iter()
         .chain(config.swift_module_closure.iter())
     {
-        if module != &unit.module_name && !searched.contains(module) {
-            searched.push(module.clone());
+        let module = hbr_model::swift_module_name(module);
+        if module != module_name && !searched.contains(&module) {
+            searched.push(module);
         }
     }
     for module in &searched {
         argv.push(format!("-I{}", module_output_dir(config, module)));
     }
-    let mut settings = base_settings(&unit.module_name, &unit.platform, &unit.min_os);
+    let mut settings = base_settings(&module_name, &unit.platform, &unit.min_os);
     // HM-42 slice 3: the built module inputs ride `-Xcc -fmodule-file=`
     // (the module table's deterministic outputs) and their keys ride the
     // TU key (A1's TU half).
@@ -1315,10 +1322,9 @@ pub fn swiftc_action(config: &CompileConfig, unit: &SwiftUnit) -> CompileResult<
         .map_err(|e| CompileError::KeyInvalid {
             detail: e.to_string(),
         })?;
-    let id =
-        ActionId::new(format!("swiftc:{}", unit.module_name)).expect("module ids are non-empty");
+    let id = ActionId::new(format!("swiftc:{module_name}")).expect("module ids are non-empty");
     let objects: Vec<String> = if crate::swift::whole_module(&unit.settings)? {
-        vec![format!("{module_dir}/{}.o", unit.module_name)]
+        vec![format!("{module_dir}/{module_name}.o")]
     } else {
         unit.sources
             .iter()

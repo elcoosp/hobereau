@@ -312,9 +312,10 @@ fn load_swiftpm_project(
         target
             .settings
             .insert("SWIFT_PACKAGE_NAME".to_owned(), package.name.clone());
-        target
-            .settings
-            .insert("PRODUCT_MODULE_NAME".to_owned(), target.name.clone());
+        target.settings.insert(
+            "PRODUCT_MODULE_NAME".to_owned(),
+            hbr_model::swift_module_name(&target.name),
+        );
         if manifest_less
             && !target
                 .settings
@@ -535,7 +536,8 @@ fn wire_swift_objc_interfaces(root: &Path, targets: &mut [Target]) -> CliResult<
     }
     for target in targets.iter_mut() {
         if consumed.contains(&target.name) {
-            let default_header = format!("{}-Swift.h", target.name);
+            let module = hbr_compile::target_module_name(target);
+            let default_header = format!("{module}-Swift.h");
             let header = target
                 .settings
                 .get("SWIFT_OBJC_INTERFACE_HEADER_NAME")
@@ -548,10 +550,7 @@ fn wire_swift_objc_interfaces(root: &Path, targets: &mut [Target]) -> CliResult<
                     );
                     default_header
                 });
-            let map = root
-                .join("build")
-                .join(&target.name)
-                .join("module.modulemap");
+            let map = root.join("build").join(&module).join("module.modulemap");
             std::fs::create_dir_all(map.parent().unwrap_or(root)).map_err(|error| {
                 CliError::Orchestration {
                     detail: format!(
@@ -560,7 +559,7 @@ fn wire_swift_objc_interfaces(root: &Path, targets: &mut [Target]) -> CliResult<
                     ),
                 }
             })?;
-            std::fs::write(&map, swift_interface_module_map(&target.name, &header)).map_err(
+            std::fs::write(&map, swift_interface_module_map(&module, &header)).map_err(
                 |error| CliError::Orchestration {
                     detail: format!(
                         "the module map for target {} is unwritable: {error}",
@@ -579,7 +578,7 @@ fn wire_swift_objc_interfaces(root: &Path, targets: &mut [Target]) -> CliResult<
             .unwrap_or_default();
         let mut entries: Vec<String> = existing.split_whitespace().map(ToOwned::to_owned).collect();
         for module in modules {
-            let dir = format!("build/{module}");
+            let dir = format!("build/{}", hbr_model::swift_module_name(module));
             if !entries.contains(&dir) {
                 entries.push(dir);
             }
@@ -631,7 +630,8 @@ fn wire_clang_resource_accessors(root: &Path, targets: &mut [Target]) -> CliResu
         };
         let bundle_name = format!("{package_name}_{}", target.name);
         let accessor = hbr_swiftpm::clang_resource_accessor(&target.name, &bundle_name);
-        let dir = format!("build/{}/DerivedSources", target.name);
+        let module = hbr_compile::target_module_name(target);
+        let dir = format!("build/{module}/DerivedSources");
         let header = format!("{dir}/resource_bundle_accessor.h");
         let implementation = format!("{dir}/resource_bundle_accessor.m");
         std::fs::create_dir_all(root.join(&dir)).map_err(|error| CliError::Orchestration {
@@ -994,9 +994,10 @@ fn without_source_walk(mut target: Target, package: &PackageManifest) -> Target 
     target
         .settings
         .insert("SWIFT_PACKAGE_NAME".to_owned(), package.name.clone());
-    target
-        .settings
-        .insert("PRODUCT_MODULE_NAME".to_owned(), target.name.clone());
+    target.settings.insert(
+        "PRODUCT_MODULE_NAME".to_owned(),
+        hbr_model::swift_module_name(&target.name),
+    );
     target
 }
 

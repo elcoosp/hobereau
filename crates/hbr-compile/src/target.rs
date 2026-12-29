@@ -108,6 +108,33 @@ pub(crate) fn expanded_settings(
     Ok(out)
 }
 
+/// The Swift module name of one target: the c99-extended form of the
+/// declared `PRODUCT_MODULE_NAME` (Xcode/SwiftPM lower it from the product
+/// name) when present, else the mangled target name. The module name keys
+/// `-module-name`, the `build/<module>` output layout and the dependency
+/// search paths, so a hyphenated target (`iina-cli`) compiles as
+/// `iina_cli` (SwiftPM/Xcode's `c99extidentifier` derivation) while its
+/// product keeps the original name.
+#[must_use]
+pub fn target_module_name(target: &Target) -> String {
+    let declared = target
+        .settings
+        .get("PRODUCT_MODULE_NAME")
+        .map(String::as_str)
+        .filter(|name| !name.is_empty() && !name.contains('$'));
+    hbr_model::swift_module_name(declared.unwrap_or(&target.name))
+}
+
+/// [`target_module_name`] against the target's expanded settings (a
+/// `PRODUCT_MODULE_NAME` macro reference resolves before the mangling).
+pub(crate) fn resolved_module_name(target: &Target, settings: &BTreeMap<String, String>) -> String {
+    let declared = settings
+        .get("PRODUCT_MODULE_NAME")
+        .map(String::as_str)
+        .filter(|name| !name.is_empty() && !name.contains('$'));
+    hbr_model::swift_module_name(declared.unwrap_or(&target.name))
+}
+
 /// The not-supported notices for one target's settings (HM-45 A2): the
 /// union of the stack layers' defined keys, classified by the flags
 /// catalog — a key counts when its top-most defining layer carries a
@@ -171,12 +198,13 @@ fn lower_prefix_header(
         .file_stem()
         .and_then(|stem| stem.to_str())
         .unwrap_or(prefix_header);
+    let module = resolved_module_name(target, settings);
     let pch_unit = PchUnit {
-        module_name: target.name.clone(),
+        module_name: module.clone(),
         prefix_header: prefix_header.clone(),
         headers: Vec::new(),
-        out_pch: format!("build/{}/{}.pch", target.name, stem),
-        dep_file: format!("build/{}/{}.pch.d", target.name, stem),
+        out_pch: format!("build/{module}/{stem}.pch"),
+        dep_file: format!("build/{module}/{stem}.pch.d"),
         platform: platform.to_owned(),
         min_os: min_os.to_owned(),
         settings: settings.clone(),
@@ -302,9 +330,13 @@ pub fn target_compile_plan_with_plugins(
         .filter(|s| swift_extension(s))
         .cloned()
         .collect();
+    // The Swift module name (SwiftPM/Xcode `c99extidentifier` derivation):
+    // a hyphenated target compiles as `iina_cli`; the target/product name
+    // itself stays unchanged.
+    let module = resolved_module_name(target, &settings);
     // The module output dir (HM-71 A2): the planner prefixes the
     // platform dir so no two platforms' outputs collide.
-    let module_dir = module_output_dir(config, &target.name);
+    let module_dir = module_output_dir(config, &module);
     let mut actions: Vec<Arc<dyn Action>> = Vec::with_capacity(target.sources.len());
     let mut objects: Vec<ObjectArtifact> = Vec::new();
     let mut swift_lowered = false;
@@ -312,7 +344,7 @@ pub fn target_compile_plan_with_plugins(
         if clang_source(source) {
             let stem = source_stem(source);
             let unit = ClangUnit {
-                module_name: target.name.clone(),
+                module_name: module.clone(),
                 source: source.clone(),
                 headers: Vec::new(),
                 settings: settings.clone(),
@@ -346,7 +378,7 @@ pub fn target_compile_plan_with_plugins(
             // flag, not a loop break.
             swift_lowered = true;
             let unit = SwiftUnit {
-                module_name: target.name.clone(),
+                module_name: module.clone(),
                 sources: swift_sources.clone(),
                 module_map: None,
                 imported_modules: Vec::new(),
@@ -371,7 +403,7 @@ pub fn target_compile_plan_with_plugins(
                     .deps
                     .iter()
                     .filter(|dependency| dependency.kind == hbr_model::DependencyKind::Target)
-                    .map(|dependency| dependency.name.clone())
+                    .map(|dependency| hbr_model::swift_module_name(&dependency.name))
                     .collect(),
             };
             let action = swiftc_action(config, &unit)?;

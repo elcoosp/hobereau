@@ -173,6 +173,23 @@ fn c99_extended_identifier(value: &str) -> String {
         .collect()
 }
 
+/// The Swift module name derived from a SwiftPM/Xcode target or product
+/// name (`SwiftPM` `spm_mangledToC99ExtendedIdentifier` plus the Swift
+/// identifier rules): every character outside `[A-Za-z0-9_]` becomes `_`,
+/// a leading digit is prefixed with `_`, and an empty name becomes `_`.
+/// A name that is already a valid identifier passes through unchanged.
+#[must_use]
+pub fn swift_module_name(value: &str) -> String {
+    let mut out = c99_extended_identifier(value);
+    if out.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+        out.insert(0, '_');
+    }
+    if out.is_empty() {
+        out.push('_');
+    }
+    out
+}
+
 /// Swift Build `asLegalRfc1034Identifier`: keep `[A-Za-z-]`, keep digits
 /// except a leading one, replace everything else — including underscores
 /// and periods — with `-`.

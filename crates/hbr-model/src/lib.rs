@@ -89,7 +89,7 @@ pub use scheme::{
 pub use secret::Secret;
 pub use settings::{
     CANONICAL_LAYERS, SettingSpec, SettingType, SettingsCatalog, SettingsContext, SettingsLayer,
-    SettingsStack, layer_names, resolved_settings, target_settings_stack,
+    SettingsStack, layer_names, resolved_settings, swift_module_name, target_settings_stack,
 };
 pub use target::{BuildPhase, PhaseKind, Target};
 pub use workspace::{WORKSPACE_SCHEMA, Workspace};
