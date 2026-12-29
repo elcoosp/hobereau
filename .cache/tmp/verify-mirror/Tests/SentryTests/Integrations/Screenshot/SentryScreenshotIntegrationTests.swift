@@ -1,0 +1,241 @@
+#if os(iOS) || os(tvOS) || os(visionOS)
+
+@_spi(Private) @testable import Sentry
+@_spi(Private) @testable import SentryTestUtils
+import _SentryPrivate
+import XCTest
+
+class SentryScreenshotIntegrationTests: XCTestCase {
+    
+    private class Fixture {
+        let screenshotSource: TestSentryScreenshotSource
+        let defaultOptions: Options
+
+        init() {
+            let redactOptions = SentryPrivacyOptions()
+            let renderer = TestSentryViewRenderer()
+            let photographer = TestSentryViewPhotographer(
+                renderer: renderer,
+                redactOptions: redactOptions
+            )
+            let source = TestSentryScreenshotSource(photographer: photographer)
+            source.result = [Data(count: 10)]
+            screenshotSource = source
+            SentryDependencyContainer.sharedInstance().screenshotSource = source
+            
+            defaultOptions = Options()
+            defaultOptions.attachScreenshot = true
+        }
+        
+        func getSut(options: Options? = nil) throws -> SentryScreenshotIntegration< SentryDependencyContainer> {
+            return try XCTUnwrap(SentryScreenshotIntegration(with: options ?? defaultOptions, dependencies: SentryDependencyContainer.sharedInstance()))
+        }
+    }
+
+    private var fixture: Fixture!
+    
+    override func setUp() {
+        super.setUp()
+        fixture = Fixture()
+        sentrykscrash_attachments_setScreenshotWriter(nil)
+    }
+    
+    override func tearDown() {
+        super.tearDown()
+        // swiftlint:disable:next avoid_clear_test_state - just disabled to allow adding the SwiftLint rule. Please double check if you can remove this when touching this.
+        clearTestState()
+    }
+
+    func test_attachScreenshot_disabled() {
+        SentrySDK.start {
+            $0.removeAllIntegrations()
+            $0.attachScreenshot = false
+        }
+        XCTAssertEqual(SentrySDKInternal.currentHub().getClient()?.attachmentProcessors.count, 0)
+        XCTAssertFalse(sentrykscrash_attachments_hasScreenshotWriter())
+    }
+    
+    func test_attachScreenshot_enabled() {
+        SentrySDK.start {
+            $0.removeAllIntegrations()
+            $0.attachScreenshot = true
+        }
+        XCTAssertEqual(SentrySDKInternal.currentHub().getClient()?.attachmentProcessors.count, 1)
+        XCTAssertTrue(sentrykscrash_attachments_hasScreenshotWriter())
+    }
+    
+    func test_uninstall() {
+        SentrySDK.start {
+            $0.removeAllIntegrations()
+            $0.attachScreenshot = true
+        }
+        SentrySDK.close()
+        
+        XCTAssertNil(SentrySDKInternal.currentHub().getClient()?.attachmentProcessors)
+        XCTAssertFalse(sentrykscrash_attachments_hasScreenshotWriter())
+    }
+    
+    func test_attachScreenShot_withError() throws {
+        let sut = try fixture.getSut()
+        defer {
+            sut.uninstall()
+        }
+
+        let event = Event(error: NSError(domain: "", code: -1))
+        
+        let newAttachmentList = sut.processAttachments([], for: event)
+        
+        XCTAssertEqual(newAttachmentList.count, 1)
+    }
+    
+    func test_attachScreenShot_withException() throws {
+        let sut = try fixture.getSut()
+        defer {
+            sut.uninstall()
+        }
+        let event = Event()
+        event.exceptions = [Exception(value: "", type: "")]
+        
+        let newAttachmentList = sut.processAttachments([], for: event)
+        
+        XCTAssertEqual(newAttachmentList.count, 1)
+    }
+    
+    func test_attachScreenShot_withError_keepAttachments() throws {
+        let sut = try fixture.getSut()
+        defer {
+            sut.uninstall()
+        }
+        let event = Event(error: NSError(domain: "", code: -1))
+        
+        let attachment = Attachment(data: Data(), filename: "Some Attachment")
+        
+        let newAttachmentList = try XCTUnwrap(
+            sut.processAttachments([attachment], for: event) as? [Attachment])
+        
+        XCTAssertEqual(newAttachmentList.count, 2)
+        XCTAssertEqual(newAttachmentList.first, attachment)
+    }
+    
+    func test_attachScreenShot_withException_keepAttachments() throws {
+        let sut = try fixture.getSut()
+        defer {
+            sut.uninstall()
+        }
+        let event = Event()
+        event.exceptions = [Exception(value: "", type: "")]
+        
+        let attachment = Attachment(data: Data(), filename: "Some Attachment")
+        
+        let newAttachmentList = try XCTUnwrap(
+            sut.processAttachments([attachment], for: event) as? [Attachment])
+        
+        XCTAssertEqual(newAttachmentList.count, 2)
+        XCTAssertEqual(newAttachmentList.first, attachment)
+    }
+    
+    func test_noScreenshot_attachment() throws {
+        let sut = try fixture.getSut()
+        defer {
+            sut.uninstall()
+        }
+        let event = Event()
+        
+        let newAttachmentList = sut.processAttachments([], for: event)
+        
+        XCTAssertEqual(newAttachmentList.count, 0)
+    }
+    
+    func test_noScreenShot_FatalEvent() throws {
+        let sut = try fixture.getSut()
+        defer {
+            sut.uninstall()
+        }
+        let event = Event(error: NSError(domain: "", code: -1))
+        event.isFatalEvent = true
+        
+        let newAttachmentList = sut.processAttachments([], for: event)
+        
+        XCTAssertEqual(newAttachmentList.count, 0)
+    }
+
+#if os(iOS)
+    func test_noScreenShot_MetricKitEvent() throws {
+        let sut = try fixture.getSut()
+        defer {
+            sut.uninstall()
+        }
+        
+        let newAttachmentList = sut.processAttachments([], for: TestData.metricKitEvent)
+        
+        XCTAssertEqual(newAttachmentList.count, 0)
+    }
+#endif // os(iOS)
+    
+    func test_NoScreenShot_WhenDiscardedInCallback() throws {
+        let expectation = expectation(description: "BeforeCaptureScreenshot must be called.")
+        
+        let options = Options()
+        options.attachScreenshot = true
+        options.beforeCaptureScreenshot = { _ in
+            expectation.fulfill()
+            return false
+        }
+        
+        let sut = try fixture.getSut(options: options)
+        defer {
+            sut.uninstall()
+        }
+
+        let newAttachmentList = sut.processAttachments([], for: Event(error: NSError(domain: "", code: -1)))
+        
+        wait(for: [expectation], timeout: 1.0)
+        
+        XCTAssertEqual(newAttachmentList.count, 0)
+    }
+    
+    func test_noScreenshot_keepAttachment() throws {
+        let sut = try fixture.getSut()
+        defer {
+            sut.uninstall()
+        }
+        let event = Event()
+        
+        let attachment = Attachment(data: Data(), filename: "Some Attachment")
+        
+        let newAttachmentList = try XCTUnwrap(
+            sut.processAttachments([attachment], for: event) as? [Attachment])
+        
+        XCTAssertEqual(newAttachmentList.count, 1)
+        XCTAssertEqual(newAttachmentList.first, attachment)
+    }
+    
+    func test_Attachments_Info() throws {
+        let sut = try fixture.getSut()
+        defer {
+            sut.uninstall()
+        }
+
+        let event = Event(error: NSError(domain: "", code: -1))
+        fixture.screenshotSource.result = [Data(repeating: 0, count: 1), Data(repeating: 0, count: 2), Data(repeating: 0, count: 3)]
+        
+        let newAttachmentList = try XCTUnwrap(sut.processAttachments([], for: event) as? [Attachment])
+        
+        XCTAssertEqual(newAttachmentList.count, 3)
+        XCTAssertEqual(try XCTUnwrap(newAttachmentList.first).filename, "screenshot.png")
+        XCTAssertEqual(try XCTUnwrap(newAttachmentList.element(at: 1)).filename, "screenshot-2.png")
+        XCTAssertEqual(try XCTUnwrap(newAttachmentList.element(at: 2)).filename, "screenshot-3.png")
+        
+        XCTAssertEqual(try XCTUnwrap(newAttachmentList.first).contentType, "image/png")
+        XCTAssertEqual(try XCTUnwrap(newAttachmentList.element(at: 1)).contentType, "image/png")
+        XCTAssertEqual(try XCTUnwrap(newAttachmentList.element(at: 2)).contentType, "image/png")
+        
+        XCTAssertEqual(try XCTUnwrap(newAttachmentList.first).data?.count, 1)
+        XCTAssertEqual(try XCTUnwrap(newAttachmentList.element(at: 1)).data?.count, 2)
+        XCTAssertEqual(try XCTUnwrap(newAttachmentList.element(at: 2)).data?.count, 3)
+        
+    }
+    
+}
+
+#endif // os(iOS) || os(tvOS) || os(visionOS)

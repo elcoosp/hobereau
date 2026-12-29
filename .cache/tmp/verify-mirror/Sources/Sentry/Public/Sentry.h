@@ -1,0 +1,27 @@
+#if __has_include(<Sentry/Sentry.h>)
+#    import <Foundation/Foundation.h>
+
+//! Project version number for Sentry.
+FOUNDATION_EXPORT double SentryVersionNumber;
+
+//! Project version string for Sentry.
+FOUNDATION_EXPORT const unsigned char SentryVersionString[];
+
+#    import <Sentry/SentryCrashExceptionApplication.h>
+#    import <Sentry/SentryDefines.h>
+#    import <Sentry/SentryError.h>
+#    import <Sentry/SentryFrame.h>
+#    import <Sentry/SentryId.h>
+#    import <Sentry/SentryLevel.h>
+#    import <Sentry/SentryMechanismContext.h>
+#    import <Sentry/SentryNSError.h>
+#    import <Sentry/SentrySerializable.h>
+#    import <Sentry/SentrySpanStatus.h>
+#    import <Sentry/SentryWithoutUIKit.h>
+
+// Headers here are to be used by Hybrid SDKs
+// Be careful when using them
+#    import <Sentry/PrivatesHeader.h>
+#    import <Sentry/SentryAppStartMeasurement.h>
+#    import <Sentry/SentrySessionReplayHybridSDK.h>
+#endif // __has_include(<Sentry/Sentry.h>)

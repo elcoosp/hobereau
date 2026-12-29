@@ -1022,3 +1022,73 @@ fn dump_lowers_debug_conditional_settings_and_skips_release_only() {
         "the release-only conditional define is skipped: {defines:?}"
     );
 }
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// SwiftPM 6.3 treats a `.docc` bundle as an opaque documentation
+// directory (`FileRuleDescription.docc` is `.ignored`): the tutorial and
+// resource snippets under `Documentation.docc/Resources` (swift-syntax's
+// `Formatter.step10.swift`) are neither compile sources nor resources.
+#[test]
+fn swiftpm_excludes_docc_bundle_contents_from_sources_and_resources() {
+    let root = scratch("docc");
+    let pkg = root.join("pkg");
+    std::fs::create_dir_all(pkg.join("Sources/Lib/Documentation.docc/Resources"))
+        .expect("docc dir");
+    std::fs::create_dir_all(pkg.join("Sources/Lib/Assets.xcassets")).expect("assets dir");
+    std::fs::write(pkg.join("Sources/Lib/Lib.swift"), "struct L {}\n").expect("source");
+    std::fs::write(
+        pkg.join("Sources/Lib/Documentation.docc/Resources/Formatter.step10.swift"),
+        "import SwiftParser\n",
+    )
+    .expect("snippet");
+    std::fs::write(
+        pkg.join("Sources/Lib/Documentation.docc/Resources/step.tutorial"),
+        "tutorial\n",
+    )
+    .expect("tutorial");
+    std::fs::write(
+        pkg.join("Sources/Lib/Assets.xcassets/Contents.json"),
+        "{}\n",
+    )
+    .expect("asset");
+    let manifest = parse_manifest(
+        "// swift-tools-version:5.9\nlet package = Package(\n    name: \"P\",\n    \
+         targets: [.target(name: \"Lib\")]\n)\n",
+    )
+    .expect("the manifest parses");
+    let lowered = lower_package_at(&pkg, &manifest, None).expect("the package lowers");
+    let target = &lowered.targets[0];
+    assert_eq!(
+        target.sources,
+        vec!["Sources/Lib/Lib.swift".to_owned()],
+        "a .docc bundle contributes no compile sources: {:?}",
+        target.sources
+    );
+    assert!(
+        target.resources.iter().all(|path| !path.contains(".docc")),
+        "a .docc bundle contributes no resources: {:?}",
+        target.resources
+    );
+    assert!(
+        target
+            .resources
+            .iter()
+            .any(|path| path.ends_with("Assets.xcassets")),
+        "non-docc bundle resources still lower: {:?}",
+        target.resources
+    );
+    let bundle = lowered
+        .resource_bundles
+        .iter()
+        .find(|bundle| bundle.target == "Lib")
+        .expect("the resource bundle lowers");
+    assert!(
+        bundle
+            .resources
+            .iter()
+            .all(|resource| !resource.path.contains(".docc")),
+        "the resource bundle carries no .docc entry: {:?}",
+        bundle.resources
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

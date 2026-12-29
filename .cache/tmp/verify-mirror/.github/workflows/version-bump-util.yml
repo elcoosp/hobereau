@@ -1,0 +1,137 @@
+name: Test Version Bump Util
+
+on:
+  push:
+    branches:
+      - main
+      - v8.x
+
+  pull_request:
+    types: [
+      opened,
+      synchronize,
+      reopened,
+      labeled,
+      unlabeled,
+      ready_for_review,
+      converted_to_draft,
+    ]
+
+# Concurrency configuration:
+# - We use workflow-specific concurrency groups to prevent multiple version bump utility tests,
+#   as these test critical release infrastructure and version management tools.
+# - For pull requests, we cancel in-progress runs when new commits are pushed since only the
+#   latest version utility behavior matters for validating release process changes.
+# - For main branch pushes, we never cancel version utility tests to ensure our release
+#   infrastructure remains reliable and our version bumping tools work correctly.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  run-full-ci-gate:
+    name: CI eligibility
+    uses: ./.github/workflows/run-full-ci-workflow.yml
+
+  files-changed:
+    needs: run-full-ci-gate
+    if: needs.run-full-ci-gate.outputs.run_ci == 'true'
+    name: Detect File Changes
+    runs-on: ubuntu-latest
+    outputs:
+      run_version_bump_util_for_prs: ${{ steps.changes.outputs.run_version_bump_util_for_prs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Get changed files
+        id: changes
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          token: ${{ github.token }}
+          filters: .github/file-filters.yml
+
+  run-version-bump:
+    if: github.event_name != 'pull_request' || needs.files-changed.outputs.run_version_bump_util_for_prs == 'true'
+    needs: files-changed
+    name: Run Version Bump (Scripts)
+    # We intentionally run this on ubuntu because the release workflow also runs on ubuntu, which uses the version bump util.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Generate Version Number
+        id: generate-version-number
+        run: |
+          TIMESTAMP=$(date +%Y%m%d%H%M%S)
+          echo "VERSION=100.0.$TIMESTAMP" >> "$GITHUB_OUTPUT"
+      # We don't care which version we bump to, as long as it's a valid semver
+      - run: ./scripts/bump-version.sh --version "${{ steps.generate-version-number.outputs.VERSION }}"
+      - run: ./scripts/verify-version.sh --version "${{ steps.generate-version-number.outputs.VERSION }}"
+
+  run-version-bump-script:
+    if: github.event_name != 'pull_request' || needs.files-changed.outputs.run_version_bump_util_for_prs == 'true'
+    needs: files-changed
+    # Craft uses the shell script to bump the version so it needs to be tested.
+    name: Run Version Bump (Shell Script)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Generate Version Number
+        id: generate-version-number
+        run: |
+          OLD_VERSION=$(cat ./Sources/Configuration/Versioning.xcconfig | grep MARKETING_VERSION | cut -d '=' -f 2 | tr -d ' ')
+          echo "Read old version: ${OLD_VERSION}"
+          echo "OLD_VERSION=${OLD_VERSION}" >> "$GITHUB_OUTPUT"
+
+          NEW_VERSION="100.0.$(date +%Y%m%d%H%M%S)"
+          echo "Generated new version: ${NEW_VERSION}"
+          echo "NEW_VERSION=${NEW_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify OLD_VERSION is defined
+        if: ${{ steps.generate-version-number.outputs.OLD_VERSION == '' }}
+        run: |
+          echo "OLD_VERSION is not defined. Make sure this script is reading the version from the correct file."
+          exit 1
+
+      - name: Create fake xcframework for update-package-sha.sh
+        run: |
+          mkdir -p XCFrameworkBuildPath
+          echo "<FAKE STATIC ZIP>" > XCFrameworkBuildPath/Sentry.xcframework.zip
+          echo "<FAKE SENTRYOBJC STATIC ZIP>" > XCFrameworkBuildPath/SentryObjC-Static.xcframework.zip
+
+      - name: Bump version
+        env:
+          NEW_VERSION: ${{ steps.generate-version-number.outputs.NEW_VERSION }}
+          OLD_VERSION: ${{ steps.generate-version-number.outputs.OLD_VERSION }}
+        run: ./scripts/bump.sh "$OLD_VERSION" "$NEW_VERSION"
+
+      - name: Verify outputs of bump.sh
+        run: ./scripts/verify-version.sh --version "${{ steps.generate-version-number.outputs.NEW_VERSION }}"
+
+      - name: Verify outputs of update-package-sha.sh
+        run: |
+          ./scripts/verify-package-sha.sh \
+            --static-checksum "7062a80f8a80f8b6d812698af87384751567a6aaa0df6f03b0596d728b22dcfd" \
+            --sentryobjc-static-checksum "75efb1ba6f25d0f666d07474cf3e35bb56688bb938d04ba48bd42a986f8810a1" \
+            --last-release-runid "${{ github.run_id }}"
+
+  # This check validates that either version-bump-util passed or was skipped, which allows us
+  # to make version-bump-util a required check with only running the version-bump-util when required.
+  # So, we don't have to run version-bump-util, for example, for unrelated changes.
+  version_bump_util-required-check:
+    needs:
+      [
+        run-full-ci-gate,
+        files-changed,
+        run-version-bump,
+        run-version-bump-script,
+      ]
+    name: Test Version Bump Util
+    # This is necessary since a failed/skipped dependent job would cause this job to be skipped
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      # If any jobs we depend on fails gets cancelled or times out, this job will fail.
+      # Skipped jobs are not considered failures.
+      - name: Check for failures
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: |
+          echo "One of the version-bump-util jobs has failed." && exit 1

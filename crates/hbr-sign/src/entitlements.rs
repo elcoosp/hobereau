@@ -40,6 +40,9 @@ const BOOL_TAG: u8 = 0x01;
 /// The version integer the outer container carries (the compiled
 /// entitlements format revision real `codesign` emits).
 const VERSION: u8 = 1;
+/// The value nesting ceiling: a DER entitlements blob past it refuses
+/// typed instead of risking the stack (HM-118 A2).
+const MAX_VALUE_DEPTH: u32 = 64;
 
 /// A DER-plist value: exactly the entitlements value subset the real
 /// encoder supports (string, integer, boolean, array, dictionary).
@@ -103,7 +106,7 @@ pub fn decode_der_entitlements(bytes: &[u8]) -> SignResult<DerPlistValue> {
         )));
     }
     // The root value follows the version TLV.
-    decode_value(&content[tlv_len(content)..])
+    decode_value(&content[tlv_len(content)..], 0)
 }
 
 /// Encodes one value TLV into `out` (recursively for constructed values).
@@ -143,8 +146,13 @@ fn encode_value(value: &DerPlistValue, out: &mut Vec<u8>) {
 }
 
 /// Decodes one value TLV from the front of `bytes`.
-fn decode_value(bytes: &[u8]) -> SignResult<DerPlistValue> {
+fn decode_value(bytes: &[u8], depth: u32) -> SignResult<DerPlistValue> {
     let invalid = |detail: String| SignError::EntitlementsInvalid { detail };
+    if depth > MAX_VALUE_DEPTH {
+        return Err(invalid(format!(
+            "the DER value tree nests deeper than the {MAX_VALUE_DEPTH}-level depth limit"
+        )));
+    }
     let Some((tag, content)) = read_tlv(bytes) else {
         return Err(invalid("the DER value tree is truncated".to_owned()));
     };
@@ -153,7 +161,7 @@ fn decode_value(bytes: &[u8]) -> SignResult<DerPlistValue> {
             let mut items = Vec::new();
             let mut body = content;
             while !body.is_empty() {
-                let item = decode_value(body)?;
+                let item = decode_value(body, depth + 1)?;
                 body = &body[tlv_len(body)..];
                 items.push(item);
             }
@@ -190,7 +198,7 @@ fn decode_value(bytes: &[u8]) -> SignResult<DerPlistValue> {
                 let key = String::from_utf8(key_content.to_vec()).map_err(|error| {
                     invalid(format!("the dictionary key is not UTF-8: {error}"))
                 })?;
-                let value = decode_value(&entry_content[tlv_len(entry_content)..])?;
+                let value = decode_value(&entry_content[tlv_len(entry_content)..], depth + 1)?;
                 entries.push((key, value));
                 body = &body[entry_len..];
             }

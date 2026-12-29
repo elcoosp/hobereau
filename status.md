@@ -3813,3 +3813,28 @@ agent's worktree is expected to outlive this block.
 - **#190** `9dd56139` — remote `binaryTarget` through the checksum lane
   (xcframework validation, `HBR-0529`); sparkle verifies.
 - **#191** — HM-55 Progress-log fold.
+
+## Session one hundred forty-three (2026-12-29) — the eighth and ninth waves
+
+- **#192** — `hbr-model` seeds xcodebuild's system-directory builtins
+  (`SYSTEM_LIBRARY_DIR`, `PROJECT_DIR`, 11 siblings); iina's
+  `FRAMEWORK_SEARCH_PATHS` expands. Next iina gap:
+  `GCC_WARN_ABOUT_RETURN_TYPE=YES_ERROR`.
+- **#193** — swiftc forwards a Swift target's `GCC_PREPROCESSOR_DEFINITIONS`
+  to the Clang importer (`-Xcc -D`); sentry-cocoa's `test_fileManager` error is
+  gone.
+- **#196** — `.docc` bundles are ignored documentation (SwiftPM
+  `FileRuleDescription.docc`); composable-architecture advances to the
+  `ComposableArchitectureMacros` compiler-plugin gap.
+- **#194** — fuzz soak (15 targets, 120 s each) found a UTF-8 byte-boundary
+  panic in `hbr-xcconfig`'s `LineCursor`; fixed, regression test and corpus
+  seed added.
+- **#197** — security audit pass across ~20 parsers/decoders: 16 MiB input
+  caps, depth-64/128 recursion caps, a zstd and an xz bomb bounded, a cpio
+  4 GiB preallocation removed, and a `hbr-sign` out-of-range panic typed.
+- **#195** — CHANGELOG for 0.1.0, README quickstart verified from a clean
+  clone, `#![deny(missing_docs)]` on `hbr-plugin-sdk`, two G2 flakes fixed.
+
+The hosted `macos-corpus` workflow fails on the runner's Xcode 26.6 SDK where
+the checked-in oracle captures are Xcode 26.4 — an environment mismatch, not a
+code failure.

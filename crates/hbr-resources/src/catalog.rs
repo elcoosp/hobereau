@@ -41,6 +41,10 @@ pub const CATALOG_ENGINE_VERSION: &str = "1";
 /// The accepted stringUnit states (exact spellings).
 const STATES: [&str; 3] = ["new", "translated", "needs_review"];
 
+/// The catalog input size ceiling: an input past it refuses typed before
+/// the JSON parser scans it (HM-118 A2).
+const MAX_CATALOG_BYTES: usize = 16 * 1024 * 1024;
+
 /// The accepted Apple device modifiers for `variations.device` (the
 /// classic `key~device` scheme).
 const DEVICES: [&str; 5] = ["iphone", "ipad", "mac", "tv", "watch"];
@@ -88,6 +92,15 @@ pub fn compile_catalog(
     path: &Path,
     options: &CatalogCompileOptions,
 ) -> ResourceResult<CatalogOutput> {
+    if source.len() > MAX_CATALOG_BYTES {
+        return Err(ResourceError::CatalogInvalid {
+            path: path.display().to_string(),
+            detail: format!(
+                "the catalog is {} bytes over the {MAX_CATALOG_BYTES}-byte parse limit",
+                source.len() - MAX_CATALOG_BYTES
+            ),
+        });
+    }
     let catalog = parse_catalog(source)?;
     let path_text = path.display().to_string();
     let stem = path

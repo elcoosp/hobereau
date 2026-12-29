@@ -1,0 +1,183 @@
+name: Nightly Test
+
+# The nightly schedule lives in nightly-test-schedule.yml, which dispatches
+# this workflow on the branches in its matrix. Scheduled workflows only run
+# on the default branch, so this workflow cannot schedule itself on v9.x.
+on:
+  workflow_dispatch:
+
+# Concurrency configuration:
+# - Nightly tests should never be cancelled to ensure complete validation
+#   of additional platform/device coverage beyond our regular CI matrix.
+# - Each branch gets its own group via github.ref, so runs on different
+#   branches run in parallel, while runs on the same branch queue.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unit-tests:
+    name: Unit ${{matrix.name}}
+    uses: ./.github/workflows/unit-test-common.yml
+    secrets:
+      GIT_SSH_PRIVATE_KEY_BASE64: ${{ secrets.GIT_SSH_PRIVATE_KEY_BASE64 }}
+      GIT_SSH_KEY_PASSPHRASE: ${{ secrets.GIT_SSH_KEY_PASSPHRASE }}
+    with:
+      name: ${{matrix.name}}
+      runs-on: ${{ matrix.runs-on }}
+      should_skip: false
+      xcode: ${{matrix.xcode}}
+      allow_prerelease: ${{matrix.allow_prerelease || false}}
+      platform: ${{matrix.platform}}
+      timeout: ${{matrix.timeout || 20}}
+      device: ${{matrix.device}}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Additional devices and platforms not covered by the regular CI matrix in test.yml.
+        include:
+          - name: iOS 26 iPad Sentry
+            runs-on: tahoe
+            xcode: "26"
+            platform: "iOS"
+            device: "iPad Pro 13-inch (M5)"
+
+          - name: watchOS 26 Sentry
+            runs-on: tahoe
+            xcode: "26"
+            platform: "watchOS"
+            timeout: 30
+
+          - name: watchOS 27 Sentry
+            runs-on: tahoe-27
+            xcode: "27"
+            allow_prerelease: true
+            platform: "watchOS"
+            timeout: 30
+
+          - name: visionOS 2.5 Sentry
+            runs-on: sequoia
+            xcode: "16"
+            platform: "visionOS"
+            timeout: 30
+
+  hybrid-sdks:
+    name: Hybrid SDKs
+    uses: ./.github/workflows/test-hybrid-sdks.yml
+    secrets:
+      GIT_SSH_PRIVATE_KEY_BASE64: ${{ secrets.GIT_SSH_PRIVATE_KEY_BASE64 }}
+      GIT_SSH_KEY_PASSPHRASE: ${{ secrets.GIT_SSH_KEY_PASSPHRASE }}
+
+  slack-notification:
+    name: Slack Notification
+    needs: [unit-tests, hybrid-sdks]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Determine results
+        id: results
+        run: |
+          UNIT_RESULT="${{ needs.unit-tests.result }}"
+          HYBRID_RESULT="${{ needs.hybrid-sdks.result }}"
+
+          if [ "$UNIT_RESULT" = "failure" ] || [ "$HYBRID_RESULT" = "failure" ]; then
+            echo "status=failure" >> "$GITHUB_OUTPUT"
+            echo "emoji=:x:" >> "$GITHUB_OUTPUT"
+          elif [ "$UNIT_RESULT" = "cancelled" ] || [ "$HYBRID_RESULT" = "cancelled" ]; then
+            echo "status=cancelled" >> "$GITHUB_OUTPUT"
+            echo "emoji=:warning:" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=success" >> "$GITHUB_OUTPUT"
+            echo "emoji=:white_check_mark:" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Get failed jobs
+        id: failed_jobs
+        if: steps.results.outputs.status != 'success'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const jobs = await github.paginate(
+              github.rest.actions.listJobsForWorkflowRun,
+              {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: context.runId,
+              }
+            );
+
+            const isTestJob = j => j.name.startsWith('Unit ') || j.name.startsWith('Hybrid SDKs / ');
+
+            const failed = jobs
+              .filter(j => j.conclusion === 'failure' && isTestJob(j))
+              .map(j => j.name);
+
+            const cancelled = jobs
+              .filter(j => j.conclusion === 'cancelled' && isTestJob(j))
+              .map(j => j.name);
+
+            let details = '';
+            if (failed.length > 0) {
+              details += `*Failed:*\n- ${failed.join('\n- ')}\n`;
+            }
+            if (cancelled.length > 0) {
+              details += `*Cancelled:*\n- ${cancelled.join('\n- ')}\n`;
+            }
+
+            core.setOutput('details', details || 'No specific job details available.');
+
+      - name: Send Slack notification
+        if: steps.results.outputs.status != 'success'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_CRON_WEBHOOK_URL }}
+          STATUS: ${{ steps.results.outputs.status }}
+          EMOJI: ${{ steps.results.outputs.emoji }}
+          DETAILS: ${{ steps.failed_jobs.outputs.details }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          jq -n \
+            --arg emoji "$EMOJI" \
+            --arg status "$STATUS" \
+            --arg details "${DETAILS:-Check the workflow run for details.}" \
+            --arg run_url "$RUN_URL" \
+            '{
+              blocks: [
+                {
+                  type: "header",
+                  text: {
+                    type: "plain_text",
+                    text: "\($emoji) Nightly Test: \($status)",
+                    emoji: true
+                  }
+                },
+                {
+                  type: "section",
+                  text: {
+                    type: "mrkdwn",
+                    text: $details
+                  }
+                },
+                {
+                  type: "section",
+                  text: {
+                    type: "mrkdwn",
+                    text: "<\($run_url)|View workflow run>"
+                  }
+                }
+              ]
+            }' | curl -X POST "$SLACK_WEBHOOK_URL" \
+              -H 'Content-type: application/json' \
+              --fail-with-body \
+              -d @-
+
+  nightly-test-required-check:
+    needs: [unit-tests, hybrid-sdks]
+    name: Nightly Tests
+    # This is necessary since a failed/skipped dependent job would cause this job to be skipped
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check for failures
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: |
+          echo "One of the nightly test jobs has failed." && exit 1

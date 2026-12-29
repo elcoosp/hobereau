@@ -26,6 +26,10 @@ const MAGIC: &[u8; 8] = b"bplist00";
 /// references.
 const MAX_DEPTH: usize = 512;
 
+/// The input size ceiling for the XML and binary plist readers: an input
+/// past it refuses typed before any scan (HM-118 A2).
+const MAX_PLIST_BYTES: usize = 16 * 1024 * 1024;
+
 /// Parses the supported XML plist subset into a [`PlistValue`] tree.
 ///
 /// The subset: an optional prolog and DOCTYPE, one top-level `<plist>`
@@ -39,6 +43,15 @@ const MAX_DEPTH: usize = 512;
 ///
 /// [`ResourceError::PlistInvalid`] on any malformed or unsupported input.
 pub fn parse_xml_plist(source: &str, path: &Path) -> ResourceResult<PlistValue> {
+    if source.len() > MAX_PLIST_BYTES {
+        return Err(ResourceError::PlistInvalid {
+            path: path.display().to_string(),
+            detail: format!(
+                "the plist is {} bytes over the {MAX_PLIST_BYTES}-byte parse limit",
+                source.len() - MAX_PLIST_BYTES
+            ),
+        });
+    }
     let mut reader = XmlReader {
         bytes: source.as_bytes(),
         pos: 0,
@@ -319,6 +332,12 @@ type BinResult<T> = Result<T, String>;
 /// Parses the `bplist00` container: header, object table, offset table
 /// and trailer.
 fn parse_binary(bytes: &[u8]) -> BinResult<PlistValue> {
+    if bytes.len() > MAX_PLIST_BYTES {
+        return Err(format!(
+            "the plist is {} bytes over the {MAX_PLIST_BYTES}-byte parse limit",
+            bytes.len() - MAX_PLIST_BYTES
+        ));
+    }
     if bytes.len() < 8 + 32 {
         return Err(format!(
             "binary plist is {} bytes, smaller than the header plus trailer",
@@ -493,24 +512,34 @@ where
         len: usize,
         after: usize,
     ) -> BinResult<PlistValue> {
+        let payload_end = |width: usize| -> BinResult<usize> {
+            len.checked_mul(width)
+                .and_then(|span| after.checked_add(span))
+                .ok_or_else(|| format!("object {index} payload extent overflows (parse limit)"))
+        };
         match marker & 0xF0 {
-            0x40 => Ok(PlistValue::Data(
-                bytes
-                    .get(after..after + len)
-                    .ok_or_else(|| format!("object {index} data payload is truncated"))?
-                    .to_vec(),
-            )),
+            0x40 => {
+                let end = payload_end(1)?;
+                Ok(PlistValue::Data(
+                    bytes
+                        .get(after..end)
+                        .ok_or_else(|| format!("object {index} data payload is truncated"))?
+                        .to_vec(),
+                ))
+            }
             0x50 => {
+                let end = payload_end(1)?;
                 let raw = bytes
-                    .get(after..after + len)
+                    .get(after..end)
                     .ok_or_else(|| format!("object {index} string payload is truncated"))?;
                 let text = std::str::from_utf8(raw)
                     .map_err(|_| format!("object {index} ascii string is not UTF-8"))?;
                 Ok(PlistValue::String(text.to_owned()))
             }
             _ => {
+                let end = payload_end(2)?;
                 let raw = bytes
-                    .get(after..after + len * 2)
+                    .get(after..end)
                     .ok_or_else(|| format!("object {index} UTF-16 payload is truncated"))?;
                 let units: Vec<u16> = raw
                     .as_chunks::<2>()
@@ -527,6 +556,15 @@ where
 
     /// The `0xA0` arm: an array of object references.
     fn array(&self, bytes: &[u8], len: usize, after: usize, depth: usize) -> BinResult<PlistValue> {
+        let extent = len
+            .checked_mul(self.ref_size)
+            .and_then(|span| after.checked_add(span))
+            .ok_or("the array extent overflows (parse limit)")?;
+        if extent > bytes.len() {
+            return Err(format!(
+                "the array of {len} entries runs past the object (parse limit)"
+            ));
+        }
         let mut items = Vec::with_capacity(len);
         for slot in 0..len {
             let child = self.ref_at(bytes, after + slot * self.ref_size)?;
@@ -545,6 +583,16 @@ where
         after: usize,
         depth: usize,
     ) -> BinResult<PlistValue> {
+        let extent = len
+            .checked_mul(2)
+            .and_then(|refs| refs.checked_mul(self.ref_size))
+            .and_then(|span| after.checked_add(span))
+            .ok_or("the dictionary extent overflows (parse limit)")?;
+        if extent > bytes.len() {
+            return Err(format!(
+                "the dictionary of {len} entries runs past the object (parse limit)"
+            ));
+        }
         let mut table = BTreeMap::new();
         for slot in 0..len {
             let key_ref = self.ref_at(bytes, after + slot * self.ref_size)?;
@@ -575,19 +623,25 @@ where
             let payload = bytes
                 .get(2..2 + size)
                 .ok_or("the length integer payload is truncated")?;
-            Ok((
-                usize::try_from(be_u64(payload))
-                    .map_err(|_| "the length exceeds the size domain".to_owned())?,
-                2 + size,
-            ))
+            let len = usize::try_from(be_u64(payload))
+                .map_err(|_| "the length exceeds the size domain".to_owned())?;
+            if len > bytes.len() {
+                return Err(format!(
+                    "the declared length {len} exceeds the container (parse limit)"
+                ));
+            }
+            Ok((len, 2 + size))
         }
     }
 
     /// Reads one object reference at `start` (big-endian, `ref_size`
     /// bytes wide).
     fn ref_at(&self, bytes: &[u8], start: usize) -> BinResult<usize> {
+        let end = start
+            .checked_add(self.ref_size)
+            .ok_or("a child reference offset overflows (parse limit)")?;
         let payload = bytes
-            .get(start..start + self.ref_size)
+            .get(start..end)
             .ok_or("a child reference runs past the object end")?;
         usize::try_from(be_u64(payload))
             .map_err(|_| "a reference exceeds the size domain".to_owned())

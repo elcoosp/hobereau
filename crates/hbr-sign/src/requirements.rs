@@ -35,6 +35,9 @@ const REQUIREMENTS_MAGIC: u32 = 0xFADE_0C01;
 const DESIGNATED_KIND: u32 = 3;
 /// The requirement blob version field (real blobs carry 1).
 const REQUIREMENT_VERSION: u32 = 1;
+/// The expression nesting ceiling: a compiled requirement past it refuses
+/// typed instead of risking the stack (HM-118 A2).
+const MAX_EXPRESSION_DEPTH: u32 = 64;
 
 /// The Developer ID Application marker extension OID
 /// (`1.2.840.113635.100.6.1.13`, DER content bytes).
@@ -450,7 +453,18 @@ impl RequirementExpression {
     /// Parses one expression back out of compiled opcode bytes (the
     /// parse-back half of the A3 golden; the compiler's own inverse).
     fn parse(bytes: &[u8]) -> SignResult<(Self, &[u8])> {
+        Self::parse_at(bytes, 0)
+    }
+
+    /// The depth-tracked expression reader: nested `and`/`or`/`not`
+    /// clauses refuse once they cross [`MAX_EXPRESSION_DEPTH`].
+    fn parse_at(bytes: &[u8], depth: u32) -> SignResult<(Self, &[u8])> {
         let invalid = |detail: String| SignError::DesignatedRequirementInvalid { detail };
+        if depth > MAX_EXPRESSION_DEPTH {
+            return Err(invalid(format!(
+                "the requirement expression nests deeper than the {MAX_EXPRESSION_DEPTH}-level                  depth limit"
+            )));
+        }
         let Some(raw) = read_u32(bytes) else {
             return Err(invalid(
                 "the expression is truncated before its opcode".to_owned(),
@@ -458,7 +472,7 @@ impl RequirementExpression {
         };
         let opcode = raw & 0x00FF_FFFF;
         let rest = &bytes[4..];
-        Self::parse_opcode(opcode, rest, &invalid)
+        Self::parse_opcode(opcode, rest, &invalid, depth)
     }
 
     /// Parses the expression body carried after one decoded opcode (the
@@ -468,11 +482,12 @@ impl RequirementExpression {
         opcode: u32,
         bytes: &'a [u8],
         invalid: &dyn Fn(String) -> SignError,
+        depth: u32,
     ) -> SignResult<(Self, &'a [u8])> {
         if opcode <= 11 {
-            return Self::parse_opcode_low(opcode, bytes, invalid);
+            return Self::parse_opcode_low(opcode, bytes, invalid, depth);
         }
-        Self::parse_opcode_high(opcode, bytes, invalid)
+        Self::parse_opcode_high(opcode, bytes, invalid, depth)
     }
 
     /// Parses opcodes 0..=11 of the requirement grammar (the first half of
@@ -482,6 +497,7 @@ impl RequirementExpression {
         opcode: u32,
         bytes: &'a [u8],
         invalid: &dyn Fn(String) -> SignError,
+        depth: u32,
     ) -> SignResult<(Self, &'a [u8])> {
         let rest = bytes;
         let (expression, rest) = match opcode {
@@ -516,13 +532,13 @@ impl RequirementExpression {
                 (Self::InfoKeyValueLegacy { key, value }, rest)
             }
             6 => {
-                let (first, rest) = Self::parse(rest)?;
-                let (second, rest) = Self::parse(rest)?;
+                let (first, rest) = Self::parse_at(rest, depth + 1)?;
+                let (second, rest) = Self::parse_at(rest, depth + 1)?;
                 (Self::And(Box::new(first), Box::new(second)), rest)
             }
             7 => {
-                let (first, rest) = Self::parse(rest)?;
-                let (second, rest) = Self::parse(rest)?;
+                let (first, rest) = Self::parse_at(rest, depth + 1)?;
+                let (second, rest) = Self::parse_at(rest, depth + 1)?;
                 (Self::Or(Box::new(first), Box::new(second)), rest)
             }
             8 => {
@@ -530,7 +546,7 @@ impl RequirementExpression {
                 (Self::CodeDirectoryHash(digest.to_vec()), rest)
             }
             9 => {
-                let (inner, rest) = Self::parse(rest)?;
+                let (inner, rest) = Self::parse_at(rest, depth + 1)?;
                 (Self::Not(Box::new(inner)), rest)
             }
             10 => {
@@ -568,6 +584,7 @@ impl RequirementExpression {
         opcode: u32,
         bytes: &'a [u8],
         invalid: &dyn Fn(String) -> SignError,
+        _depth: u32,
     ) -> SignResult<(Self, &'a [u8])> {
         let rest = bytes;
         let (expression, rest) = match opcode {

@@ -1,0 +1,385 @@
+#if !SWIFT_PACKAGE && (os(iOS) || os(macOS))
+// swiftlint:disable file_length
+
+@_spi(Private) import SentryTestUtils
+#if SWIFT_PACKAGE
+@_spi(Private) @testable import SentrySwift
+import SentryTestUtilsObjC
+#else
+@_spi(Private) @testable import Sentry
+#endif
+import _SentryPrivate
+import XCTest
+
+/// Validate stopping behavior of launch profiles that run with one set of configured options, where the SDK is started on that launch with a different set of options, to validate that the configured options persisted to disk from the previous launch are the ones used to determine how/when to stop the profiler, and not the new options currently in memory
+final class SentryAppStartProfilingConfigurationChangeTests: XCTestCase {
+    private var fixture: SentryProfileTestFixture!
+
+    override func setUp() {
+        super.setUp()
+        fixture = SentryProfileTestFixture()
+    }
+
+    override func tearDown() {
+        super.tearDown()
+        // swiftlint:disable:next avoid_clear_test_state - just disabled to allow adding the SwiftLint rule. Please double check if you can remove this when touching this.
+        clearTestState()
+    }
+}
+
+#if !os(macOS)
+// MARK: configuring launch profiling with TTFD disabled, then launching with it enabled (iOS-only)
+extension SentryAppStartProfilingConfigurationChangeTests {
+    func test_lastLaunch_continuousV2_manualLifecycle_noTTFD_currentLaunch_continuousV2_traceLifecycle_withTTFD() throws {
+        // Arrange
+        // persisted configuration simulating previous launch
+        let configDict: [String: Any] = [
+            SentryLaunchProfileConfigKey.continuousProfilingV2Lifecycle: SentryProfileLifecycle.manual.rawValue,
+            SentryLaunchProfileConfigKey.profilesSampleRate: 0.5,
+            SentryLaunchProfileConfigKey.profilesSampleRand: 0.5,
+            SentryLaunchProfileConfigKey.waitForFullDisplay: false
+        ]
+        let configURL = try XCTUnwrap(launchProfileConfigFileURL())
+        try (configDict as NSDictionary).write(to: configURL)
+
+        // new options simulating current launch configuration
+        fixture.options.configureProfiling = {
+            $0.lifecycle = .trace
+            $0.sessionSampleRate = 1
+            $0.profileAppStarts = true
+        }
+        fixture.options.tracesSampleRate = 1
+        fixture.options.enableTimeToFullDisplayTracing = true
+
+        // Act: simulate app launch
+        SentryLaunchProfiling.startLaunchProfileWithoutDeduplication()
+
+        // Assert correct type of profile started
+        XCTAssertTrue(SentryContinuousProfiler.isCurrentlyProfiling())
+        XCTAssertFalse(SentryTraceProfiler.isCurrentlyProfiling())
+
+        // Act: simulate SDK start
+        sentry_sdkInitProfilerTasks(fixture.options, TestHub(client: nil, andScope: nil))
+
+        // Act: simulate stopping the continuous profiler
+        SentrySDK.stopProfiler()
+        fixture.currentDateProvider.advance(by: 60)
+        try fixture.timeoutTimerFactory.check()
+
+        // Assert profiler stopped
+        XCTAssertFalse(SentryTraceProfiler.isCurrentlyProfiling())
+        XCTAssertFalse(SentryContinuousProfiler.isCurrentlyProfiling())
+    }
+
+    func test_lastLaunch_continuousV2_manualLifecycle_noTTFD_currentLaunch_continuousV2_manualLifecycle_withTTFD() throws {
+        // Arrange
+        // persisted configuration simulating previous launch
+        let configDict: [String: Any] = [
+            SentryLaunchProfileConfigKey.continuousProfilingV2Lifecycle: SentryProfileLifecycle.manual.rawValue,
+            SentryLaunchProfileConfigKey.profilesSampleRate: 0.5,
+            SentryLaunchProfileConfigKey.profilesSampleRand: 0.5,
+            SentryLaunchProfileConfigKey.waitForFullDisplay: false
+        ]
+        let configURL = try XCTUnwrap(launchProfileConfigFileURL())
+        try (configDict as NSDictionary).write(to: configURL)
+
+        // new options simulating current launch configuration
+        fixture.options.configureProfiling = {
+            $0.lifecycle = .manual
+            $0.sessionSampleRate = 1
+            $0.profileAppStarts = true
+        }
+        fixture.options.enableTimeToFullDisplayTracing = true
+
+        // Act: simulate app launch
+        SentryLaunchProfiling.startLaunchProfileWithoutDeduplication()
+
+        // Assert correct type of profile started
+        XCTAssertTrue(SentryContinuousProfiler.isCurrentlyProfiling())
+        XCTAssertFalse(SentryTraceProfiler.isCurrentlyProfiling())
+
+        // Act: simulate SDK start
+        sentry_sdkInitProfilerTasks(fixture.options, TestHub(client: nil, andScope: nil))
+
+        // Act: simulate stopping the continuous profiler
+        SentrySDK.stopProfiler()
+        fixture.currentDateProvider.advance(by: 60)
+        try fixture.timeoutTimerFactory.check()
+
+        // Assert profiler stopped
+        XCTAssertFalse(SentryTraceProfiler.isCurrentlyProfiling())
+        XCTAssertFalse(SentryContinuousProfiler.isCurrentlyProfiling())
+    }
+
+    // MARK: starting with continuous v2 trace lifecycle no TTFD
+    func test_lastLaunch_continuousV2_traceLifecycle_noTTFD_currentLaunch_continuousV2_traceLifecycle_withTTFD() throws {
+        // Arrange
+        // persisted configuration simulating previous launch
+        let configDict: [String: Any] = [
+            SentryLaunchProfileConfigKey.continuousProfilingV2Lifecycle: SentryProfileLifecycle.trace.rawValue,
+            SentryLaunchProfileConfigKey.profilesSampleRate: 0.5,
+            SentryLaunchProfileConfigKey.profilesSampleRand: 0.5,
+            SentryLaunchProfileConfigKey.tracesSampleRate: 0.5,
+            SentryLaunchProfileConfigKey.tracesSampleRand: 0.5,
+            SentryLaunchProfileConfigKey.waitForFullDisplay: false
+        ]
+        let configURL = try XCTUnwrap(launchProfileConfigFileURL())
+        try (configDict as NSDictionary).write(to: configURL)
+
+        // new options simulating current launch configuration
+        fixture.options.configureProfiling = {
+            $0.lifecycle = .trace
+            $0.sessionSampleRate = 1
+            $0.profileAppStarts = true
+        }
+        fixture.options.tracesSampleRate = 1
+        fixture.options.enableTimeToFullDisplayTracing = true
+
+        // Act: simulate app launch
+        SentryLaunchProfiling.startLaunchProfileWithoutDeduplication()
+
+        // Assert correct type of profile started
+        XCTAssertTrue(SentryContinuousProfiler.isCurrentlyProfiling())
+        XCTAssertFalse(SentryTraceProfiler.isCurrentlyProfiling())
+
+        // Act: simulate SDK start
+        sentry_sdkInitProfilerTasks(fixture.options, TestHub(client: nil, andScope: nil))
+
+        // Act: simulate elapsed time to finish UI profile chunk
+        fixture.currentDateProvider.advance(by: 60)
+        try fixture.timeoutTimerFactory.check()
+
+        // Assert profiler stopped
+        XCTAssertFalse(SentryTraceProfiler.isCurrentlyProfiling())
+        XCTAssertFalse(SentryContinuousProfiler.isCurrentlyProfiling())
+    }
+
+    func test_lastLaunch_continuousV2_traceLifecycle_noTTFD_currentLaunch_continuousV2_manualLifecycle_withTTFD() throws {
+        // Arrange
+        // persisted configuration simulating previous launch
+        let configDict: [String: Any] = [
+            SentryLaunchProfileConfigKey.continuousProfilingV2Lifecycle: SentryProfileLifecycle.trace.rawValue,
+            SentryLaunchProfileConfigKey.profilesSampleRate: 0.5,
+            SentryLaunchProfileConfigKey.profilesSampleRand: 0.5,
+            SentryLaunchProfileConfigKey.tracesSampleRate: 0.5,
+            SentryLaunchProfileConfigKey.tracesSampleRand: 0.5,
+            SentryLaunchProfileConfigKey.waitForFullDisplay: false
+        ]
+        let configURL = try XCTUnwrap(launchProfileConfigFileURL())
+        try (configDict as NSDictionary).write(to: configURL)
+
+        // new options simulating current launch configuration
+        fixture.options.configureProfiling = {
+            $0.lifecycle = .manual
+            $0.sessionSampleRate = 1
+            $0.profileAppStarts = true
+        }
+        fixture.options.enableTimeToFullDisplayTracing = true
+
+        // Act: simulate app launch
+        SentryLaunchProfiling.startLaunchProfileWithoutDeduplication()
+
+        // Assert correct type of profile started
+        XCTAssertTrue(SentryContinuousProfiler.isCurrentlyProfiling())
+        XCTAssertFalse(SentryTraceProfiler.isCurrentlyProfiling())
+
+        // Act: simulate SDK start
+        sentry_sdkInitProfilerTasks(fixture.options, TestHub(client: nil, andScope: nil))
+
+        // Act: simulate elapsed time to finish UI profile chunk
+        fixture.currentDateProvider.advance(by: 60)
+        try fixture.timeoutTimerFactory.check()
+
+        // Assert profiler stopped
+        XCTAssertFalse(SentryTraceProfiler.isCurrentlyProfiling())
+        XCTAssertFalse(SentryContinuousProfiler.isCurrentlyProfiling())
+    }
+}
+
+// MARK: configuring launch profiling with TTFD enabled, then launching with it disabled (iOS-only)
+extension SentryAppStartProfilingConfigurationChangeTests {
+    // MARK: starting with continuous v2 manual lifecycle with TTFD
+    func test_lastLaunch_continuousV2_manualLifecycle_withTTFD_currentLaunch_continuousV2_traceLifecycle_noTTFD() throws {
+        // Arrange
+        // persisted configuration simulating previous launch
+        let configDict: [String: Any] = [
+            SentryLaunchProfileConfigKey.continuousProfilingV2Lifecycle: SentryProfileLifecycle.manual.rawValue,
+            SentryLaunchProfileConfigKey.profilesSampleRate: 0.5,
+            SentryLaunchProfileConfigKey.profilesSampleRand: 0.5,
+            SentryLaunchProfileConfigKey.waitForFullDisplay: true
+        ]
+        let configURL = try XCTUnwrap(launchProfileConfigFileURL())
+        try (configDict as NSDictionary).write(to: configURL)
+
+        // new options simulating current launch configuration
+        fixture.options.configureProfiling = {
+            $0.lifecycle = .trace
+            $0.sessionSampleRate = 1
+            $0.profileAppStarts = true
+        }
+        fixture.options.tracesSampleRate = 1
+        fixture.options.enableTimeToFullDisplayTracing = false
+
+        // Act: simulate app launch
+        SentryLaunchProfiling.startLaunchProfileWithoutDeduplication()
+
+        // Assert correct type of profile started
+        XCTAssertTrue(SentryContinuousProfiler.isCurrentlyProfiling())
+        XCTAssertFalse(SentryTraceProfiler.isCurrentlyProfiling())
+
+        // Act: simulate SDK start
+        sentry_sdkInitProfilerTasks(fixture.options, TestHub(client: nil, andScope: nil))
+
+        // Act: simulate elapsed time to finish UI profile chunk
+        SentrySDK.stopProfiler()
+        fixture.currentDateProvider.advance(by: 60)
+        try fixture.timeoutTimerFactory.check()
+
+        // Assert profiler stopped
+        XCTAssertFalse(SentryTraceProfiler.isCurrentlyProfiling())
+        XCTAssertFalse(SentryContinuousProfiler.isCurrentlyProfiling())
+    }
+
+    func test_lastLaunch_continuousV2_manualLifecycle_withTTFD_currentLaunch_continuousV2_manualLifecycle_noTTFD() throws {
+        // Arrange
+        // persisted configuration simulating previous launch
+        let configDict: [String: Any] = [
+            SentryLaunchProfileConfigKey.continuousProfilingV2Lifecycle: SentryProfileLifecycle.manual.rawValue,
+            SentryLaunchProfileConfigKey.profilesSampleRate: 0.5,
+            SentryLaunchProfileConfigKey.profilesSampleRand: 0.5,
+            SentryLaunchProfileConfigKey.waitForFullDisplay: true
+        ]
+        let configURL = try XCTUnwrap(launchProfileConfigFileURL())
+        try (configDict as NSDictionary).write(to: configURL)
+
+        // new options simulating current launch configuration
+        fixture.options.configureProfiling = {
+            $0.lifecycle = .manual
+            $0.sessionSampleRate = 1
+            $0.profileAppStarts = true
+        }
+        fixture.options.enableTimeToFullDisplayTracing = false
+
+        // Act: simulate app launch
+        SentryLaunchProfiling.startLaunchProfileWithoutDeduplication()
+
+        // Assert correct type of profile started
+        XCTAssertTrue(SentryContinuousProfiler.isCurrentlyProfiling())
+        XCTAssertFalse(SentryTraceProfiler.isCurrentlyProfiling())
+
+        // Act: simulate SDK start
+        sentry_sdkInitProfilerTasks(fixture.options, TestHub(client: nil, andScope: nil))
+
+        // Act: simulate elapsed time to finish UI profile chunk
+        SentrySDK.stopProfiler()
+        fixture.currentDateProvider.advance(by: 60)
+        try fixture.timeoutTimerFactory.check()
+
+        // Assert profiler stopped
+        XCTAssertFalse(SentryTraceProfiler.isCurrentlyProfiling())
+        XCTAssertFalse(SentryContinuousProfiler.isCurrentlyProfiling())
+    }
+
+#if !SENTRY_NO_UI_FRAMEWORK
+    // MARK: starting with continuous v2 trace lifecycle with TTFD
+    func test_lastLaunch_continuousV2_traceLifecycle_withTTFD_currentLaunch_continuousV2_traceLifecycle_noTTFD() throws {
+        // Arrange
+        // persisted configuration simulating previous launch
+        let configDict: [String: Any] = [
+            SentryLaunchProfileConfigKey.continuousProfilingV2Lifecycle: SentryProfileLifecycle.trace.rawValue,
+            SentryLaunchProfileConfigKey.profilesSampleRate: 0.5,
+            SentryLaunchProfileConfigKey.profilesSampleRand: 0.5,
+            SentryLaunchProfileConfigKey.tracesSampleRate: 0.5,
+            SentryLaunchProfileConfigKey.tracesSampleRand: 0.5,
+            SentryLaunchProfileConfigKey.waitForFullDisplay: true
+        ]
+        let configURL = try XCTUnwrap(launchProfileConfigFileURL())
+        try (configDict as NSDictionary).write(to: configURL)
+
+        // new options simulating current launch configuration
+        fixture.options.configureProfiling = {
+            $0.lifecycle = .trace
+            $0.sessionSampleRate = 1
+            $0.profileAppStarts = true
+        }
+        fixture.options.tracesSampleRate = 1
+        fixture.options.enableTimeToFullDisplayTracing = false
+
+        // Act: simulate app launch
+        SentryLaunchProfiling.startLaunchProfileWithoutDeduplication()
+
+        // Assert correct type of profile started
+        XCTAssertTrue(SentryContinuousProfiler.isCurrentlyProfiling())
+        XCTAssertFalse(SentryTraceProfiler.isCurrentlyProfiling())
+
+        // Act: simulate SDK start
+        sentry_sdkInitProfilerTasks(fixture.options, TestHub(client: nil, andScope: nil))
+        
+        // Act: simulate TTFD stoppage
+        let launchTracer = try XCTUnwrap(SentryLaunchProfiling.launchTracer)
+        let ttd = SentryTimeToDisplayTracker(name: "UIViewController", waitForFullDisplay: true, dispatchQueueWrapper: fixture.dispatchQueueWrapper)
+        ttd.start(for: launchTracer)
+        ttd.reportInitialDisplay()
+        ttd.reportFullyDisplayed()
+        fixture.displayLinkWrapper.call()
+        fixture.currentDateProvider.advance(by: 60)
+        try fixture.timeoutTimerFactory.check()
+
+        // Assert profiler stopped
+        XCTAssertFalse(SentryTraceProfiler.isCurrentlyProfiling())
+        XCTAssertFalse(SentryContinuousProfiler.isCurrentlyProfiling())
+    }
+
+    func test_lastLaunch_continuousV2_traceLifecycle_withTTFD_currentLaunch_continuousV2_manualLifecycle_noTTFD() throws {
+        // Arrange
+        // persisted configuration simulating previous launch
+        let configDict: [String: Any] = [
+            SentryLaunchProfileConfigKey.continuousProfilingV2Lifecycle: SentryProfileLifecycle.trace.rawValue,
+            SentryLaunchProfileConfigKey.profilesSampleRate: 0.5,
+            SentryLaunchProfileConfigKey.profilesSampleRand: 0.5,
+            SentryLaunchProfileConfigKey.tracesSampleRate: 0.5,
+            SentryLaunchProfileConfigKey.tracesSampleRand: 0.5,
+            SentryLaunchProfileConfigKey.waitForFullDisplay: true
+        ]
+        let configURL = try XCTUnwrap(launchProfileConfigFileURL())
+        try (configDict as NSDictionary).write(to: configURL)
+
+        // new options simulating current launch configuration
+        fixture.options.configureProfiling = {
+            $0.lifecycle = .manual
+            $0.sessionSampleRate = 1
+            $0.profileAppStarts = true
+        }
+        fixture.options.enableTimeToFullDisplayTracing = false
+
+        // Act: simulate app launch
+        SentryLaunchProfiling.startLaunchProfileWithoutDeduplication()
+
+        // Assert correct type of profile started
+        XCTAssertTrue(SentryContinuousProfiler.isCurrentlyProfiling())
+        XCTAssertFalse(SentryTraceProfiler.isCurrentlyProfiling())
+
+        // Act: simulate SDK start
+        sentry_sdkInitProfilerTasks(fixture.options, TestHub(client: nil, andScope: nil))
+
+        // Act: simulate TTFD stoppage
+        let launchTracer = try XCTUnwrap(SentryLaunchProfiling.launchTracer)
+        let ttd = SentryTimeToDisplayTracker(name: "UIViewController", waitForFullDisplay: true, dispatchQueueWrapper: fixture.dispatchQueueWrapper)
+        ttd.start(for: launchTracer)
+        ttd.reportInitialDisplay()
+        ttd.reportFullyDisplayed()
+        fixture.displayLinkWrapper.call()
+        fixture.currentDateProvider.advance(by: 60)
+        try fixture.timeoutTimerFactory.check()
+
+        // Assert profiler stopped
+        XCTAssertFalse(SentryTraceProfiler.isCurrentlyProfiling())
+        XCTAssertFalse(SentryContinuousProfiler.isCurrentlyProfiling())
+    }
+#endif // !SENTRY_NO_UI_FRAMEWORK
+}
+#endif // !os(macOS)
+
+#endif
+
+// swiftlint:enable file_length

@@ -80,6 +80,11 @@ const COMPRESS_THRESHOLD_BYTES: usize = 1024;
 /// The zstd compression level for stored payloads.
 const ZSTD_LEVEL: i32 = 3;
 
+/// The decompression ceiling for one stored payload: a zstd bomb inside
+/// a hostile pack segment refuses typed instead of expanding unbounded
+/// (HM-118 A2).
+const MAX_DECOMPRESSED_BYTES: usize = 64 * 1024 * 1024;
+
 /// The manifest schema (`pack.manifest`).
 const MANIFEST_SCHEMA: &str = "hbr-pack-manifest-v1";
 
@@ -327,9 +332,22 @@ impl PackStore {
         if entry.flags & PackEntry::FLAG_ZSTD == 0 {
             return Ok(Get::Hit(stored));
         }
-        zstd::stream::decode_all(&stored[..])
-            .map(Get::Hit)
-            .map_err(|e| io_read(&path, std::io::Error::other(e.to_string())))
+        let decoder = zstd::stream::read::Decoder::new(&stored[..])
+            .map_err(|e| io_read(&path, std::io::Error::other(e.to_string())))?;
+        let mut inflated = Vec::new();
+        decoder
+            .take((MAX_DECOMPRESSED_BYTES as u64) + 1)
+            .read_to_end(&mut inflated)
+            .map_err(|e| io_read(&path, std::io::Error::other(e.to_string())))?;
+        if inflated.len() > MAX_DECOMPRESSED_BYTES {
+            return Err(io_read(
+                &path,
+                std::io::Error::other(format!(
+                    "the stored payload decompresses past the {MAX_DECOMPRESSED_BYTES}-byte                      parse limit"
+                )),
+            ));
+        }
+        Ok(Get::Hit(inflated))
     }
 
     /// `true` when `digest` is in the pack's index.

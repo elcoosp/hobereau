@@ -18,6 +18,14 @@ const PLIST_FILE: &str = "Info.plist";
 /// The binary-plist magic: outside the subset, refused by name.
 const BINARY_PLIST_MAGIC: &[u8] = b"bplist00";
 
+/// The `Info.plist` input size ceiling: an input past it refuses typed
+/// before the scanner reads it (HM-118 A2).
+const MAX_XC_PLIST_BYTES: usize = 8 * 1024 * 1024;
+
+/// The nesting ceiling for the XML plist scanner: a deeper document
+/// refuses typed instead of risking the stack (HM-118 A2).
+const MAX_XC_PLIST_DEPTH: u32 = 128;
+
 /// The slice variant a `LibraryIdentifier` suffix or a
 /// `SupportedPlatformVariant` key names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,6 +138,14 @@ impl XcFramework {
     /// binary-plist magic, unsupported nodes or a missing/ill-shaped
     /// `AvailableLibraries` array.
     pub fn from_plist(bytes: &[u8]) -> SwiftpmResult<Self> {
+        if bytes.len() > MAX_XC_PLIST_BYTES {
+            return Err(SwiftpmError::XcFrameworkPlistInvalid {
+                detail: format!(
+                    "the Info.plist is {} bytes over the {MAX_XC_PLIST_BYTES}-byte parse limit",
+                    bytes.len() - MAX_XC_PLIST_BYTES
+                ),
+            });
+        }
         if bytes.starts_with(BINARY_PLIST_MAGIC) {
             return Err(SwiftpmError::XcFrameworkPlistInvalid {
                 detail: "the Info.plist is the binary plist form; the parsed subset is the XML \
@@ -461,7 +477,14 @@ fn decode_entities(raw: &str) -> String {
 
 /// Parses one element (recursively): `<string>`, `<array>`, `<dict>` —
 /// anything else is outside the subset and refused by name.
-fn parse_element(scanner: &mut PlistScanner<'_>) -> SwiftpmResult<PlistValue> {
+fn parse_element(scanner: &mut PlistScanner<'_>, depth: u32) -> SwiftpmResult<PlistValue> {
+    if depth > MAX_XC_PLIST_DEPTH {
+        return Err(SwiftpmError::XcFrameworkPlistInvalid {
+            detail: format!(
+                "the plist nests deeper than the {MAX_XC_PLIST_DEPTH}-level parse limit"
+            ),
+        });
+    }
     scanner.skip_ignorable();
     let name = scanner.tag()?;
     match name.as_str() {
@@ -478,7 +501,7 @@ fn parse_element(scanner: &mut PlistScanner<'_>) -> SwiftpmResult<PlistValue> {
                     scanner.tag()?;
                     return Ok(PlistValue::Array(items));
                 }
-                items.push(parse_element(scanner)?);
+                items.push(parse_element(scanner, depth + 1)?);
             }
         }
         "dict" => {
@@ -499,7 +522,7 @@ fn parse_element(scanner: &mut PlistScanner<'_>) -> SwiftpmResult<PlistValue> {
                 }
                 let key = scanner.text()?;
                 scanner.expect(b"</key>")?;
-                let value = parse_element(scanner)?;
+                let value = parse_element(scanner, depth + 1)?;
                 entries.push((key, value));
             }
         }
@@ -524,7 +547,7 @@ fn plist_root(bytes: &[u8]) -> SwiftpmResult<PlistValue> {
             ),
         });
     }
-    let value = parse_element(&mut scanner)?;
+    let value = parse_element(&mut scanner, 0)?;
     scanner.skip_ignorable();
     let closing = scanner.tag()?;
     if closing != "plist" {
@@ -621,5 +644,35 @@ mod tests {
         let mismatched =
             "<plist version=\"1.0\"><dict><key>X</key><string>v</array></dict></plist>";
         plist_root(mismatched.as_bytes()).expect_err("the mismatched closer refuses");
+    }
+
+    #[test]
+    fn deep_nesting_refuses_past_the_depth_limit() {
+        let mut text = String::from("<plist version=\"1.0\">");
+        for _ in 0..256 {
+            text.push_str("<array>");
+        }
+        text.push_str("<string>leaf</string>");
+        for _ in 0..256 {
+            text.push_str("</array>");
+        }
+        text.push_str("</plist>");
+        let error = plist_root(text.as_bytes()).expect_err("the nesting crosses the depth limit");
+        let rendered = error.diagnostic().message().to_owned();
+        assert!(
+            rendered.contains("parse limit"),
+            "the refusal names the depth limit: {rendered}"
+        );
+    }
+
+    #[test]
+    fn an_oversized_info_plist_refuses_before_scanning() {
+        let huge = vec![b' '; 8 * 1024 * 1024 + 1];
+        let error = XcFramework::from_plist(&huge).expect_err("the plist crosses the size limit");
+        let rendered = error.diagnostic().message().to_owned();
+        assert!(
+            rendered.contains("parse limit"),
+            "the refusal names the parse limit: {rendered}"
+        );
     }
 }

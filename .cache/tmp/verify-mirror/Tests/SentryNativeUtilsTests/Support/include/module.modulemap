@@ -1,0 +1,5 @@
+module SentryNativeUtilsTestSupport {
+    umbrella "."
+    export *
+}
+

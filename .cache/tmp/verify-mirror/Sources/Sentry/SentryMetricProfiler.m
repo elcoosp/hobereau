@@ -1,0 +1,202 @@
+#import "SentryMetricProfiler.h"
+
+#if SENTRY_TARGET_PROFILING_SUPPORTED
+
+#    import "SentryMetricReading.h"
+#    import "SentryMetricSerialization.h"
+#    import "SentryProfilerSDKAdapter.h"
+
+// Currently set to 10 Hz as we don't anticipate much utility out of a higher resolution when
+// sampling CPU usage and memory footprint, and we want to minimize the overhead of making the
+// necessary system calls to gather that information. This is currently roughly 10% of the
+// backtrace profiler's resolution.
+static NSInteger frequencyHz = 10;
+
+@implementation SentryMetricProfiler {
+    id<SentryProfilingCancellation> _sampling;
+
+    NSMutableArray<SentryMetricReading *> *_cpuUsage;
+    NSMutableArray<SentryMetricReading *> *_memoryFootprint;
+
+    NSNumber *previousEnergyReading;
+    NSMutableArray<SentryMetricReading *> *_cpuEnergyUsage;
+
+    SentryProfilerMode _mode;
+}
+
+- (instancetype)initWithMode:(SentryProfilerMode)mode
+{
+    if (self = [super init]) {
+        // It doesn't make sense to acquire a lock in the init.
+        [self clearNotThreadSafe];
+        _mode = mode;
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [self stop];
+}
+
+#    pragma mark - Public
+
+- (void)start
+{
+    [self registerSampler];
+}
+
+- (void)recordMetrics
+{
+    // Keep cumulative energy reads ordered with their baseline updates.
+    @synchronized(self) {
+        SentryProfilingSystemMetrics *metrics = [SentryProfilerSDKAdapter.shared systemMetrics];
+        [self recordCPUsage:metrics.cpuUsage];
+        [self recordMemoryFootprint:metrics.memoryFootprintBytes];
+#    if defined(__arm__) || defined(__arm64__)
+        [self recordEnergyUsageEstimate:metrics.cpuEnergyUsage];
+#    endif
+    }
+}
+
+- (void)stop
+{
+    [_sampling cancel];
+}
+
+- (NSMutableDictionary<NSString *, id> *)
+    serializeTraceProfileMetricsBetween:(uint64_t)startSystemTime
+                                    and:(uint64_t)endSystemTime;
+{
+    NSArray<SentryMetricReading *> *memoryFootprint;
+    NSArray<SentryMetricReading *> *cpuEnergyUsage;
+    NSArray<SentryMetricReading *> *cpuUsage;
+    @synchronized(self) {
+        cpuEnergyUsage = [NSArray<SentryMetricReading *> arrayWithArray:_cpuEnergyUsage];
+        memoryFootprint = [NSArray<SentryMetricReading *> arrayWithArray:_memoryFootprint];
+        cpuUsage = [NSArray<SentryMetricReading *> arrayWithArray:_cpuUsage];
+    }
+
+    NSMutableDictionary<NSString *, id> *dict = [NSMutableDictionary<NSString *, id> dictionary];
+    if (memoryFootprint.count > 0) {
+        dict[kSentryMetricProfilerSerializationKeyMemoryFootprint]
+            = serializeTraceProfileMetricValuesWithNormalizedTime(memoryFootprint,
+                kSentryMetricProfilerSerializationUnitBytes, startSystemTime, endSystemTime);
+    }
+    if (cpuEnergyUsage.count > 0) {
+        dict[kSentryMetricProfilerSerializationKeyCPUEnergyUsage]
+            = serializeTraceProfileMetricValuesWithNormalizedTime(cpuEnergyUsage,
+                kSentryMetricProfilerSerializationUnitNanoJoules, startSystemTime, endSystemTime);
+    }
+
+    if (cpuUsage.count > 0) {
+        dict[kSentryMetricProfilerSerializationKeyCPUUsage]
+            = serializeTraceProfileMetricValuesWithNormalizedTime(cpuUsage,
+                kSentryMetricProfilerSerializationUnitPercentage, startSystemTime, endSystemTime);
+    }
+
+    return dict;
+}
+
+- (NSDictionary<NSString *, NSArray<SentryMetricReading *> *> *)copyMetricProfilerData
+{
+    @synchronized(self) {
+        return [self copyMetricProfilerDataNotThreadSafe];
+    }
+}
+
+- (NSDictionary<NSString *, NSArray<SentryMetricReading *> *> *)copyMetricProfilerDataNotThreadSafe
+{
+    NSMutableDictionary *copy = [NSMutableDictionary dictionary];
+    copy[kSentryMetricProfilerSerializationKeyMemoryFootprint] = [_memoryFootprint copy];
+    copy[kSentryMetricProfilerSerializationKeyCPUUsage] = [_cpuUsage copy];
+    copy[kSentryMetricProfilerSerializationKeyCPUEnergyUsage] = [_cpuEnergyUsage copy];
+    return copy;
+}
+
+- (NSDictionary *)copyAndClearMetricProfilerData
+{
+    @synchronized(self) {
+        NSDictionary *snapshot = [self copyMetricProfilerDataNotThreadSafe];
+        [self clearNotThreadSafe];
+        return snapshot;
+    }
+}
+
+- (void)clear
+{
+    @synchronized(self) {
+        [self clearNotThreadSafe];
+    }
+}
+
+- (void)clearNotThreadSafe
+{
+    _cpuUsage = [NSMutableArray<SentryMetricReading *> array];
+    _memoryFootprint = [NSMutableArray<SentryMetricReading *> array];
+    _cpuEnergyUsage = [NSMutableArray<SentryMetricReading *> array];
+}
+
+#    pragma mark - Private
+
+- (void)registerSampler
+{
+    __weak typeof(self) weakSelf = self;
+    NSInteger intervalNs = (NSInteger)1e9 / frequencyHz;
+    NSInteger leewayNs = intervalNs / 2;
+    _sampling = [SentryProfilerSDKAdapter.shared
+        scheduleMetricSamplingWithInterval:intervalNs
+                                    leeway:leewayNs
+                                     block:^{ [weakSelf recordMetrics]; }];
+}
+
+- (void)recordMemoryFootprint:(NSNumber *_Nullable)footprintBytes
+{
+    if (footprintBytes == nil) {
+        return;
+    }
+
+    [_memoryFootprint addObject:[self metricReadingForValue:footprintBytes]];
+}
+
+- (void)recordCPUsage:(NSNumber *_Nullable)result
+{
+    if (result == nil) {
+        return;
+    }
+
+    [_cpuUsage addObject:[self metricReadingForValue:result]];
+}
+
+// Only some architectures support reading energy.
+#    if defined(__arm__) || defined(__arm64__)
+- (void)recordEnergyUsageEstimate:(NSNumber *_Nullable)reading
+{
+    if (reading != nil) {
+        if (previousEnergyReading == nil
+            || reading.unsignedIntegerValue < previousEnergyReading.unsignedIntegerValue) {
+            previousEnergyReading = reading;
+            return;
+        }
+
+        NSUInteger value
+            = reading.unsignedIntegerValue - previousEnergyReading.unsignedIntegerValue;
+        previousEnergyReading = reading;
+        [_cpuEnergyUsage addObject:[self metricReadingForValue:@(value)]];
+    }
+}
+#    endif
+
+- (SentryMetricReading *)metricReadingForValue:(NSNumber *)value
+{
+    SentryMetricReading *reading = [[SentryMetricReading alloc] init];
+    reading.value = value;
+    SentryProfilingTimestamp timestamp = [SentryProfilerSDKAdapter.shared timestamp];
+    reading.absoluteSystemTimestamp = timestamp.systemTime;
+    reading.absoluteNSDateInterval = timestamp.dateInterval;
+    return reading;
+}
+
+@end
+
+#endif // SENTRY_TARGET_PROFILING_SUPPORTED

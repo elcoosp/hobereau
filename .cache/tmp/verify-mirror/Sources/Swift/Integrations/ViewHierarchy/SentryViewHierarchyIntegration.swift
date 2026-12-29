@@ -1,0 +1,107 @@
+internal import _SentryPrivate
+
+#if (os(iOS) || os(tvOS) || os(visionOS)) && !SENTRY_NO_UI_FRAMEWORK
+
+typealias SentryViewHierarchyIntegrationProvider = ViewHierarchyProviderProvider & ClientProvider
+
+// We need to use a global variable because C doesn't allow capturing var
+// nor we want to continue using the DependencyContainer
+private weak var globalViewHierarchyProvider: SentryViewHierarchyProvider?
+
+private let crashTimeViewHierarchyWriter: @convention(c) (UnsafePointer<CChar>) -> Void = { path in
+    sentrykscrash_attachments_log("view-hierarchy writer: enter")
+    guard let provider = globalViewHierarchyProvider else {
+        sentrykscrash_attachments_log("view-hierarchy writer: provider is nil")
+        return
+    }
+    let filePath = (String(cString: path) as NSString).appendingPathComponent("view-hierarchy.json")
+    provider.saveViewHierarchy(filePath)
+    sentrykscrash_attachments_log("view-hierarchy writer: returned")
+}
+
+final class SentryViewHierarchyIntegration<Dependencies: SentryViewHierarchyIntegrationProvider>: NSObject, SwiftIntegration, SentryClientAttachmentProcessor {
+    private let options: Options
+    private let viewHierarchyProvider: SentryViewHierarchyProvider
+    private weak var client: SentryClientInternal?
+
+    init?(with options: Options, dependencies: Dependencies) {
+        guard options.attachViewHierarchy else {
+            SentrySDKLog.debug("Not going to enable \(Self.name) because attachViewHierarchy is disabled.")
+            return nil
+        }
+
+        guard let viewHierarchyProvider = dependencies.viewHierarchyProvider else {
+            SentrySDKLog.warning("Not going to enable \(Self.name) because viewHierarchyProvider is not available.")
+            return nil
+        }
+
+        self.options = options
+        self.viewHierarchyProvider = viewHierarchyProvider
+
+        guard let client = dependencies.client else {
+            SentrySDKLog.warning("Not going to enable \(Self.name) because client is not available.")
+            return nil
+        }
+        self.client = client
+
+        super.init()
+
+        viewHierarchyProvider.reportAccessibilityIdentifier = options.reportAccessibilityIdentifier
+        client.addAttachmentProcessor(self)
+
+        globalViewHierarchyProvider = viewHierarchyProvider
+        SentryKSCrash.Installer.setViewHierarchyProvider(crashTimeViewHierarchyWriter)
+    }
+
+    func uninstall() {
+        SentryKSCrash.Installer.setViewHierarchyProvider(nil)
+        globalViewHierarchyProvider = nil
+        client?.removeAttachmentProcessor(self)
+    }
+
+    static var name: String {
+        "SentryViewHierarchyIntegration"
+    }
+
+    // MARK: - SentryClientAttachmentProcessor
+
+    func processAttachments(_ attachments: [Any], for event: Any) -> [Any] {
+        // The Objective-C processor bridge cannot name Attachment or Event. Cast once here.
+        guard let attachments = attachments as? [Attachment],
+              let event = event as? Event else {
+            return attachments
+        }
+
+        // We don't attach the view hierarchy if there is no exception/error.
+        // We don't attach the view hierarchy if the event is a crash or metric kit event.
+        if (event.exceptions == nil && event.error == nil) || event.isFatalEvent {
+            return attachments
+        }
+
+#if os(iOS) || os(visionOS)
+        if event.isMetricKitEvent() {
+            return attachments
+        }
+#endif
+
+        if let beforeCaptureViewHierarchy = options.beforeCaptureViewHierarchy,
+           !beforeCaptureViewHierarchy(event) {
+            return attachments
+        }
+
+        guard let viewHierarchy = viewHierarchyProvider.appViewHierarchyFromMainThread() else {
+            return attachments
+        }
+
+        let attachment = Attachment(
+            data: viewHierarchy,
+            filename: "view-hierarchy.json",
+            contentType: "application/json",
+            attachmentType: .viewHierarchy
+        )
+
+        return attachments + [attachment]
+    }
+}
+
+#endif // (os(iOS) || os(tvOS)) && !SENTRY_NO_UI_FRAMEWORK

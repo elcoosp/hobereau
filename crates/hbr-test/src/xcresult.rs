@@ -18,6 +18,10 @@
 
 use crate::error::{TestError, TestResult};
 
+/// The summary input size ceiling: an input past it refuses typed
+/// before the JSON parser scans it (HM-118 A2).
+const MAX_XCRESULT_BYTES: usize = 16 * 1024 * 1024;
+
 /// The mandatory keys the bundled summary schema requires (the
 /// version gate; a summary missing one refuses `HBR-1724`).
 pub const SUMMARY_MANDATORY_KEYS: [&str; 12] = [
@@ -79,6 +83,14 @@ pub struct XcresultSummary {
 /// JSON, a mandatory key is missing (the version gate) or a count
 /// field is not a non-negative integer.
 pub fn parse_xcresult_summary(json: &str) -> TestResult<XcresultSummary> {
+    if json.len() > MAX_XCRESULT_BYTES {
+        return Err(TestError::XcresultSummaryUnreadable {
+            detail: format!(
+                "the summary is {} bytes over the {MAX_XCRESULT_BYTES}-byte parse limit",
+                json.len() - MAX_XCRESULT_BYTES
+            ),
+        });
+    }
     let value: serde_json::Value =
         serde_json::from_str(json).map_err(|error| TestError::XcresultSummaryUnreadable {
             detail: format!("not JSON: {error}"),
