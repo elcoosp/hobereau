@@ -22,6 +22,8 @@
 //! must pass: every check names the protocol exchange it drives, and a
 //! failure carries the observed bytes honestly.
 
+#![deny(missing_docs)]
+
 pub mod harness;
 
 /// The one-stop re-export of the protocol surface plugin authors
