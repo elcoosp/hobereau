@@ -1111,6 +1111,7 @@ dependencies = [
  "hbr-import",
  "hbr-link",
  "hbr-model",
+ "hbr-pbxproj",
  "hbr-plugin",
  "hbr-remote",
  "hbr-resources",

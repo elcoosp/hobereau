@@ -166,7 +166,7 @@ impl<'a> LineCursor<'a> {
             path,
             line,
             text,
-            chars: text.chars().enumerate().collect(),
+            chars: text.char_indices().collect(),
             position: 0,
         }
     }
@@ -595,6 +595,28 @@ mod tests {
         };
         assert!(message.contains("expected a '='"), "{message}");
         assert_eq!((span.start.line, span.start.column), (1, 1));
+    }
+
+    #[test]
+    fn non_ascii_values_and_directives_do_not_split_char_boundaries() {
+        let parsed = parse_str(
+            "A = café ;\n# include \"日本.xcconfig\"\nB = naïve\n",
+            "t.xcconfig",
+        );
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        assert_eq!(parsed.entries.len(), 3);
+        match &parsed.entries[0] {
+            Entry::Assignment { value, .. } => assert_eq!(value, "café"),
+            Entry::Include { .. } => unreachable!("assignment"),
+        }
+        match &parsed.entries[1] {
+            Entry::Include { request, .. } => assert_eq!(request, "日本.xcconfig"),
+            Entry::Assignment { .. } => unreachable!("include"),
+        }
+        match &parsed.entries[2] {
+            Entry::Assignment { value, .. } => assert_eq!(value, "naïve"),
+            Entry::Include { .. } => unreachable!("assignment"),
+        }
     }
 
     #[test]
