@@ -60,12 +60,11 @@ jobs:
           # 0, no uname/gname): GNU tar's --sort=name is not accepted by the
           # BSD tar on the macOS runners, and the gzip header mtime is pinned
           # so two runs of the same tag produce the same bytes.
-          python3 - "$TARGET" "$SOURCE_DATE_EPOCH" <<'PY'
+          python3 - "$TARGET" "$SOURCE_DATE_EPOCH" "dist/hobereau-$TARGET.tar.gz" <<'PY'
           import gzip, os, sys, tarfile
 
-          target, epoch = sys.argv[1], int(sys.argv[2])
+          target, epoch, dst = sys.argv[1], int(sys.argv[2]), sys.argv[3]
           src = os.path.join("target", target, "release", "hobereau")
-          dst = os.path.join("dist", f"hobereau-{target}.tar.gz")
           with open(dst, "wb") as raw:
               with gzip.GzipFile(fileobj=raw, mode="wb", mtime=epoch, compresslevel=9) as gz:
                   with tarfile.open(fileobj=gz, mode="w") as tar:
