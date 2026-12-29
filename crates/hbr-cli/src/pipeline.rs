@@ -1877,6 +1877,51 @@ fn link_shapes(
     Ok(shapes)
 }
 
+/// The target with the bundle-relevant settings expanded through the
+/// canonical settings stack: `INFOPLIST_FILE`, `INFOPLIST_KEY_*`,
+/// `PRODUCT_BUNDLE_IDENTIFIER`, the version keys and the device family
+/// arrive from xcconfigs as raw templates (`$(TARGET_NAME)/Info.plist`)
+/// and the bundle stage consumes the resolved values.
+fn resolved_bundle_target(context: &BuildContext, target: &Target) -> CliResult<Target> {
+    let project = project_view(&context.loaded);
+    let mut context_settings = context.settings.clone();
+    context_settings.target_name.clone_from(&target.name);
+    let cli = BTreeMap::new();
+    let stack = hbr_model::target_settings_stack(&project, target, &context_settings, &cli);
+    let wanted = |key: &str| {
+        key == "INFOPLIST_FILE"
+            || key.starts_with("INFOPLIST_KEY_")
+            || matches!(
+                key,
+                "PRODUCT_BUNDLE_IDENTIFIER"
+                    | "PRODUCT_NAME"
+                    | "MARKETING_VERSION"
+                    | "CURRENT_PROJECT_VERSION"
+                    | "TARGETED_DEVICE_FAMILY"
+            )
+    };
+    let mut keys = BTreeSet::new();
+    for layer in stack.layers() {
+        for key in layer.values().keys() {
+            if !key.contains('[') && wanted(key) {
+                keys.insert(key.clone());
+            }
+        }
+    }
+    let mut settings = BTreeMap::new();
+    for key in keys {
+        if let Some(value) = stack
+            .resolve_for(&key, &context_settings)
+            .map_err(|error| CliError::Failure(error.diagnostic()))?
+        {
+            settings.insert(key, value);
+        }
+    }
+    let mut resolved = target.clone();
+    resolved.settings = settings;
+    Ok(resolved)
+}
+
 /// The per-target bundle shape for `plan`: the app dir, resource count
 /// and Info.plist digest, computed from the real plan construction.
 fn bundle_shapes(pipeline: &Pipeline, context: &BuildContext) -> CliResult<Vec<serde_json::Value>> {
@@ -1886,9 +1931,14 @@ fn bundle_shapes(pipeline: &Pipeline, context: &BuildContext) -> CliResult<Vec<s
             continue;
         }
         let executable = format!("build/bin/{}", target.name);
-        let plan =
-            BundlePlan::for_target_in_workspace(target, executable.clone(), &pipeline.root, None)
-                .map_err(|error| CliError::Failure(error.diagnostic()))?;
+        let resolved = resolved_bundle_target(context, target)?;
+        let plan = BundlePlan::for_target_in_workspace(
+            &resolved,
+            executable.clone(),
+            &pipeline.root,
+            None,
+        )
+        .map_err(|error| CliError::Failure(error.diagnostic()))?;
         shapes.push(serde_json::json!({
             "target": target.name,
             "app_dir": format!("build/{}", plan.app_dir_name()),
@@ -2421,8 +2471,9 @@ fn bundle_targets(
             .ok_or_else(|| CliError::Orchestration {
                 detail: format!("linked target {name} vanished from the model"),
             })?;
+        let resolved = resolved_bundle_target(context, target)?;
         let plan = BundlePlan::for_target_in_workspace(
-            target,
+            &resolved,
             executable_rel.clone(),
             &pipeline.root,
             None,
@@ -2431,7 +2482,7 @@ fn bundle_targets(
         let key_input = bundle_key_input(
             &pipeline.root,
             context,
-            target,
+            &resolved,
             &plan,
             executable_rel,
             binary_digest,
