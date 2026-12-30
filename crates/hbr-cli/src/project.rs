@@ -187,11 +187,19 @@ fn load_swiftpm_project(
     // `.binaryTarget` carries no source tree — its artifact resolves
     // through the HM-50 checksum lane (download + SHA-256 verification +
     // unzip over the ToolDriver seam, then the `.xcframework` layout,
-    // plist and macOS slice are validated). `list`/`show-settings` stay
+    // plist and macOS slice are selected). `list`/`show-settings` stay
     // offline (`include_external` false) and only lower the target.
     let binary_names = binary_target_names(&package);
+    let mut binary_frameworks: BTreeMap<String, BinaryFramework> = BTreeMap::new();
     if include_external && !binary_names.is_empty() {
-        resolve_binary_targets(root, raw_env, driver, &package)?;
+        binary_frameworks = resolve_package_binary_frameworks(
+            root,
+            root,
+            raw_env,
+            driver,
+            &package,
+            &root.join(".hobereau"),
+        )?;
     }
 
     // The declarative target paths (SwiftPM defaults: `Sources/<name>`,
@@ -248,14 +256,10 @@ fn load_swiftpm_project(
         all_targets.extend(dependency_targets);
         all_targets.sort_by(|a, b| a.name.cmp(&b.name));
         paths.extend(external.paths);
+        binary_frameworks.extend(external.frameworks);
     }
 
-    // A source target that depends on a binary target would import and
-    // link the prebuilt xcframework slice; that consumption lane is not
-    // wired into the phase-1 compile/link stages yet, so fail closed
-    // naming the capability instead of letting the compiler fail on a
-    // missing module.
-    refuse_binary_target_consumers(&all_targets, &binary_names)?;
+    wire_binary_frameworks(&mut all_targets, &binary_frameworks)?;
 
     // The HM-122 A1 closure selection: from the lowered targets' declared
     // edges, before any materialization. Without a request the load stays
@@ -788,7 +792,6 @@ fn load_xcodeproj_project(
     // importers and their include directories reach the dependents
     // (`list`/`show-settings` stay offline).
     let mut paths: BTreeMap<String, String> = BTreeMap::new();
-    let mut external_binary_targets: BTreeSet<String> = BTreeSet::new();
     if include_external && !report.packages.is_empty() {
         let package = xcodeproj_package_manifest(&project.name, &report.packages);
         let resolved = load_xcodeproj_resolved(root, bundle)?;
@@ -800,7 +803,7 @@ fn load_xcodeproj_project(
             resolved.as_ref(),
             &targets,
         )?;
-        let binary_names = external.binary_targets.clone();
+        let binary_frameworks = external.frameworks;
         let products = external.products;
         let mut dependency_targets = external.targets;
         crate::external::rewrite_product_deps(&mut targets, &products)?;
@@ -821,7 +824,7 @@ fn load_xcodeproj_project(
             .collect();
         add_include_dirs(&mut targets, &include_dirs)?;
         wire_swift_objc_interfaces(root, &mut targets)?;
-        external_binary_targets = binary_names;
+        wire_binary_frameworks(&mut targets, &binary_frameworks)?;
     }
 
     // The HM-122 A1 closure selection over the merged targets' declared
@@ -844,7 +847,6 @@ fn load_xcodeproj_project(
                 .is_none_or(|selection| selection.selected.contains(&target.name))
         })
         .collect();
-    refuse_binary_target_consumers(&targets, &external_binary_targets)?;
     Ok(LoadedProject {
         load_stats: selection.map(|selection| hbr_model::LoadReport {
             available: selection.available,
@@ -1068,37 +1070,15 @@ fn binary_target_names(package: &PackageManifest) -> BTreeSet<String> {
         .collect()
 }
 
-/// Refuses a source target that depends on a binary target (HM-55): the
-/// consumption lane (the prebuilt slice's module and link inputs) is not
-/// wired into the phase-1 compile/link stages yet.
-///
-/// # Errors
-///
-/// [`CliError::Orchestration`] (`HBR-0902`) naming the target and the
-/// binary target it would consume.
-fn refuse_binary_target_consumers(
-    targets: &[Target],
-    binary_names: &BTreeSet<String>,
-) -> CliResult<()> {
-    for target in targets {
-        if binary_names.contains(&target.name) {
-            continue;
-        }
-        if let Some(dependency) = target
-            .deps
-            .iter()
-            .find(|dependency| binary_names.contains(&dependency.name))
-        {
-            return Err(CliError::Orchestration {
-                detail: format!(
-                    "target {:?} depends on binary target {:?}: consuming a prebuilt binary \
-                     target is not wired into the phase-1 compile/link lane yet",
-                    target.name, dependency.name
-                ),
-            });
-        }
-    }
-    Ok(())
+/// The selected macOS arm64 slice of one prebuilt binary target: the
+/// framework name a consumer links (`-framework <name>`) and the
+/// repo-relative directory that carries `<name>.framework`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BinaryFramework {
+    /// The framework bundle's name without the `.framework` suffix.
+    pub name: String,
+    /// The repo-relative slice directory holding `<name>.framework`.
+    pub search_path: String,
 }
 
 /// A binary target skips the source walk: the artifact resolved through
@@ -1114,35 +1094,34 @@ fn without_source_walk(mut target: Target, package: &PackageManifest) -> Target 
     target
 }
 
-/// Resolves the root package's `.binaryTarget` artifacts through the
-/// HM-50 checksum lane (the `sparkle` corpus entry): every remote target
-/// downloads over the [`ToolDriver`] seam, verifies its declared SHA-256
-/// checksum before extraction, extracts under
-/// `<root>/.hobereau/artifacts/<identity>`, and the `.xcframework` layout,
-/// `Info.plist` and macos/arm64 slice are validated (a missing layout,
-/// plist or slice fails closed).
+/// Resolves every declared `.binaryTarget` of `package` through the
+/// HM-50 checksum lane and selects its macOS arm64 slice: the extracted
+/// `.xcframework` is parsed, the slice matching the phase-1 destination
+/// is picked, and the slice's framework directory becomes a repo-relative
+/// search path keyed by the binary target's name.
 ///
 /// # Errors
 ///
 /// [`CliError::Orchestration`] (`HBR-0902`) for a download, checksum,
-/// layout, plist or slice failure; [`CliError::CacheFailed`] when the
-/// repo-local CAS cannot open.
-fn resolve_binary_targets(
+/// layout, plist, slice or repo-relative-path failure; a slice path
+/// outside the project root cannot enter a keyed build and fails closed.
+pub(crate) fn resolve_package_binary_frameworks(
     root: &Path,
+    package_root: &Path,
     raw_env: &BTreeMap<String, String>,
     driver: &Arc<dyn ToolDriver>,
     package: &PackageManifest,
-) -> CliResult<()> {
-    let state = root.join(".hobereau");
-    let cas = CasStore::open(&state.join("cas")).map_err(|error| CliError::CacheFailed {
+    state_dir: &Path,
+) -> CliResult<BTreeMap<String, BinaryFramework>> {
+    let cas = CasStore::open(&state_dir.join("cas")).map_err(|error| CliError::CacheFailed {
         detail: error.to_string(),
     })?;
-    let artifacts_root = state.join("artifacts");
+    let artifacts_root = state_dir.join("artifacts");
     let mut ledger = ArtifactLedger::new();
     let bridge = DriverBridge(Arc::clone(driver));
     let resolution = resolve_binary_artifacts(
         &bridge,
-        root,
+        package_root,
         raw_env,
         package,
         &cas,
@@ -1150,24 +1129,133 @@ fn resolve_binary_targets(
         &mut ledger,
     )
     .map_err(|error| orchestration(&error.diagnostic()))?;
+    let mut frameworks = BTreeMap::new();
     for artifact in resolution.artifacts {
-        let framework_dir = match artifact {
-            BinaryArtifact::Path { path, .. } => path,
+        let (identity, framework_dir) = match artifact {
+            BinaryArtifact::Path { identity, path } => (identity, path),
             BinaryArtifact::Verified {
                 identity,
                 artifact_dir,
                 ..
-            } => locate_xcframework(&artifact_dir, &identity)
-                .map_err(|error| orchestration(&error.diagnostic()))?,
+            } => {
+                let located = locate_xcframework(&artifact_dir, &identity)
+                    .map_err(|error| orchestration(&error.diagnostic()))?;
+                (identity, located)
+            }
         };
         let framework = XcFramework::open(&framework_dir)
             .map_err(|error| orchestration(&error.diagnostic()))?;
-        // The phase-1 default tuple is macOS arm64: a framework carrying
-        // no such slice (or an unreadable plist) fails closed here rather
-        // than surfacing later as a consumer's missing module.
-        framework
+        let slice = framework
             .select_slice(&SliceDestination::new("macos", "arm64", None))
             .map_err(|error| orchestration(&error.diagnostic()))?;
+        let slice_framework = framework_dir
+            .join(&slice.library_identifier)
+            .join(&slice.library_path);
+        let search_dir =
+            slice_framework
+                .parent()
+                .ok_or_else(|| CliError::Orchestration {
+                    detail: format!(
+                        "the selected slice of binary target {identity} carries no framework                          directory"
+                    ),
+                })?;
+        let name = slice_framework
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .filter(|stem| !stem.is_empty())
+            .ok_or_else(|| CliError::Orchestration {
+                detail: format!(
+                    "the selected slice of binary target {identity} names no framework bundle"
+                ),
+            })?
+            .to_owned();
+        let rel = search_dir
+            .strip_prefix(root)
+            .map_err(|_| CliError::Orchestration {
+                detail: format!(
+                    "the selected slice of binary target {identity} lies outside the project root"
+                ),
+            })?
+            .to_string_lossy()
+            .replace('\\', "/");
+        frameworks.insert(
+            identity,
+            BinaryFramework {
+                name,
+                search_path: rel,
+            },
+        );
+    }
+    Ok(frameworks)
+}
+
+/// Wires every resolved binary framework into its consumers' compile and
+/// link settings: each target whose transitive dependency closure holds
+/// a binary target gets the selected slice directory on
+/// `FRAMEWORK_SEARCH_PATHS` (`-F` for swiftc/clang) and the typed
+/// `-framework <name>` pair on `OTHER_LDFLAGS` (the link lane reads it).
+///
+/// # Errors
+///
+/// [`CliError::Orchestration`] (`HBR-0902`) when the dependency closure
+/// is malformed (a dependency cycle).
+pub(crate) fn wire_binary_frameworks(
+    targets: &mut [Target],
+    frameworks: &BTreeMap<String, BinaryFramework>,
+) -> CliResult<()> {
+    if frameworks.is_empty() {
+        return Ok(());
+    }
+    let edges = hbr_model::declared_edges(targets);
+    let names: Vec<String> = targets.iter().map(|target| target.name.clone()).collect();
+    for name in names {
+        let closure = hbr_model::select_closure(&name, &edges)
+            .map_err(|error| orchestration(&error.diagnostic()))?;
+        let mut selected: Vec<&BinaryFramework> = closure
+            .selected
+            .iter()
+            .filter(|dep| *dep != &name)
+            .filter_map(|dep| frameworks.get(dep))
+            .collect();
+        if selected.is_empty() {
+            continue;
+        }
+        selected.sort_by(|left, right| left.name.cmp(&right.name));
+        selected.dedup();
+        let Some(target) = targets.iter_mut().find(|target| target.name == name) else {
+            continue;
+        };
+        for framework in selected {
+            let search = target
+                .settings
+                .entry("FRAMEWORK_SEARCH_PATHS".to_owned())
+                .or_default();
+            if !search
+                .split_whitespace()
+                .any(|entry| entry == framework.search_path)
+            {
+                if !search.is_empty() {
+                    search.push(' ');
+                }
+                search.push_str(&framework.search_path);
+            }
+            let ldflags = target
+                .settings
+                .entry("OTHER_LDFLAGS".to_owned())
+                .or_default();
+            let present = ldflags
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .windows(2)
+                .any(|pair| pair == ["-framework", framework.name.as_str()]);
+            if !present {
+                if !ldflags.is_empty() {
+                    ldflags.push(' ');
+                }
+                ldflags.push_str("-framework ");
+                ldflags.push_str(&framework.name);
+            }
+        }
     }
     Ok(())
 }
