@@ -425,8 +425,8 @@ fn a4_settings_at_the_declared_tools_version_lower_into_the_model() {
         settings
             .get("SWIFT_ACTIVE_COMPILATION_CONDITIONS")
             .map(String::as_str),
-        Some("DEBUG DEBUG_FLAG"),
-        "the debug default condition precedes the manifest define"
+        Some("SWIFT_PACKAGE DEBUG DEBUG_FLAG"),
+        "the SwiftPM default conditions precede the manifest define"
     );
     assert_eq!(
         settings
@@ -491,7 +491,7 @@ fn declaration_only_lowering_maps_settings_without_discovery() {
             .settings
             .get("SWIFT_ACTIVE_COMPILATION_CONDITIONS")
             .map(String::as_str),
-        Some("DEBUG A")
+        Some("SWIFT_PACKAGE DEBUG A")
     );
 }
 
