@@ -1209,3 +1209,54 @@ fn dump_lowers_package_traits_into_active_compilation_conditions() {
         "an undeclared-by-default trait stays off: {conditions:?}"
     );
 }
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// SwiftPM 6.3 passes `-D SWIFT_PACKAGE` to every Swift target of a
+// package (`swift build -v` on a minimal package: `-D SWIFT_PACKAGE -D
+// DEBUG -D SWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE`), so a
+// `#if !SWIFT_PACKAGE` branch (PromiseKit's
+// `CustomStringConvertible.swift`) compiles. A manifest
+// `swiftSettings` define of the same condition must not duplicate it.
+#[test]
+fn swiftpm_lowers_the_swift_package_condition_without_duplicating_a_manifest_define() {
+    let root = scratch("swift-package-condition");
+    let pkg = root.join("pkg");
+    std::fs::create_dir_all(pkg.join("Sources/Lib")).expect("target dir");
+    std::fs::write(pkg.join("Sources/Lib/lib.swift"), "struct L {}\n").expect("source");
+    let manifest = parse_manifest(
+        "// swift-tools-version:5.9\nlet package = Package(\n    name: \"P\",\n    \
+         targets: [.target(name: \"Lib\")]\n)\n",
+    )
+    .expect("the manifest parses");
+    let lowered = lower_package_at(&pkg, &manifest, None).expect("the package lowers");
+    let conditions = lowered.targets[0]
+        .settings
+        .get("SWIFT_ACTIVE_COMPILATION_CONDITIONS")
+        .map(String::as_str)
+        .unwrap_or_default();
+    assert!(
+        conditions.split_whitespace().any(|t| t == "SWIFT_PACKAGE"),
+        "SwiftPM defines SWIFT_PACKAGE on every Swift target: {conditions:?}"
+    );
+
+    let explicit = parse_manifest(
+        "// swift-tools-version:5.9\nlet package = Package(\n    name: \"P\",\n    \
+         targets: [.target(name: \"Lib\", swiftSettings: [.define(\"SWIFT_PACKAGE\")])]\n)\n",
+    )
+    .expect("the manifest parses");
+    let lowered = lower_package_at(&pkg, &explicit, None).expect("the package lowers");
+    let conditions = lowered.targets[0]
+        .settings
+        .get("SWIFT_ACTIVE_COMPILATION_CONDITIONS")
+        .map(String::as_str)
+        .unwrap_or_default();
+    let count = conditions
+        .split_whitespace()
+        .filter(|t| *t == "SWIFT_PACKAGE")
+        .count();
+    assert_eq!(
+        count, 1,
+        "a manifest-supplied SWIFT_PACKAGE define is not duplicated: {conditions:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

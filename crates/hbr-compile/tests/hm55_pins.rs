@@ -538,6 +538,26 @@ fn swift_compile_emits_the_debug_condition_for_the_debug_configuration() {
 }
 
 // HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+// SwiftPM 6.3 passes `-D SWIFT_PACKAGE` to every Swift target; the lowered
+// condition reaches the swift compile plan as a single `-DSWIFT_PACKAGE`
+// (PromiseKit's `CustomStringConvertible.swift` `#if !SWIFT_PACKAGE`).
+#[test]
+fn swift_package_condition_reaches_the_swift_compile_argv_once() {
+    let explicit = swift_argv(&settings_of(&[(
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS",
+        "SWIFT_PACKAGE DEBUG",
+    )]));
+    assert_eq!(
+        explicit
+            .iter()
+            .filter(|part| *part == "-DSWIFT_PACKAGE")
+            .count(),
+        1,
+        "the SwiftPM SWIFT_PACKAGE condition reaches swiftc: {explicit:?}"
+    );
+}
+
+// HM-55 A4: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
 // A hyphenated module name is mangled to a valid Swift identifier for
 // `-module-name`, the output paths and the dependency `-I` search path
 // (iina's `iina-cli` target; SwiftPM's c99extidentifier mangling).

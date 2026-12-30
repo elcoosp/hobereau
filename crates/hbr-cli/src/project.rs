@@ -189,7 +189,7 @@ fn load_swiftpm_project(
     // unzip over the ToolDriver seam, then the `.xcframework` layout,
     // plist and macOS slice are selected). `list`/`show-settings` stay
     // offline (`include_external` false) and only lower the target.
-    let mut binary_names = binary_target_names(&package);
+    let binary_names = binary_target_names(&package);
     let mut binary_frameworks: BTreeMap<String, BinaryFramework> = BTreeMap::new();
     if include_external && !binary_names.is_empty() {
         binary_frameworks = resolve_package_binary_frameworks(
