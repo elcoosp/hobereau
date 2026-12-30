@@ -189,7 +189,7 @@ fn load_swiftpm_project(
     // unzip over the ToolDriver seam, then the `.xcframework` layout,
     // plist and macOS slice are validated). `list`/`show-settings` stay
     // offline (`include_external` false) and only lower the target.
-    let binary_names = binary_target_names(&package);
+    let mut binary_names = binary_target_names(&package);
     if include_external && !binary_names.is_empty() {
         resolve_binary_targets(root, raw_env, driver, &package)?;
     }
@@ -225,6 +225,7 @@ fn load_swiftpm_project(
             resolved.as_ref(),
             &all_targets,
         )?;
+        binary_names.extend(external.binary_targets);
         let mut products = external.products;
         for product in &package.products {
             if products.contains_key(&product.name) {
