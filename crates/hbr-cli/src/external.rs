@@ -34,8 +34,8 @@ use hbr_swiftpm::{
 
 use crate::error::{CliError, CliResult};
 use crate::project::{
-    DriverBridge, ensure_synthesized_module_map, join_rel, load_package_manifest,
-    materialize_target_sources, orchestration,
+    BinaryFramework, DriverBridge, ensure_synthesized_module_map, join_rel, load_package_manifest,
+    materialize_target_sources, orchestration, resolve_package_binary_frameworks,
 };
 
 /// The repo-relative directory the resolved checkouts live under.
@@ -51,9 +51,9 @@ pub(crate) struct ExternalDependencies {
     pub paths: BTreeMap<String, String>,
     /// Product name -> provider target names across the pinned packages.
     pub products: BTreeMap<String, Vec<String>>,
-    /// The loaded packages' prebuilt binary targets (no source tree; the
-    /// consumption lane is bounded by the caller's refusal).
-    pub binary_targets: BTreeSet<String>,
+    /// The loaded packages' prebuilt binary frameworks, keyed by binary
+    /// target name (the selected macOS arm64 slice).
+    pub frameworks: BTreeMap<String, BinaryFramework>,
 }
 
 impl ExternalDependencies {
@@ -62,16 +62,18 @@ impl ExternalDependencies {
             targets: Vec::new(),
             paths: BTreeMap::new(),
             products: BTreeMap::new(),
-            binary_targets: BTreeSet::new(),
+            frameworks: BTreeMap::new(),
         }
     }
 }
 
 /// One loaded dependency package: its lowered targets (each with its
-/// repo-relative target directory) and its declared products.
+/// repo-relative target directory), its declared products and its
+/// resolved binary-target framework slices.
 struct DependencyPackage {
     targets: BTreeMap<String, (Target, String)>,
     products: BTreeMap<String, Vec<String>>,
+    frameworks: BTreeMap<String, BinaryFramework>,
 }
 
 /// Resolves every pinned remote dependency of `package` and every
@@ -244,7 +246,7 @@ pub(crate) fn load_external_dependencies(
 
     let mut targets = Vec::with_capacity(selected.len());
     let mut paths = BTreeMap::new();
-    let mut binary_targets = BTreeSet::new();
+    let mut frameworks = BTreeMap::new();
     for (identity, name) in selected {
         let Some(package) = packages.get(&identity) else {
             continue;
@@ -252,10 +254,10 @@ pub(crate) fn load_external_dependencies(
         let Some((target, dir)) = package.targets.get(&name) else {
             continue;
         };
-        if target.product == hbr_model::Product::XCFramework {
-            binary_targets.insert(name.clone());
+        paths.insert(name.clone(), dir.clone());
+        if let Some(framework) = package.frameworks.get(&name) {
+            frameworks.insert(name.clone(), framework.clone());
         }
-        paths.insert(name, dir.clone());
         targets.push(target.clone());
     }
     targets.sort_by(|a, b| a.name.cmp(&b.name));
@@ -263,7 +265,7 @@ pub(crate) fn load_external_dependencies(
         targets,
         paths,
         products,
-        binary_targets,
+        frameworks,
     })
 }
 
@@ -345,6 +347,22 @@ fn load_dependency_package(
         .collect();
     let lowered = lower_package(&dep_package, Some(pins))
         .map_err(|error| orchestration(&error.diagnostic()))?;
+    let frameworks = if dep_package
+        .targets
+        .iter()
+        .any(|decl| matches!(decl.kind, TargetKind::Binary { .. }))
+    {
+        resolve_package_binary_frameworks(
+            root,
+            &checkout_root,
+            raw_env,
+            driver,
+            &dep_package,
+            &root.join(".hobereau"),
+        )?
+    } else {
+        BTreeMap::new()
+    };
     let mut targets = BTreeMap::new();
     for mut target in lowered {
         let Some(target_dir) = target_dirs.get(&target.name) else {
@@ -377,12 +395,19 @@ fn load_dependency_package(
             .find(|decl| decl.name == target.name)
             .is_some_and(|decl| matches!(decl.kind, TargetKind::Binary { .. }));
         if binary {
-            // A binary target carries no source tree: its artifact rides
-            // the HM-50 checksum lane, so the source walk is skipped and
-            // the target keeps its package identity only.
+            // A binary target carries no source tree: its artifact rode
+            // the HM-50 checksum lane above, so the source walk is
+            // skipped and the target keeps its package identity only.
             target
                 .settings
                 .insert("SWIFT_PACKAGE_IDENTITY".to_owned(), identity.clone());
+            target
+                .settings
+                .insert("SWIFT_PACKAGE_NAME".to_owned(), dep_package.name.clone());
+            target.settings.insert(
+                "PRODUCT_MODULE_NAME".to_owned(),
+                hbr_model::swift_module_name(&target.name),
+            );
             targets.insert(target.name.clone(), (target, format!("{rel}/{target_dir}")));
             continue;
         }
@@ -412,7 +437,14 @@ fn load_dependency_package(
         .iter()
         .map(|product| (product.name.clone(), product.targets.clone()))
         .collect();
-    Ok((identity, DependencyPackage { targets, products }))
+    Ok((
+        identity,
+        DependencyPackage {
+            targets,
+            products,
+            frameworks,
+        },
+    ))
 }
 
 /// Resolves one product's provider list to `(identity, target)` pairs: a

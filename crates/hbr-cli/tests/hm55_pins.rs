@@ -3178,12 +3178,13 @@ fn a_binary_target_artifact_bundle_fails_closed_naming_the_missing_capability() 
 
 // HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
 //
-// A source target that depends on a binary target would have to import and
-// link the prebuilt xcframework slice; that consumption lane is not wired
-// yet, so the load fails closed naming the capability rather than letting
-// the compiler fail on a missing module.
+// A source target that depends on a binary target imports and links the
+// prebuilt xcframework slice: the selected macos arm64 slice directory
+// rides the importer's framework search path (`-F`) and the linker's
+// `-framework Sparkle` reference, so the compiler finds the module and
+// the executable links the framework.
 #[test]
-fn a_source_target_depending_on_a_binary_target_fails_closed_naming_the_missing_lane() {
+fn a_source_target_depending_on_a_binary_target_consumes_the_prebuilt_slice() {
     let root = FixtureGuard::new("binary-target-consumer");
     let developer_dir = fake_developer_dir("binary-target-consumer-dev");
     let pkg = binary_target_pkg_at(
@@ -3193,21 +3194,55 @@ fn a_source_target_depending_on_a_binary_target_fails_closed_naming_the_missing_
     std::fs::create_dir_all(pkg.join("Sources/App")).expect("app sources");
     std::fs::write(pkg.join("Sources/App/main.swift"), "import Sparkle\n").expect("app main");
     let identity = hbr_swiftpm::binary_artifact_digest(BINARY_TARGET_URL, BINARY_TARGET_CHECKSUM);
-    let fake = binary_target_driver(
-        &identity,
-        &[("Sparkle.xcframework/Info.plist", BINARY_TARGET_PLIST)],
-        BINARY_TARGET_ARCHIVE,
+    let ld = ld_path(&developer_dir);
+    let mut unzip = ScriptStep::new(&["unzip"], ToolResponse::plain(0, Vec::new(), Vec::new()));
+    unzip = unzip.creates(
+        format!("{identity}.partial/Sparkle.xcframework/Info.plist"),
+        BINARY_TARGET_PLIST.as_bytes().to_vec(),
     );
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["curl"],
+            ToolResponse::plain(0, BINARY_TARGET_ARCHIVE.to_vec(), Vec::new()),
+        ),
+        unzip,
+        fake_module_step("App", "Sources/App/main"),
+        fake_link_step(&ld, "build/bin/App"),
+    ]));
     let env = build_env(&root.path("."), &developer_dir);
     let repo = pkg.to_str().expect("utf8").to_owned();
-    let (exit, _, err) = run_fake(&["hobereau", "--repo", repo.as_str(), "build"], &fake, &env);
-    assert_eq!(exit, 1, "a consumer of a binary target fails closed: {err}");
+    let (exit, out, err) = run_fake(
+        &["hobereau", "--json", "--repo", repo.as_str(), "build"],
+        &fake,
+        &env,
+    );
+    assert_eq!(exit, 0, "the binary target consumer builds: {err} {out}");
+    let slice_dir =
+        format!(".hobereau/artifacts/{identity}/Sparkle.xcframework/macos-arm64_x86_64");
+    let invocations = fake.invocations();
+    let swiftc = invocations
+        .iter()
+        .find(|request| request.argv.first().map(String::as_str) == Some("swiftc"))
+        .expect("the consumer compiles");
     assert!(
-        err.contains("App")
-            && err.contains("Sparkle")
-            && err.contains("binary target")
-            && err.contains("not wired"),
-        "the failure names the target, the binary target and the missing lane: {err}"
+        swiftc
+            .argv
+            .iter()
+            .any(|part| part == &format!("-F{slice_dir}")),
+        "the importer searches the selected framework slice: {:?}",
+        swiftc.argv
+    );
+    let ld_argv = invocations
+        .iter()
+        .find(|request| request.argv.first().map(String::as_str) == Some(ld.to_str().unwrap()))
+        .expect("the consumer links");
+    assert!(
+        ld_argv
+            .argv
+            .windows(2)
+            .any(|pair| pair == ["-framework", "Sparkle"]),
+        "the executable links the framework: {:?}",
+        ld_argv.argv
     );
 }
 
@@ -3708,12 +3743,12 @@ fn a4_xcodeproj_swiftpm_package_products_build_before_their_importers() {
 // HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
 //
 // A remote dependency product backed by a `.binaryTarget` carries no
-// source tree and no phase-1 consumption lane: a root target depending
-// on that product would only import a module nothing compiles or links.
-// The load must refuse naming the binary target, exactly as the root
-// package's own binary targets do, instead of planning the importer alone.
+// source tree: a root target depending on that product must go through
+// the HM-50 checksum lane for its artifact instead of silently planning
+// the importer alone (a module nothing compiles or links). Here the fake
+// driver scripts no download, so the lane fails closed typed.
 #[test]
-fn an_external_package_binary_product_consumed_by_a_root_target_fails_closed() {
+fn an_external_package_binary_product_consumed_by_a_root_target_goes_through_the_checksum_lane() {
     let root = FixtureGuard::new("extdeps-binary-consumer");
     let developer_dir = fake_developer_dir("extdeps-binary-consumer-dev");
     let manifest = format!(
@@ -3738,12 +3773,126 @@ fn an_external_package_binary_product_consumed_by_a_root_target_fails_closed() {
         &fake,
         &env,
     );
-    assert_eq!(exit, 1, "a consumer of a binary product fails closed: {out}");
+    assert_eq!(
+        exit, 1,
+        "the artifact download is attempted before anything is planned: {out}"
+    );
     assert!(
-        err.contains("Root")
-            && err.contains("MathKit")
-            && err.contains("binary target")
-            && err.contains("not wired"),
-        "the failure names the target, the binary target and the missing lane: {err}"
+        err.contains("binary target") && err.contains("curl"),
+        "the failure is the checksum lane's typed refusal, not a silent plan: {err}"
+    );
+}
+
+// iina's `iina` target imports `Sparkle`, a product of the remote Sparkle
+// package's `.binaryTarget` (its artifact is a prebuilt `.xcframework`).
+// The `.xcodeproj` SwiftPM package lane loaded the binary target but
+// refused its consumer: "consuming a prebuilt binary target is not wired
+// into the phase-1 compile/link lane yet". The macos arm64 slice must
+// reach the importer's framework search path (`-F`) and the executable's
+// link (`-framework Sparkle` with the slice search path).
+#[test]
+fn a4_xcodeproj_swiftpm_package_product_binary_target_consumes_the_slice() {
+    let root = FixtureGuard::new("xcodeproj-swiftpm-binary");
+    let developer_dir = fake_developer_dir("xcodeproj-swiftpm-binary-dev");
+    let app = root.path("app");
+    let project = app.join("App.xcodeproj");
+    std::fs::create_dir_all(project.join("project.xcworkspace/xcshareddata/swiftpm"))
+        .expect("xcworkspace dir");
+    let document = xcodeproj_document("App", "macosx")
+        .replace(
+            "\t\t\tdependencies = ();",
+            "\t\t\tdependencies = ();\n\t\t\tpackageProductDependencies = (AA00000000000000000000B9);",
+        )
+        .replace(
+            "\tobjects = {\n",
+            "\tobjects = {\n\t\tAA00000000000000000000B8 = { isa = XCRemoteSwiftPackageReference; repositoryURL = \"https://github.com/sparkle-project/Sparkle/\"; requirement = { kind = upToNextMajorVersion; minimumVersion = 2.0.0; }; };\n\t\tAA00000000000000000000B9 = { isa = XCSwiftPackageProductDependency; package = AA00000000000000000000B8; productName = Sparkle; };\n",
+        );
+    std::fs::write(project.join("project.pbxproj"), document).expect("pbxproj written");
+    let sources = app.join("Sources/App");
+    std::fs::create_dir_all(&sources).expect("sources dir");
+    std::fs::write(sources.join("main.swift"), "import Sparkle\n").expect("source written");
+    std::fs::write(
+        project.join("project.xcworkspace/xcshareddata/swiftpm/Package.resolved"),
+        format!(
+            "{{\n  \"pins\" : [\n    {{\n      \"identity\" : \"sparkle\",\n      \"kind\" : \
+             \"remoteSourceControl\",\n      \"location\" : \"https://github.com/sparkle-project/Sparkle/\",\n      \
+             \"state\" : {{ \"revision\" : \"{EXT_REV}\", \"version\" : \"2.9.6\" }}\n    }}\n  ],\n  \
+             \"version\" : 3\n}}\n"
+        ),
+    )
+    .expect("resolved written");
+    let checkout = app.join(".hobereau/deps/sparkle");
+    std::fs::create_dir_all(checkout.join(".git")).expect("checkout git");
+    std::fs::write(
+        checkout.join("Package.swift"),
+        format!(
+            "// swift-tools-version:5.5\nimport PackageDescription\nlet package = Package(\n    \
+             name: \"Sparkle\",\n    products: [\n        .library(name: \"Sparkle\", targets: \
+             [\"Sparkle\"])\n    ],\n    targets: [\n        .binaryTarget(\n            \
+             name: \"Sparkle\",\n            url: \"{BINARY_TARGET_URL}\",\n            \
+             checksum: \"{BINARY_TARGET_CHECKSUM}\"\n        )\n    ]\n)\n"
+        ),
+    )
+    .expect("sparkle manifest");
+    let identity = hbr_swiftpm::binary_artifact_digest(BINARY_TARGET_URL, BINARY_TARGET_CHECKSUM);
+    let ld = ld_path(&developer_dir);
+    let mut unzip = ScriptStep::new(&["unzip"], ToolResponse::plain(0, Vec::new(), Vec::new()));
+    unzip = unzip.creates(
+        format!("{identity}.partial/Sparkle.xcframework/Info.plist"),
+        BINARY_TARGET_PLIST.as_bytes().to_vec(),
+    );
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["git", "rev-parse", "HEAD"],
+            ToolResponse::plain(0, format!("{EXT_REV}\n"), Vec::new()),
+        ),
+        ScriptStep::new(
+            &["curl"],
+            ToolResponse::plain(0, BINARY_TARGET_ARCHIVE.to_vec(), Vec::new()),
+        ),
+        unzip,
+        fake_module_step("App", "Sources/App/main"),
+        fake_link_step(&ld, "build/bin/App"),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = app.to_str().expect("utf8").to_owned();
+    let argv = vec!["hobereau", "--json", "--repo", repo.as_str(), "build"];
+    let (exit, out, err) = run_fake(&argv, &fake, &env);
+    assert_eq!(exit, 0, "the binary package product builds: {err} {out}");
+
+    let invocations = fake.invocations();
+    let slice_dir =
+        format!(".hobereau/artifacts/{identity}/Sparkle.xcframework/macos-arm64_x86_64");
+    let swiftc = invocations
+        .iter()
+        .find(|request| request.argv.first().map(String::as_str) == Some("swiftc"))
+        .expect("the App source compiles");
+    assert!(
+        swiftc
+            .argv
+            .iter()
+            .any(|part| part == &format!("-F{slice_dir}")),
+        "the importer searches the selected framework slice: {:?}",
+        swiftc.argv
+    );
+    let ld_argv = invocations
+        .iter()
+        .find(|request| request.argv.first().map(String::as_str) == Some(ld.to_str().unwrap()))
+        .expect("the App links");
+    assert!(
+        ld_argv
+            .argv
+            .windows(2)
+            .any(|pair| pair == ["-framework", "Sparkle"]),
+        "the executable links the framework: {:?}",
+        ld_argv.argv
+    );
+    assert!(
+        ld_argv
+            .argv
+            .iter()
+            .any(|part| part == &format!("-F{slice_dir}")),
+        "the link searches the selected framework slice: {:?}",
+        ld_argv.argv
     );
 }
