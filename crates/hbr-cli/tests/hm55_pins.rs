@@ -3704,3 +3704,46 @@ fn a4_xcodeproj_swiftpm_package_products_build_before_their_importers() {
         "the C dependency's module map is synthesized on disk"
     );
 }
+
+// HM-55 A4, quoted verbatim: "Corpus gate: at least three pinned real projects build and pass R0 on macOS CI (T3)."
+//
+// A remote dependency product backed by a `.binaryTarget` carries no
+// source tree and no phase-1 consumption lane: a root target depending
+// on that product would only import a module nothing compiles or links.
+// The load must refuse naming the binary target, exactly as the root
+// package's own binary targets do, instead of planning the importer alone.
+#[test]
+fn an_external_package_binary_product_consumed_by_a_root_target_fails_closed() {
+    let root = FixtureGuard::new("extdeps-binary-consumer");
+    let developer_dir = fake_developer_dir("extdeps-binary-consumer-dev");
+    let manifest = format!(
+        "// swift-tools-version:5.5\nimport PackageDescription\nlet package = Package(\n    \
+         name: \"MathKit\",\n    products: [ .library(name: \"MathKit\", targets: [\"MathKit\"]) ],\n    \
+         targets: [ .binaryTarget(name: \"MathKit\", url: \"{BINARY_TARGET_URL}\", checksum: \"{BINARY_TARGET_CHECKSUM}\") ]\n)\n"
+    );
+    let pkg = external_dep_at(&root, &manifest, &[]);
+    let ld = ld_path(&developer_dir);
+    let fake = Arc::new(FakeDriver::new(vec![
+        ScriptStep::new(
+            &["git", "rev-parse", "HEAD"],
+            ToolResponse::plain(0, format!("{EXT_REV}\n"), Vec::new()),
+        ),
+        fake_module_step("Root", "Sources/Root/main"),
+        fake_link_step(&ld, "build/bin/Root"),
+    ]));
+    let env = build_env(&root.path("."), &developer_dir);
+    let repo = pkg.to_str().expect("utf8").to_owned();
+    let (exit, out, err) = run_fake(
+        &["hobereau", "--json", "--repo", repo.as_str(), "build"],
+        &fake,
+        &env,
+    );
+    assert_eq!(exit, 1, "a consumer of a binary product fails closed: {out}");
+    assert!(
+        err.contains("Root")
+            && err.contains("MathKit")
+            && err.contains("binary target")
+            && err.contains("not wired"),
+        "the failure names the target, the binary target and the missing lane: {err}"
+    );
+}
